@@ -1559,6 +1559,59 @@ export class Daemon {
       this.scheduleConflictScan(i.repoPath)
       return { ...r, committedPending: pending.committed }
     },
+    "session.stack": async (_c, p) => {
+      const ids: string[] = Array.isArray(p.ids) ? p.ids : []
+      if (!ids.length) throw new ArcoError("missing_argument", "Which sessions? Pass their ids.", "arco ls")
+      if (!p.into) throw new ArcoError("missing_argument", "Which branch should they be stacked on?", `arco stack ${ids.join(" ")} --into integration`)
+      const rts = ids.map((id) => this.rt(id))
+      const repoRoot = rts[0]!.info.repoPath
+      for (const rt of rts) {
+        const i = rt.info
+        if (!i.repoPath || !i.branch) throw new ArcoError("no_branch", `${i.id} has no branch of its own to stack.`)
+        if (i.repoPath !== repoRoot) throw new ArcoError("invalid_arguments", `${i.id} is in another repository (${i.repoPath}).`)
+        if (i.status === "working" && !p.force) throw new ArcoError("agent_busy", `${i.id} is in the middle of a turn.`, `arco stack ${ids.join(" ")} --into ${p.into} --force`)
+        if (await M.mergeInProgress(i.worktreePath)) throw new ArcoError("merge_in_progress", `${i.id} is still resolving a merge.`, `arco attach ${i.id}`)
+      }
+      if (new Set(rts.map((r) => r.info.id)).size !== rts.length) throw new ArcoError("invalid_arguments", "A session is listed twice.")
+      const root = repoRoot!
+      const target = String(p.into)
+      let tip = await G.resolveRef(root, `refs/heads/${target}`)
+      let created: string | null = null
+      if (!tip) {
+        const from = p.base ?? rts[0]!.info.baseRef
+        const at = from ? await G.resolveRef(root, from) : null
+        if (!at) throw new ArcoError("invalid_arguments", `${target} doesn't exist yet; say where to start it.`, `arco stack ${ids.join(" ")} --into ${target} --base main`)
+        await M.checkNewBranch(root, target)
+        created = from
+        tip = at
+      }
+
+      // Plan on snapshots (temp index: nothing in the worktrees changes), then do it for real.
+      const snaps = await Promise.all(rts.map(async (rt) => ({ id: rt.info.id, commit: (await G.snapshot(rt.info.worktreePath, `refs/arco/snapshots/${rt.info.id}`)).commit })))
+      const plan = await M.planStack(root, tip, snaps)
+      if (p.dryRun) return { target, created, dryRun: true, order: plan.order, merged: [], conflicts: plan.conflicts }
+
+      if (created) await M.createBranch(root, target, tip)
+      const merged: unknown[] = []
+      const conflicts = [...plan.conflicts]
+      for (const id of plan.order) {
+        const rt = this.rt(id)
+        const i = rt.info
+        const pending = await M.commitPending(i.worktreePath, i.title)
+        const r = await M.mergeInto({ repoRoot: root, source: pending.head, target, strategy: "merge", message: `Merge ${i.branch}: ${i.title}` })
+        this.store.addEvent(id, "stack", r)
+        if (r.status === "conflict") {
+          // The plan said it would merge but git disagrees (something moved meanwhile). A conflict
+          // changes nothing, so carry on with the rest.
+          conflicts.push({ id, files: r.files })
+          continue
+        }
+        merged.push({ id, ...r, committedPending: pending.committed })
+        this.setMeta(rt, { stackedInto: target })
+      }
+      this.scheduleConflictScan(root)
+      return { target, created, dryRun: false, order: plan.order, merged, conflicts }
+    },
     "session.sync": async (_c, p) => {
       const rt = this.rt(p.id)
       const i = rt.info

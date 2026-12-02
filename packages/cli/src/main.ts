@@ -41,6 +41,9 @@ Usage
   arco usage [--here|--repo p] [--sessions]   tokens, cost and plan limits, with where each number came from
   arco merge <id...> [--into <branch>] [--squash|--ff] [--message m]
                                 land the work (pending changes are committed first); stops at a conflict
+  arco stack <id...> --into <branch> [--base <ref>] [--dry-run]
+                                merge several sessions onto an integration branch (created if new), in an
+                                order that merges cleanly; the ones that conflict are listed
   arco sync <id> [--from <ref>] [--no-send]
                                 merge the base into the agent's branch; conflicts go back to the agent
   arco pr <id> [--base b] [--draft] [--dry-run]   push the branch and open a pull request
@@ -447,6 +450,23 @@ async function main(argv: string[]): Promise<number> {
           )
         }
         if (conflict) throw new ArcoError("merge_conflict", `${conflict.id} conflicts with ${conflict.target} in ${conflict.files.join(", ")}; nothing was changed.`, `arco sync ${conflict.id}`)
+        return 0
+      }
+      case "stack": {
+        if (!rest.length) throw new ArcoError("missing_argument", "Which sessions? Pass their ids.", "arco ls")
+        const r = await c.request("session.stack", { ids: rest, into: flags.into, base: flags.base, dryRun: Boolean(flags["dry-run"]), force: Boolean(flags.force) })
+        out(json, r, () => {
+          const lines: string[] = []
+          if (r.created) lines.push(`${r.dryRun ? "Would create" : "Created"} ${r.target} at ${r.created}`)
+          if (r.dryRun) lines.push(...r.order.map((id: string, n: number) => `${n + 1}. ${id} merges cleanly`))
+          else lines.push(...r.merged.map((m: any) => (m.status === "merged" ? `${m.id} merged into ${m.target} (${m.fastForward ? "fast-forward" : m.commit.slice(0, 10)})` : `${m.id} is already in ${m.target}`)))
+          lines.push(...r.conflicts.map((x: any) => `${x.id} conflicts in ${x.files.join(", ")}`))
+          return lines.join("\n") || "Nothing to stack"
+        })
+        if (r.conflicts.length && !r.dryRun) {
+          const first = r.conflicts[0]
+          throw new ArcoError("merge_conflict", `${r.conflicts.map((x: any) => x.id).join(", ")} conflict${r.conflicts.length > 1 ? "" : "s"} with ${r.target}; the rest is stacked.`, `arco sync ${first.id} --from ${r.target}`)
+        }
         return 0
       }
       case "sync": {

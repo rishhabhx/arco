@@ -198,3 +198,72 @@ export async function openPullRequest(opts: {
   const link = stdout.match(/https?:\/\/\S+/)?.[0] ?? null
   return { remote, branch, base, pushed: true, url: link, via: "gh", commands }
 }
+
+/**
+ * Can a new branch called `name` be created? Git refuses invalid names, and names nested under an
+ * existing branch ("a/b" when "a" exists) or above one ("a" when "a/b" exists).
+ */
+export async function checkNewBranch(repoRoot: string, name: string): Promise<void> {
+  const ok = await git(["check-ref-format", "--branch", name], { cwd: repoRoot, allowFail: true })
+  if (ok.code !== 0) throw new ArcoError("invalid_arguments", `"${name}" is not a valid branch name.`)
+  const parts = name.split("/")
+  for (let i = 1; i < parts.length; i++) {
+    const parent = parts.slice(0, i).join("/")
+    if (await resolveRef(repoRoot, `refs/heads/${parent}`)) {
+      throw new ArcoError("invalid_arguments", `Git can't create ${name} because a branch named ${parent} exists; pick another name.`)
+    }
+  }
+  const below = await git(["for-each-ref", "--count=1", "--format=%(refname:short)", `refs/heads/${name}/`], { cwd: repoRoot, allowFail: true })
+  if (below.stdout.trim()) throw new ArcoError("invalid_arguments", `Git can't create ${name} because ${below.stdout.trim()} exists; pick another name.`)
+}
+
+/** Create a local branch at `at` (it must not exist yet). */
+export async function createBranch(repoRoot: string, name: string, at: string): Promise<void> {
+  await checkNewBranch(repoRoot, name)
+  const r = await git(["update-ref", "-m", "arco: integration branch", `refs/heads/${name}`, at, ""], { cwd: repoRoot, allowFail: true })
+  if (r.code !== 0) throw new ArcoError("git_failed", `Couldn't create ${name}: ${r.stderr.trim()}`)
+}
+
+export interface StackPlan {
+  /** Ids in an order where each one merges cleanly on top of the ones before it. */
+  order: string[]
+  /** Ids that conflict with the stack, with the conflicting files. */
+  conflicts: { id: string; files: string[] }[]
+}
+
+/**
+ * Find an order in which the given commits merge cleanly on top of `tip`, keeping the given order
+ * where possible: one that conflicts is retried after the rest, since a later one may not touch the
+ * same lines. Only object-database writes happen (trees and unreferenced commits); no ref, index or
+ * file changes.
+ */
+export async function planStack(repoRoot: string, tip: string, items: { id: string; commit: string }[]): Promise<StackPlan> {
+  const env = await identityEnv(repoRoot)
+  const order: string[] = []
+  let pending = [...items]
+  let progress = true
+  while (pending.length && progress) {
+    progress = false
+    for (const it of [...pending]) {
+      if (!(await isAncestor(repoRoot, it.commit, tip))) {
+        if (await isAncestor(repoRoot, tip, it.commit)) tip = it.commit
+        else {
+          const mt = await git(["merge-tree", "--write-tree", "--no-messages", tip, it.commit], { cwd: repoRoot, allowFail: true })
+          if (mt.code === 1) continue
+          if (mt.code !== 0) throw new ArcoError("git_failed", `git merge-tree failed: ${mt.stderr.trim()}`)
+          const tree = mt.stdout.split("\n")[0]!.trim()
+          tip = (await git(["commit-tree", tree, "-p", tip, "-p", it.commit, "-m", "arco: planned merge"], { cwd: repoRoot, env })).stdout.trim()
+        }
+      }
+      order.push(it.id)
+      pending = pending.filter((x) => x !== it)
+      progress = true
+    }
+  }
+  const conflicts: StackPlan["conflicts"] = []
+  for (const it of pending) {
+    const mt = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", tip, it.commit], { cwd: repoRoot, allowFail: true })
+    conflicts.push({ id: it.id, files: [...new Set(mt.stdout.split("\n").map((l) => l.trim()).filter(Boolean).slice(1))] })
+  }
+  return { order, conflicts }
+}
