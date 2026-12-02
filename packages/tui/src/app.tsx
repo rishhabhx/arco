@@ -12,6 +12,7 @@ import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { ADAPTERS, ArcoClient, openInTerminal, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type SessionInfo } from "@arco/core"
+import { formatCost, formatLimits, formatTokens, summarizeUsage } from "@arco/core"
 import { AGENT_COLOR, ago, C, filetypeOf, splitPatch, statusLook } from "./theme.ts"
 
 const SIDEBAR = 38
@@ -706,11 +707,21 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
                     ["views attached", String(s.attached)],
                     ["last activity", s.lastActivityAt ? `${ago(s.lastActivityAt)} ago` : "-"],
                   ]
+                  const u = summarizeUsage([s]).sessions[0]
+                  if (u) {
+                    rows.push(
+                      ["model", u.models.join(", ") || String(s.meta.model ?? "unknown")],
+                      ["tokens", u.tokens ? `${formatTokens(u)}  (${u.tokensSource})` : "unknown (no usage records yet)"],
+                      ["cost", u.costUSD === null ? "unknown (the agent doesn't record it)" : `${formatCost(u)}  (${u.costSource})`],
+                      ["plan limits", u.limits ? `${formatLimits(u)}  (${u.limitsSource}${u.plan ? `, ${u.plan} plan` : ""})` : "not reported"],
+                    )
+                  }
                   return (
-                    <box flexDirection="column">
+                    // Never squeezed by the events list below (shrunk one-line rows round to zero height).
+                    <box flexDirection="column" flexShrink={0}>
                       <For each={rows}>
                         {([k, v]) => (
-                          <text>
+                          <text flexShrink={0}>
                             <span style={{ fg: C.dim }}>{k.padEnd(16)}</span>
                             <span style={{ fg: C.text }}>{v}</span>
                           </text>
