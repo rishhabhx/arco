@@ -48,6 +48,12 @@ export interface UserConfig {
   agents: {
     default: AgentKind
   }
+  queue: {
+    /** Most agents per account starting or working at once; more wait as "queued". 0: no limit. */
+    perAccount: number
+    /** Per-account overrides, e.g. { "claude:work" = 1 }. */
+    accounts: Record<string, number>
+  }
   keys: {
     /** Detach from an attached terminal (arco attach) or leave the embedded terminal (TUI). */
     detach: string
@@ -64,6 +70,7 @@ const USER_DEFAULTS: UserConfig = {
   watch: { enabled: true, external: true, windowHours: 12 },
   terminal: { command: null, windowsTarget: "tab" },
   agents: { default: "claude" },
+  queue: { perAccount: 0, accounts: {} },
   keys: { detach: "ctrl+]" },
 }
 

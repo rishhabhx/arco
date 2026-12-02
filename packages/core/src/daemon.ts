@@ -72,6 +72,16 @@ interface Runtime {
   spawnedAt: number
   probeTimer: ReturnType<typeof setTimeout> | null
   lastProbeAt: number
+  /** How to start it once its account has a free slot (set while queued). */
+  pendingLaunch: Launch | null
+}
+
+/** Statuses that hold one of an account's slots. */
+const ACTIVE: SessionInfo["status"][] = ["starting", "working"]
+
+interface Launch {
+  resume: boolean
+  setup: string | null
 }
 
 /**
@@ -191,8 +201,11 @@ export class Daemon {
       }
       const note = info.status === "detached" ? "process ended when arco restarted; resume to continue" : `session ${info.status}`
       mirror.write(`\r\n\x1b[0m\x1b[2m[arco] ${note}\x1b[0m\r\n`)
-      this.runtimes.set(info.id, this.newRuntime(info, mirror))
+      const rt = this.newRuntime(info, mirror)
+      if (info.status === "queued") rt.pendingLaunch = { resume: false, setup: info.repoPath ? loadRepoConfig(info.repoPath).worktree.setup : null }
+      this.runtimes.set(info.id, rt)
     }
+    this.scheduleDrain()
   }
 
   private newRuntime(info: SessionInfo, mirror = new Mirror(info.cols, info.rows)): Runtime {
@@ -212,6 +225,7 @@ export class Daemon {
       spawnedAt: 0,
       probeTimer: null,
       lastProbeAt: 0,
+      pendingLaunch: null,
     }
   }
 
@@ -435,10 +449,13 @@ export class Daemon {
   }
 
   private patch(rt: Runtime, p: Partial<SessionInfo>, event?: string) {
+    const wasActive = ACTIVE.includes(rt.info.status)
     Object.assign(rt.info, p, { updatedAt: Date.now() })
     this.store.updateSession(rt.info.id, { ...p, updatedAt: rt.info.updatedAt })
     if (event) this.store.addEvent(rt.info.id, event, p)
     this.emit("session.updated", this.view(rt))
+    // A slot on this account just freed up.
+    if (wasActive && p.status && !ACTIVE.includes(p.status)) this.scheduleDrain()
   }
 
   private setMeta(rt: Runtime, meta: Record<string, unknown>) {
@@ -469,6 +486,54 @@ export class Daemon {
       throw new ArcoError("not_found", `No session ${id}.`, "arco ls")
     }
     return rt
+  }
+
+  // ---------------------------------------------------------------- per-account queue
+
+  private limitFor(rt: Runtime): number {
+    const { accountId, kind, agent } = rt.info
+    if (!accountId || kind === "login" || agent === "shell") return 0
+    const q = loadUserConfig().queue
+    return Math.max(0, Number(q.accounts?.[accountId] ?? q.perAccount ?? 0) || 0)
+  }
+
+  /** Agents at work on this account, not counting `except` (the one deciding whether to start). */
+  private activeOn(accountId: string | null, except: Runtime): number {
+    let n = 0
+    for (const rt of this.runtimes.values()) if (rt !== except && rt.info.accountId === accountId && ACTIVE.includes(rt.info.status)) n++
+    return n
+  }
+
+  /** Start the agent now, or queue it while its account already has its limit of agents at work. */
+  private launch(rt: Runtime, how: Launch) {
+    const limit = this.limitFor(rt)
+    if (limit > 0 && this.activeOn(rt.info.accountId, rt) >= limit) {
+      rt.pendingLaunch = how
+      if (rt.info.status !== "queued") {
+        rt.mirror.write(`\x1b[2m[arco] queued: ${rt.info.accountId} already has ${limit} agent${limit > 1 ? "s" : ""} at work\x1b[0m\r\n`)
+        this.patch(rt, { status: "queued", meta: { ...rt.info.meta, queuedAt: Date.now() } }, "queued")
+      }
+      return
+    }
+    rt.pendingLaunch = null
+    if (how.setup) {
+      if (rt.info.status === "queued") this.patch(rt, { status: "starting" })
+      this.runSetup(rt, how.setup)
+    } else this.spawnAgent(rt, how.resume)
+  }
+
+  private drainTimer: ReturnType<typeof setTimeout> | null = null
+  private scheduleDrain() {
+    if (this.drainTimer || this.stopping) return
+    this.drainTimer = setTimeout(() => this.drainQueue(), 50)
+  }
+
+  private drainQueue() {
+    this.drainTimer = null
+    const queued = [...this.runtimes.values()]
+      .filter((r) => r.info.status === "queued" && r.pendingLaunch)
+      .sort((a, b) => Number(a.info.meta.queuedAt ?? a.info.createdAt) - Number(b.info.meta.queuedAt ?? b.info.createdAt))
+    for (const rt of queued) this.launch(rt, rt.pendingLaunch!)
   }
 
   private busyByAccount(): Map<string, number> {
@@ -550,9 +615,7 @@ export class Daemon {
     this.runtimes.set(id, rt)
     this.emit("session.updated", this.view(rt))
 
-    const setup = wantWorktree ? repoCfg.worktree.setup : null
-    if (setup) this.runSetup(rt, setup)
-    else this.spawnAgent(rt, Boolean(p.resumeAgentSessionId))
+    this.launch(rt, { resume: Boolean(p.resumeAgentSessionId), setup: wantWorktree ? repoCfg.worktree.setup : null })
     return this.view(rt)
   }
 
@@ -936,7 +999,7 @@ export class Daemon {
     const rt = this.newRuntime(info)
     this.runtimes.set(id, rt)
     this.setMeta(author, { reviewRounds: round, latestReview: id, autoApply: p.autoApply ?? author.info.meta.autoApply ?? false })
-    this.spawnAgent(rt, false)
+    this.launch(rt, { resume: false, setup: null })
     return this.view(rt)
   }
 
@@ -1204,12 +1267,18 @@ export class Daemon {
       const rt = this.rt(p.id)
       rt.stopRequested = true
       rt.pty?.kill(Boolean(p.force))
+      // A queued session keeps how it would have started, for resume.
       if (!rt.pty) this.patch(rt, { status: "stopped" })
       return { ok: true }
     },
     "session.resume": (_c, p) => {
       const rt = this.rt(p.id)
       if (rt.pty && !rt.pty.exited) return this.view(rt)
+      // Stopped before it ever started (it was queued): start it now, or queue it again.
+      if (rt.pendingLaunch && !rt.info.pid && rt.info.exitCode === null) {
+        this.launch(rt, rt.pendingLaunch)
+        return this.view(rt)
+      }
       const adapter = adapterFor(rt.info.agent)
       if (!existsSync(rt.info.worktreePath)) throw new ArcoError("not_found", `Worktree ${rt.info.worktreePath} no longer exists.`)
       if (!adapter.canResume(rt.info)) {
