@@ -15,8 +15,25 @@ const env: Record<string, string> = {
   ARCO_HOME: path.join(tmp, "home"),
   ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-tui-${process.pid}` : path.join(tmp, "s.sock"),
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
+  CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
+  CODEX_HOME: path.join(tmp, "codex"),
+  XDG_DATA_HOME: path.join(tmp, "xdg"),
 }
+delete env.ARCO_SESSION_ID
 Object.assign(process.env, env)
+
+// An agent arco did not start, in another repository (as if running in an editor window).
+const blog = path.join(tmp, "blog")
+mkdirSync(blog, { recursive: true })
+Bun.spawnSync(["git", "init", "-q", "-b", "main"], { cwd: blog, windowsHide: true })
+const tdir = path.join(tmp, "claude", "projects", "blog")
+mkdirSync(tdir, { recursive: true })
+const base = { sessionId: "33333333-3333-4333-8333-333333333333", cwd: blog, gitBranch: "main", entrypoint: "claude-vscode" }
+const lines = [
+  { ...base, type: "user", timestamp: new Date().toISOString(), message: { role: "user", content: "write the launch post" } },
+  { ...base, type: "assistant", timestamp: new Date().toISOString(), message: { id: "m1", model: "claude-haiku-5-5", stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 5 } } },
+]
+writeFileSync(path.join(tdir, base.sessionId + ".jsonl"), lines.map((x) => JSON.stringify(x) + "\n").join(""))
 
 mkdirSync(repo, { recursive: true })
 const git = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: repo, windowsHide: true })
@@ -76,6 +93,9 @@ try {
   await key("n", 900)
   await show("new session dialog")
   await key("\x1b")
+  await key("1", 600)
+  for (let i = 0; i < 4; i++) await key("j", 250)
+  await show("outside agent selected")
   await key("q", 1500)
   const code = await Promise.race([tui.exited, Bun.sleep(4000).then(() => "still running")])
   console.log("\nTUI exit:", code)

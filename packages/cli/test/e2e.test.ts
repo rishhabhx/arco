@@ -12,7 +12,16 @@ const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-e2e-"))
 const home = path.join(tmp, "home")
 const repo = path.join(tmp, "demo")
 const socket = process.platform === "win32" ? `\\\\.\\pipe\\arco-e2e-${process.pid}` : path.join(tmp, "arcod.sock")
-const env = { ...process.env, ARCO_HOME: home, ARCO_SOCKET: socket, ARCO_SELF: JSON.stringify([process.execPath, MAIN]) }
+// Agent record stores point at empty dirs, so agents running on this machine never show up here.
+const env = {
+  ...process.env,
+  ARCO_HOME: home,
+  ARCO_SOCKET: socket,
+  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
+  CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
+  CODEX_HOME: path.join(tmp, "codex"),
+  XDG_DATA_HOME: path.join(tmp, "xdg"),
+}
 
 async function arco(...args: string[]): Promise<any> {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe" })
