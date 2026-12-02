@@ -13,7 +13,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "drive-tui": "bun packages/cli/test/tui-drive.ts",
     "build": "bun scripts/build.ts",
-    "smoke": "bun scripts/smoke.ts"
+    "smoke": "bun scripts/smoke.ts",
+    "install:local": "bun scripts/install.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
