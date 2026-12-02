@@ -1,0 +1,90 @@
+/**
+ * Smoke-test the built executable on its own (no source tree, no ARCO_SELF): version, doctor,
+ * a session in a throwaway repo, and the dashboard drawn in a hidden PTY.
+ *   bun run build && bun scripts/smoke.ts
+ */
+import path from "node:path"
+import os from "node:os"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+
+const root = path.resolve(import.meta.dir, "..")
+const { Terminal } = await import(Bun.resolveSync("@xterm/headless", path.join(root, "packages/core")))
+const exe = path.join(root, "dist", process.platform === "win32" ? "arco.exe" : "arco")
+if (!existsSync(exe)) {
+  console.error(`${exe} not found; run: bun run build`)
+  process.exit(2)
+}
+const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-smoke-"))
+const repo = path.join(tmp, "repo")
+const env: Record<string, string> = {
+  ...(process.env as Record<string, string>),
+  ARCO_HOME: path.join(tmp, "home"),
+  ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-smoke-${process.pid}` : path.join(tmp, "s.sock"),
+  ARCO_WATCH: "0",
+}
+delete env.ARCO_SELF
+delete env.ARCO_SESSION_ID
+
+let failures = 0
+const check = (label: string, ok: boolean, detail = "") => {
+  if (!ok) failures++
+  console.log(`${ok ? "✓" : "✗"} ${label}${detail ? `  ${detail}` : ""}`)
+}
+async function arco(...args: string[]) {
+  const p = Bun.spawn([exe, ...args], { env, cwd: repo, stdout: "pipe", stderr: "pipe", windowsHide: true })
+  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
+  return { out: out.trim(), err: err.trim(), code }
+}
+
+mkdirSync(repo, { recursive: true })
+const git = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: repo, windowsHide: true })
+git("init", "-q", "-b", "main")
+writeFileSync(path.join(repo, "a.txt"), "a\n")
+git("add", "-A")
+git("-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "init")
+
+try {
+  const v = await arco("--version")
+  check("version", v.code === 0 && /\d+\.\d+\.\d+/.test(v.out), v.out)
+
+  const d = await arco("doctor", "--json")
+  const report = d.out ? JSON.parse(d.out) : null
+  const byId = Object.fromEntries((report?.checks ?? []).map((c: any) => [c.id, c.status]))
+  check("doctor (daemon autostarted from the executable)", d.code === 0 && byId.git === "ok" && byId.pty === "ok", JSON.stringify(byId))
+
+  const n = await arco("new", "--agent", "shell", "--worktree", "--title", "smoke", "--json")
+  const s = n.out ? JSON.parse(n.out).session : null
+  check("new session in a worktree", n.code === 0 && Boolean(s?.worktreePath && existsSync(s.worktreePath)), s?.worktreePath ?? n.err)
+  if (s) {
+    writeFileSync(path.join(s.worktreePath, "b.txt"), "b\n")
+    const diff = await arco("diff", s.id, "--stat")
+    check("diff", diff.out.includes("b.txt"), diff.out)
+    const settings = path.join(env.ARCO_HOME!, "sessions", s.id)
+    check("session folder", existsSync(settings))
+  }
+
+  // The dashboard, drawn in a hidden PTY.
+  const screen = new Terminal({ cols: 140, rows: 36, allowProposedApi: true })
+  const tui = Bun.spawn([exe], { env, cwd: repo, terminal: { cols: 140, rows: 36, data: (_t, data) => screen.write(data) } })
+  const text = () => {
+    const b = screen.buffer.active
+    let t = ""
+    for (let y = 0; y < 36; y++) t += (b.getLine(b.viewportY + y)?.translateToString(true) ?? "") + "\n"
+    return t
+  }
+  const end = Date.now() + 20000
+  while (!text().includes("SESSIONS") && Date.now() < end) await Bun.sleep(200)
+  await Bun.sleep(800)
+  const drawn = text()
+  check("dashboard draws", drawn.includes("SESSIONS") && drawn.includes("smoke"))
+  tui.terminal!.write("q")
+  const exited = await Promise.race([tui.exited.then(() => true), Bun.sleep(4000).then(() => false)])
+  check("dashboard quits on q", exited)
+  if (!exited) tui.kill()
+} finally {
+  await arco("daemon", "stop")
+  await Bun.sleep(600)
+  rmSync(tmp, { recursive: true, force: true })
+}
+console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed")
+process.exit(failures ? 1 : 0)
