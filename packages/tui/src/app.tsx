@@ -9,13 +9,14 @@
  */
 import path from "node:path"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { createCliRenderer, EmbeddedTerminalRenderable, RGBA, SyntaxStyle, type BoxRenderable, type KeyEvent } from "@opentui/core"
+import { createCliRenderer, EmbeddedTerminalRenderable, RGBA, SyntaxStyle, type BoxRenderable, type KeyEvent, type TerminalColors } from "@opentui/core"
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { ADAPTERS, ArcoClient, openInTerminal, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type SessionInfo } from "@arco/core"
 import { formatCost, formatLimits, formatTokens, paths, summarizeUsage } from "@arco/core"
 import { AGENT_COLOR, ago, C, filetypeOf, splitPatch, statusLook } from "./theme.ts"
+import { paletteSequences } from "./palette.ts"
 
 const SIDEBAR_DEFAULT = 38
 const SIDEBAR_MIN = 24
@@ -180,6 +181,19 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
   let att: Attachment | null = null
   let attachSeq = 0
 
+  // The user's terminal colours (palette, default text and background), asked for at startup and
+  // updated whenever the renderer learns newer ones. Every embedded terminal starts with them, so
+  // agents look here as they would in that terminal. A terminal that doesn't answer leaves the
+  // embedded terminal's own defaults in place.
+  let outerColors: TerminalColors | null = null
+  const applyOuterColors = (colors: TerminalColors) => {
+    outerColors = colors
+    term?.write(paletteSequences(colors))
+  }
+  void renderer.getPalette({ size: 16, timeout: 1500 }).then(applyOuterColors, () => {})
+  renderer.on("palette", applyOuterColors)
+  onCleanup(() => renderer.off("palette", applyOuterColors))
+
   const teardown = () => {
     attachSeq++
     if (att) void att.detach()
@@ -211,6 +225,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
     })
     host.add(t)
     term = t
+    if (outerColors) t.write(paletteSequences(outerColors))
     try {
       const a = await client.attach(s.id, { cols: pane().cols, rows: pane().rows, interactive: true, claim: false, onData: (d) => t.write(d) })
       if (seq !== attachSeq) return void a.detach()
