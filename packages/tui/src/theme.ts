@@ -46,6 +46,10 @@ export function statusLook(s: SessionInfo, tick: number): { glyph: string; color
       return { glyph: "■", color: C.dim, label: "stopped" }
     case "detached":
       return { glyph: "○", color: C.faint, label: "detached" }
+    case "queued":
+      return { glyph: "…", color: C.dim, label: "queued" }
+    case "idle":
+      return { glyph: "◌", color: C.faint, label: "idle" }
   }
 }
 

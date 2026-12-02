@@ -50,16 +50,36 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
 
   // ---- data
 
-  const ordered = createMemo(() => {
+  const [scope, setScope] = createSignal<"all" | "here">("all")
+  const [hereRepo, setHereRepo] = createSignal<string | null>(null)
+  const repoKey = (p: string | null) => (p ? p.replace(/[\\/]+$/, "").toLowerCase() : "")
+  const repoLabel = (p: string | null) => (p ? p.split(/[\\/]/).filter(Boolean).pop()! : "no repository")
+
+  /** Sessions grouped by repository (this repo first), reviews nested under their author. */
+  const grouped = createMemo(() => {
     const all = [...state.sessions].sort((a, b) => b.createdAt - a.createdAt)
-    const top = all.filter((s) => !s.parentId || !all.some((p) => p.id === s.parentId))
-    const out: { s: SessionInfo; depth: number }[] = []
-    for (const s of top) {
-      out.push({ s, depth: 0 })
-      for (const child of all.filter((c) => c.parentId === s.id).reverse()) out.push({ s: child, depth: 1 })
+    const here = repoKey(hereRepo())
+    const visible = scope() === "here" && here ? all.filter((s) => repoKey(s.repoPath) === here) : all
+    const repos = new Map<string, { path: string | null; sessions: SessionInfo[]; last: number }>()
+    for (const s of visible) {
+      const k = repoKey(s.repoPath)
+      const g = repos.get(k) ?? { path: s.repoPath, sessions: [], last: 0 }
+      g.sessions.push(s)
+      g.last = Math.max(g.last, s.lastActivityAt ?? s.updatedAt)
+      repos.set(k, g)
     }
-    return out
+    const groups = [...repos.entries()].sort(([ka, a], [kb, b]) => (ka === here ? -1 : kb === here ? 1 : !ka ? 1 : !kb ? -1 : b.last - a.last))
+    return groups.map(([, g]) => {
+      const top = g.sessions.filter((s) => !s.parentId || !g.sessions.some((p) => p.id === s.parentId))
+      const rows: { s: SessionInfo; depth: number }[] = []
+      for (const s of top) {
+        rows.push({ s, depth: 0 })
+        for (const child of g.sessions.filter((c) => c.parentId === s.id).reverse()) rows.push({ s: child, depth: 1 })
+      }
+      return { path: g.path, rows }
+    })
   })
+  const ordered = createMemo(() => grouped().flatMap((g) => g.rows))
   const selected = createMemo(() => state.sessions.find((s) => s.id === selectedId()))
   const live = (s?: SessionInfo) => Boolean(s && ["starting", "working", "waiting"].includes(s.status))
   const pane = createMemo(() => ({ cols: Math.max(20, dims().width - SIDEBAR), rows: Math.max(5, dims().height - 3) }))
@@ -88,6 +108,10 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
       setState("sessions", snap.sessions)
       setState("conflicts", snap.conflicts)
     })
+    void client
+      .request("repo.info", { cwd: props.cwd })
+      .then((r: { repoPath: string | null }) => setHereRepo(r.repoPath))
+      .catch(() => {})
     if (!selectedId() && ordered()[0]) setSelectedId(ordered()[0]!.s.id)
     void refreshAccounts()
     void client.request("conflicts.scan", {}).catch(() => {})
@@ -133,7 +157,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
   const attachTo = async (s: SessionInfo | undefined) => {
     teardown()
     const seq = attachSeq
-    if (!s || !host) return
+    if (!s || !host || s.kind === "external") return
     const t = new EmbeddedTerminalRenderable(renderer, {
       id: `term-${s.id}-${seq}`,
       cols: s.cols,
@@ -185,6 +209,10 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
 
   const enterTerminal = () => {
     const s = selected()
+    if (s?.kind === "external") {
+      flash(`${s.id} runs ${s.meta.where ? `in ${s.meta.where}` : "outside arco"}; arco can't type into it. A adopts it into arco.`)
+      return
+    }
     if (!s || !term) return
     if (!live(s)) {
       flash(`${s.id} is not running. Press R to resume it.`)
@@ -311,7 +339,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
     key.stopPropagation()
     key.preventDefault()
     const s = selected()
-    if (key.name !== "x") setConfirm(null)
+    if (key.name !== "x" && !(key.name === "a" && key.shift)) setConfirm(null)
     switch (key.name) {
       case "q":
         props.quit()
@@ -328,6 +356,9 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
         return move(-1)
       case "n":
         return openDialog()
+      case "f":
+        setScope((v) => (v === "all" ? "here" : "all"))
+        return flash(scope() === "here" ? `Showing ${repoLabel(hereRepo())} only` : "Showing every repository")
       case "tab":
         return setView((v) => (v === "terminal" ? "diff" : v === "diff" ? "activity" : "terminal"))
       case "1":
@@ -354,6 +385,24 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
           flash(`${rv.agent} is reviewing ${s.id} in ${rv.id}`)
         })
       case "a":
+        if (key.shift) {
+          if (s.kind !== "external") return flash(`${s.id} already runs in arco.`)
+          const force = confirm() === `adopt:${s.id}`
+          setConfirm(null)
+          return void client.request("session.adopt", { id: s.id, force, cols: pane().cols, rows: pane().rows }).then(
+            (adopted: SessionInfo) => {
+              upsert(adopted)
+              setSelectedId(adopted.id)
+              setView("terminal")
+              flash(`Continuing "${s.title}" in arco as ${adopted.id}`)
+            },
+            (e: any) => {
+              if (e?.reason !== "still_active") return flash(`adopt: ${e?.message ?? e}`, true)
+              setConfirm(`adopt:${s.id}`)
+              flash(`${s.id} still looks active ${s.meta.where ? `in ${s.meta.where}` : "elsewhere"}. Close it there, or press A again to adopt anyway.`, true)
+            },
+          )
+        }
         return void run("apply review", async () => {
           const reviewId = s.kind === "review" ? s.id : (s.meta.reviewReadyId as string | undefined)
           if (!reviewId) throw new Error("No finished review for this session yet")
@@ -402,7 +451,9 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
     const look = () => statusLook(p.s, tick())
     const isSel = () => p.s.id === selectedId()
     const changed = () => p.s.meta.changed as { files: number; plus: number; minus: number } | undefined
-    const acct = () => (p.s.accountId && !p.s.accountId.endsWith(":default") ? `@${p.s.accountId.split(":")[1]}` : "")
+    const acct = () =>
+      (p.s.accountId && !p.s.accountId.endsWith(":default") ? `@${p.s.accountId.split(":")[1]}` : "") +
+      (p.s.kind === "external" ? ` ⇱${String(p.s.meta.where ?? "outside")}` : "")
     const flag = () => (conflictsFor(p.s.id).length ? "✗" : overlapsFor(p.s.id).length ? "!" : "")
     const width = SIDEBAR - 4 - p.depth * 2
     return (
@@ -444,7 +495,9 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
       ? "typing into the agent · Ctrl+] back to the dashboard"
       : dialog()
         ? "tab next field · ←/→ change · enter start · esc cancel"
-        : "n new  ⏎ type  o open in terminal  r review  a apply review  d done  s stop  R resume  x remove  tab view  q quit"
+        : selected()?.kind === "external"
+          ? "A adopt into arco  2 diff  r review  f this repo/all  n new  q quit"
+          : "n new  ⏎ type  o open  r review  a apply  m merge  d done  s stop  R resume  x remove  f repo/all  tab view  q quit"
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
@@ -484,11 +537,30 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
             </box>
           </Show>
           <scrollbox flexGrow={1}>
-            <For each={ordered()}>{(row) => <SessionRow s={row.s} depth={row.depth} />}</For>
+            <For each={grouped()}>
+              {(g) => (
+                <box flexDirection="column">
+                  <text>
+                    <span style={{ fg: repoKey(g.path) === repoKey(hereRepo()) && g.path ? C.accent : C.purple }}>{` ▾ ${repoLabel(g.path)}`}</span>
+                    <span style={{ fg: C.faint }}>{` ${g.rows.length}`}</span>
+                  </text>
+                  <For each={g.rows}>{(row) => <SessionRow s={row.s} depth={row.depth} />}</For>
+                </box>
+              )}
+            </For>
           </scrollbox>
-          <Show when={state.conflicts.some((r) => r.overlaps.length || r.baseConflicts.length)}>
+          <Show when={state.conflicts.some((r) => r.overlaps.length || r.baseConflicts.length || r.shared?.length)}>
             <box flexDirection="column" paddingLeft={1} paddingBottom={1}>
               <text fg={C.faint}>OVERLAPS</text>
+              <For each={state.conflicts.flatMap((r) => r.shared ?? []).slice(0, 3)}>
+                {(sh) => (
+                  <text>
+                    <span style={{ fg: C.red }}>⚠ </span>
+                    <span style={{ fg: C.text }}>{`${sh.sessions.length} agents, one checkout `}</span>
+                    <span style={{ fg: C.dim }}>{repoLabel(sh.path)}</span>
+                  </text>
+                )}
+              </For>
               <For each={state.conflicts.flatMap((r) => r.overlaps).slice(0, 6)}>
                 {(o) => {
                   const hard = () => state.conflicts.some((r) => r.conflicts.some((c) => c.files.includes(o.path)))
@@ -532,6 +604,18 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
           </box>
 
           <Show when={view() === "terminal"}>
+            <Show when={selected()?.kind === "external"}>
+              <box flexDirection="column" paddingLeft={2} paddingTop={1} backgroundColor={C.bg}>
+                <text fg={C.text}>{`${ADAPTERS[selected()!.agent].label} is running ${selected()!.meta.where ? `in ${selected()!.meta.where}` : "outside arco"}.`}</text>
+                <text fg={C.dim}>{`folder   ${String(selected()!.meta.cwd ?? selected()!.worktreePath)}`}</text>
+                <text fg={C.dim}>{`status   ${statusLook(selected()!, 0).label}, last activity ${ago(selected()!.lastActivityAt)} ago (from its session records)`}</text>
+                <text fg={C.dim}>{" "}</text>
+                <text fg={C.dim}>arco didn't start this agent, so its terminal stays in that window.</text>
+                <text fg={C.dim}>Its changes (2 diff) and conflicts with other agents are tracked here.</text>
+                <text fg={C.dim}>{" "}</text>
+                <text fg={C.accent}>A  adopt: continue this conversation in an arco terminal (close it there first)</text>
+              </box>
+            </Show>
             <box ref={(r: BoxRenderable) => (host = r)} flexGrow={1} overflow="hidden" backgroundColor={C.bg} />
           </Show>
 
