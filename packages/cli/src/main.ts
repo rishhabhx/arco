@@ -27,6 +27,7 @@ Usage
   arco attach <id> [--view]     attach this terminal (Ctrl+] detaches; the agent keeps running)
   arco open <id>                open the session in a new terminal tab/window
   arco send <id> <text>         type a message into a session and press Enter
+      --keys       send exact keystrokes instead ("1\r", "\e")
   arco stop <id> [--force]      stop the agent process
   arco resume <id>              restart a stopped/detached agent with its conversation
   arco rm <id> [--keep-worktree] [--delete-branch]
@@ -64,6 +65,15 @@ function ago(ts: number | null) {
   if (s < 3600) return `${Math.round(s / 60)}m`
   if (s < 86400) return `${Math.round(s / 3600)}h`
   return `${Math.round(s / 86400)}d`
+}
+
+/** `arco send <id> --keys "1\r"`: \r Enter, \e Escape, \t Tab, \xNN any byte. */
+function decodeKeys(s: string) {
+  return s
+    .replace(/\\x([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\r/g, "\r")
+    .replace(/\\e/g, "\x1b")
+    .replace(/\\t/g, "\t")
 }
 
 function repoName(p: string | null) {
@@ -248,7 +258,7 @@ async function main(argv: string[]): Promise<number> {
       case "send": {
         const [id, ...words] = rest
         if (!id || !words.length) throw new ArcoError("missing_argument", "Usage: arco send <id> <text>")
-        await c.request("session.send", { id, text: words.join(" "), submit: flags.submit !== false })
+        await c.request("session.send", flags.keys ? { id, raw: decodeKeys(words.join(" ")) } : { id, text: words.join(" "), submit: flags.submit !== false })
         out(json, { ok: true }, () => `Sent to ${id}`)
         return 0
       }
@@ -306,7 +316,13 @@ async function main(argv: string[]): Promise<number> {
           return 0
         }
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session should be reviewed?", "arco ls")
-        const s: SessionInfo = await c.request("session.review", { id: rest[0], agent: flags.agent ?? "auto", accountId: flags.account ?? null, autoApply: Boolean(flags["auto-apply"]) })
+        const s: SessionInfo = await c.request("session.review", {
+          id: rest[0],
+          agent: flags.agent ?? "auto",
+          accountId: flags.account ?? null,
+          autoApply: Boolean(flags["auto-apply"]),
+          model: flags.model ?? flags.m,
+        })
         out(json, { session: s }, () => `${s.id}  ${s.agent} reviewing ${rest[0]}  (arco attach ${s.id})`)
         return 0
       }
