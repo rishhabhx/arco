@@ -73,10 +73,15 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
     return groups.map(([, g]) => {
       const top = g.sessions.filter((s) => !s.parentId || !g.sessions.some((p) => p.id === s.parentId))
       const rows: { s: SessionInfo; depth: number }[] = []
-      for (const s of top) {
-        rows.push({ s, depth: 0 })
-        for (const child of g.sessions.filter((c) => c.parentId === s.id).reverse()) rows.push({ s: child, depth: 1 })
+      const seen = new Set<string>()
+      // Hand-offs and reviews nest under the session they came from, at any depth (indent capped).
+      const walk = (s: SessionInfo, depth: number) => {
+        if (seen.has(s.id)) return
+        seen.add(s.id)
+        rows.push({ s, depth: Math.min(depth, 3) })
+        for (const child of g.sessions.filter((c) => c.parentId === s.id).reverse()) walk(child, depth + 1)
       }
+      for (const s of top) walk(s, 0)
       return { path: g.path, rows }
     })
   })
@@ -340,7 +345,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
     key.stopPropagation()
     key.preventDefault()
     const s = selected()
-    if (key.name !== "x" && !(key.name === "m" && !key.shift) && !(key.name === "a" && key.shift)) setConfirm(null)
+    if (key.name !== "x" && key.name !== "h" && !(key.name === "m" && !key.shift) && !(key.name === "a" && key.shift)) setConfirm(null)
     switch (key.name) {
       case "q":
         props.quit()
@@ -428,6 +433,19 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
           const r: any = await client.request("session.merge", { id: s.id })
           if (r.status === "conflict") flash(`${s.id} conflicts with ${r.target} in ${r.files.join(", ")}; nothing changed. M brings ${r.target} in for the agent to resolve.`, true)
           else flash(r.status === "merged" ? `Merged ${s.id} into ${r.target}${r.fastForward ? " (fast-forward)" : ""}` : `${s.id} is already in ${r.target}`)
+        })
+      case "h":
+        if (s.kind !== "task") return flash(`Only task sessions can be handed off; ${s.id} is a ${s.kind} session.`)
+        if (confirm() !== `handoff:${s.id}`) {
+          setConfirm(`handoff:${s.id}`)
+          return flash(`Press h again to stop ${s.id} and continue its task with another agent in the same worktree.`)
+        }
+        setConfirm(null)
+        return void run("handoff", async () => {
+          const next: SessionInfo = await client.request("session.handoff", { id: s.id, agent: "auto" })
+          upsert(next)
+          setSelectedId(next.id)
+          flash(`${next.agent} continues ${s.id} as ${next.id}`)
         })
       case "d":
         return void run("done", async () => upsert(await client.request("session.done", { id: s.id, done: !s.done })))
@@ -517,7 +535,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
         ? "tab next field · ←/→ change · enter start · esc cancel"
         : selected()?.kind === "external"
           ? "A adopt into arco  2 diff  r review  f this repo/all  n new  q quit"
-          : "n new  ⏎ type  o open  r review  a apply  m merge  M sync  d done  s stop  R resume  x remove  f repo/all  tab view  q quit"
+          : "n new  ⏎ type  o open  r review  a apply  m merge  M sync  h hand off  d done  s stop  R resume  x remove  f repo/all  tab view  q quit"
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
