@@ -56,7 +56,7 @@ beforeAll(() => {
   git("-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "init")
   mkdirSync(home, { recursive: true })
   // TOML literal strings keep Windows backslashes as they are.
-  writeFileSync(path.join(home, "config.toml"), `[acp.commands]\nopencode = ['node', '${FAKE}']\n`)
+  writeFileSync(path.join(home, "config.toml"), `[acp.commands]\nopencode = ['node', '${FAKE}']\ncodex = ['node', '${FAKE}']\n`)
 })
 
 afterAll(async () => {
@@ -113,6 +113,60 @@ test.skipIf(!canRun)("an ACP session works, asks for permission through arco, an
 
   const events = ((await c.request("session.events", { id: session.id })) as any[]).map((e) => e.type)
   expect(events).toEqual(expect.arrayContaining(["hook:acp:SessionStart", "hook:acp:UserPromptSubmit", "hook:acp:Stop", "hook:acp:Notification"]))
+  c.close()
+}, 90000)
+
+test("a hand-off prompt carries the task, the changes and the end of the screen, without terminal chrome", async () => {
+  const { handoffPrompt, screenTail } = await import("../../core/src/handoff.ts")
+  const screen = ["╭──────╮", "│      │", "  working on it", "", "━━━━━━━━", "  Hit the usage limit  ", "   "].join("\n")
+  expect(screenTail(screen)).toBe("  working on it\n  Hit the usage limit")
+  expect(screenTail(Array.from({ length: 100 }, (_, i) => `line ${i}`).join("\n"), 3)).toBe("line 97\nline 98\nline 99")
+  const p = handoffPrompt({ fromLabel: "Codex", task: "add a cache", reason: "it hit its usage limit", base: "0123456789abcdef", changes: ["M src/a.ts"], screen, note: "tests first" })
+  expect(p).toContain("another agent (Codex) was working on in this worktree; it hit its usage limit.")
+  expect(p).toContain("The task:\nadd a cache")
+  expect(p).toContain("compared with 0123456789ab:\nM src/a.ts")
+  expect(p).toContain("git diff 0123456789ab")
+  expect(p).toContain("Hit the usage limit")
+  expect(p).toContain("A note from the person handing it over: tests first")
+  expect(handoffPrompt({ fromLabel: "Codex", task: "t", reason: null, base: "abc", changes: [], screen: "", note: null })).toContain("hasn't changed any files yet")
+})
+
+test.skipIf(!canRun)("hand-off continues a task with another agent in the same worktree", async () => {
+  const { session: a } = await arco("new", "write hello.txt", "--agent", "opencode", "--acp", "--title", "greeting")
+  const c = await client()
+  const get = async (id: string) => (await c.request("session.get", { id })) as any
+  const screen = async (id: string) => ((await c.request("session.screen", { id })) as any).text as string
+  await until("first agent's turn", async () => (await get(a.id)).status === "waiting" && (await screen(a.id)).includes("turn ended"))
+
+  const { session: b } = await arco("handoff", a.id, "--agent", "codex", "--acp", "--message", "keep it short")
+  expect(b).toMatchObject({ agent: "codex", worktreePath: a.worktreePath, branch: a.branch, parentId: a.id, title: "greeting" })
+  expect(b.meta).toMatchObject({ ownsWorktree: true, handoffFrom: a.id, task: "write hello.txt", transport: "acp" })
+  expect(b.prompt).toContain("another agent (OpenCode)")
+  expect(b.prompt).toContain("The task:\nwrite hello.txt")
+  expect(b.prompt).toMatch(/A\s+hello\.txt/)
+  expect(b.prompt).toContain("keep it short")
+  const old = await get(a.id)
+  expect(old.status).toBe("stopped")
+  expect(old.meta).toMatchObject({ ownsWorktree: false, handedOffTo: b.id })
+  await until("second agent's turn", async () => (await get(b.id)).status === "waiting" && (await screen(b.id)).includes("turn ended"))
+
+  // A chain keeps the original task instead of nesting hand-off prompts.
+  const { session: d } = await arco("handoff", b.id, "--agent", "opencode", "--acp")
+  expect(d.meta.task).toBe("write hello.txt")
+  expect(d.prompt.split("\n\n")[1]).toBe("The task:\nwrite hello.txt")
+  expect(d.prompt).toContain("another agent (Codex)")
+
+  // Each session is handed off once; the worktree survives removing the earlier ones.
+  const again = Bun.spawn([process.execPath, MAIN, "handoff", a.id, "--agent", "codex", "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe" })
+  expect(await again.exited).toBe(1)
+  expect(await new Response(again.stderr).text()).toContain("already handed off")
+  await arco("rm", a.id)
+  await arco("rm", b.id)
+  expect(existsSync(path.join(a.worktreePath, "hello.txt"))).toBe(true)
+  await arco("stop", d.id)
+  await until("last agent stopped", async () => (await get(d.id)).status === "stopped")
+  await arco("rm", d.id)
+  await until("worktree removed with its last owner", async () => !existsSync(a.worktreePath))
   c.close()
 }, 90000)
 
