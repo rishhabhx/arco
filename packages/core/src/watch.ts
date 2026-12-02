@@ -1,0 +1,528 @@
+/**
+ * Watches the session records coding agents already keep on disk, so arco sees every agent on the
+ * machine: the ones it started and the ones started elsewhere (another terminal, an editor window,
+ * a desktop app), in any repository.
+ *
+ *   Claude Code  <config>/projects/<dir>/<session>.jsonl   turn boundaries, cwd, branch, entrypoint, tokens
+ *   Codex        <home>/sessions/YYYY/MM/DD/rollout-*.jsonl  task start/complete, cwd, originator, tokens, rate limits
+ *   OpenCode     <data>/opencode.db (session_v2)             busy/idle times, directory, tokens, cost
+ *
+ * Files are parsed incrementally (only appended bytes are read). Every number keeps its provenance.
+ */
+import path from "node:path"
+import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs"
+import { Database } from "bun:sqlite"
+import type { AccountProvider, UsageInfo } from "./types.ts"
+
+export interface WatchRoot {
+  provider: AccountProvider
+  accountId: string
+  /** Claude: config dir. Codex: CODEX_HOME. OpenCode: its data dir (holding opencode.db). */
+  dir: string
+}
+
+export type ObservedStatus = "working" | "waiting" | "idle"
+
+export interface Observed {
+  key: string
+  agent: AccountProvider
+  accountId: string
+  nativeId: string
+  cwd: string
+  title: string | null
+  branch: string | null
+  /** Where the agent runs, as far as its records say: "VS Code", "terminal", "desktop app", "SDK"… */
+  where: string | null
+  status: ObservedStatus
+  startedAt: number | null
+  lastActivityAt: number
+  usage: UsageInfo | null
+  source: string
+}
+
+const EMPTY_TOKENS = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 })
+
+/** A working session that has written nothing for this long was most likely closed mid-turn. */
+const STALE_WORKING_MS = 10 * 60_000
+/** A waiting session untouched for this long is shown as idle (it may have been closed). */
+const IDLE_MS = 45 * 60_000
+
+interface FileCursor {
+  size: number
+  mtimeMs: number
+  offset: number
+  partial: string
+}
+
+interface ClaudeState extends FileCursor {
+  nativeId: string | null
+  cwd: string | null
+  branch: string | null
+  entrypoint: string | null
+  title: string | null
+  turn: "working" | "waiting"
+  startedAt: number | null
+  model: string | null
+  perMessage: Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>
+  cost: number | null
+}
+
+interface CodexState extends FileCursor {
+  nativeId: string | null
+  cwd: string | null
+  originator: string | null
+  source: string | null
+  turn: "working" | "waiting"
+  startedAt: number | null
+  model: string | null
+  tokens: ReturnType<typeof EMPTY_TOKENS> | null
+  limits: UsageInfo["limits"]
+  plan: string | null
+}
+
+function readAppended(file: string, cur: FileCursor, size: number): string[] {
+  if (size < cur.offset) {
+    cur.offset = 0
+    cur.partial = ""
+  }
+  const len = size - cur.offset
+  if (len <= 0) return []
+  const fd = openSync(file, "r")
+  try {
+    const buf = Buffer.alloc(len)
+    readSync(fd, buf, 0, len, cur.offset)
+    cur.offset = size
+    const text = cur.partial + buf.toString("utf8")
+    const lines = text.split("\n")
+    cur.partial = lines.pop() ?? ""
+    return lines
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function whereFromClaude(entrypoint: string | null): string | null {
+  if (!entrypoint) return null
+  if (/vscode|cursor|windsurf/i.test(entrypoint)) return "VS Code"
+  if (/jetbrains|intellij/i.test(entrypoint)) return "JetBrains"
+  if (/desktop|app/i.test(entrypoint)) return "desktop app"
+  if (/sdk/i.test(entrypoint)) return "SDK"
+  if (/cli/i.test(entrypoint)) return "terminal"
+  return entrypoint
+}
+
+function whereFromCodex(originator: string | null, source: string | null): string | null {
+  const s = `${originator ?? ""} ${source ?? ""}`
+  if (/vscode|cursor|windsurf/i.test(s)) return "VS Code"
+  if (/desktop|app_server|electron/i.test(s)) return "desktop app"
+  if (/exec/i.test(s)) return "codex exec"
+  if (/cli|tui/i.test(s)) return "terminal"
+  return originator
+}
+
+function liveStatus(turn: "working" | "waiting", lastActivityAt: number, now: number): ObservedStatus {
+  const age = now - lastActivityAt
+  if (turn === "working") return age > STALE_WORKING_MS ? "idle" : "working"
+  return age > IDLE_MS ? "idle" : "waiting"
+}
+
+function textOfUserMessage(m: any): boolean {
+  // A prompt the user typed (string or text blocks), not a tool result fed back to the model.
+  const c = m?.content
+  if (typeof c === "string") return c.trim().length > 0 && !c.startsWith("<command-") && !c.startsWith("<local-command")
+  return Array.isArray(c) && c.some((b: any) => b?.type === "text")
+}
+
+export class AgentWatcher {
+  private claude = new Map<string, ClaudeState>()
+  private codex = new Map<string, CodexState>()
+  private dbs = new Map<string, Database>()
+  private lastFull = 0
+
+  constructor(private opts: { windowMs: number }) {}
+
+  /** Re-read whatever changed. A full pass (directory listing) runs at most every `fullEveryMs`. */
+  scan(roots: WatchRoot[], fullEveryMs = 15_000): Observed[] {
+    const now = Date.now()
+    const full = now - this.lastFull >= fullEveryMs
+    if (full) this.lastFull = now
+    const out: Observed[] = []
+    for (const r of roots) {
+      try {
+        if (r.provider === "claude") out.push(...this.scanClaude(r, full, now))
+        else if (r.provider === "codex") out.push(...this.scanCodex(r, full, now))
+        else out.push(...this.scanOpencode(r, now))
+      } catch {
+        // A store we can't read is skipped, never reported as "no sessions".
+      }
+    }
+    return out
+  }
+
+  close() {
+    for (const db of this.dbs.values()) db.close()
+    this.dbs.clear()
+  }
+
+  // ---------------------------------------------------------------- Claude Code
+
+  private claudeFiles(root: WatchRoot, full: boolean): string[] {
+    const base = path.join(root.dir, "projects")
+    if (!full) return [...this.claude.keys()].filter((f) => f.startsWith(base))
+    if (!existsSync(base)) return []
+    const files: string[] = []
+    for (const d of readdirSync(base)) {
+      const dir = path.join(base, d)
+      let entries: string[]
+      try {
+        entries = readdirSync(dir)
+      } catch {
+        continue
+      }
+      for (const f of entries) if (f.endsWith(".jsonl")) files.push(path.join(dir, f))
+    }
+    return files
+  }
+
+  private scanClaude(root: WatchRoot, full: boolean, now: number): Observed[] {
+    const out: Observed[] = []
+    for (const file of this.claudeFiles(root, full)) {
+      let st
+      try {
+        st = statSync(file)
+      } catch {
+        this.claude.delete(file)
+        continue
+      }
+      if (now - st.mtimeMs > this.opts.windowMs) {
+        this.claude.delete(file)
+        continue
+      }
+      let s = this.claude.get(file)
+      if (!s) {
+        s = {
+          size: 0, mtimeMs: 0, offset: 0, partial: "",
+          nativeId: null, cwd: null, branch: null, entrypoint: null, title: null, turn: "waiting",
+          startedAt: null, model: null, perMessage: new Map(), cost: null,
+        }
+        this.claude.set(file, s)
+      }
+      if (st.size !== s.size || st.mtimeMs !== s.mtimeMs) {
+        for (const line of readAppended(file, s, st.size)) this.claudeLine(s, line)
+        s.size = st.size
+        s.mtimeMs = st.mtimeMs
+      }
+      // A transcript with no turn at all is a session opened and closed without use.
+      if (!s.nativeId || !s.cwd || (s.perMessage.size === 0 && !s.title)) continue
+      const t = EMPTY_TOKENS()
+      for (const u of s.perMessage.values()) {
+        t.input += u.input
+        t.output += u.output
+        t.cacheRead += u.cacheRead
+        t.cacheWrite += u.cacheWrite
+      }
+      out.push({
+        key: `claude:${s.nativeId}`,
+        agent: "claude",
+        accountId: root.accountId,
+        nativeId: s.nativeId,
+        cwd: s.cwd,
+        title: s.title,
+        branch: s.branch,
+        where: whereFromClaude(s.entrypoint),
+        status: liveStatus(s.turn, st.mtimeMs, now),
+        startedAt: s.startedAt,
+        lastActivityAt: st.mtimeMs,
+        usage: {
+          model: s.model,
+          tokens: s.perMessage.size ? t : null,
+          tokensSource: s.perMessage.size ? "counted" : "unknown",
+          costUSD: s.cost,
+          costSource: s.cost === null ? "unknown" : "estimated",
+          costNote: s.cost === null ? null : "Claude Code's API-price estimate",
+          limits: null,
+          limitsSource: "unknown",
+          plan: null,
+          updatedAt: st.mtimeMs,
+        },
+        source: file,
+      })
+    }
+    return out
+  }
+
+  private claudeLine(s: ClaudeState, line: string) {
+    if (!line.trim()) return
+    let j: any
+    try {
+      j = JSON.parse(line)
+    } catch {
+      return
+    }
+    if (j.sessionId && !s.nativeId) s.nativeId = j.sessionId
+    if (j.cwd) s.cwd = j.cwd
+    if (j.gitBranch) s.branch = j.gitBranch
+    if (j.entrypoint) s.entrypoint = j.entrypoint
+    const ts = j.timestamp ? Date.parse(j.timestamp) : NaN
+    if (!s.startedAt && Number.isFinite(ts)) s.startedAt = ts
+    switch (j.type) {
+      case "ai-title":
+        if (j.aiTitle) s.title = String(j.aiTitle)
+        return
+      case "summary":
+        if (j.summary && !s.title) s.title = String(j.summary)
+        return
+      case "cost-state":
+        if (typeof j.totalCostUSD === "number") s.cost = j.totalCostUSD
+        return
+      case "user":
+        if (!j.isSidechain && !j.isMeta) s.turn = "working"
+        if (!s.title && !j.isSidechain && textOfUserMessage(j.message)) {
+          const c = j.message.content
+          const text = typeof c === "string" ? c : c.find((b: any) => b?.type === "text")?.text ?? ""
+          s.title = String(text).split("\n")[0]!.slice(0, 80) || null
+        }
+        return
+      case "assistant": {
+        const m = j.message ?? {}
+        if (m.model && m.model !== "<synthetic>") s.model = m.model
+        const u = m.usage
+        if (u && m.id) {
+          s.perMessage.set(m.id, {
+            input: u.input_tokens ?? 0,
+            output: u.output_tokens ?? 0,
+            cacheRead: u.cache_read_input_tokens ?? 0,
+            cacheWrite: u.cache_creation_input_tokens ?? 0,
+          })
+        }
+        if (!j.isSidechain && m.stop_reason) s.turn = m.stop_reason === "tool_use" ? "working" : "waiting"
+        return
+      }
+      case "system":
+        if (j.subtype === "turn_duration" && !j.isSidechain) s.turn = "waiting"
+        return
+    }
+  }
+
+  // ---------------------------------------------------------------- Codex
+
+  private codexFiles(root: WatchRoot, full: boolean, now: number): string[] {
+    const base = path.join(root.dir, "sessions")
+    if (!full) return [...this.codex.keys()].filter((f) => f.startsWith(base))
+    if (!existsSync(base)) return []
+    const files: string[] = []
+    // Rollouts are filed by start date; a long session keeps writing to its start day's folder.
+    const days = Math.ceil(this.opts.windowMs / 86_400_000) + 1
+    for (let i = 0; i <= days; i++) {
+      const d = new Date(now - i * 86_400_000)
+      const dir = path.join(base, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"))
+      if (!existsSync(dir)) continue
+      for (const f of readdirSync(dir)) if (f.startsWith("rollout-") && f.endsWith(".jsonl")) files.push(path.join(dir, f))
+    }
+    return files
+  }
+
+  private scanCodex(root: WatchRoot, full: boolean, now: number): Observed[] {
+    const out: Observed[] = []
+    for (const file of this.codexFiles(root, full, now)) {
+      let st
+      try {
+        st = statSync(file)
+      } catch {
+        this.codex.delete(file)
+        continue
+      }
+      if (now - st.mtimeMs > this.opts.windowMs) {
+        this.codex.delete(file)
+        continue
+      }
+      let s = this.codex.get(file)
+      if (!s) {
+        s = {
+          size: 0, mtimeMs: 0, offset: 0, partial: "",
+          nativeId: null, cwd: null, originator: null, source: null, turn: "waiting",
+          startedAt: null, model: null, tokens: null, limits: null, plan: null,
+        }
+        this.codex.set(file, s)
+      }
+      if (st.size !== s.size || st.mtimeMs !== s.mtimeMs) {
+        for (const line of readAppended(file, s, st.size)) this.codexLine(s, line)
+        s.size = st.size
+        s.mtimeMs = st.mtimeMs
+      }
+      if (!s.nativeId || !s.cwd) continue
+      out.push({
+        key: `codex:${s.nativeId}`,
+        agent: "codex",
+        accountId: root.accountId,
+        nativeId: s.nativeId,
+        cwd: s.cwd,
+        title: null,
+        branch: null,
+        where: whereFromCodex(s.originator, s.source),
+        status: liveStatus(s.turn, st.mtimeMs, now),
+        startedAt: s.startedAt,
+        lastActivityAt: st.mtimeMs,
+        usage: {
+          model: s.model,
+          tokens: s.tokens,
+          tokensSource: s.tokens ? "reported" : "unknown",
+          costUSD: null,
+          costSource: "unknown",
+          costNote: null,
+          limits: s.limits,
+          limitsSource: s.limits ? "reported" : "unknown",
+          plan: s.plan,
+          updatedAt: st.mtimeMs,
+        },
+        source: file,
+      })
+    }
+    return out
+  }
+
+  private codexLine(s: CodexState, line: string) {
+    if (!line.trim()) return
+    let j: any
+    try {
+      j = JSON.parse(line)
+    } catch {
+      return
+    }
+    const p = j.payload ?? {}
+    if (j.type === "session_meta") {
+      s.nativeId = p.id ?? p.session_id ?? s.nativeId
+      s.cwd = p.cwd ?? s.cwd
+      s.originator = p.originator ?? null
+      s.source = typeof p.source === "string" ? p.source : p.source ? JSON.stringify(p.source) : null
+      const ts = Date.parse(p.timestamp ?? j.timestamp ?? "")
+      if (Number.isFinite(ts)) s.startedAt = ts
+      return
+    }
+    if (j.type === "turn_context") {
+      if (p.model) s.model = p.model
+      if (p.cwd) s.cwd = p.cwd
+      return
+    }
+    if (j.type !== "event_msg") return
+    switch (p.type) {
+      case "task_started":
+      case "user_message":
+        s.turn = "working"
+        return
+      case "task_complete":
+      case "turn_aborted":
+        s.turn = "waiting"
+        return
+      case "token_count": {
+        const t = p.info?.total_token_usage
+        if (t) {
+          s.tokens = {
+            input: t.input_tokens ?? 0,
+            output: t.output_tokens ?? 0,
+            cacheRead: t.cached_input_tokens ?? 0,
+            cacheWrite: t.cache_write_input_tokens ?? 0,
+            reasoning: t.reasoning_output_tokens ?? 0,
+          }
+        }
+        const rl = p.rate_limits
+        if (rl) {
+          const limits: NonNullable<UsageInfo["limits"]> = []
+          for (const k of ["primary", "secondary"] as const) {
+            const w = rl[k]
+            if (w && typeof w.used_percent === "number") {
+              limits.push({
+                name: windowName(w.window_minutes) ?? k,
+                usedPercent: w.used_percent,
+                windowMinutes: w.window_minutes ?? null,
+                resetsAt: typeof w.resets_at === "number" ? w.resets_at * 1000 : null,
+              })
+            }
+          }
+          if (limits.length) s.limits = limits
+          if (rl.plan_type) s.plan = String(rl.plan_type)
+        }
+        return
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- OpenCode
+
+  private db(file: string): Database | null {
+    let db = this.dbs.get(file)
+    if (db) return db
+    if (!existsSync(file)) return null
+    db = new Database(file, { readonly: true })
+    this.dbs.set(file, db)
+    return db
+  }
+
+  private scanOpencode(root: WatchRoot, now: number): Observed[] {
+    const file = path.join(root.dir, "opencode.db")
+    const db = this.db(file)
+    if (!db) return []
+    let rows: any[]
+    try {
+      rows = db
+        .query(
+          `select id, directory, title, model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read,
+                  tokens_cache_write, time_created, time_updated, time_busy, time_idle
+           from session_v2 where parent_id is null and time_archived is null and time_updated > ?`,
+        )
+        .all(now - this.opts.windowMs) as any[]
+    } catch {
+      this.dbs.get(file)?.close()
+      this.dbs.delete(file)
+      return []
+    }
+    return rows.map((r) => {
+      const busy = Number(r.time_busy ?? 0)
+      const idle = Number(r.time_idle ?? 0)
+      const last = Math.max(Number(r.time_updated ?? 0), busy, idle)
+      const tokens = {
+        input: r.tokens_input ?? 0,
+        output: r.tokens_output ?? 0,
+        cacheRead: r.tokens_cache_read ?? 0,
+        cacheWrite: r.tokens_cache_write ?? 0,
+        reasoning: r.tokens_reasoning ?? 0,
+      }
+      const hasTokens = tokens.input + tokens.output > 0
+      return {
+        key: `opencode:${r.id}`,
+        agent: "opencode" as const,
+        accountId: root.accountId,
+        nativeId: String(r.id),
+        cwd: String(r.directory),
+        title: r.title ?? null,
+        branch: null,
+        where: null,
+        status: liveStatus(busy > idle ? "working" : "waiting", last, now),
+        startedAt: r.time_created ?? null,
+        lastActivityAt: last,
+        usage: {
+          model: r.model ?? null,
+          tokens: hasTokens ? tokens : null,
+          tokensSource: hasTokens ? "reported" : "unknown",
+          costUSD: typeof r.cost === "number" ? r.cost : null,
+          costSource: typeof r.cost === "number" ? "estimated" : "unknown",
+          costNote: "OpenCode's price-table estimate",
+          limits: null,
+          limitsSource: "unknown",
+          plan: null,
+          updatedAt: last,
+        },
+        source: file,
+      } satisfies Observed
+    })
+  }
+}
+
+function windowName(minutes: unknown): string | null {
+  if (typeof minutes !== "number") return null
+  if (minutes === 300) return "5h"
+  if (minutes === 10080) return "weekly"
+  if (minutes % 1440 === 0) return `${minutes / 1440}d`
+  if (minutes % 60 === 0) return `${minutes / 60}h`
+  return `${minutes}m`
+}

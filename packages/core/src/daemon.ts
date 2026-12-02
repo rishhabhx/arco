@@ -14,10 +14,11 @@ import { ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
 import { ArcoError, encodeData, encodeJson, FRAME_DATA, FrameDecoder, type Message, type Request } from "./protocol.ts"
 import { Mirror, PtyProcess } from "./pty.ts"
 import { adapterFor, detectAgents, newAgentSessionId, resolveArgv } from "./adapters.ts"
-import { accountEnv, addAccount, defaultAccountId, ensureDefaultAccounts, loginArgv, PROVIDERS, resolveAccount } from "./accounts.ts"
+import { accountEnv, addAccount, defaultAccountId, ensureDefaultAccounts, loginArgv, PROVIDERS, resolveAccount, watchRoots } from "./accounts.ts"
 import * as G from "./git.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
+import { AgentWatcher, type Observed } from "./watch.ts"
 import {
   LIVE_STATUSES,
   type AccountProvider,
@@ -25,6 +26,7 @@ import {
   type ConflictReport,
   type CreateSessionParams,
   type SessionInfo,
+  type UsageInfo,
 } from "./types.ts"
 
 export const VERSION = "0.0.1"
@@ -61,6 +63,27 @@ interface Runtime {
   argvOverride: string[] | null
   idleTimer: ReturnType<typeof setTimeout> | null
   activityDirty: boolean
+  /** The agent's own records drive status (replaces the PTY-activity guess once seen). */
+  recordsStatus: boolean
+}
+
+/** Paths compare case-insensitively on Windows and macOS default volumes. */
+function samePath(a: string, b: string) {
+  const n = (p: string) => {
+    const r = path.resolve(p).replace(/[\\/]+$/, "")
+    return process.platform === "linux" ? r : r.toLowerCase()
+  }
+  return n(a) === n(b)
+}
+
+function externalId(key: string): string {
+  return Bun.hash(key).toString(36).slice(-6).padStart(6, "0")
+}
+
+function usageChanged(a: UsageInfo | undefined | null, b: UsageInfo | null) {
+  if (!b) return false
+  if (!a) return true
+  return JSON.stringify([a.tokens, a.costUSD, a.limits, a.model]) !== JSON.stringify([b.tokens, b.costUSD, b.limits, b.model])
 }
 
 type Handler = (conn: Conn, params: any) => Promise<unknown> | unknown
@@ -90,12 +113,24 @@ export class Daemon {
   private conflictTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private persistTimer: ReturnType<typeof setInterval> | null = null
   private stopping = false
+  /** Agents arco did not start, keyed by their arco id. Derived from disk, never persisted. */
+  private external = new Map<string, SessionInfo>()
+  private watcher: AgentWatcher | null = null
+  private watchTimer: ReturnType<typeof setInterval> | null = null
+  private watching = false
+  private repoCache = new Map<string, { at: number; repoPath: string | null; root: string | null; branch: string | null; baseRef: string | null }>()
 
   async start() {
     ensureDir(paths.logs)
     if (process.platform !== "win32") mkdirSync(paths.home, { recursive: true, mode: 0o700 })
     ensureDefaultAccounts(this.store)
     this.restoreSessions()
+    const watchCfg = loadUserConfig().watch
+    if (watchCfg.enabled && process.env.ARCO_WATCH !== "0") {
+      this.watcher = new AgentWatcher({ windowMs: watchCfg.windowHours * 3_600_000 })
+      this.watchTimer = setInterval(() => void this.watchTick(), 3000)
+      setTimeout(() => void this.watchTick(), 200)
+    }
 
     const sock = socketPath()
     if (process.platform !== "win32" && existsSync(sock)) rmSync(sock, { force: true })
@@ -141,7 +176,147 @@ export class Daemon {
       argvOverride: null,
       idleTimer: null,
       activityDirty: false,
+      recordsStatus: false,
     }
+  }
+
+  // ---------------------------------------------------------------- agents seen on disk
+
+  private async watchTick() {
+    if (this.watching || !this.watcher || this.stopping) return
+    this.watching = true
+    try {
+      const observed = this.watcher.scan(watchRoots(this.store))
+      const byNative = new Map<string, Runtime>()
+      for (const rt of this.runtimes.values()) if (rt.info.agentSessionId) byNative.set(`${rt.info.agent}:${rt.info.agentSessionId}`, rt)
+      const seen = new Set<string>()
+      for (const o of observed) {
+        const rt = byNative.get(o.key) ?? (o.agent === "codex" ? this.matchCodexRollout(o) : undefined)
+        if (rt) {
+          this.applyObserved(rt, o)
+          continue
+        }
+        const id = externalId(o.key)
+        seen.add(id)
+        await this.upsertExternal(id, o)
+      }
+      for (const [id, info] of this.external) {
+        if (seen.has(id)) continue
+        this.external.delete(id)
+        this.emit("session.removed", { id })
+        if (info.repoPath) {
+          void G.git(["update-ref", "-d", `refs/arco/snapshots/${id}`], { cwd: info.repoPath, allowFail: true }).catch(() => {})
+          this.scheduleConflictScan(info.repoPath)
+        }
+      }
+    } catch (e) {
+      log("watch failed", String((e as Error)?.stack ?? e))
+    } finally {
+      this.watching = false
+    }
+  }
+
+  /** Codex picks its own thread id; its rollout appears in the session's worktree right after launch. */
+  private matchCodexRollout(o: Observed): Runtime | undefined {
+    let best: Runtime | undefined
+    for (const rt of this.runtimes.values()) {
+      const i = rt.info
+      if (i.agent !== "codex" || i.agentSessionId || !rt.pty || !samePath(i.worktreePath, o.cwd)) continue
+      if (o.startedAt !== null && o.startedAt < i.updatedAt - 120_000 && o.startedAt < i.createdAt - 10_000) continue
+      if (!best || i.createdAt > best.info.createdAt) best = rt
+    }
+    return best
+  }
+
+  private applyObserved(rt: Runtime, o: Observed) {
+    const p: Partial<SessionInfo> = {}
+    const meta: Record<string, unknown> = {}
+    if (!rt.info.agentSessionId) p.agentSessionId = o.nativeId
+    if (usageChanged(rt.info.meta.usage as UsageInfo | undefined, o.usage)) meta.usage = o.usage
+    if (!rt.info.meta.transcriptPath && o.source.endsWith(".jsonl")) meta.transcriptPath = o.source
+    // Claude's hooks are already exact; Codex's notify only reports turn ends; OpenCode has no hooks.
+    const live = rt.pty && !rt.pty.exited && rt.phase === "agent"
+    if (live && rt.info.agent !== "claude" && o.status !== "idle") {
+      if (!rt.recordsStatus) {
+        rt.recordsStatus = true
+        meta.statusSource = rt.info.agent === "codex" ? "notify+records" : "records"
+      }
+      const status = o.status
+      if (status !== rt.info.status && rt.info.status !== "starting" && !(rt.info.attention && status === "waiting")) {
+        p.status = status
+        if (status === "working") p.attention = null
+      }
+      if (status === "waiting" && rt.info.status === "working") this.afterTurn(rt)
+    }
+    if (Object.keys(meta).length) p.meta = { ...rt.info.meta, ...meta }
+    if (Object.keys(p).length) this.patch(rt, p)
+  }
+
+  private async repoInfo(cwd: string) {
+    const hit = this.repoCache.get(cwd)
+    if (hit && Date.now() - hit.at < 30_000) return hit
+    let v = { at: Date.now(), repoPath: null as string | null, root: null as string | null, branch: null as string | null, baseRef: null as string | null }
+    if (existsSync(cwd)) {
+      const repoPath = await G.mainRepoRoot(cwd).catch(() => null)
+      if (repoPath) {
+        const root = await G.worktreeRoot(cwd).catch(() => null)
+        const branch = await G.currentBranch(root ?? cwd).catch(() => null)
+        v = { ...v, repoPath, root, branch, baseRef: await G.inferBaseRef(root ?? cwd, branch).catch(() => null) }
+      }
+    }
+    this.repoCache.set(cwd, v)
+    return v
+  }
+
+  private async upsertExternal(id: string, o: Observed) {
+    const prev = this.external.get(id)
+    const repo = await this.repoInfo(o.cwd)
+    const hookAttention = (prev?.meta.hookAttention as SessionInfo["attention"]) ?? null
+    const status = hookAttention && o.status !== "idle" ? "waiting" : o.status
+    const info: SessionInfo = {
+      id,
+      title: (o.title ?? path.basename(o.cwd)).slice(0, 80),
+      kind: "external",
+      agent: o.agent,
+      accountId: o.accountId,
+      repoPath: repo.repoPath,
+      worktreePath: repo.root ?? o.cwd,
+      branch: repo.repoPath ? (repo.branch ?? o.branch) : null,
+      baseRef: repo.baseRef,
+      status,
+      attention: status === "waiting" ? hookAttention : null,
+      done: false,
+      agentSessionId: o.nativeId,
+      pid: null,
+      exitCode: null,
+      prompt: null,
+      parentId: null,
+      createdAt: o.startedAt ?? o.lastActivityAt,
+      updatedAt: Date.now(),
+      lastActivityAt: o.lastActivityAt,
+      attached: 0,
+      cols: 120,
+      rows: 32,
+      meta: { ...(prev?.meta ?? {}), external: true, where: o.where, cwd: o.cwd, statusSource: "records", usage: o.usage, source: o.source },
+    }
+    const changed =
+      !prev ||
+      prev.status !== info.status ||
+      prev.title !== info.title ||
+      prev.branch !== info.branch ||
+      prev.lastActivityAt !== info.lastActivityAt ||
+      usageChanged(prev.meta.usage as UsageInfo | undefined, o.usage)
+    if (!changed) return
+    this.external.set(id, info)
+    this.emit("session.updated", info)
+    if (info.repoPath && (!prev || prev.status !== info.status)) this.scheduleConflictScan(info.repoPath, 4000)
+  }
+
+  /** Any session by id: arco's own, or one seen on disk. */
+  private infoOf(id: string): SessionInfo {
+    const ext = this.external.get(id) ?? [...this.external.values()].find((s) => s.id.startsWith(id))
+    if (ext) return ext
+    return this.view(this.rt(id))
   }
 
   // ---------------------------------------------------------------- connections
@@ -243,7 +418,18 @@ export class Daemon {
 
   private rt(id: string): Runtime {
     const rt = this.runtimes.get(id) ?? [...this.runtimes.values()].find((r) => r.info.id.startsWith(id))
-    if (!rt) throw new ArcoError("not_found", `No session ${id}.`, "arco ls")
+    if (!rt) {
+      const ext = this.external.get(id) ?? [...this.external.values()].find((s) => s.id.startsWith(id))
+      if (ext) {
+        const where = ext.meta.where ? ` (running in ${ext.meta.where})` : ""
+        throw new ArcoError(
+          "external_session",
+          `arco didn't start ${ext.id}${where}, so its terminal lives elsewhere. arco shows its status, changes and conflicts; adopt it to continue the conversation in arco.`,
+          `arco adopt ${ext.id}`,
+        )
+      }
+      throw new ArcoError("not_found", `No session ${id}.`, "arco ls")
+    }
     return rt
   }
 
@@ -277,6 +463,8 @@ export class Daemon {
     let branch = repoRoot ? await G.currentBranch(worktreePath) : null
     let baseRef: string | null = p.baseRef ?? null
     const meta: Record<string, unknown> = { statusSource: adapter.statusSource }
+    if (p.model) meta.model = p.model
+    if (p.pipeline) meta.pipeline = p.pipeline
     const repoCfg = loadRepoConfig(repoRoot)
     if (wantWorktree && repoRoot) {
       const location = repoCfg.worktree.location ?? loadUserConfig().worktree.location
@@ -304,10 +492,10 @@ export class Daemon {
       status: "starting",
       attention: null,
       done: false,
-      agentSessionId: null,
+      agentSessionId: p.resumeAgentSessionId ?? null,
       pid: null,
       exitCode: null,
-      prompt: p.prompt ?? null,
+      prompt: p.resumeAgentSessionId ? null : (p.prompt ?? null),
       parentId: p.parentId ?? null,
       createdAt: now,
       updatedAt: now,
@@ -326,7 +514,7 @@ export class Daemon {
 
     const setup = wantWorktree ? repoCfg.worktree.setup : null
     if (setup) this.runSetup(rt, setup)
-    else this.spawnAgent(rt, false)
+    else this.spawnAgent(rt, Boolean(p.resumeAgentSessionId))
     return this.view(rt)
   }
 
@@ -357,8 +545,13 @@ export class Daemon {
         newAgentSessionId: assignId,
         account,
         selfArgv: selfCommand(),
+        model: typeof info.meta.model === "string" ? info.meta.model : null,
+        repoPath: info.repoPath,
       })
-      for (const f of spec.files) writeFileSync(f.path, f.content)
+      for (const f of spec.files) {
+        mkdirSync(path.dirname(f.path), { recursive: true })
+        writeFileSync(f.path, f.content)
+      }
       argv = spec.argv
       env = spec.env
     }
@@ -420,7 +613,7 @@ export class Daemon {
       if (source === "none") this.patch(rt, { status: "waiting" })
       else if (source !== "activity") this.patch(rt, { status: rt.info.prompt && !rt.resumed ? "working" : "waiting" })
     }
-    if (source === "activity") {
+    if (source === "activity" && !rt.recordsStatus) {
       if (rt.info.status !== "working") this.patch(rt, { status: "working" })
       if (rt.idleTimer) clearTimeout(rt.idleTimer)
       rt.idleTimer = setTimeout(() => {
@@ -485,11 +678,82 @@ export class Daemon {
 
   // ---------------------------------------------------------------- hooks from agents
 
-  private onHook(p: { sessionId: string; agent: string; event: string; payload: any }) {
+  /** A hook from an agent arco did not start (installed globally with `arco hooks install`). */
+  private onExternalHook(p: { agent: string; event: string; payload: any }) {
+    const pl = p.payload ?? {}
+    const native = pl.session_id ?? pl.sessionID
+    if (!native) return
+    const id = externalId(`${p.agent}:${native}`)
+    const ext = this.external.get(id)
+    let attention: SessionInfo["attention"] = null
+    let status: SessionInfo["status"] | null = null
+    if (p.event === "Notification") {
+      attention = /permission|approve/i.test(String(pl.message ?? "")) ? "permission" : "input"
+      status = "waiting"
+    } else if (p.event === "PermissionRequest") {
+      attention = "permission"
+      status = "waiting"
+    } else if (p.event === "UserPromptSubmit") status = "working"
+    else if (p.event === "Stop") status = "waiting"
+    if (!ext) {
+      setTimeout(() => void this.watchTick(), 300)
+      return
+    }
+    const meta = { ...ext.meta, hookAttention: attention, where: p.payload?.__where ?? ext.meta.where }
+    const next = { ...ext, status: status ?? ext.status, attention, meta, updatedAt: Date.now() }
+    this.external.set(id, next)
+    this.emit("session.updated", next)
+  }
+
+  private onHook(p: { sessionId?: string; agent: string; event: string; payload: any }) {
+    if (!p.sessionId) return this.onExternalHook(p)
     const rt = this.runtimes.get(p.sessionId)
     if (!rt) return
     const pl = p.payload ?? {}
     this.store.addEvent(rt.info.id, `hook:${p.agent}:${p.event}`, summarizePayload(pl))
+    if (p.agent === "opencode") {
+      const sid = pl.sessionID ?? pl.info?.id ?? pl.session?.id
+      const statusType = pl.status?.type ?? pl.status
+      if (!rt.recordsStatus) {
+        rt.recordsStatus = true
+        this.setMeta(rt, { statusSource: "plugin" })
+      }
+      if (sid && !rt.info.agentSessionId) this.patch(rt, { agentSessionId: String(sid) })
+      if (p.event === "permission.asked") this.patch(rt, { status: "waiting", attention: "permission" })
+      else if (p.event === "permission.replied" || (p.event === "session.status" && statusType === "busy")) this.patch(rt, { status: "working", attention: null })
+      else if (p.event === "session.idle" || (p.event === "session.status" && statusType === "idle")) {
+        if (rt.info.status !== "waiting" || rt.info.attention) {
+          this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: Date.now() } })
+          this.afterTurn(rt)
+        }
+      } else if (p.event === "session.error") this.patch(rt, { status: "waiting", attention: "error" })
+      return
+    }
+    if (p.agent === "codex" && p.event !== "notify") {
+      if (!rt.recordsStatus) {
+        rt.recordsStatus = true
+        this.setMeta(rt, { statusSource: "hooks" })
+      }
+      switch (p.event) {
+        case "SessionStart":
+          if (pl.session_id) this.patch(rt, { agentSessionId: pl.session_id, meta: { ...rt.info.meta, transcriptPath: pl.transcript_path ?? null } })
+          break
+        case "UserPromptSubmit":
+          this.patch(rt, { status: "working", attention: null })
+          break
+        case "PermissionRequest":
+          this.patch(rt, { status: "waiting", attention: "permission" })
+          break
+        case "PostToolUse":
+          if (rt.info.attention) this.patch(rt, { status: "working", attention: null })
+          break
+        case "Stop":
+          this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastMessage: pl.last_assistant_message ?? null, lastTurnAt: Date.now() } })
+          this.afterTurn(rt)
+          break
+      }
+      return
+    }
     if (p.agent === "claude") {
       switch (p.event) {
         case "SessionStart":
@@ -644,48 +908,82 @@ export class Daemon {
     )
   }
 
+  /** Sessions whose files count for conflicts, grouped by the checkout they edit. */
+  private checkouts(repoPath: string): { path: string; baseRef: string | null; sessions: SessionInfo[]; live: number }[] {
+    const all: SessionInfo[] = []
+    for (const r of this.runtimes.values()) {
+      const i = r.info
+      // Review worktrees are detached snapshots and never merge; logins have no code.
+      if (i.repoPath !== repoPath || (i.kind !== "task" && i.kind !== "shell") || !existsSync(i.worktreePath)) continue
+      all.push(this.view(r))
+    }
+    for (const i of this.external.values()) {
+      if (i.repoPath === repoPath && i.status !== "idle" && existsSync(i.worktreePath)) all.push(i)
+    }
+    const groups: { path: string; baseRef: string | null; sessions: SessionInfo[]; live: number }[] = []
+    for (const s of all) {
+      let g = groups.find((x) => samePath(x.path, s.worktreePath))
+      if (!g) groups.push((g = { path: s.worktreePath, baseRef: s.baseRef, sessions: [], live: 0 }))
+      g.sessions.push(s)
+      if (LIVE_STATUSES.includes(s.status)) g.live++
+      if (!g.baseRef && s.baseRef) g.baseRef = s.baseRef
+    }
+    return groups
+  }
+
+  private setChanged(id: string, changed: Record<string, unknown>) {
+    const rt = this.runtimes.get(id)
+    if (rt) return this.setMeta(rt, { changed })
+    const ext = this.external.get(id)
+    if (ext) {
+      const next = { ...ext, meta: { ...ext.meta, changed } }
+      this.external.set(id, next)
+      this.emit("session.updated", next)
+    }
+  }
+
   async scanConflicts(repoPath: string): Promise<ConflictReport> {
-    // Every session with its own branch counts; review worktrees are detached snapshots and never merge.
-    const candidates = [...this.runtimes.values()].filter(
-      (r) =>
-        r.info.repoPath === repoPath &&
-        (r.info.kind === "task" || r.info.kind === "shell") &&
-        r.info.meta.ownsWorktree &&
-        r.info.branch &&
-        existsSync(r.info.worktreePath),
-    )
-    const report: ConflictReport = { repoPath, scannedAt: Date.now(), overlaps: [], conflicts: [], baseConflicts: [], errors: [] }
-    const snaps = new Map<string, { commit: string; files: Set<string> }>()
-    for (const r of candidates) {
+    const groups = this.checkouts(repoPath)
+    const report: ConflictReport = { repoPath, scannedAt: Date.now(), overlaps: [], shared: [], conflicts: [], baseConflicts: [], errors: [] }
+    // Two live agents in one checkout edit the same files on disk with no isolation at all.
+    for (const g of groups) {
+      const live = g.sessions.filter((s) => LIVE_STATUSES.includes(s.status))
+      if (live.length > 1) report.shared.push({ path: g.path, sessions: live.map((s) => s.id) })
+    }
+    const snaps = new Map<string, { commit: string; files: Set<string>; sessions: string[] }>()
+    for (const g of groups) {
+      const ids = g.sessions.map((s) => s.id)
+      const key = ids[0]!
       try {
-        const snap = await G.snapshot(r.info.worktreePath, `refs/arco/snapshots/${r.info.id}`)
-        const base = r.info.baseRef ? await G.mergeBase(r.info.worktreePath, r.info.baseRef, snap.commit) : snap.head
-        const files = base ? await G.changedFiles(r.info.worktreePath, base, snap.commit) : []
-        snaps.set(r.info.id, { commit: snap.commit, files: new Set(files.map((f) => f.path)) })
+        const snap = await G.snapshot(g.path, `refs/arco/snapshots/${key}`)
+        const base = g.baseRef ? await G.mergeBase(g.path, g.baseRef, snap.commit) : snap.head
+        const files = base ? await G.changedFiles(g.path, base, snap.commit) : []
+        snaps.set(key, { commit: snap.commit, files: new Set(files.map((f) => f.path)), sessions: ids })
         const plus = files.reduce((n, f) => n + (f.additions ?? 0), 0)
         const minus = files.reduce((n, f) => n + (f.deletions ?? 0), 0)
-        this.setMeta(r, { changed: { files: files.length, plus, minus, at: Date.now() } })
-        if (r.info.baseRef && files.length) {
-          const tip = await G.resolveRef(repoPath, r.info.baseRef)
+        for (const id of ids) this.setChanged(id, { files: files.length, plus, minus, at: Date.now() })
+        if (g.baseRef && files.length) {
+          const tip = await G.resolveRef(repoPath, g.baseRef)
           if (tip) {
             const m = await G.predictMerge(repoPath, snap.commit, tip)
-            if (!m.clean) report.baseConflicts.push({ session: r.info.id, baseRef: r.info.baseRef, files: m.files })
+            if (!m.clean) for (const id of ids) report.baseConflicts.push({ session: id, baseRef: g.baseRef, files: m.files })
           }
         }
       } catch (e) {
-        report.errors.push({ session: r.info.id, message: (e as Error).message })
+        report.errors.push({ session: key, message: (e as Error).message })
       }
     }
     const byFile = new Map<string, string[]>()
-    for (const [id, s] of snaps) for (const f of s.files) byFile.set(f, [...(byFile.get(f) ?? []), id])
-    report.overlaps = [...byFile].filter(([, ids]) => ids.length > 1).map(([p, sessions]) => ({ path: p, sessions }))
+    for (const [key, s] of snaps) for (const f of s.files) byFile.set(f, [...(byFile.get(f) ?? []), key])
+    const multi = [...byFile].filter(([, keys]) => keys.length > 1)
+    report.overlaps = multi.map(([p, keys]) => ({ path: p, sessions: keys.flatMap((k) => snaps.get(k)!.sessions) }))
     const pairs = new Set<string>()
-    for (const o of report.overlaps) for (let i = 0; i < o.sessions.length; i++) for (let j = i + 1; j < o.sessions.length; j++) pairs.add(`${o.sessions[i]}|${o.sessions[j]}`)
+    for (const [, keys] of multi) for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) pairs.add(`${keys[i]}|${keys[j]}`)
     for (const key of pairs) {
       const [a, b] = key.split("|") as [string, string]
       try {
         const m = await G.predictMerge(repoPath, snaps.get(a)!.commit, snaps.get(b)!.commit)
-        if (!m.clean) report.conflicts.push({ a, b, files: m.files })
+        if (!m.clean) for (const sa of snaps.get(a)!.sessions) for (const sb of snaps.get(b)!.sessions) report.conflicts.push({ a: sa, b: sb, files: m.files })
       } catch (e) {
         report.errors.push({ session: a, message: (e as Error).message })
       }
@@ -718,10 +1016,33 @@ export class Daemon {
     }),
     subscribe: (conn) => {
       conn.subscribed = true
-      return { sessions: [...this.runtimes.values()].map((r) => this.view(r)), conflicts: [...this.conflicts.values()] }
+      return { sessions: this.allSessions(), conflicts: [...this.conflicts.values()] }
     },
-    "session.list": () => [...this.runtimes.values()].map((r) => this.view(r)).sort((a, b) => b.createdAt - a.createdAt),
-    "session.get": (_c, p) => this.view(this.rt(p.id)),
+    "session.list": (_c, p) => this.allSessions().filter((s) => p.external !== false || s.kind !== "external"),
+    "session.get": (_c, p) => this.infoOf(p.id),
+    "session.adopt": async (_c, p) => {
+      const ext = this.external.get(p.id) ?? [...this.external.values()].find((s) => s.id.startsWith(p.id))
+      if (!ext) throw new ArcoError("not_found", `No external session ${p.id}.`, "arco ls")
+      const quietFor = Date.now() - (ext.lastActivityAt ?? 0)
+      if (!p.force && ext.status !== "idle" && quietFor < 5 * 60_000) {
+        const where = ext.meta.where ? ` in ${ext.meta.where}` : ""
+        throw new ArcoError(
+          "still_active",
+          `${ext.id} was active ${Math.round(quietFor / 1000)}s ago${where}. Close it there first: two copies of one conversation can overwrite each other's work.`,
+          `arco adopt ${ext.id} --force`,
+        )
+      }
+      return this.createSession({
+        agent: ext.agent,
+        cwd: (ext.meta.cwd as string) ?? ext.worktreePath,
+        worktree: false,
+        title: ext.title,
+        accountId: ext.accountId,
+        resumeAgentSessionId: ext.agentSessionId ?? undefined,
+        cols: p.cols,
+        rows: p.rows,
+      })
+    },
     "session.create": (_c, p: CreateSessionParams) => this.createSession(p),
     "session.attach": async (conn, p) => {
       const rt = this.rt(p.id)
@@ -835,8 +1156,7 @@ export class Daemon {
       return { ok: true }
     },
     "session.diff": async (_c, p) => {
-      const rt = this.rt(p.id)
-      const info = rt.info
+      const info = this.infoOf(p.id)
       if (!info.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
       const snap = await G.snapshot(info.worktreePath, `refs/arco/snapshots/${info.id}`)
       const base = (info.baseRef && (await G.mergeBase(info.worktreePath, info.baseRef, snap.commit))) ?? snap.head
@@ -845,10 +1165,13 @@ export class Daemon {
       const { patch, truncated } = await G.diffPatch(info.worktreePath, base, snap.commit, p.file)
       const plus = files.reduce((n, f) => n + (f.additions ?? 0), 0)
       const minus = files.reduce((n, f) => n + (f.deletions ?? 0), 0)
-      this.setMeta(rt, { changed: { files: files.length, plus, minus, at: Date.now() } })
-      return { base, snapshot: snap.commit, files, patch, truncated }
+      this.setChanged(info.id, { files: files.length, plus, minus, at: Date.now() })
+      return { base, baseRef: info.baseRef, snapshot: snap.commit, files, patch, truncated }
     },
-    "session.events": (_c, p) => this.store.listEvents(this.rt(p.id).info.id, p.limit ?? 200),
+    "session.events": (_c, p) => {
+      const info = this.infoOf(p.id)
+      return info.kind === "external" ? [] : this.store.listEvents(info.id, p.limit ?? 200)
+    },
     "session.screen": async (_c, p) => {
       const rt = this.rt(p.id)
       await rt.mirror.snapshot(0)
@@ -857,7 +1180,7 @@ export class Daemon {
     "session.review": (_c, p) => this.startReview(p),
     "review.apply": (_c, p) => this.applyReview(p.id),
     "conflicts.scan": async (_c, p) => {
-      const repos = p.repoPath ? [path.resolve(p.repoPath)] : [...new Set([...this.runtimes.values()].map((r) => r.info.repoPath).filter(Boolean) as string[])]
+      const repos = p.repoPath ? [path.resolve(p.repoPath)] : [...new Set(this.allSessions().map((s) => s.repoPath).filter(Boolean) as string[])]
       const out: ConflictReport[] = []
       for (const r of repos) out.push(await this.scanConflicts(r))
       return out
@@ -890,16 +1213,26 @@ export class Daemon {
       )
     },
     "agents.detect": () => detectAgents(),
+    "repo.info": async (_c, p) => {
+      const r = await this.repoInfo(path.resolve(String(p.cwd ?? ".")))
+      return { repoPath: r.repoPath, root: r.root, branch: r.branch, baseRef: r.baseRef }
+    },
     hook: (_c, p) => {
       this.onHook(p)
       return { ok: true }
     },
   }
 
+  private allSessions(): SessionInfo[] {
+    return [...[...this.runtimes.values()].map((r) => this.view(r)), ...this.external.values()].sort((a, b) => b.createdAt - a.createdAt)
+  }
+
   shutdown() {
     if (this.stopping) return
     this.stopping = true
     log("shutting down")
+    if (this.watchTimer) clearInterval(this.watchTimer)
+    this.watcher?.close()
     for (const rt of this.runtimes.values()) {
       if (rt.pty && !rt.pty.exited) rt.pty.kill(true)
       if (LIVE_STATUSES.includes(rt.info.status)) {

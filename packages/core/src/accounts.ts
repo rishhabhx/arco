@@ -126,3 +126,19 @@ export function resolveAccount(
   }
   return accounts.find((a) => a.isDefault) ?? accounts[0] ?? null
 }
+
+/** The directories where each account's agent keeps its session records (for the watcher). */
+export function watchRoots(store: { listAccounts(): AccountInfo[] }): { provider: AccountProvider; accountId: string; dir: string }[] {
+  const home = os.homedir()
+  const roots: { provider: AccountProvider; accountId: string; dir: string }[] = []
+  for (const acc of store.listAccounts()) {
+    const p = acc.profileDir
+    if (acc.provider === "claude") roots.push({ provider: "claude", accountId: acc.id, dir: p ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(home, ".claude") })
+    else if (acc.provider === "codex") roots.push({ provider: "codex", accountId: acc.id, dir: p ?? process.env.CODEX_HOME ?? path.join(home, ".codex") })
+    else {
+      const data = p ? path.join(p, "data") : (process.env.XDG_DATA_HOME ?? path.join(home, ".local", "share"))
+      roots.push({ provider: "opencode", accountId: acc.id, dir: path.join(data, "opencode") })
+    }
+  }
+  return roots
+}

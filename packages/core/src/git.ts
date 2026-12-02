@@ -236,3 +236,24 @@ export async function resolveRef(cwd: string, ref: string): Promise<string | nul
   const r = await git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd, allowFail: true })
   return r.code === 0 ? r.stdout.trim() : null
 }
+
+/**
+ * The ref a checkout arco did not create should be compared with: the repository's default branch
+ * when working on another branch, otherwise the branch's upstream; null means "uncommitted only".
+ */
+export async function inferBaseRef(cwd: string, branch: string | null): Promise<string | null> {
+  const originHead = await git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], { cwd, allowFail: true })
+  let def: string | null = originHead.code === 0 ? originHead.stdout.trim() : null
+  if (!def) {
+    for (const b of ["main", "master", "trunk", "develop"]) {
+      if ((await git(["rev-parse", "--verify", "--quiet", `refs/heads/${b}`], { cwd, allowFail: true })).code === 0) {
+        def = b
+        break
+      }
+    }
+  }
+  const defName = def?.replace(/^origin\//, "") ?? null
+  if (def && branch && branch !== defName) return def
+  const up = await git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], { cwd, allowFail: true })
+  return up.code === 0 ? up.stdout.trim() : null
+}

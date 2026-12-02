@@ -10,12 +10,15 @@ export const AGENT_KINDS: AgentKind[] = ["claude", "codex", "opencode", "shell"]
  *  failed    process ended non-zero, or could not start
  *  stopped   the user stopped it
  *  detached  the daemon restarted and the process is gone; resumable if agentSessionId is known
+ *  queued    waiting for a free slot on its account (concurrency limit)
+ *  idle      an agent arco did not start that has gone quiet (it may have been closed)
  */
-export type SessionStatus = "starting" | "working" | "waiting" | "exited" | "failed" | "stopped" | "detached"
+export type SessionStatus = "starting" | "working" | "waiting" | "exited" | "failed" | "stopped" | "detached" | "queued" | "idle"
 export const LIVE_STATUSES: SessionStatus[] = ["starting", "working", "waiting"]
 
 export type Attention = "permission" | "input" | "error" | null
-export type SessionKind = "task" | "review" | "shell" | "login"
+/** external: an agent arco did not start, seen through the records it keeps on disk. */
+export type SessionKind = "task" | "review" | "shell" | "login" | "external"
 
 export interface SessionInfo {
   id: string
@@ -71,6 +74,8 @@ export interface ConflictReport {
   overlaps: { path: string; sessions: string[] }[]
   /** Pairs whose changes would not merge cleanly, from `git merge-tree`. */
   conflicts: { a: string; b: string; files: string[] }[]
+  /** Checkouts where more than one live agent is editing the same files on disk. */
+  shared: { path: string; sessions: string[] }[]
   /** Sessions whose changes conflict with the current tip of their base branch. */
   baseConflicts: { session: string; baseRef: string; files: string[] }[]
   errors: { session: string; message: string }[]
@@ -88,6 +93,29 @@ export interface CreateSessionParams {
   baseRef?: string
   kind?: SessionKind
   parentId?: string | null
+  /** Model override, e.g. "haiku" (Claude), "gpt-6-luna" (Codex), "opencode/…" (OpenCode). */
+  model?: string
+  /** Continue this native agent session instead of starting a new one (adopting an external session). */
+  resumeAgentSessionId?: string
+  /** Pipeline step that created this session. */
+  pipeline?: { run: string; step: string }
   cols?: number
   rows?: number
+}
+
+/** Where a number came from. Missing data is "unknown", never zero. */
+export type Provenance = "reported" | "counted" | "estimated" | "unknown"
+
+export interface UsageInfo {
+  model: string | null
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number; reasoning: number } | null
+  tokensSource: Provenance
+  costUSD: number | null
+  costSource: Provenance
+  costNote: string | null
+  /** Plan limits as the provider reports them (e.g. Codex's 5h and weekly windows). */
+  limits: { name: string; usedPercent: number; windowMinutes: number | null; resetsAt: number | null }[] | null
+  limitsSource: Provenance
+  plan: string | null
+  updatedAt: number
 }

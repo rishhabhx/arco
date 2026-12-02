@@ -31,6 +31,12 @@ export interface UserConfig {
     /** Personal default for worktree placement; a repo's arco.toml wins. */
     location: string
   }
+  watch: {
+    /** Show agents arco did not start (other terminals, editor windows), found in their session records. */
+    enabled: boolean
+    /** How far back to look for activity. */
+    windowHours: number
+  }
   terminal: {
     /** argv template for opening an external terminal; "{cmd}" expands to the attach argv. */
     command: string[] | null
@@ -53,6 +59,7 @@ const REPO_DEFAULTS: RepoConfig = {
 
 const USER_DEFAULTS: UserConfig = {
   worktree: { location: "beside" },
+  watch: { enabled: true, windowHours: 12 },
   terminal: { command: null, windowsTarget: "tab" },
   agents: { default: "claude" },
   keys: { detach: "ctrl+]" },
