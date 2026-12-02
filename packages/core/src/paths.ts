@@ -90,6 +90,11 @@ const INHERITED_SESSION_VARS = [
   /^ARCO_SESSION_ID$/,
   /^VSCODE_/,
   /^TERM_PROGRAM(_VERSION)?$/,
+  // Colour switches describe the terminal arco was started from. A session's terminal is always a
+  // full-colour terminal (TERM and COLORTERM are set for it), so agents draw their real colours.
+  /^NO_COLOR$/,
+  /^FORCE_COLOR$/,
+  /^CLICOLOR(_FORCE)?$/,
 ]
 
 export function cleanInheritedEnv(env: Record<string, string | undefined>): Record<string, string> {
