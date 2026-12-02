@@ -1,0 +1,86 @@
+/**
+ * Configuration.
+ *   ~/.arco/config.toml   personal preferences (terminal, default agents)
+ *   <repo>/arco.toml      project settings a team can commit (worktree setup, review guidelines)
+ */
+import path from "node:path"
+import { existsSync, readFileSync } from "node:fs"
+import { parse } from "smol-toml"
+import { paths } from "./paths.ts"
+import type { AgentKind } from "./types.ts"
+
+export interface RepoConfig {
+  worktree: {
+    /** Untracked files to copy from the main checkout into each new worktree. */
+    copy: string[]
+    /** Command run in a new worktree before the agent starts, e.g. "bun install". */
+    setup: string | null
+    /** Where worktrees go: "beside" the repo (<repo>.arco/), "inside" it (<repo>/.arco/worktrees), or a directory. */
+    location: string | null
+  }
+  review: {
+    /** Extra instructions given to every reviewer agent. */
+    guidelines: string | null
+    /** Default reviewer: an agent kind, or "auto" to prefer a different provider than the author. */
+    agent: AgentKind | "auto"
+  }
+}
+
+export interface UserConfig {
+  worktree: {
+    /** Personal default for worktree placement; a repo's arco.toml wins. */
+    location: string
+  }
+  terminal: {
+    /** argv template for opening an external terminal; "{cmd}" expands to the attach argv. */
+    command: string[] | null
+    /** Windows Terminal target: open as a tab in the current window or a new window. */
+    windowsTarget: "tab" | "window"
+  }
+  agents: {
+    default: AgentKind
+  }
+  keys: {
+    /** Detach from an attached terminal (arco attach) or leave the embedded terminal (TUI). */
+    detach: string
+  }
+}
+
+const REPO_DEFAULTS: RepoConfig = {
+  worktree: { copy: [".env", ".env.local"], setup: null, location: null },
+  review: { guidelines: null, agent: "auto" },
+}
+
+const USER_DEFAULTS: UserConfig = {
+  worktree: { location: "beside" },
+  terminal: { command: null, windowsTarget: "tab" },
+  agents: { default: "claude" },
+  keys: { detach: "ctrl+]" },
+}
+
+function readToml(file: string): Record<string, any> {
+  if (!existsSync(file)) return {}
+  try {
+    return parse(readFileSync(file, "utf8")) as Record<string, any>
+  } catch (e) {
+    throw new Error(`Could not parse ${file}: ${(e as Error).message}`)
+  }
+}
+
+function merge<T>(defaults: T, over: Record<string, any>): T {
+  const out: any = Array.isArray(defaults) ? [...(defaults as any)] : { ...defaults }
+  for (const [k, v] of Object.entries(over ?? {})) {
+    const d = (defaults as any)?.[k]
+    out[k] = d && typeof d === "object" && !Array.isArray(d) && v && typeof v === "object" && !Array.isArray(v) ? merge(d, v) : v
+  }
+  return out
+}
+
+export function loadRepoConfig(repoRoot: string | null): RepoConfig {
+  if (!repoRoot) return REPO_DEFAULTS
+  return merge(REPO_DEFAULTS, readToml(path.join(repoRoot, "arco.toml")))
+}
+
+export function loadUserConfig(): UserConfig {
+  return merge(USER_DEFAULTS, readToml(paths.config))
+}
