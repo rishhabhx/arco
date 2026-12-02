@@ -5,4 +5,5 @@ export { ArcoClient, isDaemonRunning, startDaemonDetached, type Attachment } fro
 export { openInTerminal, terminalCommand } from "./launcher.ts"
 export { loadRepoConfig, loadUserConfig } from "./config.ts"
 export { ADAPTERS, adapterFor, detectAgents } from "./adapters.ts"
+export { AcpConnection, AcpError, ACP_PROTOCOL_VERSION, DEFAULT_ACP_COMMANDS } from "./acp.ts"
 export { summarizeUsage, formatCount, formatTokens, formatCost, formatLimits, type UsageRow, type UsageSummary } from "./usage.ts"
