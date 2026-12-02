@@ -19,6 +19,7 @@ import * as G from "./git.ts"
 import * as M from "./merge.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
 import { summarizeUsage } from "./usage.ts"
+import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { BUILTIN_PIPELINES, PipelineEngine, resolvePipeline } from "./pipeline.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
 import { AgentWatcher, type Observed } from "./watch.ts"
@@ -1489,6 +1490,9 @@ export class Daemon {
       return this.pipelines.start(def, task, cwd, id)
     },
     "run.list": () => this.pipelines.list(),
+    "hooks.status": (_c, p) => this.claudeAccounts(p?.account).map((a) => hookStatus(a, selfCommand())),
+    "hooks.install": (_c, p) => this.claudeAccounts(p?.account).map((a) => installHooks(a, selfCommand())),
+    "hooks.uninstall": (_c, p) => this.claudeAccounts(p?.account).map((a) => uninstallHooks(a, selfCommand())),
     "run.get": (_c, p) => this.pipelines.get(String(p.id)),
     "run.stop": (_c, p) => this.pipelines.stop(String(p.id)),
     "usage.summary": (_c, p) =>
@@ -1501,6 +1505,15 @@ export class Daemon {
       this.onHook(p)
       return { ok: true }
     },
+  }
+
+  /** Claude accounts whose settings get global hooks: one by id, or all of them. */
+  private claudeAccounts(id?: string | null) {
+    const all = this.store.listAccounts().filter((a) => a.provider === "claude")
+    if (!id) return all
+    const a = all.find((x) => x.id === id || x.label === id)
+    if (!a) throw new ArcoError("not_found", `No Claude account ${id}.`, "arco account ls")
+    return [a]
   }
 
   private allSessions(): SessionInfo[] {

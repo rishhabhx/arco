@@ -47,6 +47,8 @@ Usage
   arco run <pipeline> "<task>"  run a pipeline: build, review, apply findings, merge
   arco runs [id] | runs stop <id>   pipeline runs and their steps
   arco account ls | add <provider> <label> [--no-inherit] | login <id> | default <id> | rm <id>
+  arco hooks status|install|uninstall [--account a]
+                                Claude Code hooks for agents started outside arco (exact status)
   arco daemon run|start|stop|status
   arco doctor                   check agents, git, terminal, and daemon
 
@@ -316,6 +318,25 @@ async function main(argv: string[]): Promise<number> {
           }
           return lines.join("\n") || "No sessions in git repositories."
         })
+        return 0
+      }
+      case "hooks": {
+        const sub = rest[0] ?? "status"
+        if (!["status", "install", "uninstall"].includes(sub)) throw new ArcoError("unknown_command", `Unknown command arco hooks ${sub}.`, "arco hooks status")
+        const files: any[] = await c.request(`hooks.${sub}`, { account: flags.account ?? null })
+        out(json, { files }, () =>
+          files
+            .map((f) => {
+              const state = f.error
+                ? `✗ ${f.error}`
+                : f.installed.length
+                  ? `✓ ${f.installed.length} hooks${f.stale.length ? ` (${f.stale.length} point at another arco: arco hooks install)` : ""}`
+                  : "not installed"
+              const extra = [f.others ? `${f.others} of your own hooks kept` : "", f.backup ? `backup ${f.backup}` : ""].filter(Boolean).join(", ")
+              return `${f.account.padEnd(18)} ${state}${extra ? `  (${extra})` : ""}\n${"".padEnd(19)}${f.file}`
+            })
+            .join("\n"),
+        )
         return 0
       }
       case "pipelines": {
