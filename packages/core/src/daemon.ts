@@ -20,6 +20,7 @@ import * as M from "./merge.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
 import { summarizeUsage } from "./usage.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
+import { warmWorktree } from "./warm.ts"
 import { BUILTIN_PIPELINES, PipelineEngine, resolvePipeline } from "./pipeline.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
 import { AgentWatcher, type Observed } from "./watch.ts"
@@ -84,6 +85,8 @@ const ACTIVE: SessionInfo["status"][] = ["starting", "working"]
 interface Launch {
   resume: boolean
   setup: string | null
+  /** Ignored directories to copy from the main checkout first. */
+  warm?: string[]
 }
 
 /**
@@ -236,7 +239,10 @@ export class Daemon {
       const note = info.status === "detached" ? "process ended when arco restarted; resume to continue" : `session ${info.status}`
       mirror.write(`\r\n\x1b[0m\x1b[2m[arco] ${note}\x1b[0m\r\n`)
       const rt = this.newRuntime(info, mirror)
-      if (info.status === "queued") rt.pendingLaunch = { resume: false, setup: info.repoPath ? loadRepoConfig(info.repoPath).worktree.setup : null }
+      if (info.status === "queued") {
+        const cfg = loadRepoConfig(info.repoPath)
+        rt.pendingLaunch = { resume: false, setup: info.meta.ownsWorktree ? cfg.worktree.setup : null, warm: info.meta.ownsWorktree ? cfg.worktree.warm : [] }
+      }
       this.runtimes.set(info.id, rt)
     }
     this.scheduleDrain()
@@ -550,6 +556,25 @@ export class Daemon {
       return
     }
     rt.pendingLaunch = null
+    if (how.warm?.length && rt.info.repoPath) {
+      if (rt.info.status === "queued") this.patch(rt, { status: "starting" })
+      rt.phase = "setup"
+      rt.mirror.write(`[2m[arco] warming ${how.warm.join(", ")} from the main checkout…[0m
+`)
+      void warmWorktree(rt.info.repoPath, rt.info.worktreePath, how.warm)
+        .catch((e) => [{ entry: how.warm!.join(","), status: "failed" as const, method: null, ms: 0, note: String((e as Error)?.message ?? e) }])
+        .then((results) => {
+          for (const r of results) {
+            const what = r.status === "copied" ? `copied in ${(r.ms / 1000).toFixed(1)}s, ${r.method}` : `${r.status}: ${r.note}`
+            rt.mirror.write(`[2m[arco] ${r.entry}: ${what}[0m
+`)
+          }
+          this.setMeta(rt, { warmed: results })
+          if (rt.stopRequested || !this.runtimes.has(rt.info.id)) return
+          this.launch(rt, { ...how, warm: [] })
+        })
+      return
+    }
     if (how.setup) {
       if (rt.info.status === "queued") this.patch(rt, { status: "starting" })
       this.runSetup(rt, how.setup)
@@ -649,7 +674,11 @@ export class Daemon {
     this.runtimes.set(id, rt)
     this.emit("session.updated", this.view(rt))
 
-    this.launch(rt, { resume: Boolean(p.resumeAgentSessionId), setup: wantWorktree ? repoCfg.worktree.setup : null })
+    this.launch(rt, {
+      resume: Boolean(p.resumeAgentSessionId),
+      setup: wantWorktree ? repoCfg.worktree.setup : null,
+      warm: wantWorktree ? (repoCfg.worktree.warm ?? []) : [],
+    })
     return this.view(rt)
   }
 

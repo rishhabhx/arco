@@ -16,6 +16,8 @@ export interface RepoConfig {
     copy: string[]
     /** Command run in a new worktree before the agent starts, e.g. "bun install". */
     setup: string | null
+    /** Ignored build state copied from the main checkout first (copy-on-write where available), e.g. ["node_modules"]. */
+    warm: string[]
     /** Where worktrees go: "beside" the repo (<repo>.arco/), "inside" it (<repo>/.arco/worktrees), or a directory. */
     location: string | null
   }
@@ -64,7 +66,7 @@ export interface UserConfig {
 }
 
 const REPO_DEFAULTS: RepoConfig = {
-  worktree: { copy: [".env", ".env.local"], setup: null, location: null },
+  worktree: { copy: [".env", ".env.local"], setup: null, warm: [], location: null },
   review: { guidelines: null, agent: "auto" },
   pipelines: {},
 }
