@@ -80,7 +80,11 @@ test.skipIf(!canRun)("an ACP session works, asks for permission through arco, an
     return x.status === "waiting" && x.agentSessionId?.startsWith("fake_") && (await screen()).includes("turn ended") && x
   })
   expect(existsSync(path.join(s.worktreePath, "hello.txt"))).toBe(true)
-  expect(await screen()).toContain("Write hello.txt")
+  const lines = (await screen()).split("\n").map((l) => l.trimEnd())
+  // Thinking, tool calls and replies each start their own line.
+  expect(lines).toContain("I will write the file.")
+  expect(lines.some((l) => l.includes("▸ Write hello.txt"))).toBe(true)
+  expect(lines).toContain("wrote hello.txt")
   expect(await screen()).toContain("model big")
 
   // A permission request shows up as attention, and is answered by typing its number.
@@ -94,12 +98,18 @@ test.skipIf(!canRun)("an ACP session works, asks for permission through arco, an
   await c.request("session.stop", { id: session.id })
   await until("stopped", async () => (await get()).status === "stopped")
   await c.request("session.resume", { id: session.id })
-  await until("history replayed", async () => (await screen()).includes("loading session"))
-  await Bun.sleep(1500)
+  await until("history replayed", async () => (await screen()).includes("earlier conversation loaded"))
+  const replay = (await screen()).split("\n").map((l) => l.trimEnd())
+  expect(replay).toContain("› write hello.txt")
+  expect(replay).toContain("› this one needs permission")
   await c.request("session.send", { id: session.id, text: "hello again" })
   await until("follow-up after resume", async () => (await screen()).includes("3 prompts so far"))
   s = await get()
   expect(s.status).toBe("waiting")
+  const after = (await screen()).split("\n").map((l) => l.trimEnd())
+  expect(after).toContain("Thinking it over.")
+  expect(after.some((l) => l.startsWith("you said: hello again"))).toBe(true)
+  expect(after).toContain("─ turn ended ─")
 
   const events = ((await c.request("session.events", { id: session.id })) as any[]).map((e) => e.type)
   expect(events).toEqual(expect.arrayContaining(["hook:acp:SessionStart", "hook:acp:UserPromptSubmit", "hook:acp:Stop", "hook:acp:Notification"]))

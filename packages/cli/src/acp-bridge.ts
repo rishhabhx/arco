@@ -63,39 +63,54 @@ export async function acpBridge(argv: string[]): Promise<number> {
   })
   const nextInput = () => new Promise<string>((resolve) => (queued.length ? resolve(queued.shift()!) : waiters.push(resolve)))
 
+  // The transcript: chunks of one kind (the user's words, the reply, the agent's thinking) continue
+  // a line; a change of kind, and every whole line (tool calls, status), starts a fresh one.
+  let midLine = false
+  let stream: "user" | "reply" | "thought" | null = null
+  const chunk = (kind: "user" | "reply" | "thought", text: string) => {
+    if (!text) return
+    if (stream !== kind) {
+      if (midLine) out("\n")
+      if (kind === "user") out(cyan("› "))
+      stream = kind
+    }
+    out(kind === "thought" ? dim(text) : text)
+    midLine = !text.endsWith("\n")
+  }
+  const line = (styled: string) => {
+    out(`${midLine ? "\n" : ""}${styled}\n`)
+    midLine = false
+    stream = null
+  }
+
   let inTurn = false
   let agentSession: string | null = null
   let lastTool = ""
-  let midLine = false
   const conn = new AcpConnection(agentArgv, { cwd: process.cwd(), env: process.env as Record<string, string> }, {
     notify(method, params) {
       if (method !== "session/update") return
       const u = params?.update ?? {}
+      const text = u.content?.type === "text" ? String(u.content.text ?? "") : ""
       switch (u.sessionUpdate) {
         case "agent_message_chunk":
-          if (u.content?.type === "text") {
-            out(u.content.text)
-            midLine = !String(u.content.text).endsWith("\n")
-          }
+          chunk("reply", text)
           break
         case "agent_thought_chunk":
-          if (u.content?.type === "text") out(dim(u.content.text))
+          chunk("thought", text)
           break
         case "user_message_chunk":
-          if (u.content?.type === "text") out(`${midLine ? "\n" : ""}${cyan("› ")}${u.content.text}\n`)
-          midLine = false
+          chunk("user", text)
           break
         case "tool_call":
           lastTool = u.title ?? u.kind ?? "tool"
-          out(`${midLine ? "\n" : ""}${cyan("▸")} ${lastTool}${u.kind ? dim(` (${u.kind})`) : ""}\n`)
-          midLine = false
+          line(`${cyan("▸")} ${lastTool}${u.kind ? dim(` (${u.kind})`) : ""}`)
           break
         case "tool_call_update":
-          if (u.status === "completed") out(dim(`  ✓ ${u.title ?? lastTool}\n`))
-          else if (u.status === "failed") out(red(`  ✗ ${u.title ?? lastTool}\n`))
+          if (u.status === "completed") line(dim(`  ✓ ${u.title ?? lastTool}`))
+          else if (u.status === "failed") line(red(`  ✗ ${u.title ?? lastTool}`))
           break
         case "plan":
-          out(dim(`plan:\n${(u.entries ?? []).map((e: any) => `  ${e.status === "completed" ? "✓" : e.status === "in_progress" ? "●" : "·"} ${e.content}`).join("\n")}\n`))
+          line(dim(`plan:\n${(u.entries ?? []).map((e: any) => `  ${e.status === "completed" ? "✓" : e.status === "in_progress" ? "●" : "·"} ${e.content}`).join("\n")}`))
           break
       }
     },
@@ -106,11 +121,11 @@ export async function acpBridge(argv: string[]): Promise<number> {
       if (approve === "auto") {
         const pick = options.find((o) => o.kind === "allow_once") ?? options.find((o) => o.kind?.startsWith("allow"))
         if (pick) {
-          out(dim(`  approved automatically: ${title} (${pick.name})\n`))
+          line(dim(`  approved automatically: ${title} (${pick.name})`))
           return { outcome: { outcome: "selected", optionId: pick.optionId } }
         }
       }
-      out(`\n${cyan("?")} permission: ${title}\n${options.map((o, i) => `  ${i + 1}. ${o.name}`).join("\n")}\n${dim("type a number and Enter")}\n`)
+      line(`${cyan("?")} permission: ${title}\n${options.map((o, i) => `  ${i + 1}. ${o.name}`).join("\n")}\n${dim("type a number and Enter")}`)
       void hook("Notification", { notification_type: "permission_prompt", message: `Permission needed: ${title}` })
       for (;;) {
         const answer = (await nextInput()).trim()
@@ -119,7 +134,7 @@ export async function acpBridge(argv: string[]): Promise<number> {
           void hook("UserPromptSubmit", { permission_answer: options[n - 1]!.name })
           return { outcome: { outcome: "selected", optionId: options[n - 1]!.optionId } }
         }
-        out(dim(`type 1-${options.length}\n`))
+        line(dim(`type 1-${options.length}`))
       }
     },
   })
@@ -130,11 +145,11 @@ export async function acpBridge(argv: string[]): Promise<number> {
   process.on("SIGINT", () => {
     if (inTurn && agentSession) {
       conn.notify("session/cancel", { sessionId: agentSession })
-      out(dim("\n(cancelling…)\n"))
+      line(dim("(cancelling…)"))
     }
   })
   void conn.exited.then((code) => {
-    out(red(`\nthe agent exited (${code})${conn.stderr ? `: ${conn.stderr.trim().split("\n").slice(-2).join(" ")}` : ""}\n`))
+    line(red(`the agent exited (${code})${conn.stderr ? `: ${conn.stderr.trim().split("\n").slice(-2).join(" ")}` : ""}`))
     process.exit(code === 0 ? 0 : 1)
   })
 
@@ -148,48 +163,52 @@ export async function acpBridge(argv: string[]): Promise<number> {
     let configOptions: any[] = []
     if (resumeId) {
       if (!init?.agentCapabilities?.loadSession) throw new Error(`${name} can't load earlier sessions over ACP`)
-      out(dim(`[acp] ${name}: loading session ${resumeId}\n`))
+      line(dim(`[acp] ${name}: loading session ${resumeId}`))
       const r = await conn.request("session/load", { sessionId: resumeId, cwd: process.cwd(), mcpServers: [] })
       agentSession = resumeId
       configOptions = r?.configOptions ?? []
+      line(dim("─ earlier conversation loaded ─"))
     } else {
       const r = await conn.request("session/new", { cwd: process.cwd(), mcpServers: [] })
       agentSession = r.sessionId
       configOptions = r?.configOptions ?? []
-      out(dim(`[acp] ${name} session ${agentSession}\n`))
+      line(dim(`[acp] ${name} session ${agentSession}`))
     }
     void hook("SessionStart", { session_id: agentSession, source: resumeId ? "resume" : "startup" })
 
-    if (model) {
-      const opt = configOptions.find((o) => o.id === "model" || o.category === "model")
+    const opt = configOptions.find((o) => o.id === "model" || o.category === "model")
+    if (model && opt?.currentValue === model) line(dim(`[acp] model ${model}`))
+    else if (model) {
       try {
         if (opt) await conn.request("session/set_config_option", { sessionId: agentSession, configId: opt.id, value: model })
         else await conn.request("session/set_model", { sessionId: agentSession, modelId: model })
-        out(dim(`[acp] model ${model}\n`))
+        line(dim(`[acp] model ${model}`))
       } catch (e) {
-        out(red(`[acp] couldn't select model ${model}: ${(e as Error).message}\n`))
+        const why = e instanceof AcpError && e.code === -32601 ? `${name} doesn't let clients choose a model` : (e as Error).message
+        line(red(`[acp] couldn't select model ${model}: ${why}`))
       }
     }
 
     const turn = async (text: string) => {
       inTurn = true
+      // The terminal echoed the typed line and its Enter, so the cursor is at a line start.
       midLine = false
+      stream = null
       void hook("UserPromptSubmit", { prompt: text.slice(0, 2000) })
       let stopReason = "error"
       try {
         const r = await conn.request("session/prompt", { sessionId: agentSession, prompt: [{ type: "text", text }] })
         stopReason = r?.stopReason ?? "end_turn"
-        out(`${midLine ? "\n" : ""}${dim(`─ ${stopReason === "end_turn" ? "turn ended" : stopReason} ─`)}\n`)
+        line(dim(`─ ${stopReason === "end_turn" ? "turn ended" : stopReason} ─`))
       } catch (e) {
-        out(`${midLine ? "\n" : ""}${red(`✗ ${(e as Error).message}`)}\n`)
+        line(red(`✗ ${(e as Error).message}`))
       }
       inTurn = false
-      midLine = false
       void hook("Stop", { stop_reason: stopReason })
     }
 
     if (firstPrompt && !resumeId) {
-      out(`${cyan("› ")}${firstPrompt}\n`)
+      line(`${cyan("› ")}${firstPrompt}`)
       await turn(firstPrompt)
     }
     for (;;) {
@@ -198,7 +217,7 @@ export async function acpBridge(argv: string[]): Promise<number> {
       await turn(text)
     }
   } catch (e) {
-    out(red(`\n[acp] ${(e as Error).message}\n`))
+    line(red(`[acp] ${(e as Error).message}`))
     conn.kill()
     return 1
   }
