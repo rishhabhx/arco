@@ -65,7 +65,25 @@ interface Runtime {
   activityDirty: boolean
   /** The agent's own records drive status (replaces the PTY-activity guess once seen). */
   recordsStatus: boolean
+  /** The agent itself reported in (hook, plugin, records): screen guesses stop here. */
+  heardFromAgent: boolean
+  spawnedAt: number
+  probeTimer: ReturnType<typeof setTimeout> | null
+  lastProbeAt: number
 }
+
+/**
+ * Dialogs that block an agent before it can work. Nothing reports them (hooks start later), so the
+ * screen is the only evidence; without this a background session would look busy while it waits.
+ */
+const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = [
+  { agent: "claude", what: "folder trust", re: /Is this a project you created or one you trust|Do you trust the files in this folder/i },
+  { agent: "codex", what: "folder trust", re: /Trust this folder\?|Do you trust the contents of this directory/i },
+  { agent: "*", what: "update prompt", re: /Update available!|Update now \(|Skip until next version/i },
+  // Only the agents' own limit notices, so an agent writing about rate limiting doesn't trip it.
+  { agent: "*", what: "usage limit", re: /You['’]ve hit your (usage )?limit|usage limit (reached|exceeded)|Free limit reached|used today['’]s free messages/i },
+  { agent: "*", what: "sign in", re: /Select login method|Please (log|sign) in|run \/login|Not logged in/i },
+]
 
 /** Paths compare case-insensitively on Windows and macOS default volumes. */
 function samePath(a: string, b: string) {
@@ -74,6 +92,15 @@ function samePath(a: string, b: string) {
     return process.platform === "linux" ? r : r.toLowerCase()
   }
   return n(a) === n(b)
+}
+
+/** Claude's notifications: a permission prompt or a question needs the user; the idle reminder doesn't. */
+function notificationAttention(pl: any): SessionInfo["attention"] {
+  const type = String(pl?.notification_type ?? "")
+  const msg = String(pl?.message ?? "")
+  if (type === "idle_prompt" || /waiting for your input/i.test(msg)) return null
+  if (type === "permission_prompt" || /permission|approve/i.test(msg)) return "permission"
+  return "input"
 }
 
 function externalId(key: string): string {
@@ -118,6 +145,7 @@ export class Daemon {
   private watcher: AgentWatcher | null = null
   private watchTimer: ReturnType<typeof setInterval> | null = null
   private watching = false
+  private watchExternal = true
   private repoCache = new Map<string, { at: number; repoPath: string | null; root: string | null; branch: string | null; baseRef: string | null }>()
 
   async start() {
@@ -127,6 +155,7 @@ export class Daemon {
     this.restoreSessions()
     const watchCfg = loadUserConfig().watch
     if (watchCfg.enabled && process.env.ARCO_WATCH !== "0") {
+      this.watchExternal = watchCfg.external && process.env.ARCO_WATCH !== "managed"
       this.watcher = new AgentWatcher({ windowMs: watchCfg.windowHours * 3_600_000 })
       this.watchTimer = setInterval(() => void this.watchTick(), 3000)
       setTimeout(() => void this.watchTick(), 200)
@@ -177,6 +206,10 @@ export class Daemon {
       idleTimer: null,
       activityDirty: false,
       recordsStatus: false,
+      heardFromAgent: false,
+      spawnedAt: 0,
+      probeTimer: null,
+      lastProbeAt: 0,
     }
   }
 
@@ -196,6 +229,7 @@ export class Daemon {
           this.applyObserved(rt, o)
           continue
         }
+        if (!this.watchExternal) continue
         const id = externalId(o.key)
         seen.add(id)
         await this.upsertExternal(id, o)
@@ -241,6 +275,8 @@ export class Daemon {
         rt.recordsStatus = true
         meta.statusSource = rt.info.agent === "codex" ? "notify+records" : "records"
       }
+      if (rt.info.meta.blocker) return
+      rt.heardFromAgent = true
       const status = o.status
       if (status !== rt.info.status && rt.info.status !== "starting" && !(rt.info.attention && status === "waiting")) {
         p.status = status
@@ -558,6 +594,8 @@ export class Daemon {
     rt.phase = "agent"
     rt.stopRequested = false
     rt.resumed = resume
+    rt.heardFromAgent = false
+    rt.spawnedAt = Date.now()
     const ok = this.startPty(rt, argv, { ...accountEnv(account), ...env })
     if (ok) {
       const p: Partial<SessionInfo> = { status: "starting", attention: null, exitCode: null, meta: { ...info.meta, phase: null } }
@@ -607,11 +645,19 @@ export class Daemon {
     if (rt.phase !== "agent") return
 
     const source = adapterFor(rt.info.agent).statusSource
+    this.scheduleProbe(rt)
     if (rt.info.status === "starting") {
-      // First sign of life. With an initial prompt the agent starts working right away;
-      // otherwise it sits at its input box. Hooks refine this from here on.
+      // First sign of life. Agents with hooks say when they start working, so they stay "starting"
+      // until they do (a dialog may be up first); a fallback covers hooks that never arrive.
       if (source === "none") this.patch(rt, { status: "waiting" })
-      else if (source !== "activity") this.patch(rt, { status: rt.info.prompt && !rt.resumed ? "working" : "waiting" })
+      else if (source === "notify") this.patch(rt, { status: rt.info.prompt && !rt.resumed ? "working" : "waiting" })
+      else if (source === "hooks" && rt.resumed) this.patch(rt, { status: "waiting" })
+      else if (source === "hooks" && !rt.idleTimer) {
+        rt.idleTimer = setTimeout(() => {
+          rt.idleTimer = null
+          if (rt.info.status === "starting" && !rt.heardFromAgent && rt.pty) this.patch(rt, { status: rt.info.prompt ? "working" : "waiting" })
+        }, 30_000)
+      }
     }
     if (source === "activity" && !rt.recordsStatus) {
       if (rt.info.status !== "working") this.patch(rt, { status: "working" })
@@ -622,8 +668,36 @@ export class Daemon {
     }
   }
 
+  private scheduleProbe(rt: Runtime) {
+    if (rt.probeTimer || rt.phase !== "agent") return
+    if (rt.heardFromAgent && !rt.info.meta.blocker) return
+    if (Date.now() - rt.spawnedAt > 180_000 && !rt.info.meta.blocker) return
+    const wait = Math.max(400, 900 - (Date.now() - rt.lastProbeAt))
+    rt.probeTimer = setTimeout(() => {
+      rt.probeTimer = null
+      rt.lastProbeAt = Date.now()
+      void this.probeScreen(rt).catch(() => {})
+    }, wait)
+  }
+
+  private async probeScreen(rt: Runtime) {
+    if (!rt.pty || rt.pty.exited) return
+    await rt.mirror.snapshot(0)
+    const text = rt.mirror.screenText()
+    const hit = BLOCKERS.find((b) => (b.agent === "*" || b.agent === rt.info.agent) && b.re.test(text))
+    const current = rt.info.meta.blocker as string | null | undefined
+    if (hit && current !== hit.what) {
+      this.patch(rt, { status: "waiting", attention: "input", meta: { ...rt.info.meta, blocker: hit.what } }, "blocked")
+    } else if (!hit && current) {
+      const status = rt.heardFromAgent ? rt.info.status : rt.info.prompt && !rt.resumed ? "working" : "waiting"
+      this.patch(rt, { status, attention: null, meta: { ...rt.info.meta, blocker: null } }, "unblocked")
+    }
+  }
+
   private onExit(rt: Runtime, code: number) {
     rt.pty = null
+    if (rt.probeTimer) clearTimeout(rt.probeTimer)
+    rt.probeTimer = null
     if (rt.idleTimer) clearTimeout(rt.idleTimer)
     if (rt.phase === "setup") {
       if (code === 0 && !rt.stopRequested) {
@@ -688,7 +762,7 @@ export class Daemon {
     let attention: SessionInfo["attention"] = null
     let status: SessionInfo["status"] | null = null
     if (p.event === "Notification") {
-      attention = /permission|approve/i.test(String(pl.message ?? "")) ? "permission" : "input"
+      attention = notificationAttention(pl)
       status = "waiting"
     } else if (p.event === "PermissionRequest") {
       attention = "permission"
@@ -711,24 +785,9 @@ export class Daemon {
     if (!rt) return
     const pl = p.payload ?? {}
     this.store.addEvent(rt.info.id, `hook:${p.agent}:${p.event}`, summarizePayload(pl))
-    if (p.agent === "opencode") {
-      const sid = pl.sessionID ?? pl.info?.id ?? pl.session?.id
-      const statusType = pl.status?.type ?? pl.status
-      if (!rt.recordsStatus) {
-        rt.recordsStatus = true
-        this.setMeta(rt, { statusSource: "plugin" })
-      }
-      if (sid && !rt.info.agentSessionId) this.patch(rt, { agentSessionId: String(sid) })
-      if (p.event === "permission.asked") this.patch(rt, { status: "waiting", attention: "permission" })
-      else if (p.event === "permission.replied" || (p.event === "session.status" && statusType === "busy")) this.patch(rt, { status: "working", attention: null })
-      else if (p.event === "session.idle" || (p.event === "session.status" && statusType === "idle")) {
-        if (rt.info.status !== "waiting" || rt.info.attention) {
-          this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: Date.now() } })
-          this.afterTurn(rt)
-        }
-      } else if (p.event === "session.error") this.patch(rt, { status: "waiting", attention: "error" })
-      return
-    }
+    rt.heardFromAgent = true
+    if (rt.info.meta.blocker) this.setMeta(rt, { blocker: null })
+    if (p.event === "SessionStart") this.rescanSoon()
     if (p.agent === "codex" && p.event !== "notify") {
       if (!rt.recordsStatus) {
         rt.recordsStatus = true
@@ -768,7 +827,7 @@ export class Daemon {
           break
         case "Notification": {
           const msg = String(pl.message ?? "")
-          this.patch(rt, { status: "waiting", attention: /permission|approve/i.test(msg) ? "permission" : "input", meta: { ...rt.info.meta, lastNotification: msg } })
+          this.patch(rt, { status: "waiting", attention: notificationAttention(pl), meta: { ...rt.info.meta, lastNotification: msg } })
           break
         }
       }
@@ -788,14 +847,24 @@ export class Daemon {
     }
   }
 
+  /** New records were just written (a session started or a turn ended): read them now. */
+  private rescanSoon() {
+    if (!this.watcher) return
+    this.watcher.requestFull()
+    setTimeout(() => void this.watchTick(), 700)
+  }
+
   private afterTurn(rt: Runtime) {
+    this.rescanSoon()
+    // A turn can end because a plan limit was hit; only the screen says so.
+    if (rt.pty && !rt.pty.exited) setTimeout(() => void this.probeScreen(rt).catch(() => {}), 600)
     if (rt.info.repoPath) this.scheduleConflictScan(rt.info.repoPath)
     if (rt.info.kind === "review") this.checkReview(rt)
   }
 
   // ---------------------------------------------------------------- review + coordination
 
-  private async startReview(p: { id: string; agent?: AgentKind | "auto"; accountId?: string | null; autoApply?: boolean }) {
+  private async startReview(p: { id: string; agent?: AgentKind | "auto"; accountId?: string | null; autoApply?: boolean; model?: string }) {
     const author = this.rt(p.id)
     const a = author.info
     if (!a.repoPath) throw new ArcoError("not_a_repo", "Only sessions inside a git repository can be reviewed.")
@@ -839,7 +908,7 @@ export class Daemon {
       attached: 0,
       cols: a.cols,
       rows: a.rows,
-      meta: { statusSource: adapterFor(agent).statusSource, ownsWorktree: true, reviewOf: a.id, snapshot: snap.commit, round },
+      meta: { statusSource: adapterFor(agent).statusSource, ownsWorktree: true, reviewOf: a.id, snapshot: snap.commit, round, ...(p.model ? { model: p.model } : {}) },
     }
     this.store.insertSession(info)
     this.store.addEvent(a.id, "review_requested", { reviewer: id, agent, round })
@@ -885,6 +954,11 @@ export class Daemon {
   /** Type text into a session as if pasted, then optionally press Enter. */
   private async inject(rt: Runtime, text: string, submit: boolean) {
     if (!rt.pty || rt.pty.exited) throw new ArcoError("not_running", `Session ${rt.info.id} is not running.`, `arco resume ${rt.info.id}`)
+    // Typing into a dialog answers it (Enter picks its default), so wait until the user has.
+    await this.probeScreen(rt).catch(() => {})
+    if (rt.info.meta.blocker && rt.info.meta.blocker !== "usage limit") {
+      throw new ArcoError("blocked", `${rt.info.id} is showing a ${String(rt.info.meta.blocker)} dialog; answer it first so arco doesn't type into it.`, `arco attach ${rt.info.id}`)
+    }
     const body = text.replace(/\r?\n/g, "\r")
     if (rt.mirror.bracketedPaste) rt.pty.write(`\x1b[200~${text}\x1b[201~`)
     else rt.pty.write(body)
@@ -1097,7 +1171,12 @@ export class Daemon {
       return { ok: true }
     },
     "session.send": async (_c, p) => {
-      await this.inject(this.rt(p.id), String(p.text ?? ""), p.submit !== false)
+      const rt = this.rt(p.id)
+      // raw: exact keystrokes (answering a menu), instead of pasted text followed by Enter.
+      if (typeof p.raw === "string") {
+        if (!rt.pty || rt.pty.exited) throw new ArcoError("not_running", `Session ${rt.info.id} is not running.`, `arco resume ${rt.info.id}`)
+        rt.pty.write(p.raw)
+      } else await this.inject(rt, String(p.text ?? ""), p.submit !== false)
       return { ok: true }
     },
     "session.stop": (_c, p) => {

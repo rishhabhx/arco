@@ -139,6 +139,11 @@ export class AgentWatcher {
   private dbs = new Map<string, Database>()
   private lastFull = 0
 
+  /** Make the next scan list directories again (new files appear only on a full pass). */
+  requestFull() {
+    this.lastFull = 0
+  }
+
   constructor(private opts: { windowMs: number }) {}
 
   /** Re-read whatever changed. A full pass (directory listing) runs at most every `fullEveryMs`. */
@@ -501,7 +506,7 @@ export class AgentWatcher {
         startedAt: r.time_created ?? null,
         lastActivityAt: last,
         usage: {
-          model: r.model ?? null,
+          model: opencodeModel(r.model),
           tokens: hasTokens ? tokens : null,
           tokensSource: hasTokens ? "reported" : "unknown",
           costUSD: typeof r.cost === "number" ? r.cost : null,
@@ -525,4 +530,15 @@ function windowName(minutes: unknown): string | null {
   if (minutes % 1440 === 0) return `${minutes / 1440}d`
   if (minutes % 60 === 0) return `${minutes / 60}h`
   return `${minutes}m`
+}
+
+function opencodeModel(v: unknown): string | null {
+  if (typeof v !== "string" || !v) return null
+  if (!v.startsWith("{")) return v
+  try {
+    const m = JSON.parse(v)
+    return m.providerID && m.id ? `${m.providerID}/${m.id}` : (m.id ?? null)
+  } catch {
+    return v
+  }
 }

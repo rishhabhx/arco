@@ -34,6 +34,8 @@ export interface UserConfig {
   watch: {
     /** Show agents arco did not start (other terminals, editor windows), found in their session records. */
     enabled: boolean
+    /** false: only read records of arco's own sessions (usage, status), never list outside agents. */
+    external: boolean
     /** How far back to look for activity. */
     windowHours: number
   }
@@ -59,7 +61,7 @@ const REPO_DEFAULTS: RepoConfig = {
 
 const USER_DEFAULTS: UserConfig = {
   worktree: { location: "beside" },
-  watch: { enabled: true, windowHours: 12 },
+  watch: { enabled: true, external: true, windowHours: 12 },
   terminal: { command: null, windowsTarget: "tab" },
   agents: { default: "claude" },
   keys: { detach: "ctrl+]" },

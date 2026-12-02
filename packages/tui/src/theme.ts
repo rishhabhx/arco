@@ -36,6 +36,7 @@ export function statusLook(s: SessionInfo, tick: number): { glyph: string; color
       return { glyph: SPIN[tick % SPIN.length]!, color: C.cyan, label: "working" }
     case "waiting":
       if (s.attention === "permission") return { glyph: "!", color: C.red, label: "needs approval" }
+      if (s.meta.blocker) return { glyph: "?", color: C.yellow, label: `needs ${String(s.meta.blocker)}` }
       if (s.attention) return { glyph: "?", color: C.yellow, label: "needs input" }
       return { glyph: "◐", color: C.yellow, label: s.kind === "shell" ? "ready" : "waiting" }
     case "exited":
