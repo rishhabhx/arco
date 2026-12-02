@@ -155,3 +155,41 @@ test("pr pushes the branch to the remote (no GitHub remote: no gh)", async () =>
   expect(r).toMatchObject({ via: "manual", pushed: true, branch: s.branch })
   expect(git(bare, "show", `${s.branch}:ship.txt`)).toBe("shipped")
 }, 30000)
+
+test("stack builds an integration branch in an order that merges cleanly and lists what conflicts", async () => {
+  const mainHead = git(repo, "rev-parse", "main")
+  const first = await task("shout one", { "app.txt": read(repo, "app.txt").replace(/^one$/m, "ONE") })
+  const clash = await task("translate one", { "app.txt": read(repo, "app.txt").replace(/^one$/m, "uno") })
+  const extra = await task("add a file", { "stack3.txt": "third\n" })
+  const ids = [first.id, clash.id, extra.id]
+
+  // "integration" is a branch already (an earlier test), so git can't nest one under it: said up front.
+  const nested = await run("stack", ...ids, "--into", "integration/demo", "--dry-run")
+  expect(nested.code).toBe(2)
+  expect(nested.err.reason).toBe("invalid_arguments")
+  expect(nested.err.message).toContain("a branch named integration exists")
+
+  // A dry run plans on snapshots: no branch, no commits in the worktrees.
+  const dry = await arco("stack", ...ids, "--into", "stack/demo", "--dry-run")
+  expect(dry).toMatchObject({ dryRun: true, created: "main", order: [first.id, extra.id], conflicts: [{ id: clash.id, files: ["app.txt"] }] })
+  expect(git(repo, "branch", "--list", "stack/demo")).toBe("")
+  expect(git(first.worktreePath, "status", "--porcelain")).not.toBe("")
+
+  // For real: the conflicting one is skipped, the one after it still lands.
+  const r = await run("stack", ...ids, "--into", "stack/demo")
+  expect(r.code).toBe(1)
+  expect(r.err).toMatchObject({ reason: "merge_conflict", next: `arco sync ${clash.id} --from stack/demo` })
+  expect(r.out.merged.map((m: any) => m.id)).toEqual([first.id, extra.id])
+  expect(git(repo, "show", "stack/demo:app.txt").split("\n")[0]).toBe("ONE")
+  expect(git(repo, "show", "stack/demo:stack3.txt")).toBe("third")
+  // The base is untouched, and stacking isn't landing: nothing is marked done.
+  expect(git(repo, "rev-parse", "main")).toBe(mainHead)
+  const s: any = (await arco("ls")).sessions.find((x: any) => x.id === first.id)
+  expect(s.meta.stackedInto).toBe("stack/demo")
+  expect(s.done).toBe(false)
+
+  // Stacking again onto the existing branch: already there.
+  const again = await arco("stack", extra.id, "--into", "stack/demo")
+  expect(again.created).toBe(null)
+  expect(again.merged[0]).toMatchObject({ id: extra.id, status: "up_to_date" })
+}, 60000)
