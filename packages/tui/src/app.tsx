@@ -339,7 +339,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
     key.stopPropagation()
     key.preventDefault()
     const s = selected()
-    if (key.name !== "x" && !(key.name === "a" && key.shift)) setConfirm(null)
+    if (key.name !== "x" && !(key.name === "m" && !key.shift) && !(key.name === "a" && key.shift)) setConfirm(null)
     switch (key.name) {
       case "q":
         props.quit()
@@ -408,6 +408,25 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
           if (!reviewId) throw new Error("No finished review for this session yet")
           await client.request("review.apply", { id: reviewId })
           flash("Review sent to the author")
+        })
+      case "m":
+        if (s.kind === "external" || !s.branch) return flash(`${s.id} has no arco branch to merge.`)
+        if (key.shift) {
+          return void run("sync", async () => {
+            const r: any = await client.request("session.sync", { id: s.id })
+            if (r.status === "conflict") flash(`Conflicts in ${r.files.join(", ")}: ${r.sentToAgent ? "sent to the agent to resolve" : `resolve them in ${s.id} (R resumes it)`}`, true)
+            else flash(r.status === "merged" ? `Brought ${s.baseRef} into ${s.id}` : `${s.id} already has everything from ${s.baseRef}`)
+          })
+        }
+        if (confirm() !== `merge:${s.id}`) {
+          setConfirm(`merge:${s.id}`)
+          return flash(`Press m again to merge ${s.branch} into ${s.baseRef ?? "its base"} (uncommitted work is committed first).`)
+        }
+        setConfirm(null)
+        return void run("merge", async () => {
+          const r: any = await client.request("session.merge", { id: s.id })
+          if (r.status === "conflict") flash(`${s.id} conflicts with ${r.target} in ${r.files.join(", ")}; nothing changed. M brings ${r.target} in for the agent to resolve.`, true)
+          else flash(r.status === "merged" ? `Merged ${s.id} into ${r.target}${r.fastForward ? " (fast-forward)" : ""}` : `${s.id} is already in ${r.target}`)
         })
       case "d":
         return void run("done", async () => upsert(await client.request("session.done", { id: s.id, done: !s.done })))
@@ -497,7 +516,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
         ? "tab next field · ←/→ change · enter start · esc cancel"
         : selected()?.kind === "external"
           ? "A adopt into arco  2 diff  r review  f this repo/all  n new  q quit"
-          : "n new  ⏎ type  o open  r review  a apply  m merge  d done  s stop  R resume  x remove  f repo/all  tab view  q quit"
+          : "n new  ⏎ type  o open  r review  a apply  m merge  M sync  d done  s stop  R resume  x remove  f repo/all  tab view  q quit"
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
