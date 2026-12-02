@@ -833,17 +833,36 @@ export class Daemon {
       }
     } else if (p.agent === "codex") {
       const type = String(pl.type ?? "")
-      const threadId = pl["thread-id"] ?? pl.thread_id ?? null
-      if (/approval|permission/i.test(type)) this.patch(rt, { status: "waiting", attention: "permission" })
-      else {
+      const threadId: string | null = pl["thread-id"] ?? pl.thread_id ?? null
+      const known = rt.info.agentSessionId
+      // Codex's TUI also runs short helper threads (no rollout) whose turn ends arrive here too;
+      // only the session's own thread counts.
+      if (threadId && known && threadId !== known) return
+      if (/approval|permission/i.test(type)) {
+        this.patch(rt, { status: "waiting", attention: "permission" })
+        return
+      }
+      const finish = () => {
         this.patch(rt, {
           status: "waiting",
           attention: null,
-          agentSessionId: threadId ?? rt.info.agentSessionId,
+          // With records the id comes from the rollout, which is always the real thread.
+          agentSessionId: rt.info.agentSessionId ?? (this.watcher ? null : threadId),
           meta: { ...rt.info.meta, lastMessage: pl["last-assistant-message"] ?? null, lastTurnAt: Date.now() },
         })
         this.afterTurn(rt)
       }
+      if (threadId && !known && this.watcher) {
+        // Not matched to its rollout yet: read the records first, so a helper thread's turn end
+        // doesn't end the session's turn.
+        this.rescanSoon()
+        setTimeout(() => {
+          const now = rt.info.agentSessionId
+          if (!now || now === threadId) finish()
+        }, 1500)
+        return
+      }
+      finish()
     }
   }
 
