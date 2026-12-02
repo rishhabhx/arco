@@ -1,6 +1,6 @@
 /**
  * Live check with real agents on cheap models (spends a few tokens):
- *   bun packages/cli/test/live-agents.ts [claude] [codex] [opencode] [--review]
+ *   bun packages/cli/test/live-agents.ts [claude] [codex] [opencode] [--review[=agent]]
  *
  * Runs the agents in parallel, each in its own worktree of a throwaway repo, under an isolated arco
  * daemon. Prints every status change, answers folder-trust and permission prompts, then stops,
@@ -19,7 +19,9 @@ const MODELS: Record<string, string> = {
 const args = process.argv.slice(2)
 const wanted = args.filter((a) => a in MODELS)
 const agents = wanted.length ? wanted : Object.keys(MODELS)
-const withReview = args.includes("--review")
+const reviewArg = args.find((a) => a === "--review" || a.startsWith("--review="))
+// The reviewer runs on its own cheap model; by default a different provider than the first agent.
+const reviewer = reviewArg?.includes("=") ? reviewArg.split("=")[1]! : reviewArg ? (agents[0] === "claude" ? "codex" : "claude") : null
 
 // LIVE_BASE: where the throwaway repo goes (default: system temp).
 const tmp = mkdtempSync(path.join(process.env.LIVE_BASE ?? os.tmpdir(), "arco-live-"))
@@ -196,23 +198,33 @@ try {
     "remembers after resume",
   )
 
-  // 4. optional: a free OpenCode model reviews the first session's work.
-  if (withReview && tracks[0]) {
-    const rv: any = await c.request("session.review", { id: tracks[0].id, agent: "opencode", model: MODELS.opencode })
+  // 4. optional: another agent reviews the first session's work from a snapshot worktree.
+  if (reviewer && tracks[0]) {
+    const rv: any = await c.request("session.review", { id: tracks[0].id, agent: reviewer, model: MODELS[reviewer] })
     names.set(rv.id, "reviewer")
-    const end = Date.now() + 240_000
+    console.log(`${stamp()}  ${reviewer} (${MODELS[reviewer]}) reviews ${tracks[0].agent} as ${rv.id} in ${rv.worktreePath}`)
+    const rt: Track = { agent: "reviewer", id: rv.id, sawWorking: false, turns: 0, trustAnswered: 0, approvals: 0, file: "" }
+    const end = Date.now() + 300_000
     let r: any = rv
     while (Date.now() < end && !r.meta.reviewReady) {
       await Bun.sleep(2000)
       r = await c.request("session.get", { id: rv.id })
+      if (!r.meta.reviewReady) await babysit(rt, r)
     }
-    console.log(`${stamp()}  review ${r.meta.reviewReady ? `ready: ${r.meta.verdict}` : "not written in time"}`)
+    const author: any = await c.request("session.get", { id: tracks[0].id })
+    results.review = {
+      reviewer: `${reviewer} (${MODELS[reviewer]})`,
+      written: r.meta.reviewReady ? "ok" : "FAILED",
+      verdict: String(r.meta.verdict ?? "-"),
+      "author sees verdict": author.meta.reviewVerdict === r.meta.verdict && r.meta.verdict ? "ok" : "FAILED",
+      "author files untouched": existsSync(path.join(author.worktreePath, "ARCO_REVIEW.md")) ? "FAILED" : "ok",
+    }
     if (!r.meta.reviewReady) console.log(tail(await screen(rv.id), 18))
   }
 } finally {
   console.log("\nRESULTS")
   for (const [agent, r] of Object.entries(results)) {
-    console.log(`  ${agent} (${MODELS[agent]})`)
+    console.log(`  ${agent}${MODELS[agent] ? ` (${MODELS[agent]})` : ""}`)
     for (const [k, v] of Object.entries(r)) console.log(`    ${k.padEnd(24)} ${v}`)
   }
   await c.request("daemon.stop").catch(() => {})
