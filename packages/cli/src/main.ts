@@ -8,6 +8,7 @@
  * failed and give one exact next command when there is one.
  */
 import { ArcoClient, ArcoError, isDaemonRunning, openInTerminal, paths, type AccountInfo, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
+import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 
@@ -34,6 +35,7 @@ Usage
   arco done [id] [--summary s]  mark a task finished (agents can call this themselves)
   arco diff <id> [--stat] [--file f]
   arco conflicts                files touched by several sessions, predicted merge conflicts
+  arco usage [--here|--repo p] [--sessions]   tokens, cost and plan limits, with where each number came from
   arco merge <id...> [--into <branch>] [--squash|--ff] [--message m]
                                 land the work (pending changes are committed first); stops at a conflict
   arco sync <id> [--from <ref>] [--no-send]
@@ -310,6 +312,36 @@ async function main(argv: string[]): Promise<number> {
             for (const e of r.errors) lines.push(`  ? ${e.session}: ${e.message}`)
           }
           return lines.join("\n") || "No sessions in git repositories."
+        })
+        return 0
+      }
+      case "usage": {
+        let repoPath: string | null = flags.repo ? String(flags.repo) : null
+        if (flags.here) repoPath = (await c.request("repo.info", { cwd: process.cwd() })).repoPath
+        const u: UsageSummary = await c.request("usage.summary", { repoPath })
+        out(json, u, () => {
+          const src = (r: UsageRow) => [r.tokensSource, r.costSource].filter((x, i, a) => x !== "unknown" && a.indexOf(x) === i).join("/") || "unknown"
+          const lines = [
+            table(
+              [...u.providers.map((r) => [r.key, String(r.sessions), formatTokens(r), formatCost(r), src(r), r.models.join(", ") || "-"]), ["total", String(u.total.sessions), formatTokens(u.total), formatCost(u.total), src(u.total), ""]],
+              ["PROVIDER", "SESSIONS", "TOKENS", "COST", "SOURCE", "MODELS"],
+            ),
+            "",
+            table(
+              u.accounts.map((r) => [r.key, String(r.sessions), formatTokens(r), formatLimits(r), r.limits ? `${r.limitsSource}${r.plan ? `, ${r.plan} plan` : ""}` : "not reported"]),
+              ["ACCOUNT", "SESSIONS", "TOKENS", "PLAN LIMITS", "LIMITS SOURCE"],
+            ),
+          ]
+          if (flags.sessions) {
+            lines.push("", table(u.sessions.map((r) => [r.id, r.agent, formatTokens(r), formatCost(r), src(r), r.title]), ["SESSION", "AGENT", "TOKENS", "COST", "SOURCE", "TITLE"]))
+          }
+          const missing = u.total.sessions - u.total.withTokens
+          lines.push(
+            "",
+            `Covers ${u.scope}.`,
+            `reported: the agent's own numbers · counted: arco summed the agent's per-message records · estimated: a price-table guess.${missing ? `\n${missing} session${missing > 1 ? "s have" : " has"} no usage records yet, so "≥" totals are lower bounds.` : ""}`,
+          )
+          return lines.join("\n")
         })
         return 0
       }

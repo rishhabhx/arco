@@ -18,6 +18,7 @@ import { accountEnv, addAccount, defaultAccountId, ensureDefaultAccounts, loginA
 import * as G from "./git.ts"
 import * as M from "./merge.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
+import { summarizeUsage } from "./usage.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
 import { AgentWatcher, type Observed } from "./watch.ts"
 import {
@@ -1356,6 +1357,8 @@ export class Daemon {
       )
     },
     "agents.detect": () => detectAgents(),
+    "usage.summary": (_c, p) =>
+      summarizeUsage(this.allSessions(), { repoPath: p?.repoPath ? path.resolve(String(p.repoPath)) : null, windowHours: loadUserConfig().watch.windowHours }),
     "repo.info": async (_c, p) => {
       const r = await this.repoInfo(path.resolve(String(p.cwd ?? ".")))
       return { repoPath: r.repoPath, root: r.root, branch: r.branch, baseRef: r.baseRef }

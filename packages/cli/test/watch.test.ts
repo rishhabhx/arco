@@ -181,6 +181,28 @@ test("agents started outside arco appear, across checkouts and repos, with statu
   expect(oc.meta.usage.model).toBe("opencode/free-model")
 })
 
+test("usage totals keep each number's source and never count missing data as zero", async () => {
+  const u = await arco("usage")
+  const claude = u.providers.find((p: any) => p.key === "claude")
+  expect(claude).toMatchObject({ sessions: 2, withTokens: 2, tokensSource: "counted", withCost: 2, costSource: "estimated" })
+  expect(claude.tokens).toEqual({ input: 220, output: 60, cacheRead: 2000, cacheWrite: 100, reasoning: 0 })
+  expect(claude.costUSD).toBeCloseTo(0.0246, 6)
+  // Codex reports tokens but no cost: unknown, not $0. Its plan limits belong to the account.
+  const codex = u.providers.find((p: any) => p.key === "codex")
+  expect(codex).toMatchObject({ tokensSource: "reported", costUSD: null, costSource: "unknown", limits: null })
+  const codexAccount = u.accounts.find((a: any) => a.key.startsWith("codex"))
+  expect(codexAccount).toMatchObject({ limitsSource: "reported", plan: "plus" })
+  expect(codexAccount.limits.map((l: any) => [l.name, l.usedPercent])).toEqual([["5h", 12.5], ["weekly", 40]])
+  // The total is as good as its weakest part, and a lower bound where data is missing.
+  expect(u.total).toMatchObject({ sessions: 4, withTokens: 4, tokensSource: "counted", withCost: 3, costSource: "estimated" })
+
+  const human = await run(["usage"])
+  expect(human.code).toBe(0)
+  expect(human.out).toContain("≥~$0.02 est.")
+  expect(human.out).toContain("5h 13%")
+  expect(human.out).toMatch(/codex\s.*unknown/)
+})
+
 test("conflicts: same checkout flagged, cross-worktree overlap predicted exactly", async () => {
   const { reports } = await arco("conflicts")
   const r = reports.find((x: any) => path.resolve(x.repoPath).toLowerCase() === path.resolve(repo).toLowerCase())
