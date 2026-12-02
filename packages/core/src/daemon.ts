@@ -19,6 +19,7 @@ import * as G from "./git.ts"
 import * as M from "./merge.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
 import { summarizeUsage } from "./usage.ts"
+import { BUILTIN_PIPELINES, PipelineEngine, resolvePipeline } from "./pipeline.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
 import { AgentWatcher, type Observed } from "./watch.ts"
 import {
@@ -143,6 +144,37 @@ function shortId(): string {
 
 export class Daemon {
   readonly store = new Store()
+  private pipelines = new PipelineEngine({
+    startTask: (run, step, agent, prompt) =>
+      this.createSession({
+        agent: agent ?? loadUserConfig().agents.default,
+        cwd: run.cwd,
+        worktree: true,
+        prompt,
+        title: `${run.pipeline}/${step.id}: ${run.task.split("\n")[0]}`.slice(0, 80),
+        model: step.model,
+        accountId: step.account ?? null,
+        pipeline: { run: run.id, step: step.id },
+      }),
+    startReview: async (run, step, authorId) => {
+      const rv = await this.startReview({ id: authorId, agent: step.agent ?? "auto", model: step.model, accountId: step.account ?? null })
+      const rt = this.runtimes.get(rv.id)
+      if (rt) this.setMeta(rt, { pipeline: { run: run.id, step: step.id } })
+      return rv
+    },
+    applyReview: async (reviewId) => void (await this.applyReview(reviewId)),
+    merge: async (id, strategy) => (await this.handlers["session.merge"]!(null as any, { id, strategy })) as { status: string; target?: string; files?: string[] },
+    session: (id) => this.runtimes.get(id)?.info ?? null,
+    stopSession: (id) => {
+      const rt = this.runtimes.get(id)
+      if (!rt) return
+      rt.stopRequested = true
+      rt.pty?.kill(false)
+      if (!rt.pty && rt.info.status === "queued") this.patch(rt, { status: "stopped" })
+    },
+    changed: (run) => this.emit("run.updated", run),
+    log: (msg) => log(msg),
+  })
   private runtimes = new Map<string, Runtime>()
   private conns = new Set<Conn>()
   private server: net.Server | null = null
@@ -165,6 +197,7 @@ export class Daemon {
     if (process.platform !== "win32") mkdirSync(paths.home, { recursive: true, mode: 0o700 })
     ensureDefaultAccounts(this.store)
     this.restoreSessions()
+    this.pipelines.load()
     const watchCfg = loadUserConfig().watch
     if (watchCfg.enabled && process.env.ARCO_WATCH !== "0") {
       this.watchExternal = watchCfg.external && process.env.ARCO_WATCH !== "managed"
@@ -779,6 +812,7 @@ export class Daemon {
     for (const ch of rt.channels) this.send(ch.conn, { t: "evt", event: "session.exit", data: { id: rt.info.id, channel: ch.id, code } })
     log(`session ${rt.info.id}: exited ${code}`)
     if (rt.info.kind === "review") this.checkReview(rt)
+    if (!this.stopping) this.pipelines.onExit(rt.info.id, status)
   }
 
   // ---------------------------------------------------------------- attach + size policy
@@ -944,6 +978,7 @@ export class Daemon {
     if (rt.pty && !rt.pty.exited) setTimeout(() => void this.probeScreen(rt).catch(() => {}), 600)
     if (rt.info.repoPath) this.scheduleConflictScan(rt.info.repoPath)
     if (rt.info.kind === "review") this.checkReview(rt)
+    this.pipelines.onTurnEnd(rt.info.id)
   }
 
   // ---------------------------------------------------------------- review + coordination
@@ -1008,6 +1043,7 @@ export class Daemon {
     const review = readReview(rt.info.worktreePath)
     if (!review) return
     this.patch(rt, { done: true, meta: { ...rt.info.meta, reviewReady: true, verdict: review.verdict } }, "review_ready")
+    this.pipelines.onReview(rt.info.id, review.verdict)
     const authorId = rt.info.parentId
     const author = authorId ? this.runtimes.get(authorId) : undefined
     if (!author) return
@@ -1426,6 +1462,35 @@ export class Daemon {
       )
     },
     "agents.detect": () => detectAgents(),
+    "pipeline.list": async (_c, p) => {
+      const repoPath = await G.mainRepoRoot(path.resolve(String(p?.cwd ?? ".")))
+      const configured = loadRepoConfig(repoPath).pipelines ?? {}
+      const out: { name: string; description: string | null; source: string; steps: unknown[]; error: string | null }[] = []
+      for (const name of Object.keys(configured)) {
+        try {
+          const d = resolvePipeline(name, configured)
+          out.push({ name, description: d.description, source: "arco.toml", steps: d.steps, error: null })
+        } catch (e) {
+          out.push({ name, description: configured[name]?.description ?? null, source: "arco.toml", steps: configured[name]?.steps ?? [], error: (e as Error).message })
+        }
+      }
+      for (const b of BUILTIN_PIPELINES) if (!configured[b.name]) out.push({ name: b.name, description: b.description, source: "built in", steps: b.steps, error: null })
+      return out
+    },
+    "run.start": async (_c, p) => {
+      const cwd = path.resolve(String(p.cwd ?? "."))
+      const repoPath = await G.mainRepoRoot(cwd)
+      if (!repoPath) throw new ArcoError("not_a_repo", `${cwd} is not inside a git repository; pipeline steps run in worktrees.`, "git init")
+      const task = String(p.task ?? "").trim()
+      if (!task) throw new ArcoError("missing_argument", "What should the pipeline do? Pass a task.")
+      const def = resolvePipeline(String(p.pipeline), loadRepoConfig(repoPath).pipelines ?? {})
+      let id = shortId()
+      while (this.runtimes.has(id)) id = shortId()
+      return this.pipelines.start(def, task, cwd, id)
+    },
+    "run.list": () => this.pipelines.list(),
+    "run.get": (_c, p) => this.pipelines.get(String(p.id)),
+    "run.stop": (_c, p) => this.pipelines.stop(String(p.id)),
     "usage.summary": (_c, p) =>
       summarizeUsage(this.allSessions(), { repoPath: p?.repoPath ? path.resolve(String(p.repoPath)) : null, windowHours: loadUserConfig().watch.windowHours }),
     "repo.info": async (_c, p) => {

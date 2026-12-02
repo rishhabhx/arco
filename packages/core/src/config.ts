@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { parse } from "smol-toml"
 import { paths } from "./paths.ts"
 import type { AgentKind } from "./types.ts"
+import type { StepDef } from "./pipeline.ts"
 
 export interface RepoConfig {
   worktree: {
@@ -24,6 +25,8 @@ export interface RepoConfig {
     /** Default reviewer: an agent kind, or "auto" to prefer a different provider than the author. */
     agent: AgentKind | "auto"
   }
+  /** Named pipelines: [[pipelines.<name>.steps]] tables, run with `arco run <name> "<task>"`. */
+  pipelines: Record<string, { description?: string; steps?: StepDef[] }>
 }
 
 export interface UserConfig {
@@ -63,6 +66,7 @@ export interface UserConfig {
 const REPO_DEFAULTS: RepoConfig = {
   worktree: { copy: [".env", ".env.local"], setup: null, location: null },
   review: { guidelines: null, agent: "auto" },
+  pipelines: {},
 }
 
 const USER_DEFAULTS: UserConfig = {

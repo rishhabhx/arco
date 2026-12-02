@@ -43,6 +43,9 @@ Usage
   arco pr <id> [--base b] [--draft] [--dry-run]   push the branch and open a pull request
   arco review <id> [--agent a] [--account x] [--auto-apply]
   arco review apply <review-id> send a finished review back to the author
+  arco pipelines                pipelines from arco.toml plus the built-in ones (review, compare)
+  arco run <pipeline> "<task>"  run a pipeline: build, review, apply findings, merge
+  arco runs [id] | runs stop <id>   pipeline runs and their steps
   arco account ls | add <provider> <label> [--no-inherit] | login <id> | default <id> | rm <id>
   arco daemon run|start|stop|status
   arco doctor                   check agents, git, terminal, and daemon
@@ -313,6 +316,58 @@ async function main(argv: string[]): Promise<number> {
           }
           return lines.join("\n") || "No sessions in git repositories."
         })
+        return 0
+      }
+      case "pipelines": {
+        const list: any[] = await c.request("pipeline.list", { cwd: process.cwd() })
+        out(json, { pipelines: list }, () =>
+          list
+            .map((p) => {
+              const steps = p.steps.map((s: any) => s.review ? `${s.id}(review ${s.review})` : s.apply ? `${s.id}(apply ${s.apply}${s.when ? `, if ${s.when}` : ""})` : s.merge ? `${s.id}(merge ${s.merge}${s.when ? `, if ${s.when}` : ""})` : `${s.id}(${(s.agents ?? [s.agent ?? "default agent"]).join("+")})`)
+              return `${p.name.padEnd(12)} ${p.source.padEnd(10)} ${p.error ? `✗ ${p.error}` : steps.join(" → ")}${p.description ? `\n${"".padEnd(24)}${p.description}` : ""}`
+            })
+            .join("\n"),
+        )
+        return 0
+      }
+      case "run": {
+        const [pipeline, ...words] = rest
+        if (!pipeline || !words.length) throw new ArcoError("missing_argument", 'Usage: arco run <pipeline> "<task>"', "arco pipelines")
+        const run = await c.request("run.start", { pipeline, task: words.join(" "), cwd: process.cwd() })
+        out(json, { run }, () => `${run.id}  ${run.pipeline} started: ${run.steps.map((s: any) => `${s.id} ${s.status}`).join(", ")}\n  follow it: arco runs ${run.id}`)
+        return 0
+      }
+      case "runs": {
+        if (rest[0] === "stop") {
+          if (!rest[1]) throw new ArcoError("missing_argument", "Which run?", "arco runs")
+          const run = await c.request("run.stop", { id: rest[1] })
+          out(json, { run }, () => `${run.id} ${run.status}`)
+          return 0
+        }
+        if (rest[0]) {
+          const run = await c.request("run.get", { id: rest[0] })
+          const glyph: Record<string, string> = { pending: "·", running: "●", done: "✓", skipped: "–", failed: "✗" }
+          out(json, { run }, () =>
+            [
+              `${run.id}  ${run.pipeline}  ${run.status}  ${ago(run.createdAt)} ago`,
+              `task: ${run.task.split("\n")[0]}`,
+              ...run.steps.map((s: any) => {
+                const verdicts = Object.values(s.verdicts ?? {})
+                return `  ${glyph[s.status] ?? "?"} ${s.id.padEnd(12)} ${s.status.padEnd(8)} ${s.sessions.join(" ")}${verdicts.length ? `  verdict ${verdicts.join(", ")}` : ""}${s.note ? `  (${s.note})` : ""}`
+              }),
+            ].join("\n"),
+          )
+          return 0
+        }
+        const runs: any[] = await c.request("run.list")
+        out(json, { runs }, () =>
+          runs.length
+            ? table(
+                runs.map((r) => [r.id, r.pipeline, r.status, r.steps.map((s: any) => `${s.id}:${s.status}`).join(" "), ago(r.createdAt), r.task.split("\n")[0].slice(0, 60)]),
+                ["RUN", "PIPELINE", "STATUS", "STEPS", "AGE", "TASK"],
+              )
+            : 'No pipeline runs yet. Start one: arco run review "fix the flaky test"',
+        )
         return 0
       }
       case "usage": {
