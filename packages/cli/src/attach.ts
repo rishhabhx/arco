@@ -4,7 +4,7 @@
  * Several terminals can attach to one session at once; they mirror the same PTY. The PTY takes the
  * size of whichever attached terminal typed most recently. Ctrl+] detaches (the agent keeps running).
  */
-import { ArcoClient, type SessionInfo } from "@arco/core"
+import { ArcoClient, ArcoError, type SessionInfo } from "@arco/core"
 
 const RESET =
   "\x1b[0m" + // attributes
@@ -25,12 +25,18 @@ function isDetachKey(buf: Uint8Array): boolean {
 export async function attach(id: string, opts: { view?: boolean } = {}): Promise<number> {
   const stdin = process.stdin
   const stdout = process.stdout
+  const client = await ArcoClient.connect({ client: "attach" })
+  let session: SessionInfo = await client.request("session.get", { id })
+  if (session.kind === "external") {
+    client.close()
+    const where = session.meta.where ? ` (running in ${session.meta.where})` : ""
+    throw new ArcoError("external_session", `arco didn't start ${session.id}${where}, so it can't attach to its terminal.`, `arco adopt ${session.id}`)
+  }
   if (!stdin.isTTY || !stdout.isTTY) {
+    client.close()
     process.stderr.write("arco attach needs an interactive terminal.\n")
     return 2
   }
-  const client = await ArcoClient.connect({ client: "attach" })
-  let session: SessionInfo = await client.request("session.get", { id })
   const title = `arco · ${session.title}`
   stdout.write(`\x1b]0;${title}\x07\x1b[?1049h\x1b[H\x1b[2J`)
 

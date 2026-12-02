@@ -11,7 +11,7 @@ import { ArcoClient, ArcoError, isDaemonRunning, openInTerminal, paths, type Acc
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 
-const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "a", "t"]
+const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "model", "repo", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -20,8 +20,10 @@ Usage
   arco new [prompt] [options]   start an agent in a new worktree
       --agent claude|codex|opencode|shell   (default claude)
       --account <id|label|auto>             which login to use
+      --model <m>     model for this session (e.g. haiku, gpt-6-luna)
       --title <text>  --base <ref>  --no-worktree  --open  --review
-  arco ls                       list sessions
+  arco ls [--no-external]       list sessions, including agents arco didn't start
+  arco adopt <id> [--force]     continue an outside agent's conversation inside arco
   arco attach <id> [--view]     attach this terminal (Ctrl+] detaches; the agent keeps running)
   arco open <id>                open the session in a new terminal tab/window
   arco send <id> <text>         type a message into a session and press Enter
@@ -51,6 +53,8 @@ const STATUS_GLYPH: Record<string, string> = {
   failed: "✗",
   stopped: "■",
   detached: "○",
+  queued: "…",
+  idle: "◌",
 }
 
 function ago(ts: number | null) {
@@ -62,6 +66,10 @@ function ago(ts: number | null) {
   return `${Math.round(s / 86400)}d`
 }
 
+function repoName(p: string | null) {
+  return p ? p.split(/[\\/]/).filter(Boolean).pop()! : "-"
+}
+
 function sessionRow(s: SessionInfo) {
   const status = s.done ? "done" : s.attention ? `${s.status}:${s.attention}` : s.status
   const changed = s.meta.changed as { files: number; plus: number; minus: number } | undefined
@@ -69,6 +77,8 @@ function sessionRow(s: SessionInfo) {
     s.id,
     `${STATUS_GLYPH[s.status] ?? "?"} ${status}`,
     `${s.agent}${s.accountId && !s.accountId.endsWith(":default") ? `@${s.accountId.split(":")[1]}` : ""}`,
+    s.kind === "external" ? String(s.meta.where ?? "outside arco") : "arco",
+    repoName(s.repoPath),
     s.branch ?? (s.kind === "review" ? "(review)" : "-"),
     changed ? `+${changed.plus} -${changed.minus}` : "",
     s.attached ? `${s.attached}⧉` : "",
@@ -111,17 +121,24 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === "hook") {
     const [agent, event, arg] = rest
     const sessionId = process.env.ARCO_SESSION_ID
-    if (!sessionId || !agent || !event) return 0
+    if (!agent || !event) return 0
+    // Global hooks (`arco hooks install`) also fire inside arco's own sessions, which report through
+    // their per-session hooks already.
+    if (flags.external && sessionId) return 0
     try {
-      const raw = agent === "codex" ? (arg ?? "") : await readStdin()
+      const raw = agent === "codex" && event === "notify" ? (arg ?? "") : await readStdin()
       let payload: unknown = {}
       try {
         payload = raw ? JSON.parse(raw) : {}
       } catch {
         payload = { raw: raw.slice(0, 2000) }
       }
+      if (!sessionId && payload && typeof payload === "object") {
+        const where = process.env.TERM_PROGRAM === "vscode" ? "VS Code" : process.env.CLAUDE_CODE_ENTRYPOINT?.includes("vscode") ? "VS Code" : undefined
+        if (where) (payload as Record<string, unknown>).__where = where
+      }
       const c = await ArcoClient.connect({ autostart: false, client: "hook", timeoutMs: 1500 })
-      await c.request("hook", { sessionId, agent, event, payload })
+      await c.request("hook", { sessionId: sessionId ?? null, agent, event, payload })
       c.close()
     } catch {}
     return 0
@@ -182,9 +199,11 @@ async function main(argv: string[]): Promise<number> {
     switch (cmd) {
       case "ls":
       case "list": {
-        const sessions: SessionInfo[] = await c.request("session.list")
+        const sessions: SessionInfo[] = await c.request("session.list", { external: flags.external !== false })
         out(json, { sessions }, () =>
-          sessions.length ? table(sessions.map(sessionRow), ["ID", "STATUS", "AGENT", "BRANCH", "CHANGES", "VIEWS", "ACTIVE", "TITLE"]) : "No sessions yet. Start one: arco new \"fix the flaky test\"",
+          sessions.length
+            ? table(sessions.map(sessionRow), ["ID", "STATUS", "AGENT", "WHERE", "REPO", "BRANCH", "CHANGES", "VIEWS", "ACTIVE", "TITLE"])
+            : "No sessions yet. Start one: arco new \"fix the flaky test\"",
         )
         return 0
       }
@@ -200,12 +219,20 @@ async function main(argv: string[]): Promise<number> {
           cwd: process.cwd(),
           worktree: flags.worktree === undefined ? undefined : Boolean(flags.worktree),
           baseRef: flags.base,
+          model: flags.model ?? flags.m,
           cols: process.stdout.columns,
           rows: process.stdout.rows,
         })
         if (flags.review) await c.request("session.update", { id: s.id, meta: { autoReview: true, autoApply: true } })
         if (flags.open) openInTerminal(s.id, s.title, s.worktreePath)
         out(json, { session: s }, () => `${s.id}  ${s.agent} in ${s.worktreePath}${s.branch ? ` (${s.branch})` : ""}\n  attach: arco attach ${s.id}    new terminal: arco open ${s.id}`)
+        return 0
+      }
+      case "adopt": {
+        if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        const s: SessionInfo = await c.request("session.adopt", { id: rest[0], force: Boolean(flags.force), cols: process.stdout.columns, rows: process.stdout.rows })
+        if (process.stdout.isTTY && !json && !flags.detach) return attach(s.id)
+        out(json, { session: s }, () => `Adopted as ${s.id}: arco attach ${s.id}`)
         return 0
       }
       case "open": {
@@ -260,7 +287,8 @@ async function main(argv: string[]): Promise<number> {
           const lines: string[] = []
           for (const r of reports) {
             lines.push(`${r.repoPath}`)
-            if (!r.overlaps.length && !r.conflicts.length && !r.baseConflicts.length) lines.push("  no overlapping changes")
+            if (!r.overlaps.length && !r.conflicts.length && !r.baseConflicts.length && !r.shared?.length) lines.push("  no overlapping changes")
+            for (const sh of r.shared ?? []) lines.push(`  ⚠ ${sh.sessions.join(", ")} are all editing ${sh.path} directly (same checkout, no isolation)`)
             for (const o of r.overlaps) lines.push(`  ! ${o.path}  changed by ${o.sessions.join(", ")}`)
             for (const x of r.conflicts) lines.push(`  ✗ ${x.a} × ${x.b} will conflict in ${x.files.join(", ")}`)
             for (const b of r.baseConflicts) lines.push(`  ✗ ${b.session} conflicts with ${b.baseRef} in ${b.files.join(", ")}`)
