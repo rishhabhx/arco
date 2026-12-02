@@ -1,0 +1,734 @@
+/**
+ * The arco dashboard.
+ *
+ * Left: every session (status, agent@account, branch, changes, views) and cross-session conflicts.
+ * Right: the selected session as a live terminal (an embedded terminal emulator attached to the
+ * daemon's PTY), its diff, or its activity log.
+ *
+ * Sessions live in the daemon, so quitting the dashboard never stops an agent.
+ */
+import { createCliRenderer, EmbeddedTerminalRenderable, RGBA, SyntaxStyle, type BoxRenderable, type KeyEvent } from "@opentui/core"
+import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
+import { ADAPTERS, ArcoClient, openInTerminal, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type SessionInfo } from "@arco/core"
+import { AGENT_COLOR, ago, C, filetypeOf, splitPatch, statusLook } from "./theme.ts"
+
+const SIDEBAR = 38
+const AGENTS: AgentKind[] = ["claude", "codex", "opencode", "shell"]
+type View = "terminal" | "diff" | "activity"
+
+interface DiffState {
+  sessionId: string
+  files: { path: string; status: string; additions: number | null; deletions: number | null }[]
+  patches: { path: string; patch: string }[]
+  truncated: boolean
+  loading: boolean
+  error: string | null
+}
+
+const isDetachKey = (key: KeyEvent) => key.raw === "\x1d" || (key.ctrl && key.name === "]")
+
+function App(props: { client: ArcoClient; cwd: string; quit: () => void; renderer: Awaited<ReturnType<typeof createCliRenderer>> }) {
+  const { client, renderer } = props
+  const dims = useTerminalDimensions()
+  const [state, setState] = createStore<{ sessions: SessionInfo[]; conflicts: ConflictReport[]; accounts: (AccountInfo & { running: number })[] }>({
+    sessions: [],
+    conflicts: [],
+    accounts: [],
+  })
+  const [selectedId, setSelectedId] = createSignal<string | null>(null)
+  const [view, setView] = createSignal<View>("terminal")
+  const [mode, setMode] = createSignal<"nav" | "terminal">("nav")
+  const [tick, setTick] = createSignal(0)
+  const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
+  const [confirm, setConfirm] = createSignal<string | null>(null)
+  const [dialog, setDialog] = createSignal(false)
+  const [diff, setDiff] = createSignal<DiffState | null>(null)
+  const [diffIndex, setDiffIndex] = createSignal(0)
+  const [events, setEvents] = createSignal<{ ts: number; type: string; data: any }[]>([])
+
+  // ---- data
+
+  const ordered = createMemo(() => {
+    const all = [...state.sessions].sort((a, b) => b.createdAt - a.createdAt)
+    const top = all.filter((s) => !s.parentId || !all.some((p) => p.id === s.parentId))
+    const out: { s: SessionInfo; depth: number }[] = []
+    for (const s of top) {
+      out.push({ s, depth: 0 })
+      for (const child of all.filter((c) => c.parentId === s.id).reverse()) out.push({ s: child, depth: 1 })
+    }
+    return out
+  })
+  const selected = createMemo(() => state.sessions.find((s) => s.id === selectedId()))
+  const live = (s?: SessionInfo) => Boolean(s && ["starting", "working", "waiting"].includes(s.status))
+  const pane = createMemo(() => ({ cols: Math.max(20, dims().width - SIDEBAR), rows: Math.max(5, dims().height - 3) }))
+
+  const flash = (text: string, error = false) => {
+    setToast({ text, error })
+    setTimeout(() => setToast((t) => (t?.text === text ? null : t)), 4500)
+  }
+  const run = async (label: string, fn: () => Promise<unknown>) => {
+    try {
+      await fn()
+    } catch (e: any) {
+      flash(`${label}: ${e?.message ?? e}${e?.next ? `  (${e.next})` : ""}`, true)
+    }
+  }
+
+  const upsert = (s: SessionInfo) => {
+    const i = state.sessions.findIndex((x) => x.id === s.id)
+    if (i >= 0) setState("sessions", i, reconcile(s))
+    else setState("sessions", (list) => [s, ...list])
+  }
+
+  onMount(async () => {
+    const snap = await client.request("subscribe")
+    batch(() => {
+      setState("sessions", snap.sessions)
+      setState("conflicts", snap.conflicts)
+    })
+    if (!selectedId() && ordered()[0]) setSelectedId(ordered()[0]!.s.id)
+    void refreshAccounts()
+    void client.request("conflicts.scan", {}).catch(() => {})
+  })
+  const offs = [
+    client.on("session.updated", upsert),
+    client.on("session.removed", (e: { id: string }) => {
+      setState("sessions", (l) => l.filter((s) => s.id !== e.id))
+      if (selectedId() === e.id) setSelectedId(ordered()[0]?.s.id ?? null)
+    }),
+    client.on("conflicts.updated", (r: ConflictReport) => {
+      setState("conflicts", (list) => [...list.filter((x) => x.repoPath !== r.repoPath), r])
+    }),
+  ]
+  const timer = setInterval(() => setTick((t) => t + 1), 120)
+  const conflictTimer = setInterval(() => void client.request("conflicts.scan", {}).catch(() => {}), 45_000)
+  onCleanup(() => {
+    offs.forEach((off) => off())
+    clearInterval(timer)
+    clearInterval(conflictTimer)
+  })
+
+  const refreshAccounts = async () => setState("accounts", await client.request("account.list"))
+
+  // ---- embedded terminal: one EmbeddedTerminalRenderable attached to the daemon's PTY for the selected session
+
+  let host: BoxRenderable | undefined
+  let term: EmbeddedTerminalRenderable | null = null
+  let att: Attachment | null = null
+  let attachSeq = 0
+
+  const teardown = () => {
+    attachSeq++
+    if (att) void att.detach()
+    att = null
+    if (term) {
+      host?.remove(term)
+      term.destroy()
+    }
+    term = null
+  }
+
+  const attachTo = async (s: SessionInfo | undefined) => {
+    teardown()
+    const seq = attachSeq
+    if (!s || !host) return
+    const t = new EmbeddedTerminalRenderable(renderer, {
+      id: `term-${s.id}-${seq}`,
+      cols: s.cols,
+      rows: s.rows,
+      width: s.cols,
+      height: s.rows,
+      maxScrollback: 256 * 1024,
+      // Only the focused dashboard forwards keys and terminal replies, so a background view
+      // never answers the agent's terminal queries twice.
+      onData: (d) => {
+        if (mode() === "terminal") att?.write(d)
+      },
+      onMouseDown: () => enterTerminal(),
+    })
+    host.add(t)
+    term = t
+    try {
+      const a = await client.attach(s.id, { cols: pane().cols, rows: pane().rows, interactive: true, claim: false, onData: (d) => t.write(d) })
+      if (seq !== attachSeq) return void a.detach()
+      att = a
+    } catch (e: any) {
+      t.write(`\r\n[arco] could not attach: ${e?.message ?? e}\r\n`)
+    }
+  }
+
+  createEffect(
+    on([selectedId, view], ([id, v]) => {
+      if (mode() === "terminal") leaveTerminal()
+      if (v === "terminal") void attachTo(state.sessions.find((s) => s.id === id))
+      else teardown()
+      if (v === "diff" && id) void loadDiff(id)
+      if (v === "activity" && id) void loadEvents(id)
+    }),
+  )
+  // The emulator always matches the PTY's size; the pane clips it if another terminal owns a larger size.
+  createEffect(() => {
+    const s = selected()
+    if (term && s && (term.width !== s.cols || term.height !== s.rows)) {
+      term.width = s.cols
+      term.height = s.rows
+    }
+  })
+  createEffect(
+    on(pane, (p) => {
+      if (mode() === "terminal") att?.resize(p.cols, p.rows, true)
+    }),
+  )
+  onCleanup(teardown)
+
+  const enterTerminal = () => {
+    const s = selected()
+    if (!s || !term) return
+    if (!live(s)) {
+      flash(`${s.id} is not running. Press R to resume it.`)
+      return
+    }
+    setMode("terminal")
+    term.focus()
+    att?.claim(pane().cols, pane().rows)
+  }
+  const leaveTerminal = () => {
+    setMode("nav")
+    term?.blur()
+  }
+
+  // ---- diff + activity
+
+  const loadDiff = async (id: string) => {
+    setDiff({ sessionId: id, files: [], patches: [], truncated: false, loading: true, error: null })
+    try {
+      const d = await client.request("session.diff", { id })
+      if (selectedId() !== id) return
+      setDiffIndex(0)
+      setDiff({ sessionId: id, files: d.files, patches: splitPatch(d.patch), truncated: d.truncated, loading: false, error: null })
+    } catch (e: any) {
+      setDiff({ sessionId: id, files: [], patches: [], truncated: false, loading: false, error: e?.message ?? String(e) })
+    }
+  }
+  const loadEvents = async (id: string) => setEvents(await client.request("session.events", { id, limit: 60 }).catch(() => []))
+
+  const syntax = SyntaxStyle.fromStyles(
+    {
+      default: { fg: RGBA.fromHex(C.text) },
+      keyword: { fg: RGBA.fromHex("#ff7b72"), bold: true },
+      string: { fg: RGBA.fromHex("#a5d6ff") },
+      comment: { fg: RGBA.fromHex("#8b949e"), italic: true },
+      number: { fg: RGBA.fromHex("#79c0ff") },
+      function: { fg: RGBA.fromHex("#d2a8ff") },
+      type: { fg: RGBA.fromHex("#ffa657") },
+    },
+    renderer.nativeScene,
+  )
+
+  // ---- actions
+
+  const move = (delta: number) => {
+    const list = ordered()
+    if (!list.length) return
+    const i = Math.max(0, list.findIndex((x) => x.s.id === selectedId()))
+    setSelectedId(list[Math.min(list.length - 1, Math.max(0, i + delta))]!.s.id)
+  }
+
+  const openExternal = (s: SessionInfo) =>
+    run("open", async () => {
+      let cur = s
+      if (!live(cur)) cur = await client.request("session.resume", { id: s.id })
+      const r = openInTerminal(cur.id, cur.title, cur.worktreePath)
+      flash(`Opened ${cur.id} in ${r.terminal}${cur.attached > 1 ? ` · ${cur.attached} views attached` : ""}`)
+    })
+
+  const conflictCount = createMemo(() => state.conflicts.reduce((n, r) => n + r.conflicts.length + r.baseConflicts.length, 0))
+  const overlapsFor = (id: string) => state.conflicts.flatMap((r) => r.overlaps.filter((o) => o.sessions.includes(id)))
+  const conflictsFor = (id: string) => state.conflicts.flatMap((r) => r.conflicts.filter((c) => c.a === id || c.b === id))
+
+  // ---- new session dialog
+
+  const [form, setForm] = createStore({ field: 0, agent: "claude" as AgentKind, account: "default", worktree: true, title: "", prompt: "" })
+  const FIELDS = ["agent", "account", "worktree", "title", "prompt"] as const
+  const accountsFor = (agent: AgentKind) => (agent === "shell" ? [] : state.accounts.filter((a) => a.provider === agent))
+  const accountChoices = createMemo(() => ["default", ...accountsFor(form.agent).filter((a) => a.label !== "default").map((a) => a.label), "auto"])
+  const cycle = <T,>(list: T[], cur: T, d: number) => list[(list.indexOf(cur) + d + list.length) % list.length]!
+
+  const openDialog = () => {
+    void refreshAccounts()
+    setForm({ field: 4, agent: form.agent, account: "default", worktree: true, title: "", prompt: "" })
+    setDialog(true)
+  }
+  const submitDialog = () =>
+    run("new session", async () => {
+      const s: SessionInfo = await client.request("session.create", {
+        agent: form.agent,
+        title: form.title || undefined,
+        prompt: form.prompt || undefined,
+        accountId: form.agent === "shell" ? null : form.account === "default" ? null : form.account === "auto" ? "auto" : `${form.agent}:${form.account}`,
+        cwd: props.cwd,
+        worktree: form.worktree,
+        cols: pane().cols,
+        rows: pane().rows,
+      })
+      setDialog(false)
+      upsert(s)
+      setSelectedId(s.id)
+      setView("terminal")
+      flash(`Started ${s.id} in ${s.branch ?? s.worktreePath}`)
+    })
+
+  // ---- keyboard
+
+  useKeyboard((key) => {
+    if (mode() === "terminal") {
+      if (isDetachKey(key)) {
+        leaveTerminal()
+        key.stopPropagation()
+      }
+      return // everything else goes to the agent
+    }
+
+    if (dialog()) {
+      const f = FIELDS[form.field]
+      if (key.name === "escape") setDialog(false)
+      else if (key.name === "tab") setForm("field", (form.field + (key.shift ? FIELDS.length - 1 : 1)) % FIELDS.length)
+      else if (key.name === "return") submitDialog()
+      else if (f === "agent" && (key.name === "left" || key.name === "right")) {
+        setForm({ agent: cycle(AGENTS, form.agent, key.name === "left" ? -1 : 1), account: "default" })
+      } else if (f === "account" && (key.name === "left" || key.name === "right")) {
+        setForm("account", cycle(accountChoices(), form.account, key.name === "left" ? -1 : 1))
+      } else if (f === "worktree" && (key.name === "space" || key.name === "left" || key.name === "right")) setForm("worktree", (w) => !w)
+      else return
+      key.stopPropagation()
+      return
+    }
+
+    // Navigation mode owns the keyboard: no key may also reach a renderable that gains focus
+    // during this handler (e.g. the dialog's prompt input opened by "n").
+    key.stopPropagation()
+    key.preventDefault()
+    const s = selected()
+    if (key.name !== "x") setConfirm(null)
+    switch (key.name) {
+      case "q":
+        props.quit()
+        return
+      case "c":
+        if (key.ctrl) return props.quit()
+        void run("conflicts", () => client.request("conflicts.scan", {})).then(() => flash("Conflict scan finished"))
+        return
+      case "down":
+      case "j":
+        return move(1)
+      case "up":
+      case "k":
+        return move(-1)
+      case "n":
+        return openDialog()
+      case "tab":
+        return setView((v) => (v === "terminal" ? "diff" : v === "diff" ? "activity" : "terminal"))
+      case "1":
+        return setView("terminal")
+      case "2":
+        return setView("diff")
+      case "3":
+        return setView("activity")
+    }
+    if (!s) return
+    switch (key.name) {
+      case "return":
+      case "i":
+        if (view() !== "terminal") setView("terminal")
+        setTimeout(enterTerminal, 50)
+        return
+      case "o":
+        return void openExternal(s)
+      case "r":
+        if (key.shift) return void run("resume", async () => upsert(await client.request("session.resume", { id: s.id })))
+        return void run("review", async () => {
+          const rv: SessionInfo = await client.request("session.review", { id: s.id, agent: "auto" })
+          upsert(rv)
+          flash(`${rv.agent} is reviewing ${s.id} in ${rv.id}`)
+        })
+      case "a":
+        return void run("apply review", async () => {
+          const reviewId = s.kind === "review" ? s.id : (s.meta.reviewReadyId as string | undefined)
+          if (!reviewId) throw new Error("No finished review for this session yet")
+          await client.request("review.apply", { id: reviewId })
+          flash("Review sent to the author")
+        })
+      case "d":
+        return void run("done", async () => upsert(await client.request("session.done", { id: s.id, done: !s.done })))
+      case "s":
+        return void run("stop", () => client.request("session.stop", { id: s.id }))
+      case "g":
+        if (view() === "diff") void loadDiff(s.id)
+        if (view() === "activity") void loadEvents(s.id)
+        return
+      case "]":
+        return setDiffIndex((i) => Math.min((diff()?.patches.length ?? 1) - 1, i + 1))
+      case "[":
+        return setDiffIndex((i) => Math.max(0, i - 1))
+      case "x":
+        if (confirm() !== s.id) {
+          setConfirm(s.id)
+          flash(`Press x again to remove ${s.id} and its worktree (the branch is kept).`)
+          return
+        }
+        setConfirm(null)
+        return void run("remove", async () => {
+          await client.request("session.remove", { id: s.id, worktree: true, deleteBranch: false })
+          flash(`Removed ${s.id}`)
+        })
+    }
+  })
+
+  // ---- render
+
+  const counts = createMemo(() => {
+    const c = { working: 0, waiting: 0, attention: 0, done: 0 }
+    for (const s of state.sessions) {
+      if (s.done) c.done++
+      else if (s.status === "working" || s.status === "starting") c.working++
+      else if (s.status === "waiting") s.attention ? c.attention++ : c.waiting++
+    }
+    return c
+  })
+
+  const SessionRow = (p: { s: SessionInfo; depth: number }) => {
+    const look = () => statusLook(p.s, tick())
+    const isSel = () => p.s.id === selectedId()
+    const changed = () => p.s.meta.changed as { files: number; plus: number; minus: number } | undefined
+    const acct = () => (p.s.accountId && !p.s.accountId.endsWith(":default") ? `@${p.s.accountId.split(":")[1]}` : "")
+    const flag = () => (conflictsFor(p.s.id).length ? "✗" : overlapsFor(p.s.id).length ? "!" : "")
+    const width = SIDEBAR - 4 - p.depth * 2
+    return (
+      <box flexDirection="column" backgroundColor={isSel() ? C.selection : undefined} paddingLeft={1 + p.depth * 2} paddingRight={1}>
+        <text>
+          <span style={{ fg: look().color }}>{look().glyph} </span>
+          <span style={{ fg: isSel() ? C.text : C.text }}>{(p.depth ? "↳ " : "") + p.s.title.slice(0, width - (p.depth ? 4 : 2))}</span>
+        </text>
+        <text>
+          <span style={{ fg: AGENT_COLOR[p.s.agent] }}>{"  " + p.s.agent + acct()}</span>
+          <span style={{ fg: C.dim }}>{` ${look().label}`}</span>
+          <Show when={changed()}>
+            <span style={{ fg: C.green }}>{` +${changed()!.plus}`}</span>
+            <span style={{ fg: C.red }}>{` -${changed()!.minus}`}</span>
+          </Show>
+          <Show when={p.s.attached > 0}>
+            <span style={{ fg: C.purple }}>{` ⧉${p.s.attached}`}</span>
+          </Show>
+          <Show when={flag()}>
+            <span style={{ fg: flag() === "✗" ? C.red : C.yellow }}>{` ${flag()}`}</span>
+          </Show>
+          <Show when={p.s.meta.reviewReadyId || p.s.meta.reviewReady}>
+            <span style={{ fg: C.accent }}>{` review:${(p.s.meta.reviewVerdict ?? p.s.meta.verdict ?? "ready") as string}`}</span>
+          </Show>
+        </text>
+      </box>
+    )
+  }
+
+  const Tab = (p: { id: View; label: string; key: string }) => (
+    <text>
+      <span style={{ fg: view() === p.id ? C.bg : C.dim, bg: view() === p.id ? C.accent : undefined }}>{` ${p.key} ${p.label} `}</span>
+      <span> </span>
+    </text>
+  )
+
+  const hints = () =>
+    mode() === "terminal"
+      ? "typing into the agent · Ctrl+] back to the dashboard"
+      : dialog()
+        ? "tab next field · ←/→ change · enter start · esc cancel"
+        : "n new  ⏎ type  o open in terminal  r review  a apply review  d done  s stop  R resume  x remove  tab view  q quit"
+
+  return (
+    <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
+      {/* header */}
+      <box flexDirection="row" height={1} backgroundColor={C.panelAlt} paddingLeft={1} paddingRight={1}>
+        <text>
+          <b>
+            <span style={{ fg: C.accent }}>arco</span>
+          </b>
+          <span style={{ fg: C.dim }}>{`  ${props.cwd}`}</span>
+        </text>
+        <box flexGrow={1} />
+        <text>
+          <span style={{ fg: C.cyan }}>{`${counts().working} working  `}</span>
+          <span style={{ fg: C.yellow }}>{`${counts().waiting} waiting  `}</span>
+          <Show when={counts().attention}>
+            <span style={{ fg: C.red }}>{`${counts().attention} need you  `}</span>
+          </Show>
+          <span style={{ fg: C.green }}>{`${counts().done} done`}</span>
+          <Show when={conflictCount()}>
+            <span style={{ fg: C.red }}>{`  ✗ ${conflictCount()} conflict${conflictCount() > 1 ? "s" : ""}`}</span>
+          </Show>
+        </text>
+      </box>
+
+      <box flexDirection="row" flexGrow={1}>
+        {/* sidebar */}
+        <box width={SIDEBAR} flexDirection="column" backgroundColor={C.panel}>
+          <text>
+            <span style={{ fg: C.faint }}> SESSIONS</span>
+          </text>
+          <Show when={ordered().length === 0}>
+            <box paddingLeft={1} paddingTop={1} flexDirection="column">
+              <text fg={C.dim}>No sessions yet.</text>
+              <text fg={C.dim}>Press n to start an agent</text>
+              <text fg={C.dim}>in its own worktree.</text>
+            </box>
+          </Show>
+          <scrollbox flexGrow={1}>
+            <For each={ordered()}>{(row) => <SessionRow s={row.s} depth={row.depth} />}</For>
+          </scrollbox>
+          <Show when={state.conflicts.some((r) => r.overlaps.length || r.baseConflicts.length)}>
+            <box flexDirection="column" paddingLeft={1} paddingBottom={1}>
+              <text fg={C.faint}>OVERLAPS</text>
+              <For each={state.conflicts.flatMap((r) => r.overlaps).slice(0, 6)}>
+                {(o) => {
+                  const hard = () => state.conflicts.some((r) => r.conflicts.some((c) => c.files.includes(o.path)))
+                  return (
+                    <text>
+                      <span style={{ fg: hard() ? C.red : C.yellow }}>{hard() ? "✗ " : "! "}</span>
+                      <span style={{ fg: C.text }}>{o.path.slice(-(SIDEBAR - 14))}</span>
+                      <span style={{ fg: C.dim }}>{` ${o.sessions.join(",")}`}</span>
+                    </text>
+                  )
+                }}
+              </For>
+              <For each={state.conflicts.flatMap((r) => r.baseConflicts).slice(0, 3)}>
+                {(b) => (
+                  <text>
+                    <span style={{ fg: C.red }}>✗ </span>
+                    <span style={{ fg: C.dim }}>{`${b.session} vs ${b.baseRef}: ${b.files.length} file(s)`}</span>
+                  </text>
+                )}
+              </For>
+            </box>
+          </Show>
+        </box>
+
+        {/* main */}
+        <box flexDirection="column" flexGrow={1}>
+          <box flexDirection="row" height={1} backgroundColor={C.panelAlt}>
+            <Tab id="terminal" label="terminal" key="1" />
+            <Tab id="diff" label="diff" key="2" />
+            <Tab id="activity" label="activity" key="3" />
+            <box flexGrow={1} />
+            <Show when={selected()}>
+              <text>
+                <span style={{ fg: AGENT_COLOR[selected()!.agent] }}>{ADAPTERS[selected()!.agent].label}</span>
+                <span style={{ fg: C.dim }}>{`  ${selected()!.branch ?? (selected()!.kind === "review" ? "review snapshot" : "")}  ${selected()!.id} `}</span>
+                <Show when={mode() === "terminal"}>
+                  <span style={{ fg: C.bg, bg: C.green }}> TYPING </span>
+                </Show>
+              </text>
+            </Show>
+          </box>
+
+          <Show when={view() === "terminal"}>
+            <box ref={(r: BoxRenderable) => (host = r)} flexGrow={1} overflow="hidden" backgroundColor={C.bg} />
+          </Show>
+
+          <Show when={view() === "diff"}>
+            <box flexDirection="row" flexGrow={1}>
+              <box width={32} flexDirection="column" backgroundColor={C.panel} paddingLeft={1}>
+                <Show when={diff()?.loading}>
+                  <text fg={C.dim}>Loading diff…</text>
+                </Show>
+                <Show when={diff()?.error}>
+                  <text fg={C.red}>{diff()!.error!}</text>
+                </Show>
+                <Show when={diff() && !diff()!.loading && !diff()!.error && diff()!.files.length === 0}>
+                  <text fg={C.dim}>No changes yet.</text>
+                </Show>
+                <For each={diff()?.files ?? []}>
+                  {(f) => {
+                    const idx = () => (diff()?.patches ?? []).findIndex((p) => p.path === f.path)
+                    return (
+                      <text>
+                        <span style={{ fg: idx() === diffIndex() ? C.accent : C.dim }}>{idx() === diffIndex() ? "▸ " : "  "}</span>
+                        <span style={{ fg: f.status === "A" ? C.green : f.status === "D" ? C.red : C.yellow }}>{f.status} </span>
+                        <span style={{ fg: C.text }}>{f.path.slice(-20)}</span>
+                        <span style={{ fg: C.green }}>{` +${f.additions ?? "?"}`}</span>
+                        <span style={{ fg: C.red }}>{` -${f.deletions ?? "?"}`}</span>
+                      </text>
+                    )
+                  }}
+                </For>
+                <Show when={diff()?.truncated}>
+                  <text fg={C.yellow}>patch truncated at 512 KiB</text>
+                </Show>
+                <box flexGrow={1} />
+                <text fg={C.faint}>[ ] file  g refresh</text>
+              </box>
+              <box flexGrow={1} overflow="hidden">
+                <Show when={diff()?.patches[diffIndex()]}>
+                  <diff
+                    diff={diff()!.patches[diffIndex()]!.patch}
+                    view="unified"
+                    filetype={filetypeOf(diff()!.patches[diffIndex()]!.path)}
+                    syntaxStyle={syntax}
+                    showLineNumbers={true}
+                    addedBg="#12261e"
+                    removedBg="#2d1517"
+                    addedSignColor={C.green}
+                    removedSignColor={C.red}
+                    lineNumberFg={C.faint}
+                    width="100%"
+                    height="100%"
+                  />
+                </Show>
+              </box>
+            </box>
+          </Show>
+
+          <Show when={view() === "activity"}>
+            <box flexDirection="column" flexGrow={1} paddingLeft={1} paddingTop={1}>
+              <Show when={selected()}>
+                {(() => {
+                  const s = selected()!
+                  const rows: [string, string][] = [
+                    ["status", `${statusLook(s, 0).label}  (status source: ${String(s.meta.statusSource ?? "?")})`],
+                    ["agent", `${ADAPTERS[s.agent].label}${s.accountId ? `  account ${s.accountId}` : ""}`],
+                    ["worktree", s.worktreePath],
+                    ["branch", `${s.branch ?? "-"}  (base ${s.baseRef ?? "-"})`],
+                    ["agent session", s.agentSessionId ?? "unknown"],
+                    ["process", s.pid ? `pid ${s.pid}` : s.exitCode !== null ? `exited ${s.exitCode}` : "-"],
+                    ["views attached", String(s.attached)],
+                    ["last activity", s.lastActivityAt ? `${ago(s.lastActivityAt)} ago` : "-"],
+                  ]
+                  return (
+                    <box flexDirection="column">
+                      <For each={rows}>
+                        {([k, v]) => (
+                          <text>
+                            <span style={{ fg: C.dim }}>{k.padEnd(16)}</span>
+                            <span style={{ fg: C.text }}>{v}</span>
+                          </text>
+                        )}
+                      </For>
+                      <Show when={s.prompt}>
+                        <text fg={C.dim}>{`prompt          ${s.prompt!.split("\n")[0]!.slice(0, pane().cols - 20)}`}</text>
+                      </Show>
+                    </box>
+                  )
+                })()}
+              </Show>
+              <text fg={C.faint}>{"\nEVENTS"}</text>
+              <scrollbox flexGrow={1}>
+                <For each={events()}>
+                  {(e) => (
+                    <text>
+                      <span style={{ fg: C.faint }}>{new Date(e.ts).toLocaleTimeString() + "  "}</span>
+                      <span style={{ fg: C.text }}>{e.type}</span>
+                      <span style={{ fg: C.dim }}>{"  " + JSON.stringify(e.data).slice(0, pane().cols - 30)}</span>
+                    </text>
+                  )}
+                </For>
+              </scrollbox>
+            </box>
+          </Show>
+        </box>
+      </box>
+
+      {/* footer */}
+      <box height={1} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
+        <Show when={toast()} fallback={<text fg={C.dim}>{hints()}</text>}>
+          <text fg={toast()!.error ? C.red : C.green}>{toast()!.text}</text>
+        </Show>
+      </box>
+
+      {/* new session dialog */}
+      <Show when={dialog()}>
+        <box
+          position="absolute"
+          left={Math.max(2, Math.floor((dims().width - 72) / 2))}
+          top={Math.max(2, Math.floor((dims().height - 16) / 2))}
+          width={72}
+          height={15}
+          border
+          borderStyle="rounded"
+          borderColor={C.accent}
+          title=" new agent session "
+          backgroundColor={C.panelAlt}
+          flexDirection="column"
+          paddingLeft={1}
+          paddingRight={1}
+        >
+          {(() => {
+            const label = (i: number, text: string) => (
+              <span style={{ fg: form.field === i ? C.accent : C.dim }}>{(form.field === i ? "▸ " : "  ") + text.padEnd(10)}</span>
+            )
+            return (
+              <>
+                <text>
+                  {label(0, "agent")}
+                  <For each={AGENTS}>
+                    {(a) => <span style={{ fg: form.agent === a ? C.bg : AGENT_COLOR[a], bg: form.agent === a ? AGENT_COLOR[a] : undefined }}>{` ${a} `}</span>}
+                  </For>
+                </text>
+                <text>
+                  {label(1, "account")}
+                  <Show when={form.agent !== "shell"} fallback={<span style={{ fg: C.faint }}>n/a</span>}>
+                    <For each={accountChoices()}>
+                      {(a) => <span style={{ fg: form.account === a ? C.bg : C.text, bg: form.account === a ? C.accent : undefined }}>{` ${a} `}</span>}
+                    </For>
+                  </Show>
+                </text>
+                <text>
+                  {label(2, "worktree")}
+                  <span style={{ fg: C.text }}>{form.worktree ? "[x] new branch + worktree" : "[ ] run in the current checkout"}</span>
+                </text>
+                <text>{label(3, "title")}</text>
+                <input
+                  focused={form.field === 3}
+                  value={form.title}
+                  placeholder="optional, defaults to the prompt's first line"
+                  onInput={(v: string) => setForm("title", v)}
+                  backgroundColor={C.panel}
+                  textColor={C.text}
+                />
+                <text>{label(4, "prompt")}</text>
+                <input
+                  focused={form.field === 4}
+                  value={form.prompt}
+                  placeholder="what should the agent do? (empty: just open it)"
+                  onInput={(v: string) => setForm("prompt", v)}
+                  backgroundColor={C.panel}
+                  textColor={C.text}
+                />
+                <text fg={C.faint}>{"\n  " + (form.worktree ? `runs in a new worktree next to the repo, on branch arco/<title>` : `runs in ${props.cwd}`)}</text>
+              </>
+            )
+          })()}
+        </box>
+      </Show>
+    </box>
+  )
+}
+
+export async function startApp(opts: { cwd: string }): Promise<void> {
+  const client = await ArcoClient.connect({ client: "tui" })
+  const renderer = await createCliRenderer({ exitOnCtrlC: false, targetFps: 30 })
+  let resolveQuit!: () => void
+  const quitP = new Promise<void>((r) => (resolveQuit = r))
+  const quit = () => {
+    renderer.destroy()
+    client.close()
+    resolveQuit()
+  }
+  client.onClose = () => {
+    renderer.destroy()
+    process.stderr.write("Lost connection to the arco daemon.\n")
+    resolveQuit()
+  }
+  await render(() => <App client={client} cwd={opts.cwd} quit={quit} renderer={renderer} />, renderer)
+  await quitP
+  process.stdout.write("arco: agents keep running in the background. `arco` reopens the dashboard, `arco ls` lists them.\n")
+}

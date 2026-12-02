@@ -1,0 +1,93 @@
+import type { SessionInfo } from "@arco/core"
+
+export const C = {
+  bg: "#0d1117",
+  panel: "#11161d",
+  panelAlt: "#161b22",
+  selection: "#1f2a37",
+  border: "#30363d",
+  text: "#e6edf3",
+  dim: "#7d8590",
+  faint: "#484f58",
+  accent: "#58a6ff",
+  green: "#3fb950",
+  yellow: "#d29922",
+  red: "#f85149",
+  purple: "#bc8cff",
+  cyan: "#39c5cf",
+}
+
+export const AGENT_COLOR: Record<string, string> = {
+  claude: "#d97757",
+  codex: "#10a37f",
+  opencode: "#58a6ff",
+  shell: "#7d8590",
+}
+
+const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+
+/** Glyph, color and label for a session's state, as precise as the evidence allows. */
+export function statusLook(s: SessionInfo, tick: number): { glyph: string; color: string; label: string } {
+  if (s.done && !["working", "starting"].includes(s.status)) return { glyph: "✓", color: C.green, label: "done" }
+  switch (s.status) {
+    case "starting":
+      return { glyph: SPIN[tick % SPIN.length]!, color: C.dim, label: "starting" }
+    case "working":
+      return { glyph: SPIN[tick % SPIN.length]!, color: C.cyan, label: "working" }
+    case "waiting":
+      if (s.attention === "permission") return { glyph: "!", color: C.red, label: "needs approval" }
+      if (s.attention) return { glyph: "?", color: C.yellow, label: "needs input" }
+      return { glyph: "◐", color: C.yellow, label: s.kind === "shell" ? "ready" : "waiting" }
+    case "exited":
+      return { glyph: "✓", color: C.dim, label: "finished" }
+    case "failed":
+      return { glyph: "✗", color: C.red, label: `failed${s.exitCode !== null ? ` (${s.exitCode})` : ""}` }
+    case "stopped":
+      return { glyph: "■", color: C.dim, label: "stopped" }
+    case "detached":
+      return { glyph: "○", color: C.faint, label: "detached" }
+  }
+}
+
+export function ago(ts: number | null): string {
+  if (!ts) return ""
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000))
+  if (s < 60) return `${s}s`
+  if (s < 3600) return `${Math.floor(s / 60)}m`
+  if (s < 86400) return `${Math.floor(s / 3600)}h`
+  return `${Math.floor(s / 86400)}d`
+}
+
+export function filetypeOf(path: string): string | undefined {
+  const ext = path.split(".").pop()?.toLowerCase()
+  const map: Record<string, string> = {
+    ts: "typescript",
+    tsx: "tsx",
+    js: "javascript",
+    jsx: "javascript",
+    mjs: "javascript",
+    json: "json",
+    md: "markdown",
+    py: "python",
+    rs: "rust",
+    go: "go",
+    zig: "zig",
+    css: "css",
+    html: "html",
+    sh: "bash",
+    yml: "yaml",
+    yaml: "yaml",
+    toml: "toml",
+  }
+  return ext ? map[ext] : undefined
+}
+
+/** Split a multi-file patch into one patch per file (the Diff renderable shows one file). */
+export function splitPatch(patch: string): { path: string; patch: string }[] {
+  if (!patch.trim()) return []
+  const parts = patch.split(/^(?=diff --git )/m).filter((p) => p.startsWith("diff --git"))
+  return parts.map((p) => {
+    const m = p.match(/^diff --git a\/(.+?) b\/(.+)$/m)
+    return { path: m?.[2] ?? "?", patch: p }
+  })
+}
