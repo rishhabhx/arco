@@ -22,6 +22,7 @@ import { summarizeUsage } from "./usage.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { warmWorktree } from "./warm.ts"
 import { runDoctor } from "./doctor.ts"
+import { DEFAULT_ACP_COMMANDS } from "./acp.ts"
 import { BUILTIN_PIPELINES, PipelineEngine, resolvePipeline } from "./pipeline.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
 import { AgentWatcher, type Observed } from "./watch.ts"
@@ -160,6 +161,8 @@ export class Daemon {
         model: step.model,
         accountId: step.account ?? null,
         pipeline: { run: run.id, step: step.id },
+        transport: step.transport,
+        approve: step.approve,
       }),
     startReview: async (run, step, authorId) => {
       const rv = await this.startReview({ id: authorId, agent: step.agent ?? "auto", model: step.model, accountId: step.account ?? null })
@@ -327,7 +330,8 @@ export class Daemon {
     if (!rt.info.meta.transcriptPath && o.source.endsWith(".jsonl")) meta.transcriptPath = o.source
     // Claude's hooks are already exact; Codex's notify only reports turn ends; OpenCode has no hooks.
     const live = rt.pty && !rt.pty.exited && rt.phase === "agent"
-    if (live && rt.info.agent !== "claude" && o.status !== "idle") {
+    // Claude's hooks and ACP turns are exact; the records only fill in what they don't say.
+    if (live && rt.info.agent !== "claude" && rt.info.meta.transport !== "acp" && o.status !== "idle") {
       if (!rt.recordsStatus) {
         rt.recordsStatus = true
         meta.statusSource = rt.info.agent === "codex" ? "notify+records" : "records"
@@ -625,7 +629,10 @@ export class Daemon {
     let worktreePath = (await G.worktreeRoot(cwd)) ?? cwd
     let branch = repoRoot ? await G.currentBranch(worktreePath) : null
     let baseRef: string | null = p.baseRef ?? null
-    const meta: Record<string, unknown> = { statusSource: adapter.statusSource }
+    const acp = p.transport === "acp"
+    if (acp && agent === "shell") throw new ArcoError("invalid_arguments", "A shell has no ACP mode.")
+    const meta: Record<string, unknown> = { statusSource: acp ? "hooks" : adapter.statusSource }
+    if (acp) Object.assign(meta, { transport: "acp", approve: p.approve === "auto" ? "auto" : "ask" })
     if (p.model) meta.model = p.model
     if (p.pipeline) meta.pipeline = p.pipeline
     const repoCfg = loadRepoConfig(repoRoot)
@@ -696,11 +703,31 @@ export class Daemon {
     const adapter = adapterFor(info.agent)
     const account = info.accountId ? this.store.getAccount(info.accountId) : null
     const sessionDir = ensureDir(paths.sessionDir(info.id))
-    const assignId = !resume && !rt.argvOverride && adapter.preassignsId ? newAgentSessionId(info.agent) : null
+    const acp = info.meta.transport === "acp"
+    // Over ACP the agent picks the session id and reports it when the session starts.
+    const assignId = !resume && !rt.argvOverride && !acp && adapter.preassignsId ? newAgentSessionId(info.agent) : null
     let argv: string[]
     let env: Record<string, string> = {}
     if (rt.argvOverride) argv = rt.argvOverride
-    else {
+    else if (acp) {
+      const command = loadUserConfig().acp?.commands?.[info.agent] ?? DEFAULT_ACP_COMMANDS[info.agent]
+      if (!command?.length) {
+        this.patch(rt, { status: "failed", meta: { ...info.meta, error: `No ACP command for ${info.agent}; set [acp.commands] in config.toml.` } }, "spawn_failed")
+        return
+      }
+      const model = typeof info.meta.model === "string" ? info.meta.model : null
+      argv = [
+        ...selfCommand(),
+        "acp-bridge",
+        "--approve",
+        info.meta.approve === "auto" ? "auto" : "ask",
+        ...(model ? ["--model", model] : []),
+        ...(resume && info.agentSessionId ? ["--resume", info.agentSessionId] : []),
+        ...(!resume && info.prompt ? ["--prompt", info.prompt] : []),
+        "--",
+        ...command,
+      ]
+    } else {
       const spec = adapter.launch({
         sessionId: info.id,
         sessionDir,
@@ -773,7 +800,7 @@ export class Daemon {
     rt.activityDirty = true
     if (rt.phase !== "agent") return
 
-    const source = adapterFor(rt.info.agent).statusSource
+    const source = rt.info.meta.transport === "acp" ? "hooks" : adapterFor(rt.info.agent).statusSource
     this.scheduleProbe(rt)
     if (rt.info.status === "starting") {
       // First sign of life. Agents with hooks say when they start working, so they stay "starting"
@@ -943,7 +970,8 @@ export class Daemon {
       }
       return
     }
-    if (p.agent === "claude") {
+    // arco's ACP bridge reports turns the way Claude Code's hooks do.
+    if (p.agent === "claude" || p.agent === "acp") {
       switch (p.event) {
         case "SessionStart":
           this.patch(rt, { agentSessionId: pl.session_id ?? rt.info.agentSessionId, meta: { ...rt.info.meta, transcriptPath: pl.transcript_path ?? null } })

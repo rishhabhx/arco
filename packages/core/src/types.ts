@@ -99,6 +99,10 @@ export interface CreateSessionParams {
   resumeAgentSessionId?: string
   /** Pipeline step that created this session. */
   pipeline?: { run: string; step: string }
+  /** "acp": drive the agent over the Agent Client Protocol (arco acp-bridge) instead of its own TUI. */
+  transport?: "tui" | "acp"
+  /** ACP sessions: answer permission requests in the terminal ("ask") or approve them ("auto"). */
+  approve?: "ask" | "auto"
   cols?: number
   rows?: number
 }

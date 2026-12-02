@@ -11,8 +11,9 @@ import { ArcoClient, ArcoError, isDaemonRunning, openInTerminal, paths, type Acc
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
+import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "a", "t", "m"]
+const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -23,6 +24,8 @@ Usage
       --account <id|label|auto>             which login to use
       --model <m>     model for this session (e.g. haiku, gpt-6-luna)
       --title <text>  --base <ref>  --no-worktree  --open  --review
+      --acp [--approve auto]   drive the agent over the Agent Client Protocol
+                               (exact status; permission prompts answered in arco)
   arco ls [--no-external]       list sessions, including agents arco didn't start
   arco adopt <id> [--force]     continue an outside agent's conversation inside arco
   arco attach <id> [--view]     attach this terminal (Ctrl+] detaches; the agent keeps running)
@@ -126,6 +129,8 @@ async function readStdin(): Promise<string> {
 }
 
 async function main(argv: string[]): Promise<number> {
+  // Runs inside an ACP session's terminal; its arguments belong to the agent command, unparsed.
+  if (argv[0] === "acp-bridge") return acpBridge(argv.slice(1))
   const { positionals, flags } = parseArgs(argv, VALUE_FLAGS)
   const json = Boolean(flags.json)
   const [cmd, ...rest] = positionals
@@ -242,6 +247,8 @@ async function main(argv: string[]): Promise<number> {
           worktree: flags.worktree === undefined ? undefined : Boolean(flags.worktree),
           baseRef: flags.base,
           model: flags.model ?? flags.m,
+          transport: flags.acp ? "acp" : undefined,
+          approve: flags.approve === "auto" ? "auto" : undefined,
           cols: process.stdout.columns,
           rows: process.stdout.rows,
         })

@@ -49,6 +49,10 @@ export interface StepDef {
   strategy?: MergeStrategy
   needs?: string[]
   when?: "approve" | "changes_requested" | "always"
+  /** Task steps: "acp" runs the agent over the Agent Client Protocol (no agent TUI). */
+  transport?: "tui" | "acp"
+  /** ACP task steps: approve permission requests automatically, or ask in the terminal. */
+  approve?: "ask" | "auto"
 }
 
 export interface PipelineDef {

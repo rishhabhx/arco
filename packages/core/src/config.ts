@@ -53,6 +53,10 @@ export interface UserConfig {
   agents: {
     default: AgentKind
   }
+  acp: {
+    /** Command that speaks ACP for each agent kind, e.g. { claude = ["claude-code-acp"] }. */
+    commands: Record<string, string[]>
+  }
   queue: {
     /** Most agents per account starting or working at once; more wait as "queued". 0: no limit. */
     perAccount: number
@@ -77,6 +81,7 @@ const USER_DEFAULTS: UserConfig = {
   terminal: { command: null, windowsTarget: "tab" },
   agents: { default: "claude" },
   queue: { perAccount: 0, accounts: {} },
+  acp: { commands: {} },
   keys: { detach: "ctrl+]" },
 }
 
