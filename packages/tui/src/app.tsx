@@ -7,15 +7,29 @@
  *
  * Sessions live in the daemon, so quitting the dashboard never stops an agent.
  */
+import path from "node:path"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createCliRenderer, EmbeddedTerminalRenderable, RGBA, SyntaxStyle, type BoxRenderable, type KeyEvent } from "@opentui/core"
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { ADAPTERS, ArcoClient, openInTerminal, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type SessionInfo } from "@arco/core"
-import { formatCost, formatLimits, formatTokens, summarizeUsage } from "@arco/core"
+import { formatCost, formatLimits, formatTokens, paths, summarizeUsage } from "@arco/core"
 import { AGENT_COLOR, ago, C, filetypeOf, splitPatch, statusLook } from "./theme.ts"
 
-const SIDEBAR = 38
+const SIDEBAR_DEFAULT = 38
+const SIDEBAR_MIN = 24
+/** Columns the main pane keeps however wide the sidebar gets. */
+const PANE_MIN = 40
+/** Dashboard layout remembered between runs (not settings: those live in config.toml). */
+const uiStateFile = () => path.join(paths.home, "ui.json")
+function loadUiState(): { sidebarWidth?: number } {
+  try {
+    return JSON.parse(readFileSync(uiStateFile(), "utf8"))
+  } catch {
+    return {}
+  }
+}
 const AGENTS: AgentKind[] = ["claude", "codex", "opencode", "shell"]
 type View = "terminal" | "diff" | "activity"
 
@@ -88,7 +102,24 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
   const ordered = createMemo(() => grouped().flatMap((g) => g.rows))
   const selected = createMemo(() => state.sessions.find((s) => s.id === selectedId()))
   const live = (s?: SessionInfo) => Boolean(s && ["starting", "working", "waiting"].includes(s.status))
-  const pane = createMemo(() => ({ cols: Math.max(20, dims().width - SIDEBAR), rows: Math.max(5, dims().height - 3) }))
+  // The sidebar is resized by dragging its edge or with < and >; it always leaves the pane PANE_MIN
+  // columns, and the width is remembered. One column between them is the drag handle.
+  const [sidebarWant, setSidebarWant] = createSignal(loadUiState().sidebarWidth ?? SIDEBAR_DEFAULT)
+  const [dragging, setDragging] = createSignal(false)
+  const fitSidebar = (w: number) => Math.max(SIDEBAR_MIN, Math.min(Math.round(w), dims().width - PANE_MIN - 1))
+  const side = createMemo(() => fitSidebar(sidebarWant()))
+  let saveTimer: ReturnType<typeof setTimeout> | undefined
+  const resizeSidebar = (w: number) => {
+    setSidebarWant(fitSidebar(w))
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => {
+      try {
+        mkdirSync(paths.home, { recursive: true })
+        writeFileSync(uiStateFile(), JSON.stringify({ ...loadUiState(), sidebarWidth: sidebarWant() }, null, 2) + "\n")
+      } catch {}
+    }, 400)
+  }
+  const pane = createMemo(() => ({ cols: Math.max(20, dims().width - side() - 1), rows: Math.max(5, dims().height - 3) }))
 
   const flash = (text: string, error = false) => {
     setToast({ text, error })
@@ -346,6 +377,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
     key.preventDefault()
     const s = selected()
     if (key.name !== "x" && key.name !== "h" && !(key.name === "m" && !key.shift) && !(key.name === "a" && key.shift)) setConfirm(null)
+    if (key.sequence === "<" || key.sequence === ">") return resizeSidebar(side() + (key.sequence === ">" ? 4 : -4))
     switch (key.name) {
       case "q":
         props.quit()
@@ -493,7 +525,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
       (p.s.accountId && !p.s.accountId.endsWith(":default") ? `@${p.s.accountId.split(":")[1]}` : "") +
       (p.s.kind === "external" ? ` ⇱${String(p.s.meta.where ?? "outside")}` : "")
     const flag = () => (conflictsFor(p.s.id).length ? "✗" : overlapsFor(p.s.id).length ? "!" : "")
-    const width = SIDEBAR - 4 - p.depth * 2
+    const width = side() - 4 - p.depth * 2
     return (
       <box flexDirection="column" backgroundColor={isSel() ? C.selection : undefined} paddingLeft={1 + p.depth * 2} paddingRight={1}>
         <text>
@@ -535,7 +567,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
         ? "tab next field · ←/→ change · enter start · esc cancel"
         : selected()?.kind === "external"
           ? "A adopt into arco  2 diff  r review  f this repo/all  n new  q quit"
-          : "n new  ⏎ type  o open  r review  a apply  m merge  M sync  h hand off  d done  s stop  R resume  x remove  f repo/all  tab view  q quit"
+          : "n new  ⏎ type  o open  r review  a apply  m merge  M sync  h hand off  < > sidebar  d done  s stop  R resume  x remove  f repo/all  tab view  q quit"
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
@@ -563,7 +595,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
 
       <box flexDirection="row" flexGrow={1}>
         {/* sidebar */}
-        <box width={SIDEBAR} flexDirection="column" backgroundColor={C.panel}>
+        <box width={side()} flexShrink={0} flexDirection="column" backgroundColor={C.panel}>
           <text>
             <span style={{ fg: C.faint }}> SESSIONS</span>
           </text>
@@ -605,7 +637,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
                   return (
                     <text>
                       <span style={{ fg: hard() ? C.red : C.yellow }}>{hard() ? "✗ " : "! "}</span>
-                      <span style={{ fg: C.text }}>{o.path.slice(-(SIDEBAR - 14))}</span>
+                      <span style={{ fg: C.text }}>{o.path.slice(-(side() - 14))}</span>
                       <span style={{ fg: C.dim }}>{` ${o.sessions.join(",")}`}</span>
                     </text>
                   )
@@ -622,6 +654,17 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
             </box>
           </Show>
         </box>
+
+        {/* drag handle: resizes the sidebar */}
+        <box
+          width={1}
+          flexShrink={0}
+          backgroundColor={dragging() ? C.accent : C.panelAlt}
+          onMouseDown={() => setDragging(true)}
+          onMouseDrag={(e) => resizeSidebar(e.x)}
+          onMouseDragEnd={() => setDragging(false)}
+          onMouseUp={() => setDragging(false)}
+        />
 
         {/* main */}
         <box flexDirection="column" flexGrow={1}>
