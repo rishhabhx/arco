@@ -1,6 +1,6 @@
 import net from "node:net"
 import { existsSync, openSync } from "node:fs"
-import { ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
+import { cleanInheritedEnv, ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
 import { ArcoError, encodeData, encodeJson, FRAME_DATA, FrameDecoder, type EventMsg, type Response } from "./protocol.ts"
 import type { SessionInfo } from "./types.ts"
 
@@ -162,7 +162,7 @@ export function startDaemonDetached() {
     stdin: "ignore",
     stdout: logFd,
     stderr: logFd,
-    env: { ...process.env, ARCO_DAEMON: "1" },
+    env: { ...cleanInheritedEnv(process.env), ARCO_DAEMON: "1" },
   })
   child.unref()
 }

@@ -9,6 +9,7 @@ import { Terminal } from "@xterm/headless"
 import { SerializeAddon } from "@xterm/addon-serialize"
 import { appendFileSync, existsSync, renameSync, statSync } from "node:fs"
 import type { Subprocess } from "bun"
+import { cleanInheritedEnv } from "./paths.ts"
 
 const LOG_CAP = 8 * 1024 * 1024
 
@@ -36,7 +37,7 @@ export class PtyProcess {
   ) {
     this.proc = Bun.spawn(opts.argv, {
       cwd: opts.cwd,
-      env: { ...process.env, ...opts.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+      env: { ...cleanInheritedEnv(process.env), ...opts.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
       terminal: {
         cols: opts.cols,
         rows: opts.rows,

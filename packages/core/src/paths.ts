@@ -73,3 +73,32 @@ export function shellQuote(arg: string): string {
 export function portablePath(p: string): string {
   return process.platform === "win32" ? p.replace(/\\/g, "/") : p
 }
+
+/**
+ * Variables that tie a process to the session of whatever launched it: an agent's own session ids
+ * and sockets, an editor's integrated-terminal hooks. Inherited by arco's daemon, they make every
+ * agent it starts look like a child of that session (Claude Code then saves no transcript, so the
+ * conversation can't be resumed). User configuration (API keys, config dirs, model settings) stays.
+ */
+const INHERITED_SESSION_VARS = [
+  /^CLAUDECODE$/,
+  /^CLAUDE_PID$/,
+  /^CLAUDE_EFFORT$/,
+  /^CLAUDE_CODE_(CHILD_SESSION|CHILD_NOTES_DIR|SESSION_ID|SESSION_ATTENDED|MESSAGING_SOCKET|MESSAGING_TOKEN|ENTRYPOINT|EXECPATH|SSE_PORT)$/,
+  /^CODEX_(THREAD_ID|SANDBOX.*|MANAGED_BY_.*)$/,
+  /^OPENCODE(_PID|_SERVER.*|_CALLER|_SESSION_ID|_CLIENT|_PTY_HANDOFF|_TUI_CHANNEL|_ROUTE|_TERMINAL)?$/,
+  /^ARCO_SESSION_ID$/,
+  /^VSCODE_/,
+  /^TERM_PROGRAM(_VERSION)?$/,
+]
+
+export function cleanInheritedEnv(env: Record<string, string | undefined>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(env)) {
+    if (v === undefined || INHERITED_SESSION_VARS.some((re) => re.test(k))) continue
+    // Editor git prompts only work inside that editor's terminal.
+    if (k === "GIT_ASKPASS" && /code/i.test(v)) continue
+    out[k] = v
+  }
+  return out
+}
