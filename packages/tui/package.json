@@ -1,0 +1,15 @@
+{
+  "name": "@arco/tui",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@arco/core": "workspace:*",
+    "@opentui/core": "^0.9.12",
+    "@opentui/solid": "^0.9.12",
+    "solid-js": "^1.9.16"
+  }
+}

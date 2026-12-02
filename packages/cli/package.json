@@ -1,0 +1,16 @@
+{
+  "name": "@arco/cli",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "arco": "./src/main.ts"
+  },
+  "dependencies": {
+    "@arco/core": "workspace:*",
+    "@arco/tui": "workspace:*"
+  },
+  "devDependencies": {
+    "@xterm/headless": "^5.5.0"
+  }
+}

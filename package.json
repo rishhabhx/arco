@@ -1,0 +1,20 @@
+{
+  "name": "arco-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "arco": "bun packages/cli/src/main.ts",
+    "dev": "bun packages/cli/src/main.ts",
+    "test": "bun test packages/cli/test && cd packages/tui && bun test",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "drive-tui": "bun packages/cli/test/tui-drive.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.9.0"
+  }
+}
