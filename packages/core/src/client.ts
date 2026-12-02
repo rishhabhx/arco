@@ -1,0 +1,174 @@
+import net from "node:net"
+import { existsSync, openSync } from "node:fs"
+import { ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
+import { ArcoError, encodeData, encodeJson, FRAME_DATA, FrameDecoder, type EventMsg, type Response } from "./protocol.ts"
+import type { SessionInfo } from "./types.ts"
+
+type Pending = { resolve: (v: any) => void; reject: (e: any) => void }
+
+export interface Attachment {
+  channel: number
+  session: SessionInfo
+  write(data: Uint8Array | string): void
+  resize(cols: number, rows: number, claim?: boolean): void
+  claim(cols?: number, rows?: number): void
+  detach(): Promise<void>
+}
+
+export class ArcoClient {
+  private nextId = 1
+  private pending = new Map<number, Pending>()
+  private decoder = new FrameDecoder()
+  private listeners = new Map<string, Set<(data: any) => void>>()
+  private channelSinks = new Map<number, (data: Uint8Array) => void>()
+  private earlyData = new Map<number, Uint8Array[]>()
+  private closed = false
+  onClose: (() => void) | null = null
+
+  private constructor(private socket: net.Socket) {
+    socket.on("data", (chunk: Buffer) => {
+      for (const f of this.decoder.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))) {
+        if (f.type === FRAME_DATA) {
+          const sink = this.channelSinks.get(f.channel)
+          if (sink) sink(f.data)
+          else this.earlyData.set(f.channel, [...(this.earlyData.get(f.channel) ?? []), f.data])
+        } else if (f.msg.t === "res") this.onResponse(f.msg)
+        else if (f.msg.t === "evt") this.onEvent(f.msg)
+      }
+    })
+    const onEnd = () => {
+      if (this.closed) return
+      this.closed = true
+      for (const p of this.pending.values()) p.reject(new ArcoError("daemon_gone", "Lost connection to the arco daemon."))
+      this.pending.clear()
+      this.onClose?.()
+    }
+    socket.on("close", onEnd)
+    socket.on("error", onEnd)
+  }
+
+  static async connect(opts: { autostart?: boolean; client?: string; timeoutMs?: number } = {}): Promise<ArcoClient> {
+    const sock = socketPath()
+    let socket = await tryConnect(sock)
+    if (!socket && opts.autostart !== false) {
+      startDaemonDetached()
+      const deadline = Date.now() + (opts.timeoutMs ?? 8000)
+      while (!socket && Date.now() < deadline) {
+        await Bun.sleep(120)
+        socket = await tryConnect(sock)
+      }
+    }
+    if (!socket) {
+      throw new ArcoError(
+        "daemon_unavailable",
+        opts.autostart === false ? "The arco daemon is not running." : `Could not start the arco daemon. See ${paths.daemonLog}.`,
+        "arco daemon run",
+      )
+    }
+    const c = new ArcoClient(socket)
+    await c.request("hello", { client: opts.client ?? "cli", pid: process.pid })
+    return c
+  }
+
+  private onResponse(msg: Response) {
+    const p = this.pending.get(msg.id)
+    if (!p) return
+    this.pending.delete(msg.id)
+    if (msg.ok) p.resolve(msg.result)
+    else p.reject(new ArcoError(msg.error.reason, msg.error.message, msg.error.next))
+  }
+
+  private onEvent(msg: EventMsg) {
+    for (const fn of this.listeners.get(msg.event) ?? []) fn(msg.data)
+    for (const fn of this.listeners.get("*") ?? []) fn(msg)
+  }
+
+  request<T = any>(method: string, params?: unknown): Promise<T> {
+    if (this.closed) return Promise.reject(new ArcoError("daemon_gone", "Not connected to the arco daemon."))
+    const id = this.nextId++
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve, reject })
+      this.socket.write(encodeJson({ t: "req", id, method, params }))
+    })
+  }
+
+  on(event: string, fn: (data: any) => void): () => void {
+    const set = this.listeners.get(event) ?? new Set()
+    set.add(fn)
+    this.listeners.set(event, set)
+    return () => set.delete(fn)
+  }
+
+  async attach(sessionId: string, opts: { cols: number; rows: number; interactive?: boolean; claim?: boolean; onData: (d: Uint8Array) => void }): Promise<Attachment> {
+    const res = await this.request<{ channel: number; session: SessionInfo }>("session.attach", {
+      id: sessionId,
+      cols: opts.cols,
+      rows: opts.rows,
+      interactive: opts.interactive,
+      claim: opts.claim,
+    })
+    const channel = res.channel
+    this.channelSinks.set(channel, opts.onData)
+    for (const d of this.earlyData.get(channel) ?? []) opts.onData(d)
+    this.earlyData.delete(channel)
+    return {
+      channel,
+      session: res.session,
+      write: (data) => {
+        if (!this.closed) this.socket.write(encodeData(channel, typeof data === "string" ? new TextEncoder().encode(data) : data))
+      },
+      resize: (cols, rows, claim) => void this.request("session.resize", { channel, cols, rows, claim }).catch(() => {}),
+      claim: (cols, rows) => void this.request("session.claim", { channel, cols, rows }).catch(() => {}),
+      detach: async () => {
+        this.channelSinks.delete(channel)
+        await this.request("session.detach", { channel }).catch(() => {})
+      },
+    }
+  }
+
+  close() {
+    this.closed = true
+    this.socket.end()
+  }
+}
+
+function tryConnect(path: string): Promise<net.Socket | null> {
+  if (process.platform !== "win32" && !existsSync(path)) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    const s = net.connect(path)
+    const fail = () => {
+      s.destroy()
+      resolve(null)
+    }
+    s.once("connect", () => {
+      s.off("error", fail)
+      resolve(s)
+    })
+    s.once("error", fail)
+  })
+}
+
+/**
+ * Start arcod in the background, detached from this terminal so it outlives it.
+ * windowsHide matters on Windows: without it the daemon (and every console program it starts)
+ * would open its own visible console window, which Windows 11 shows as a Windows Terminal window.
+ */
+export function startDaemonDetached() {
+  ensureDir(paths.logs)
+  const logFd = openSync(paths.daemonLog, "a")
+  const child = Bun.spawn([...selfCommand(), "daemon", "run"], {
+    detached: true,
+    windowsHide: true,
+    stdin: "ignore",
+    stdout: logFd,
+    stderr: logFd,
+    env: { ...process.env, ARCO_DAEMON: "1" },
+  })
+  child.unref()
+}
+
+export async function isDaemonRunning(): Promise<boolean> {
+  const s = await tryConnect(socketPath())
+  if (s) s.destroy()
+  return Boolean(s)
+}
