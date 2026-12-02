@@ -11,7 +11,7 @@ import { ArcoClient, ArcoError, isDaemonRunning, openInTerminal, paths, type Acc
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 
-const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "model", "repo", "a", "t", "m"]
+const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -34,6 +34,11 @@ Usage
   arco done [id] [--summary s]  mark a task finished (agents can call this themselves)
   arco diff <id> [--stat] [--file f]
   arco conflicts                files touched by several sessions, predicted merge conflicts
+  arco merge <id...> [--into <branch>] [--squash|--ff] [--message m]
+                                land the work (pending changes are committed first); stops at a conflict
+  arco sync <id> [--from <ref>] [--no-send]
+                                merge the base into the agent's branch; conflicts go back to the agent
+  arco pr <id> [--base b] [--draft] [--dry-run]   push the branch and open a pull request
   arco review <id> [--agent a] [--account x] [--auto-apply]
   arco review apply <review-id> send a finished review back to the author
   arco account ls | add <provider> <label> [--no-inherit] | login <id> | default <id> | rm <id>
@@ -306,6 +311,44 @@ async function main(argv: string[]): Promise<number> {
           }
           return lines.join("\n") || "No sessions in git repositories."
         })
+        return 0
+      }
+      case "merge": {
+        if (!rest.length) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        const strategy = flags.squash ? "squash" : flags.ff ? "ff" : "merge"
+        const results: any[] = []
+        for (const id of rest) {
+          const r = await c.request("session.merge", { id, into: flags.into, strategy, message: flags.message, force: Boolean(flags.force) })
+          results.push({ id, ...r })
+          if (r.status === "conflict") break
+        }
+        const conflict = results.find((r) => r.status === "conflict")
+        const done = results.filter((r) => r.status !== "conflict")
+        if (done.length || !conflict) {
+          out(json, { results: done }, () =>
+            done.map((r) => (r.status === "merged" ? `${r.id} merged into ${r.target} (${r.fastForward ? "fast-forward" : r.commit.slice(0, 10)})` : `${r.id} is already in ${r.target}`)).join("\n"),
+          )
+        }
+        if (conflict) throw new ArcoError("merge_conflict", `${conflict.id} conflicts with ${conflict.target} in ${conflict.files.join(", ")}; nothing was changed.`, `arco sync ${conflict.id}`)
+        return 0
+      }
+      case "sync": {
+        if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        const r = await c.request("session.sync", { id: rest[0], from: flags.from, send: flags.send !== false, force: Boolean(flags.force) })
+        out(json, r, () =>
+          r.status === "conflict"
+            ? `Conflicts in ${r.files.join(", ")}; ${r.sentToAgent ? "sent to the agent to resolve" : `resolve them in the session: arco attach ${rest[0]}`}`
+            : r.status === "merged" ? `Brought the base into ${rest[0]} (${r.commit.slice(0, 10)})` : `${rest[0]} is up to date`,
+        )
+        return 0
+      }
+      case "pr": {
+        if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        const r = await c.request("session.pr", { id: rest[0], base: flags.base, title: flags.title, draft: Boolean(flags.draft), dryRun: Boolean(flags["dry-run"]) })
+        out(json, r, () =>
+          r.via === "dry-run" ? r.commands.map((x: string[]) => x.join(" ")).join("\n")
+          : r.url ?? `Pushed ${r.branch} to ${r.remote}; open a pull request into ${r.base} from there.`,
+        )
         return 0
       }
       case "review": {

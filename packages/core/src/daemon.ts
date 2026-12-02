@@ -16,6 +16,7 @@ import { Mirror, PtyProcess } from "./pty.ts"
 import { adapterFor, detectAgents, newAgentSessionId, resolveArgv } from "./adapters.ts"
 import { accountEnv, addAccount, defaultAccountId, ensureDefaultAccounts, loginArgv, PROVIDERS, resolveAccount, watchRoots } from "./accounts.ts"
 import * as G from "./git.ts"
+import * as M from "./merge.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
 import { AgentWatcher, type Observed } from "./watch.ts"
@@ -1274,6 +1275,50 @@ export class Daemon {
       const rt = this.rt(p.id)
       await rt.mirror.snapshot(0)
       return { text: rt.mirror.screenText() }
+    },
+    "session.merge": async (_c, p) => {
+      const rt = this.rt(p.id)
+      const i = rt.info
+      if (!i.repoPath || !i.branch) throw new ArcoError("no_branch", "Only sessions with their own branch can be merged.")
+      if (i.status === "working" && !p.force) throw new ArcoError("agent_busy", `${i.id} is in the middle of a turn.`, `arco merge ${i.id} --force`)
+      if (await M.mergeInProgress(i.worktreePath)) throw new ArcoError("merge_in_progress", `${i.id} is still resolving a merge.`, `arco attach ${i.id}`)
+      const target = await M.localBranch(i.repoPath, p.into ?? i.baseRef)
+      if (!target) throw new ArcoError("invalid_arguments", "Which local branch should this go into?", `arco merge ${i.id} --into main`)
+      const strategy = (p.strategy ?? "merge") as M.MergeStrategy
+      if (!M.MERGE_STRATEGIES.includes(strategy)) throw new ArcoError("invalid_arguments", `Unknown strategy ${strategy}. Use merge, squash or ff.`)
+      const pending = await M.commitPending(i.worktreePath, i.title)
+      const message = p.message ?? (strategy === "squash" ? i.title : `Merge ${i.branch}: ${i.title}`)
+      const r = await M.mergeInto({ repoRoot: i.repoPath, source: pending.head, target, strategy, message })
+      this.store.addEvent(i.id, "merge", r)
+      if (r.status === "merged") this.patch(rt, { done: true, meta: { ...rt.info.meta, mergedInto: target, mergeCommit: r.commit } }, "merged")
+      this.scheduleConflictScan(i.repoPath)
+      return { ...r, committedPending: pending.committed }
+    },
+    "session.sync": async (_c, p) => {
+      const rt = this.rt(p.id)
+      const i = rt.info
+      const base = p.from ?? i.baseRef
+      if (!i.repoPath || !base) throw new ArcoError("no_branch", "This session has no base to bring in.")
+      if (i.status === "working" && !p.force) throw new ArcoError("agent_busy", `${i.id} is in the middle of a turn.`, `arco sync ${i.id} --force`)
+      await M.commitPending(i.worktreePath, `${i.title} (work in progress)`)
+      const r = await M.syncFromBase(i.worktreePath, base, `Merge ${base} into ${i.branch ?? "HEAD"}`)
+      this.store.addEvent(i.id, "sync", r)
+      const live = Boolean(rt.pty && !rt.pty.exited)
+      const send = r.status === "conflict" && p.send !== false && live
+      if (send) await this.inject(rt, M.conflictPrompt(base, (r as { files: string[] }).files), true)
+      this.scheduleConflictScan(i.repoPath)
+      return { ...r, sentToAgent: send }
+    },
+    "session.pr": async (_c, p) => {
+      const rt = this.rt(p.id)
+      const i = rt.info
+      if (!i.repoPath || !i.branch) throw new ArcoError("no_branch", "Only sessions with their own branch can become a pull request.")
+      const base = p.base ?? (await M.localBranch(i.repoPath, i.baseRef)) ?? i.baseRef
+      if (!base) throw new ArcoError("invalid_arguments", "Which branch should the pull request target?", `arco pr ${i.id} --base main`)
+      if (!p.dryRun) await M.commitPending(i.worktreePath, i.title)
+      const r = await M.openPullRequest({ worktree: i.worktreePath, branch: i.branch, base, title: p.title ?? i.title, body: p.body ?? i.prompt ?? i.title, draft: p.draft, dryRun: p.dryRun })
+      if (!p.dryRun) this.store.addEvent(i.id, "pr", r)
+      return r
     },
     "session.review": (_c, p) => this.startReview(p),
     "review.apply": (_c, p) => this.applyReview(p.id),
