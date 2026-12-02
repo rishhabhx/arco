@@ -1,0 +1,374 @@
+#!/usr/bin/env bun
+/**
+ * arco: run Claude Code, Codex, OpenCode and other coding agents in parallel, each in its own
+ * git worktree, from one dashboard.
+ *
+ * Output contract: stdout holds only the result, everything else goes to stderr;
+ * --json prints exactly one JSON document; exit 0 done, 1 failed, 2 usage error. Errors say what
+ * failed and give one exact next command when there is one.
+ */
+import { ArcoClient, ArcoError, isDaemonRunning, openInTerminal, paths, type AccountInfo, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
+import { parseArgs } from "./args.ts"
+import { attach } from "./attach.ts"
+
+const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "a", "t"]
+
+const HELP = `arco - parallel coding agents, one dashboard
+
+Usage
+  arco                          open the dashboard
+  arco new [prompt] [options]   start an agent in a new worktree
+      --agent claude|codex|opencode|shell   (default claude)
+      --account <id|label|auto>             which login to use
+      --title <text>  --base <ref>  --no-worktree  --open  --review
+  arco ls                       list sessions
+  arco attach <id> [--view]     attach this terminal (Ctrl+] detaches; the agent keeps running)
+  arco open <id>                open the session in a new terminal tab/window
+  arco send <id> <text>         type a message into a session and press Enter
+  arco stop <id> [--force]      stop the agent process
+  arco resume <id>              restart a stopped/detached agent with its conversation
+  arco rm <id> [--keep-worktree] [--delete-branch]
+  arco done [id] [--summary s]  mark a task finished (agents can call this themselves)
+  arco diff <id> [--stat] [--file f]
+  arco conflicts                files touched by several sessions, predicted merge conflicts
+  arco review <id> [--agent a] [--account x] [--auto-apply]
+  arco review apply <review-id> send a finished review back to the author
+  arco account ls | add <provider> <label> [--no-inherit] | login <id> | default <id> | rm <id>
+  arco daemon run|start|stop|status
+  arco doctor                   check agents, git, terminal, and daemon
+
+Global options: --json  --help`
+
+function out(json: boolean, value: unknown, human: () => string) {
+  process.stdout.write(json ? JSON.stringify(value, null, process.stdout.isTTY ? 2 : 0) + "\n" : human() + (human().endsWith("\n") ? "" : "\n"))
+}
+
+const STATUS_GLYPH: Record<string, string> = {
+  starting: "…",
+  working: "●",
+  waiting: "◐",
+  exited: "✓",
+  failed: "✗",
+  stopped: "■",
+  detached: "○",
+}
+
+function ago(ts: number | null) {
+  if (!ts) return "-"
+  const s = Math.round((Date.now() - ts) / 1000)
+  if (s < 60) return `${s}s`
+  if (s < 3600) return `${Math.round(s / 60)}m`
+  if (s < 86400) return `${Math.round(s / 3600)}h`
+  return `${Math.round(s / 86400)}d`
+}
+
+function sessionRow(s: SessionInfo) {
+  const status = s.done ? "done" : s.attention ? `${s.status}:${s.attention}` : s.status
+  const changed = s.meta.changed as { files: number; plus: number; minus: number } | undefined
+  return [
+    s.id,
+    `${STATUS_GLYPH[s.status] ?? "?"} ${status}`,
+    `${s.agent}${s.accountId && !s.accountId.endsWith(":default") ? `@${s.accountId.split(":")[1]}` : ""}`,
+    s.branch ?? (s.kind === "review" ? "(review)" : "-"),
+    changed ? `+${changed.plus} -${changed.minus}` : "",
+    s.attached ? `${s.attached}⧉` : "",
+    ago(s.lastActivityAt ?? s.updatedAt),
+    s.title,
+  ]
+}
+
+function table(rows: string[][], header: string[]) {
+  if (!process.stdout.isTTY) return [header, ...rows].map((r) => r.join("\t")).join("\n")
+  const all = [header, ...rows]
+  const widths = header.map((_, i) => Math.max(...all.map((r) => (r[i] ?? "").length)))
+  return all.map((r) => r.map((c, i) => (i === r.length - 1 ? c : c.padEnd(widths[i]!))).join("  ")).join("\n")
+}
+
+async function readStdin(): Promise<string> {
+  if (process.stdin.isTTY) return ""
+  try {
+    return await new Response(Bun.stdin.stream()).text()
+  } catch {
+    return ""
+  }
+}
+
+async function main(argv: string[]): Promise<number> {
+  const { positionals, flags } = parseArgs(argv, VALUE_FLAGS)
+  const json = Boolean(flags.json)
+  const [cmd, ...rest] = positionals
+
+  if (flags.help || flags.h || cmd === "help") {
+    process.stdout.write(HELP + "\n")
+    return 0
+  }
+  if (flags.version || flags.v) {
+    out(json, { version: "0.0.1" }, () => "0.0.1")
+    return 0
+  }
+
+  // Agent hooks: must be fast, silent on stdout (Claude adds hook stdout to context), and never fail the agent.
+  if (cmd === "hook") {
+    const [agent, event, arg] = rest
+    const sessionId = process.env.ARCO_SESSION_ID
+    if (!sessionId || !agent || !event) return 0
+    try {
+      const raw = agent === "codex" ? (arg ?? "") : await readStdin()
+      let payload: unknown = {}
+      try {
+        payload = raw ? JSON.parse(raw) : {}
+      } catch {
+        payload = { raw: raw.slice(0, 2000) }
+      }
+      const c = await ArcoClient.connect({ autostart: false, client: "hook", timeoutMs: 1500 })
+      await c.request("hook", { sessionId, agent, event, payload })
+      c.close()
+    } catch {}
+    return 0
+  }
+
+  if (cmd === "daemon") {
+    const sub = rest[0] ?? "status"
+    if (sub === "run") {
+      const { runDaemon } = await import("@arco/core/daemon")
+      await runDaemon()
+      return await new Promise<number>(() => {})
+    }
+    if (sub === "start") {
+      const c = await ArcoClient.connect({ client: "cli" })
+      const info = await c.request("daemon.info")
+      c.close()
+      out(json, info, () => `arco daemon running (pid ${info.pid})`)
+      return 0
+    }
+    if (sub === "stop") {
+      if (!(await isDaemonRunning())) {
+        out(json, { running: false }, () => "arco daemon is not running")
+        return 0
+      }
+      const c = await ArcoClient.connect({ autostart: false })
+      await c.request("daemon.stop")
+      c.close()
+      out(json, { stopped: true }, () => "arco daemon stopped (running agents were stopped)")
+      return 0
+    }
+    if (sub === "status") {
+      if (!(await isDaemonRunning())) {
+        out(json, { running: false }, () => "arco daemon is not running")
+        return 0
+      }
+      const c = await ArcoClient.connect({ autostart: false })
+      const info = await c.request("daemon.info")
+      c.close()
+      out(json, { running: true, ...info }, () => `running  pid ${info.pid}  sessions ${info.sessions} (${info.live} live)  clients ${info.clients}\nsocket   ${info.socket}\nhome     ${info.home}`)
+      return 0
+    }
+    throw new ArcoError("unknown_command", `Unknown command arco daemon ${sub}.`, "arco --help")
+  }
+
+  if (!cmd) {
+    const { runTui } = await import("@arco/tui")
+    await runTui({ cwd: process.cwd() })
+    return 0
+  }
+
+  if (cmd === "attach") {
+    if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+    return attach(rest[0], { view: Boolean(flags.view) })
+  }
+
+  const c = await ArcoClient.connect({ client: "cli" })
+  try {
+    switch (cmd) {
+      case "ls":
+      case "list": {
+        const sessions: SessionInfo[] = await c.request("session.list")
+        out(json, { sessions }, () =>
+          sessions.length ? table(sessions.map(sessionRow), ["ID", "STATUS", "AGENT", "BRANCH", "CHANGES", "VIEWS", "ACTIVE", "TITLE"]) : "No sessions yet. Start one: arco new \"fix the flaky test\"",
+        )
+        return 0
+      }
+      case "new": {
+        const agent = String(flags.agent ?? flags.a ?? "claude") as AgentKind
+        if (!AGENT_KINDS.includes(agent)) throw new ArcoError("invalid_arguments", `Unknown agent ${agent}. Use one of: ${AGENT_KINDS.join(", ")}.`)
+        const prompt = rest.join(" ").trim() || undefined
+        const s: SessionInfo = await c.request("session.create", {
+          agent,
+          prompt,
+          title: flags.title ?? flags.t,
+          accountId: flags.account ?? null,
+          cwd: process.cwd(),
+          worktree: flags.worktree === undefined ? undefined : Boolean(flags.worktree),
+          baseRef: flags.base,
+          cols: process.stdout.columns,
+          rows: process.stdout.rows,
+        })
+        if (flags.review) await c.request("session.update", { id: s.id, meta: { autoReview: true, autoApply: true } })
+        if (flags.open) openInTerminal(s.id, s.title, s.worktreePath)
+        out(json, { session: s }, () => `${s.id}  ${s.agent} in ${s.worktreePath}${s.branch ? ` (${s.branch})` : ""}\n  attach: arco attach ${s.id}    new terminal: arco open ${s.id}`)
+        return 0
+      }
+      case "open": {
+        if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        let s: SessionInfo = await c.request("session.get", { id: rest[0] })
+        if (!["starting", "working", "waiting"].includes(s.status)) s = await c.request("session.resume", { id: s.id })
+        const r = openInTerminal(s.id, s.title, s.worktreePath)
+        out(json, { session: s, terminal: r.terminal }, () =>
+          `Opened ${s.id} in ${r.terminal}${s.attached ? ` (also attached in ${s.attached} other view${s.attached > 1 ? "s" : ""})` : ""}`,
+        )
+        return 0
+      }
+      case "send": {
+        const [id, ...words] = rest
+        if (!id || !words.length) throw new ArcoError("missing_argument", "Usage: arco send <id> <text>")
+        await c.request("session.send", { id, text: words.join(" "), submit: flags.submit !== false })
+        out(json, { ok: true }, () => `Sent to ${id}`)
+        return 0
+      }
+      case "stop":
+      case "resume": {
+        if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        const r = await c.request(`session.${cmd}`, { id: rest[0], force: Boolean(flags.force) })
+        out(json, r, () => (cmd === "stop" ? `Stopping ${rest[0]}` : `Resumed ${rest[0]}: arco attach ${rest[0]}`))
+        return 0
+      }
+      case "rm":
+      case "remove": {
+        if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        await c.request("session.remove", { id: rest[0], worktree: flags["keep-worktree"] ? false : true, deleteBranch: Boolean(flags["delete-branch"]) })
+        out(json, { removed: rest[0] }, () => `Removed ${rest[0]}`)
+        return 0
+      }
+      case "done": {
+        const id = rest[0] ?? process.env.ARCO_SESSION_ID
+        if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id (or run this from inside an arco session).", "arco ls")
+        const s = await c.request("session.done", { id, summary: flags.summary, done: flags.undo ? false : true })
+        out(json, { session: s }, () => `${s.id} marked ${s.done ? "done" : "not done"}`)
+        return 0
+      }
+      case "diff": {
+        if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        const d = await c.request("session.diff", { id: rest[0], file: flags.file })
+        if (json) out(true, d, () => "")
+        else if (flags.stat) out(false, d, () => d.files.map((f: any) => `${f.status} ${f.path}  +${f.additions ?? "?"} -${f.deletions ?? "?"}`).join("\n") || "No changes")
+        else process.stdout.write(d.patch ? d.patch + "\n" : "No changes\n")
+        return 0
+      }
+      case "conflicts": {
+        const reports = await c.request("conflicts.scan", { repoPath: flags.repo })
+        out(json, { reports }, () => {
+          const lines: string[] = []
+          for (const r of reports) {
+            lines.push(`${r.repoPath}`)
+            if (!r.overlaps.length && !r.conflicts.length && !r.baseConflicts.length) lines.push("  no overlapping changes")
+            for (const o of r.overlaps) lines.push(`  ! ${o.path}  changed by ${o.sessions.join(", ")}`)
+            for (const x of r.conflicts) lines.push(`  ✗ ${x.a} × ${x.b} will conflict in ${x.files.join(", ")}`)
+            for (const b of r.baseConflicts) lines.push(`  ✗ ${b.session} conflicts with ${b.baseRef} in ${b.files.join(", ")}`)
+            for (const e of r.errors) lines.push(`  ? ${e.session}: ${e.message}`)
+          }
+          return lines.join("\n") || "No sessions in git repositories."
+        })
+        return 0
+      }
+      case "review": {
+        if (rest[0] === "apply") {
+          if (!rest[1]) throw new ArcoError("missing_argument", "Which review session? Pass its id.", "arco ls")
+          await c.request("review.apply", { id: rest[1] })
+          out(json, { ok: true }, () => `Sent review ${rest[1]} to its author`)
+          return 0
+        }
+        if (!rest[0]) throw new ArcoError("missing_argument", "Which session should be reviewed?", "arco ls")
+        const s: SessionInfo = await c.request("session.review", { id: rest[0], agent: flags.agent ?? "auto", accountId: flags.account ?? null, autoApply: Boolean(flags["auto-apply"]) })
+        out(json, { session: s }, () => `${s.id}  ${s.agent} reviewing ${rest[0]}  (arco attach ${s.id})`)
+        return 0
+      }
+      case "account":
+      case "accounts": {
+        const sub = rest[0] ?? "ls"
+        if (sub === "ls" || sub === "list") {
+          const accounts: (AccountInfo & { running: number })[] = await c.request("account.list")
+          out(json, { accounts }, () =>
+            table(
+              accounts.map((a) => [a.id, a.isDefault ? "default" : "", a.profileDir ?? "(your normal login)", String(a.running)]),
+              ["ACCOUNT", "", "PROFILE", "RUNNING"],
+            ),
+          )
+          return 0
+        }
+        if (sub === "add") {
+          const [provider, label] = rest.slice(1)
+          if (!provider || !label) throw new ArcoError("missing_argument", "Usage: arco account add <claude|codex|opencode> <label>")
+          const a: AccountInfo = await c.request("account.add", { provider, label, inherit: flags.inherit })
+          out(json, { account: a }, () => `Added ${a.id} (${a.profileDir}). Sign it in: arco account login ${a.id}`)
+          return 0
+        }
+        if (sub === "login") {
+          if (!rest[1]) throw new ArcoError("missing_argument", "Which account?", "arco account ls")
+          const s: SessionInfo = await c.request("account.login", { id: rest[1], cwd: process.cwd() })
+          if (process.stdout.isTTY && !json) return attach(s.id)
+          out(json, { session: s }, () => `Login running in session ${s.id}: arco attach ${s.id}`)
+          return 0
+        }
+        if (sub === "default" || sub === "rm" || sub === "remove") {
+          if (!rest[1]) throw new ArcoError("missing_argument", "Which account?", "arco account ls")
+          await c.request(sub === "default" ? "account.default" : "account.remove", { id: rest[1], deleteProfile: Boolean(flags["delete-profile"]) })
+          out(json, { ok: true }, () => (sub === "default" ? `${rest[1]} is now the default` : `Removed ${rest[1]}`))
+          return 0
+        }
+        throw new ArcoError("unknown_command", `Unknown command arco account ${sub}.`, "arco --help")
+      }
+      case "doctor": {
+        const agents = await c.request("agents.detect")
+        const info = await c.request("daemon.info")
+        const gitVersion = (await new Response(Bun.spawn(["git", "--version"], { stdout: "pipe" }).stdout).text()).trim()
+        const report = {
+          platform: `${process.platform} ${process.arch}`,
+          bun: Bun.version,
+          ptySupport: typeof (Bun as any).Terminal === "function",
+          git: gitVersion,
+          agents,
+          terminal: process.platform === "win32" ? (Bun.which("wt") ? "windows-terminal" : "conhost") : process.env.TERM_PROGRAM ?? process.env.TERM ?? "unknown",
+          daemon: info,
+          home: paths.home,
+        }
+        out(json, report, () =>
+          [
+            `platform   ${report.platform}  (bun ${report.bun}, pty ${report.ptySupport ? "ok" : "missing"})`,
+            `git        ${report.git}`,
+            ...Object.entries(agents as Record<string, { installed: boolean; path: string | null }>).map(
+              ([k, v]) => `${k.padEnd(10)} ${v.installed ? `✓ ${v.path}` : "✗ not found"}`,
+            ),
+            `terminal   ${report.terminal}`,
+            `daemon     pid ${info.pid}, ${info.sessions} sessions`,
+            `home       ${report.home}`,
+          ].join("\n"),
+        )
+        return 0
+      }
+      default:
+        throw new ArcoError("unknown_command", `Unknown command ${cmd}.`, "arco --help")
+    }
+  } finally {
+    c.close()
+  }
+}
+
+const USAGE_REASONS = new Set(["missing_argument", "invalid_arguments", "unknown_command", "unknown_option"])
+
+main(process.argv.slice(2)).then(
+  (code) => {
+    // main() resolves only when the command is finished (attach and the TUI resolve on detach/quit;
+    // `daemon run` never resolves), so exiting here never cuts anything short.
+    process.exitCode = code
+    setTimeout(() => process.exit(code), 50)
+  },
+  (e) => {
+    const json = process.argv.includes("--json")
+    const reason = e instanceof ArcoError ? e.reason : "internal_error"
+    const message = e?.message ?? String(e)
+    const next = e instanceof ArcoError ? e.next : undefined
+    if (json) process.stderr.write(JSON.stringify({ status: "error", reason, message, next: next ?? null }) + "\n")
+    else process.stderr.write(`✗ ${message}${next ? `\n\n    ${next}` : ""}\n`)
+    process.exit(USAGE_REASONS.has(reason) ? 2 : 1)
+  },
+)

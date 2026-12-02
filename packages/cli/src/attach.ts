@@ -1,0 +1,86 @@
+/**
+ * `arco attach <id>`: connect this terminal to a running session.
+ *
+ * Several terminals can attach to one session at once; they mirror the same PTY. The PTY takes the
+ * size of whichever attached terminal typed most recently. Ctrl+] detaches (the agent keeps running).
+ */
+import { ArcoClient, type SessionInfo } from "@arco/core"
+
+const RESET =
+  "\x1b[0m" + // attributes
+  "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l" + // mouse tracking
+  "\x1b[?2004l" + // bracketed paste
+  "\x1b[?1004l" + // focus events
+  "\x1b[<u" + // kitty keyboard protocol: pop
+  "\x1b[?25h" + // cursor visible
+  "\x1b[?1049l" // leave the alternate screen we entered
+
+/** Ctrl+] as a raw byte, or as the kitty keyboard protocol encodes it when an agent enabled it. */
+function isDetachKey(buf: Uint8Array): boolean {
+  if (buf.length === 1 && buf[0] === 0x1d) return true
+  const s = new TextDecoder().decode(buf)
+  return /\x1b\[93;5(:1)?u/.test(s)
+}
+
+export async function attach(id: string, opts: { view?: boolean } = {}): Promise<number> {
+  const stdin = process.stdin
+  const stdout = process.stdout
+  if (!stdin.isTTY || !stdout.isTTY) {
+    process.stderr.write("arco attach needs an interactive terminal.\n")
+    return 2
+  }
+  const client = await ArcoClient.connect({ client: "attach" })
+  let session: SessionInfo = await client.request("session.get", { id })
+  const title = `arco · ${session.title}`
+  stdout.write(`\x1b]0;${title}\x07\x1b[?1049h\x1b[H\x1b[2J`)
+
+  let done: (code: number) => void = () => {}
+  const finished = new Promise<number>((r) => (done = r))
+  let cleaned = false
+  const cleanup = (message?: string, code = 0) => {
+    if (cleaned) return
+    cleaned = true
+    try {
+      stdin.setRawMode(false)
+    } catch {}
+    stdin.pause()
+    stdout.write(RESET)
+    if (message) process.stderr.write(message + "\n")
+    done(code)
+  }
+
+  const att = await client.attach(session.id, {
+    cols: stdout.columns,
+    rows: stdout.rows,
+    interactive: !opts.view,
+    claim: !opts.view,
+    onData: (d) => stdout.write(d),
+  })
+  session = att.session
+
+  stdin.setRawMode(true)
+  stdin.resume()
+  stdin.on("data", (chunk: Buffer) => {
+    const buf = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+    if (isDetachKey(buf)) {
+      void att.detach().finally(() => {
+        cleanup(`Detached from ${session.id} (${session.title}). It keeps running: arco attach ${session.id}`)
+        client.close()
+      })
+      return
+    }
+    if (!opts.view) att.write(buf)
+  })
+  stdout.on("resize", () => att.resize(stdout.columns, stdout.rows))
+
+  client.on("session.exit", (e: { channel: number; code: number | null }) => {
+    if (e.channel !== att.channel) return
+    setTimeout(() => {
+      cleanup(`Session ${session.id} ended${e.code === null ? "" : ` (exit ${e.code})`}.`)
+      client.close()
+    }, 400)
+  })
+  client.onClose = () => cleanup("Lost connection to the arco daemon.", 1)
+
+  return finished
+}
