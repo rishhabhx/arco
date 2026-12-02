@@ -4,7 +4,7 @@
  */
 import path from "node:path"
 import os from "node:os"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { Terminal } from "@xterm/headless"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -20,7 +20,11 @@ const env: Record<string, string> = {
   XDG_DATA_HOME: path.join(tmp, "xdg"),
 }
 delete env.ARCO_SESSION_ID
+// The dashboard runs in a normal colour terminal...
+delete env.NO_COLOR
 Object.assign(process.env, env)
+// ...but the daemon is started from somewhere that turned colour off; agents must not inherit that.
+process.env.NO_COLOR = "1"
 
 // An agent arco did not start, in another repository (as if running in an editor window).
 const blog = path.join(tmp, "blog")
@@ -44,6 +48,7 @@ git("-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "init")
 
 const { ArcoClient } = await import("@arco/core")
 const c = await ArcoClient.connect({ client: "driver" })
+delete process.env.NO_COLOR
 const a = await c.request("session.create", { agent: "shell", cwd: repo, worktree: true, title: "refactor hello" })
 const b = await c.request("session.create", { agent: "shell", cwd: repo, worktree: true, title: "bump answer" })
 writeFileSync(path.join(a.worktreePath, "app.ts"), "export const answer = 1\nexport function hello(name: string) {\n  return `hi ${name}`\n}\n")
@@ -53,11 +58,70 @@ await c.request("conflicts.scan", {})
 const COLS = 150
 const ROWS = 36
 const screen = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true })
+// The outer terminal's theme. xterm.js headless has no theme, so it doesn't answer colour queries;
+// they are answered here the way a terminal with this theme would.
+const OUTER_PALETTE = ["2e3436", "cc0000", "4e9a06", "c4a000", "3465a4", "75507b", "06989a", "d3d7cf", "555753", "ef2929", "8ae234", "fce94f", "729fcf", "ad7fa8", "34e2e2", "eeeeec"]
+const OUTER_FG = "d0d0d0"
+const OUTER_BG = "101820"
+const xspec = (hex: string) => `rgb:${hex.slice(0, 2).repeat(2)}/${hex.slice(2, 4).repeat(2)}/${hex.slice(4, 6).repeat(2)}`
+let pendingOut = ""
+const decoder = new TextDecoder()
+function answerColorQueries(chunk: Uint8Array | string, reply: (s: string) => void) {
+  pendingOut = (pendingOut + (typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true }))).slice(-4096)
+  const re = /\x1b\](4|10|11)((?:;[^\x07\x1b]*)+)(\x07|\x1b\\)/g
+  let m: RegExpExecArray | null
+  let consumed = 0
+  while ((m = re.exec(pendingOut))) {
+    const [, code, params, end] = m
+    const parts = params!.split(";").slice(1)
+    if (code === "4") {
+      for (let i = 0; i + 1 < parts.length; i += 2) {
+        const hex = OUTER_PALETTE[Number(parts[i])]
+        if (parts[i + 1] === "?" && hex) reply(`\x1b]4;${parts[i]};${xspec(hex)}${end}`)
+      }
+    } else if (parts[0] === "?") reply(`\x1b]${code};${xspec(code === "10" ? OUTER_FG : OUTER_BG)}${end}`)
+    consumed = re.lastIndex
+  }
+  pendingOut = pendingOut.slice(consumed)
+}
+/** Whether an OSC reply written to a PTY reaches the program inside it. */
+async function probeOscReplies(): Promise<boolean> {
+  const listener = path.join(tmp, "osc-probe.cjs")
+  writeFileSync(
+    listener,
+    `process.stdin.setRawMode(true)
+process.stdin.on("data", (d) => d.toString("latin1").includes("]11;rgb:") && process.stdout.write("got-reply\\n"))
+process.stdout.write("ready\\n")
+setTimeout(() => process.exit(0), 1500)
+`,
+  )
+  let out = ""
+  const p = Bun.spawn([process.execPath, listener], {
+    terminal: { cols: 80, rows: 5, data: (_t, d) => void (out += new TextDecoder().decode(d)) },
+  })
+  while (!out.includes("ready")) {
+    if (p.exitCode !== null) throw new Error("the OSC probe exited early: " + JSON.stringify(out))
+    await Bun.sleep(50)
+  }
+  p.terminal!.write("\x1b]11;rgb:1010/1818/2020\x1b\\")
+  await p.exited
+  return out.includes("got-reply")
+}
+const oscRepliesDropped = !(await probeOscReplies())
 const tui = Bun.spawn([process.execPath, MAIN], {
   cwd: repo,
   env,
-  terminal: { cols: COLS, rows: ROWS, data: (_t, d) => screen.write(d) },
+  terminal: {
+    cols: COLS,
+    rows: ROWS,
+    data: (t, d) => {
+      answerColorQueries(d, (s) => t.write(s))
+      screen.write(d)
+    },
+  },
 })
+// Like a real terminal, the screen answers the dashboard's other queries.
+screen.onData((d) => tui.terminal?.write(d))
 const show = async (label: string) => {
   await new Promise<void>((r) => screen.write("", r))
   const buf = screen.buffer.active
@@ -70,6 +134,24 @@ const key = async (s: string, wait = 700) => {
   tui.terminal!.write(s)
   await Bun.sleep(wait)
 }
+
+const checks: [string, boolean | "skip", string][] = []
+const check = (name: string, ok: boolean | "skip", detail = "") => {
+  checks.push([name, ok, detail])
+  console.log(`${ok === "skip" ? "skip" : ok ? "ok  " : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`)
+}
+/** Row and column of the first match on screen. */
+const find = (needle: string) => {
+  const buf = screen.buffer.active
+  for (let y = 0; y < ROWS; y++) {
+    const x = (buf.getLine(buf.viewportY + y)?.translateToString(true) ?? "").indexOf(needle)
+    if (x >= 0) return { x, y }
+  }
+  return null
+}
+/** SGR mouse report (1-based cells): button 0 press, motion with it held, release. */
+const mouse = (kind: "down" | "drag" | "up", x: number, y: number) =>
+  tui.terminal!.write(`\x1b[<${kind === "drag" ? 32 : 0};${x + 1};${y + 1}${kind === "up" ? "m" : "M"}`)
 
 const screenText = () => {
   const buf = screen.buffer.active
@@ -87,7 +169,69 @@ try {
   await key("\r", 1200) // focus the embedded terminal of the selected session
   await key(process.platform === "win32" ? "Write-Output ('typed-from-' + 'dashboard')\r" : "echo typed-from-dashboard\r", 2000)
   await show("typing into the selected session")
+  // An agent that draws in truecolor, in palette colours and in its default colours. The words are
+  // joined at run time so that only the output, not the typed command, contains them.
+  await key(
+    `node -e "console.log(process.env.NO_COLOR === undefined ? '\\x1b[38;2;255;0;0m' + 'truecolor' + '-red\\x1b[0m \\x1b[36m' + 'palette' + '-cyan\\x1b[0m ' + 'default' + '-text' : 'NO_COLOR' + ' is set')"\r`,
+    2500,
+  )
+  const cellAt = (needle: string) => {
+    const at = find(needle)
+    return at ? screen.buffer.active.getLine(screen.buffer.active.viewportY + at.y)?.getCell(at.x) : undefined
+  }
+  const fgAt = (needle: string) => {
+    const cell = cellAt(needle)
+    return cell ? (cell.isFgRGB() ? cell.getFgColor() : -1) : null
+  }
+  const bgAt = (needle: string) => {
+    const cell = cellAt(needle)
+    return cell ? (cell.isBgRGB() ? cell.getBgColor() : -1) : null
+  }
+  const hexOf = (v: number | null) => (v === null ? "not on screen" : v < 0 ? "not RGB" : "#" + v.toString(16).padStart(6, "0"))
+  check("agents don't inherit NO_COLOR from whoever started the daemon", !find("NO_COLOR is set") && Boolean(find("truecolor-red")))
+  check("truecolor reaches the dashboard exactly", fgAt("truecolor-red") === 0xff0000, hexOf(fgAt("truecolor-red")))
+  // The dashboard learns the outer terminal's colours from its replies to OSC 4/10/11 queries.
+  // Windows' built-in console host drops OSC on input (Windows Terminal passes it), so under it the
+  // dashboard can't learn them and these two can't be checked here.
+  const unanswerable = oscRepliesDropped ? "skip" : null
+  const why = "this PTY drops OSC replies on input, as Windows' built-in console does"
+  check(
+    "palette colours use the outer terminal's own shade",
+    unanswerable ?? fgAt("palette-cyan") === parseInt(OUTER_PALETTE[6]!, 16),
+    unanswerable ? why : `${hexOf(fgAt("palette-cyan"))}, terminal's cyan #${OUTER_PALETTE[6]}`,
+  )
+  check(
+    "default text and background are the outer terminal's",
+    unanswerable ?? (fgAt("default-text") === parseInt(OUTER_FG, 16) && bgAt("default-text") === parseInt(OUTER_BG, 16)),
+    unanswerable ? why : `${hexOf(fgAt("default-text"))} on ${hexOf(bgAt("default-text"))}, terminal's #${OUTER_FG} on #${OUTER_BG}`,
+  )
   await key("\x1d") // Ctrl+] back to the dashboard
+
+  // Resizing the sidebar: keys, then dragging its edge; the main pane follows and the width is kept.
+  const tabX = () => find("1 terminal")?.x ?? -1
+  const x0 = tabX()
+  await key(">", 300)
+  await key(">", 900)
+  check("> widens the sidebar", tabX() === x0 + 8, `pane starts at column ${x0} → ${tabX()}`)
+  await key("<", 900)
+  check("< narrows it", tabX() === x0 + 4, `→ ${tabX()}`)
+  const handle = tabX() - 2
+  mouse("down", handle, 10)
+  await Bun.sleep(150)
+  mouse("drag", handle + 6, 10)
+  await Bun.sleep(150)
+  mouse("drag", 70, 10)
+  await Bun.sleep(150)
+  mouse("up", 70, 10)
+  await Bun.sleep(1200)
+  check("dragging the edge resizes it", tabX() === 72, `handle dragged to column 70, pane starts at ${tabX()}`)
+  await show("sidebar dragged wider")
+  const saved = path.join(tmp, "home", "ui.json")
+  check("the width is remembered", existsSync(saved) && JSON.parse(readFileSync(saved, "utf8")).sidebarWidth === 70, existsSync(saved) ? readFileSync(saved, "utf8").trim() : "no ui.json")
+  mouse("down", 70, 10)
+  mouse("drag", 38, 10)
+  mouse("up", 38, 10)
+  await Bun.sleep(900)
   await key("2", 2500)
   await show("diff view")
   await key("n", 900)
@@ -104,6 +248,10 @@ try {
   console.log("\nTUI exit:", code)
   const sessions = await c.request("session.list")
   console.log("sessions still running after quitting the dashboard:", sessions.map((s: any) => `${s.id}:${s.status}`).join(" "))
+  const failed = checks.filter(([, ok]) => ok === false).length
+  const skipped = checks.filter(([, ok]) => ok === "skip").length
+  const skipNote = skipped ? ` (${skipped} skipped)` : ""
+  console.log(failed ? `\n${failed} check(s) failed${skipNote}` : `\nall checks passed${skipNote}`)
 } finally {
   tui.kill()
   await c.request("daemon.stop").catch(() => {})
