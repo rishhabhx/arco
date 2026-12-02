@@ -1,10 +1,12 @@
 /**
  * Live check with real agents on cheap models (spends a few tokens):
- *   bun packages/cli/test/live-agents.ts [claude] [codex] [opencode] [--review[=agent]]
+ *   bun packages/cli/test/live-agents.ts [claude] [codex] [opencode] [--review[=agent]] [--acp]
  *
  * Runs the agents in parallel, each in its own worktree of a throwaway repo, under an isolated arco
  * daemon. Prints every status change, answers folder-trust and permission prompts, then stops,
- * resumes and sends a follow-up to check that each conversation continues.
+ * resumes and sends a follow-up to check that each conversation continues. With --acp the agents
+ * run over the Agent Client Protocol (approving permission requests automatically). An agent that
+ * hits its usage limit is reported as blocked and skips the rest of its checks.
  */
 import path from "node:path"
 import os from "node:os"
@@ -20,6 +22,7 @@ const args = process.argv.slice(2)
 const wanted = args.filter((a) => a in MODELS)
 const agents = wanted.length ? wanted : Object.keys(MODELS)
 const reviewArg = args.find((a) => a === "--review" || a.startsWith("--review="))
+const acp = args.includes("--acp")
 // The reviewer runs on its own cheap model; by default a different provider than the first agent.
 const reviewer = reviewArg?.includes("=") ? reviewArg.split("=")[1]! : reviewArg ? (agents[0] === "claude" ? "codex" : "claude") : null
 
@@ -61,7 +64,17 @@ c.on("session.updated", (s: any) => {
 })
 await c.request("subscribe")
 
-type Track = { agent: string; id: string; sawWorking: boolean; turns: number; trustAnswered: number; approvals: number; file: string }
+type Track = {
+  agent: string
+  id: string
+  sawWorking: boolean
+  turns: number
+  trustAnswered: number
+  approvals: number
+  file: string
+  /** Hit its usage limit: nothing more can be checked until it resets. */
+  limited: boolean
+}
 const tracks: Track[] = []
 for (const agent of agents) {
   const file = `hello-${agent}.txt`
@@ -70,14 +83,15 @@ for (const agent of agents) {
     model: MODELS[agent],
     cwd: repo,
     worktree: true,
+    ...(acp ? { transport: "acp", approve: "auto" } : {}),
     title: `live ${agent}`,
     prompt: `Create a file named ${file} in the current directory containing exactly one line: hello from ${agent}. Do nothing else and run no shell commands.`,
     cols: 120,
     rows: 34,
   })
   names.set(s.id, agent)
-  tracks.push({ agent, id: s.id, sawWorking: false, turns: 0, trustAnswered: 0, approvals: 0, file })
-  console.log(`${stamp()}  started ${agent} (${MODELS[agent]}) as ${s.id} in ${s.worktreePath}`)
+  tracks.push({ agent, id: s.id, sawWorking: false, turns: 0, trustAnswered: 0, approvals: 0, file, limited: false })
+  console.log(`${stamp()}  started ${agent} (${MODELS[agent]}${acp ? ", over ACP" : ""}) as ${s.id} in ${s.worktreePath}`)
 }
 
 const screen = async (id: string) => ((await c.request("session.screen", { id })) as { text: string }).text
@@ -87,6 +101,11 @@ const send = (id: string, raw: string) => c.request("session.send", { id, raw })
 /** Answer the dialogs a first run in a new folder shows, and approve permission prompts. */
 async function babysit(t: Track, s: any) {
   const text = await screen(t.id)
+  if (s.meta.blocker === "usage limit") {
+    if (!t.limited) console.log(`${stamp()}  ${t.agent.padEnd(9)} hit its usage limit; skipping its remaining checks:\n${tail(text, 4).replace(/^/gm, "            | ")}`)
+    t.limited = true
+    return
+  }
   if (s.meta.blocker && s.meta.blocker !== "folder trust") {
     console.log(`${stamp()}  ${t.agent.padEnd(9)} blocked by a ${s.meta.blocker} dialog (not answering it)`)
     return
@@ -111,13 +130,14 @@ async function babysit(t: Track, s: any) {
   }
 }
 
-async function until(label: string, ms: number, check: (t: Track, s: any) => Promise<boolean> | boolean) {
+/** Wait until check passes for every agent; `limitedToo` for checks that don't need the model to answer. */
+async function until(label: string, ms: number, check: (t: Track, s: any) => Promise<boolean> | boolean, limitedToo = false) {
   const end = Date.now() + ms
   const done = new Set<string>()
-  while (Date.now() < end && done.size < tracks.length) {
+  const open = () => tracks.filter((t) => !done.has(t.id) && (limitedToo || !t.limited))
+  while (Date.now() < end && open().length) {
     const list: any[] = await c.request("session.list")
-    for (const t of tracks) {
-      if (done.has(t.id)) continue
+    for (const t of open()) {
       const s = list.find((x) => x.id === t.id)
       if (!s) continue
       if (s.status === "working") t.sawWorking = true
@@ -128,8 +148,7 @@ async function until(label: string, ms: number, check: (t: Track, s: any) => Pro
     }
     await Bun.sleep(1500)
   }
-  for (const t of tracks) {
-    if (done.has(t.id)) continue
+  for (const t of open()) {
     console.log(`${stamp()}  ${t.agent.padEnd(9)} ✗ ${label} (timed out). Screen:\n${tail(await screen(t.id), 18).replace(/^/gm, "            | ")}`)
   }
   return done
@@ -138,7 +157,7 @@ async function until(label: string, ms: number, check: (t: Track, s: any) => Pro
 const results: Record<string, Record<string, string>> = {}
 for (const t of tracks) results[t.agent] = {}
 const mark = (done: Set<string>, key: string) => {
-  for (const t of tracks) results[t.agent]![key] = done.has(t.id) ? "ok" : "FAILED"
+  for (const t of tracks) results[t.agent]![key] = done.has(t.id) ? "ok" : t.limited ? "blocked (usage limit)" : "FAILED"
 }
 
 try {
@@ -182,10 +201,10 @@ try {
 
   // 3. stop, resume, follow up: the agent should remember what it did.
   for (const t of tracks) await c.request("session.stop", { id: t.id })
-  mark(await until("stopped", 30_000, (_t, s) => ["stopped", "exited"].includes(s.status)), "stop")
+  mark(await until("stopped", 30_000, (_t, s) => ["stopped", "exited"].includes(s.status), true), "stop")
   for (const t of tracks) await c.request("session.resume", { id: t.id })
   mark(
-    await until("resumed and ready", 90_000, async (t, s) => s.status === "waiting" && !s.attention && (await screen(t.id)).length > 0),
+    await until("resumed and ready", 90_000, async (t, s) => s.status === "waiting" && !s.attention && (await screen(t.id)).length > 0, true),
     "resume",
   )
   await Bun.sleep(3000)
@@ -203,7 +222,7 @@ try {
     const rv: any = await c.request("session.review", { id: tracks[0].id, agent: reviewer, model: MODELS[reviewer] })
     names.set(rv.id, "reviewer")
     console.log(`${stamp()}  ${reviewer} (${MODELS[reviewer]}) reviews ${tracks[0].agent} as ${rv.id} in ${rv.worktreePath}`)
-    const rt: Track = { agent: "reviewer", id: rv.id, sawWorking: false, turns: 0, trustAnswered: 0, approvals: 0, file: "" }
+    const rt: Track = { agent: "reviewer", id: rv.id, sawWorking: false, turns: 0, trustAnswered: 0, approvals: 0, file: "", limited: false }
     const end = Date.now() + 300_000
     let r: any = rv
     while (Date.now() < end && !r.meta.reviewReady) {
