@@ -46,6 +46,8 @@ Usage
   arco pr <id> [--base b] [--draft] [--dry-run]   push the branch and open a pull request
   arco review <id> [--agent a] [--account x] [--auto-apply]
   arco review apply <review-id> send a finished review back to the author
+  arco handoff <id> [--agent a|auto] [--account x] [--model m] [--acp] [--message note]
+                                stop the agent and continue its task with another one in the same worktree
   arco pipelines                pipelines from arco.toml plus the built-in ones (review, compare)
   arco run <pipeline> "<task>"  run a pipeline: build, review, apply findings, merge
   arco runs [id] | runs stop <id>   pipeline runs and their steps
@@ -482,6 +484,20 @@ async function main(argv: string[]): Promise<number> {
           model: flags.model ?? flags.m,
         })
         out(json, { session: s }, () => `${s.id}  ${s.agent} reviewing ${rest[0]}  (arco attach ${s.id})`)
+        return 0
+      }
+      case "handoff": {
+        if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        const s: SessionInfo = await c.request("session.handoff", {
+          id: rest[0],
+          agent: flags.agent ?? flags.a ?? "auto",
+          accountId: flags.account ?? null,
+          model: flags.model ?? flags.m,
+          transport: flags.acp ? "acp" : undefined,
+          approve: flags.approve === "auto" ? "auto" : undefined,
+          message: flags.message,
+        })
+        out(json, { session: s }, () => `${s.id}  ${s.agent}${s.accountId ? ` (${s.accountId})` : ""} continues ${rest[0]} in ${s.worktreePath}\n  attach: arco attach ${s.id}`)
         return 0
       }
       case "account":

@@ -23,6 +23,7 @@ import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { warmWorktree } from "./warm.ts"
 import { runDoctor } from "./doctor.ts"
 import { DEFAULT_ACP_COMMANDS } from "./acp.ts"
+import { handoffPrompt } from "./handoff.ts"
 import { BUILTIN_PIPELINES, PipelineEngine, resolvePipeline } from "./pipeline.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
 import { AgentWatcher, type Observed } from "./watch.ts"
@@ -1042,6 +1043,105 @@ export class Daemon {
 
   // ---------------------------------------------------------------- review + coordination
 
+  /**
+   * Continue a task with another agent (or account) in the same worktree and branch, e.g. when one
+   * hits its usage limit. The old agent is stopped first so two agents never edit the files at once,
+   * and the worktree moves to the new session, so removing the old one keeps it.
+   */
+  private async handoff(p: {
+    id: string
+    /** "auto": another installed provider if there is one, else the same provider on another account. */
+    agent: AgentKind | "auto"
+    model?: string
+    accountId?: string | null
+    transport?: "tui" | "acp"
+    approve?: "ask" | "auto"
+    message?: string
+  }): Promise<SessionInfo> {
+    const from = this.rt(p.id)
+    const a = from.info
+    let agent = p.agent
+    if (agent === "auto") {
+      const installed = Object.entries(await detectAgents())
+        .filter(([k, v]) => v.installed && k !== "shell")
+        .map(([k]) => k as AgentKind)
+      agent = pickReviewer(a.agent, installed)
+    }
+    if (!agent || !(PROVIDERS as string[]).includes(agent)) {
+      throw new ArcoError("invalid_arguments", "Hand off to an agent with --agent claude|codex|opencode|auto.")
+    }
+    // Staying with the same provider only helps on another login: limits are per account.
+    const account = resolveAccount(this.store, agent, p.accountId ?? "auto", this.busyByAccount(), agent === a.agent && a.accountId ? [a.accountId] : [])
+    if (a.kind !== "task") throw new ArcoError("invalid_state", `Only task sessions can be handed off; ${a.id} is a ${a.kind} session.`)
+    if (a.meta.handedOffTo) throw new ArcoError("invalid_state", `${a.id} was already handed off to ${String(a.meta.handedOffTo)}.`, `arco handoff ${String(a.meta.handedOffTo)}`)
+    const step = a.meta.pipeline as { run: string } | undefined
+    if (step) {
+      let running = false
+      try {
+        running = this.pipelines.get(step.run).status === "running"
+      } catch {}
+      if (running) throw new ArcoError("invalid_state", `${a.id} is a step of pipeline run ${step.run}; stop the run first.`, `arco runs stop ${step.run}`)
+    }
+    if (!existsSync(a.worktreePath)) throw new ArcoError("not_found", `Worktree ${a.worktreePath} no longer exists.`)
+
+    // What the next agent needs to know, read before the old session stops.
+    await from.mirror.snapshot(0)
+    const screen = from.mirror.screenText()
+    let base: string | null = null
+    let changes: string[] = []
+    if (a.repoPath) {
+      const snap = await G.snapshot(a.worktreePath, `refs/arco/snapshots/${a.id}`)
+      base = (a.baseRef && (await G.mergeBase(a.worktreePath, a.baseRef, snap.commit))) ?? snap.head
+      if (base) changes = (await G.changedFiles(a.worktreePath, base, snap.commit)).map((f) => `${f.status} ${f.path}`)
+    }
+    // A chain of hand-offs keeps the original task, not the previous hand-off prompt.
+    const task = String(a.meta.task ?? a.prompt ?? a.title)
+    const reason = a.meta.blocker === "usage limit" ? "it hit its usage limit" : null
+
+    from.stopRequested = true
+    from.pendingLaunch = null
+    // The runtime drops its pty when the process exits.
+    const alive = () => Boolean(from.pty && !from.pty.exited)
+    if (alive()) {
+      from.pty!.kill(false)
+      for (let i = 0; i < 50 && alive(); i++) await Bun.sleep(100)
+      if (alive()) from.pty!.kill(true)
+      for (let i = 0; i < 30 && alive(); i++) await Bun.sleep(100)
+      if (alive()) throw new ArcoError("still_running", `${a.id} didn't stop, so arco won't start a second agent in its worktree.`, `arco stop ${a.id} --force`)
+    } else if (a.status !== "stopped" && a.status !== "exited" && a.status !== "failed") {
+      this.patch(from, { status: "stopped" })
+    }
+
+    const next = await this.createSession({
+      agent,
+      model: p.model,
+      accountId: account?.id ?? null,
+      cwd: a.worktreePath,
+      worktree: false,
+      baseRef: a.baseRef ?? undefined,
+      parentId: a.id,
+      title: a.title,
+      transport: p.transport,
+      approve: p.approve,
+      prompt: handoffPrompt({
+        fromLabel: adapterFor(a.agent).label,
+        task,
+        reason,
+        base,
+        changes,
+        screen,
+        note: p.message ?? null,
+      }),
+    })
+    const to = this.rt(next.id)
+    const owned = Boolean(a.meta.ownsWorktree)
+    this.setMeta(from, { ownsWorktree: false, handedOffTo: next.id })
+    this.setMeta(to, { ownsWorktree: owned, handoffFrom: a.id, task })
+    this.store.addEvent(a.id, "handed_off", { to: next.id, agent, accountId: next.accountId, reason })
+    this.store.addEvent(next.id, "handoff_from", { from: a.id, agent: a.agent })
+    return this.view(to)
+  }
+
   private async startReview(p: { id: string; agent?: AgentKind | "auto"; accountId?: string | null; autoApply?: boolean; model?: string }) {
     const author = this.rt(p.id)
     const a = author.info
@@ -1486,6 +1586,7 @@ export class Daemon {
       return r
     },
     "session.review": (_c, p) => this.startReview(p),
+    "session.handoff": (_c, p) => this.handoff(p),
     "review.apply": (_c, p) => this.applyReview(p.id),
     "conflicts.scan": async (_c, p) => {
       const repos = p.repoPath ? [path.resolve(p.repoPath)] : [...new Set(this.allSessions().map((s) => s.repoPath).filter(Boolean) as string[])]
