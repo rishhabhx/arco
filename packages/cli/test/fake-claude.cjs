@@ -9,6 +9,10 @@ const path = require("node:path")
 const { execFileSync } = require("node:child_process")
 
 const args = process.argv.slice(2)
+if (args.includes("--version")) {
+  process.stdout.write("0.0.0 (stand-in)\n")
+  process.exit(0)
+}
 const opt = (name) => {
   const i = args.indexOf(name)
   return i >= 0 ? args[i + 1] : null

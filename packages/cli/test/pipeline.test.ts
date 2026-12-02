@@ -113,6 +113,18 @@ test.skipIf(!canRun)("pipelines are listed and checked before anything runs", as
   expect((await arco("runs")).runs).toEqual([])
 })
 
+test.skipIf(!canRun)("doctor probes the real setup and fails on a broken pipeline", async () => {
+  const r = await run("doctor")
+  expect(r.code).toBe(1)
+  const byId = Object.fromEntries(r.out.checks.map((c: any) => [c.id, c]))
+  expect(byId.git.status).toBe("ok")
+  expect(byId.pty.status).toBe("ok")
+  expect(byId["agent:claude"].status).toBe("ok")
+  expect(byId["pipeline:broken"]).toMatchObject({ status: "fail" })
+  expect(byId["pipeline:broken"].detail).toContain("nothing")
+  expect(r.out.failed).toBe(1)
+}, 60000)
+
 test.skipIf(!canRun)("changes requested: findings go back to the author and nothing lands", async () => {
   const { run: started } = await arco("run", "ship", "write b.txt")
   expect(started.steps[0]).toMatchObject({ id: "build", status: "running" })

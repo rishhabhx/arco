@@ -21,6 +21,7 @@ import { loadRepoConfig, loadUserConfig } from "./config.ts"
 import { summarizeUsage } from "./usage.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { warmWorktree } from "./warm.ts"
+import { runDoctor } from "./doctor.ts"
 import { BUILTIN_PIPELINES, PipelineEngine, resolvePipeline } from "./pipeline.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
 import { AgentWatcher, type Observed } from "./watch.ts"
@@ -1492,6 +1493,7 @@ export class Daemon {
       )
     },
     "agents.detect": () => detectAgents(),
+    doctor: (_c, p) => runDoctor({ cwd: path.resolve(String(p?.cwd ?? ".")), accounts: this.store.listAccounts() }),
     "pipeline.list": async (_c, p) => {
       const repoPath = await G.mainRepoRoot(path.resolve(String(p?.cwd ?? ".")))
       const configured = loadRepoConfig(repoPath).pipelines ?? {}

@@ -513,32 +513,21 @@ async function main(argv: string[]): Promise<number> {
         throw new ArcoError("unknown_command", `Unknown command arco account ${sub}.`, "arco --help")
       }
       case "doctor": {
-        const agents = await c.request("agents.detect")
+        const checks: { id: string; label: string; status: string; detail: string; fix: string | null }[] = await c.request("doctor", { cwd: process.cwd() })
         const info = await c.request("daemon.info")
-        const gitVersion = (await new Response(Bun.spawn(["git", "--version"], { stdout: "pipe" }).stdout).text()).trim()
-        const report = {
-          platform: `${process.platform} ${process.arch}`,
-          bun: Bun.version,
-          ptySupport: typeof (Bun as any).Terminal === "function",
-          git: gitVersion,
-          agents,
-          terminal: process.platform === "win32" ? (Bun.which("wt") ? "windows-terminal" : "conhost") : process.env.TERM_PROGRAM ?? process.env.TERM ?? "unknown",
-          daemon: info,
-          home: paths.home,
-        }
+        const failed = checks.filter((x) => x.status === "fail").length
+        const report = { platform: `${process.platform} ${process.arch}`, bun: Bun.version, home: paths.home, daemon: info, checks, failed }
+        const glyph: Record<string, string> = { ok: "✓", warn: "!", fail: "✗", info: "·" }
         out(json, report, () =>
           [
-            `platform   ${report.platform}  (bun ${report.bun}, pty ${report.ptySupport ? "ok" : "missing"})`,
-            `git        ${report.git}`,
-            ...Object.entries(agents as Record<string, { installed: boolean; path: string | null }>).map(
-              ([k, v]) => `${k.padEnd(10)} ${v.installed ? `✓ ${v.path}` : "✗ not found"}`,
-            ),
-            `terminal   ${report.terminal}`,
-            `daemon     pid ${info.pid}, ${info.sessions} sessions`,
-            `home       ${report.home}`,
-          ].join("\n"),
+            `arco ${info.version} · ${report.platform} · bun ${report.bun} · daemon pid ${info.pid} · home ${report.home}`,
+            ...checks.map((x) => `${glyph[x.status] ?? "?"} ${x.label.padEnd(22)} ${x.detail}${x.fix ? `\n  ${"".padEnd(22)} fix: ${x.fix}` : ""}`),
+            failed ? `\n${failed} check${failed > 1 ? "s" : ""} failed.` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
         )
-        return 0
+        return failed ? 1 : 0
       }
       default:
         throw new ArcoError("unknown_command", `Unknown command ${cmd}.`, "arco --help")

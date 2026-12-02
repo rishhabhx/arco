@@ -121,7 +121,7 @@ function tomlLiteral(s: string) {
   return s.includes("'") ? JSON.stringify(s) : `'${s}'`
 }
 
-function codexTrusts(profileDir: string | null, repoPath: string): boolean {
+export function codexTrusts(profileDir: string | null, repoPath: string): boolean {
   const home = profileDir ?? process.env.CODEX_HOME ?? path.join(os.homedir(), ".codex")
   const file = path.join(home, "config.toml")
   if (!existsSync(file)) return false
