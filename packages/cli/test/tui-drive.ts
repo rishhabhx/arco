@@ -198,6 +198,17 @@ try {
   await show("projects")
   // Nothing is saved yet: the repo arco was started in is offered, and selected.
   check("the repo arco started in is offered", Boolean(find("› + demo")) && screenText().includes("this folder · not saved yet"))
+  // The other tabs: graphs of what the agents did, and the profile for each kind of work.
+  await key("2", 0)
+  const graphing = Date.now()
+  while (!screenText().includes("WORK OVER TIME") && Date.now() - graphing < 20000) await Bun.sleep(100)
+  await show("activity tab")
+  check("2 shows the activity graphs", ["WORK OVER TIME", "TOKENS AND COST", "REVIEWS AND MERGES", "PROJECTS"].every((t) => screenText().includes(t)))
+  await key("3", 800)
+  await show("settings tab")
+  check("3 shows a profile for every task type and review", ["TASK TYPE", "Frontend + backend", "Minor bug fix", "Review"].every((t) => screenText().includes(t)))
+  await key("1", 600)
+  check("1 goes back to the projects", Boolean(find("› + demo")))
   await key("\r", 600)
   await show("naming the new project")
   check("a new project is named after its folder by default", screenText().includes("NEW PROJECT") && /^\s*demo\s*$/m.test(screenText()))
@@ -278,6 +289,7 @@ try {
   await key("n", 900)
   await show("new session dialog")
   check("a new agent can choose the project's repo", /repo\s+◂ {1,2}demo/.test(screenText()))
+  check("a new agent has a task type, model and effort", /type\s+◂ {1,2}General/.test(screenText()) && /model\s+◂/.test(screenText()) && screenText().includes("effort"))
   await key("\x1b")
   await key("1", 600)
   // The outside agent works in another folder: f shows every project's sessions.

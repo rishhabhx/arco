@@ -15,10 +15,13 @@ import { batch, createEffect, createMemo, createSignal, For, Match, on, onCleanu
 import { createStore, reconcile } from "solid-js/store"
 import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, openInTerminal, samePath, sessionHome, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
 import { formatCost, formatLimits, formatTokens, paths, ReplyFilter, summarizeUsage } from "@arco/core"
+import { EFFORT_AGENTS, listModels, loadSettings, resolveTask, TASK_TYPES, type AgentModels, type TaskType } from "@arco/core"
 import { AGENT_COLOR, ago, C, filetypeOf, sessionCounts, splitPatch, statusLook } from "./theme.ts"
 import { paletteSequences } from "./palette.ts"
 import { sessionsLine, Splash, type Step } from "./splash.tsx"
 import { Projects } from "./projects.tsx"
+import { Settings, type HomeTab } from "./home.tsx"
+import { Activity } from "./activity.tsx"
 
 const SIDEBAR_DEFAULT = 38
 const SIDEBAR_MIN = 24
@@ -350,8 +353,43 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
 
   // ---- new session dialog
 
-  const [form, setForm] = createStore({ field: 0, agent: "claude" as AgentKind, target: 0, account: "default", worktree: true, title: "", prompt: "" })
-  const FIELDS = ["agent", "repo", "account", "worktree", "title", "prompt"] as const
+  const [form, setForm] = createStore({
+    field: 0,
+    type: "general" as TaskType,
+    agent: "claude" as AgentKind,
+    /** "default": the agent's own. */
+    model: "default",
+    effort: "default",
+    target: 0,
+    account: "default",
+    worktree: true,
+    title: "",
+    prompt: "",
+  })
+  const FIELDS = ["type", "agent", "model", "effort", "repo", "account", "worktree", "title", "prompt"] as const
+  const field = (f: (typeof FIELDS)[number]) => FIELDS.indexOf(f)
+
+  // Models and effort levels each agent takes, found once (they come from the agents themselves).
+  const [models, setModels] = createStore<Partial<Record<AgentKind, AgentModels>>>({})
+  const loadModels = (agent: AgentKind) => {
+    if (!models[agent]) void listModels(agent).then((m) => setModels(agent, m))
+  }
+  const modelChoices = createMemo(() => {
+    const listed = (models[form.agent]?.models ?? []).map((m) => m.id)
+    return ["default", ...listed, ...(form.model !== "default" && !listed.includes(form.model) ? [form.model] : [])]
+  })
+  const effortChoices = createMemo(() => {
+    if (!EFFORT_AGENTS.includes(form.agent)) return []
+    const m = models[form.agent]
+    const levels = m?.models.find((x) => x.id === form.model)?.efforts ?? m?.efforts ?? []
+    return ["default", ...levels, ...(form.effort !== "default" && !levels.includes(form.effort) ? [form.effort] : [])]
+  })
+  /** The type's profile picks agent, model and effort; each stays changeable. */
+  const applyType = (type: TaskType, agent?: AgentKind) => {
+    const r = resolveTask(type, { agent })
+    setForm({ type, agent: r.agent, model: r.model ?? "default", effort: r.effort ?? "default", account: agent ? form.account : "default" })
+    loadModels(r.agent)
+  }
   const accountsFor = (agent: AgentKind) => (agent === "shell" ? [] : state.accounts.filter((a) => a.provider === agent))
   const accountChoices = createMemo(() => ["default", ...accountsFor(form.agent).filter((a) => a.label !== "default").map((a) => a.label), "auto"])
   const cycle = <T,>(list: T[], cur: T, d: number) => list[(list.indexOf(cur) + d + list.length) % list.length]!
@@ -376,13 +414,17 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
     // else the first repo. Repos come first, so a root that is itself a repo picks the repo.
     const home = selected() ? sessionHome(selected()!) : null
     const i = home ? targets().findIndex((t) => samePath(t.path, home)) : -1
-    setForm({ field: 5, agent: form.agent, target: Math.max(0, i), account: "default", worktree: true, title: "", prompt: "" })
+    setForm({ field: field("prompt"), target: Math.max(0, i), account: "default", worktree: true, title: "", prompt: "" })
+    applyType(loadSettings().defaultType)
     setDialog(true)
   }
   const submitDialog = () =>
     run("new session", async () => {
       const s: SessionInfo = await client.request("session.create", {
         agent: form.agent,
+        taskType: form.type,
+        model: form.model === "default" ? undefined : form.model,
+        effort: form.effort === "default" || !effortChoices().length ? undefined : form.effort,
         title: form.title || undefined,
         prompt: form.prompt || undefined,
         accountId: form.agent === "shell" ? null : form.account === "default" ? null : form.account === "auto" ? "auto" : `${form.agent}:${form.account}`,
@@ -414,8 +456,17 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
       if (key.name === "escape") setDialog(false)
       else if (key.name === "tab") setForm("field", (form.field + (key.shift ? FIELDS.length - 1 : 1)) % FIELDS.length)
       else if (key.name === "return") submitDialog()
-      else if (f === "agent" && (key.name === "left" || key.name === "right")) {
-        setForm({ agent: cycle(AGENTS, form.agent, key.name === "left" ? -1 : 1), account: "default" })
+      else if (f === "type" && (key.name === "left" || key.name === "right")) {
+        applyType(cycle(TASK_TYPES.map((t) => t.id), form.type, key.name === "left" ? -1 : 1))
+      } else if (f === "agent" && (key.name === "left" || key.name === "right")) {
+        setForm("account", "default")
+        applyType(form.type, cycle(AGENTS, form.agent, key.name === "left" ? -1 : 1))
+      } else if (f === "model" && (key.name === "left" || key.name === "right")) {
+        setForm("model", cycle(modelChoices(), form.model, key.name === "left" ? -1 : 1))
+        // An effort the new model doesn't take goes back to the default.
+        if (!effortChoices().includes(form.effort)) setForm("effort", "default")
+      } else if (f === "effort" && effortChoices().length && (key.name === "left" || key.name === "right")) {
+        setForm("effort", cycle(effortChoices(), form.effort, key.name === "left" ? -1 : 1))
       } else if (f === "repo" && (key.name === "left" || key.name === "right")) {
         setForm("target", (form.target + (key.name === "left" ? targets().length - 1 : 1)) % targets().length)
       } else if (f === "account" && (key.name === "left" || key.name === "right")) {
@@ -726,6 +777,7 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
             <Show when={selected()}>
               <text>
                 <span style={{ fg: AGENT_COLOR[selected()!.agent] }}>{ADAPTERS[selected()!.agent].label}</span>
+                <span style={{ fg: C.faint }}>{[selected()!.meta.taskType, selected()!.meta.model, selected()!.meta.effort].filter(Boolean).map((v) => ` · ${v}`).join("")}</span>
                 <span style={{ fg: C.dim }}>{`  ${selected()!.branch ?? (selected()!.kind === "review" ? "review snapshot" : "")}  ${selected()!.id} `}</span>
                 <Show when={mode() === "terminal"}>
                   <span style={{ fg: C.bg, bg: C.green }}> TYPING </span>
@@ -874,9 +926,9 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
         <box
           position="absolute"
           left={Math.max(2, Math.floor((dims().width - 72) / 2))}
-          top={Math.max(2, Math.floor((dims().height - 16) / 2))}
+          top={Math.max(1, Math.floor((dims().height - 19) / 2))}
           width={72}
-          height={16}
+          height={19}
           border
           borderStyle="rounded"
           borderColor={C.accent}
@@ -893,20 +945,47 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
             return (
               <>
                 <text>
-                  {label(0, "agent")}
+                  {label(field("type"), "type")}
+                  <span style={{ fg: form.field === field("type") ? C.accent : C.faint }}>◂ </span>
+                  <span style={{ fg: C.bg, bg: C.accent }}>{` ${TASK_TYPES.find((t) => t.id === form.type)?.label ?? form.type} `}</span>
+                  <span style={{ fg: form.field === field("type") ? C.accent : C.faint }}> ▸</span>
+                  <span style={{ fg: C.faint }}>{`  ${TASK_TYPES.find((t) => t.id === form.type)?.hint ?? ""}`.slice(0, 44)}</span>
+                </text>
+                <text>
+                  {label(field("agent"), "agent")}
                   <For each={AGENTS}>
                     {(a) => <span style={{ fg: form.agent === a ? C.bg : AGENT_COLOR[a], bg: form.agent === a ? AGENT_COLOR[a] : undefined }}>{` ${a} `}</span>}
                   </For>
                 </text>
                 <text>
-                  {label(1, "repo")}
-                  <span style={{ fg: form.field === 1 ? C.accent : C.faint }}>◂ </span>
+                  {label(field("model"), "model")}
+                  <Show when={form.agent !== "shell"} fallback={<span style={{ fg: C.faint }}>n/a</span>}>
+                    <span style={{ fg: form.field === field("model") ? C.accent : C.faint }}>◂ </span>
+                    <span style={{ fg: form.model === "default" ? C.dim : C.text }}>{form.model === "default" ? `${form.agent}'s default` : form.model}</span>
+                    <span style={{ fg: form.field === field("model") ? C.accent : C.faint }}> ▸</span>
+                    <span style={{ fg: C.faint }}>{models[form.agent] ? `  ${modelChoices().indexOf(form.model) + 1} of ${modelChoices().length}` : "  finding models…"}</span>
+                  </Show>
+                </text>
+                <text>
+                  {label(field("effort"), "effort")}
+                  <Show
+                    when={effortChoices().length}
+                    fallback={<span style={{ fg: C.faint }}>{form.agent === "opencode" ? "n/a: OpenCode takes it in the model (provider/model#variant)" : "n/a"}</span>}
+                  >
+                    <For each={effortChoices()}>
+                      {(e) => <span style={{ fg: form.effort === e ? C.bg : C.text, bg: form.effort === e ? C.accent : undefined }}>{` ${e} `}</span>}
+                    </For>
+                  </Show>
+                </text>
+                <text>
+                  {label(field("repo"), "repo")}
+                  <span style={{ fg: form.field === field("repo") ? C.accent : C.faint }}>◂ </span>
                   <span style={{ fg: C.bg, bg: target().repo ? C.purple : C.yellow }}>{` ${target().label} `}</span>
-                  <span style={{ fg: form.field === 1 ? C.accent : C.faint }}> ▸</span>
+                  <span style={{ fg: form.field === field("repo") ? C.accent : C.faint }}> ▸</span>
                   <span style={{ fg: C.faint }}>{targets().length > 1 ? `  ${Math.min(form.target, targets().length - 1) + 1} of ${targets().length}` : ""}</span>
                 </text>
                 <text>
-                  {label(2, "account")}
+                  {label(field("account"), "account")}
                   <Show when={form.agent !== "shell"} fallback={<span style={{ fg: C.faint }}>n/a</span>}>
                     <For each={accountChoices()}>
                       {(a) => <span style={{ fg: form.account === a ? C.bg : C.text, bg: form.account === a ? C.accent : undefined }}>{` ${a} `}</span>}
@@ -914,23 +993,23 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
                   </Show>
                 </text>
                 <text>
-                  {label(3, "worktree")}
+                  {label(field("worktree"), "worktree")}
                   <Show when={target().repo} fallback={<span style={{ fg: C.faint }}>n/a: several repos can't share one worktree</span>}>
                     <span style={{ fg: C.text }}>{form.worktree ? "[x] new branch + worktree" : "[ ] run in the current checkout"}</span>
                   </Show>
                 </text>
-                <text>{label(4, "title")}</text>
+                <text>{label(field("title"), "title")}</text>
                 <input
-                  focused={form.field === 4}
+                  focused={form.field === field("title")}
                   value={form.title}
                   placeholder="optional, defaults to the prompt's first line"
                   onInput={(v: string) => setForm("title", v)}
                   backgroundColor={C.panel}
                   textColor={C.text}
                 />
-                <text>{label(5, "prompt")}</text>
+                <text>{label(field("prompt"), "prompt")}</text>
                 <input
-                  focused={form.field === 5}
+                  focused={form.field === field("prompt")}
                   value={form.prompt}
                   placeholder="what should the agent do? (empty: just open it)"
                   onInput={(v: string) => setForm("prompt", v)}
@@ -964,6 +1043,7 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
   const [steps, setSteps] = createStore<Step[]>([])
   const [client, setClient] = createSignal<ArcoClient | null>(null)
   const [screen, setScreen] = createSignal<"start" | "projects" | "dashboard">("start")
+  const [tab, setTab] = createSignal<HomeTab>("projects")
   const [project, setProject] = createSignal<ProjectView | null>(null)
   let failure: unknown = null
 
@@ -1007,7 +1087,7 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
       <Match when={screen() === "dashboard" && client() && project()}>
         <App client={client()!} project={project()!} back={() => setScreen("projects")} quit={() => props.quit()} renderer={props.renderer} />
       </Match>
-      <Match when={screen() === "projects" && client()}>
+      <Match when={screen() === "projects" && client() && tab() === "projects"}>
         <Projects
           client={client()!}
           cwd={props.cwd}
@@ -1016,9 +1096,16 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
             setProject(p)
             setScreen("dashboard")
           }}
+          onTab={setTab}
           onBack={() => setScreen("start")}
           onQuit={() => props.quit()}
         />
+      </Match>
+      <Match when={screen() === "projects" && client() && tab() === "activity"}>
+        <Activity client={client()!} tab={tab()} onTab={setTab} onBack={() => setScreen("start")} onQuit={() => props.quit()} />
+      </Match>
+      <Match when={screen() === "projects" && client() && tab() === "settings"}>
+        <Settings tab={tab()} onTab={setTab} onBack={() => setScreen("start")} onQuit={() => props.quit()} />
       </Match>
     </Switch>
   )

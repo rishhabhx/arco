@@ -4,7 +4,6 @@
  * started in is offered directly), named (the folder's name by default), then opened. A project is
  * one repo or a parent folder holding several, each with its own history.
  */
-import os from "node:os"
 import path from "node:path"
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
@@ -22,21 +21,16 @@ import {
   type ProjectView,
   type SessionInfo,
 } from "@arco/core"
-import { C, sessionCounts } from "./theme.ts"
+import { C, sessionCounts, shortPath } from "./theme.ts"
+import { HomeHeader, tabKey, type HomeTab } from "./home.tsx"
+
+export { shortPath }
 
 type Item = { kind: "project"; p: ProjectView } | { kind: "here"; path: string } | { kind: "browse" }
 type FolderRow = { kind: "use" | "up" | "dir"; name: string; path: string; repo?: boolean }
 interface Seg {
   text: string
   fg: string
-}
-
-/** `~` for the home folder, and the start cut off when it doesn't fit. */
-export function shortPath(p: string, max: number): string {
-  const home = os.homedir()
-  let s = isInside(home, p) ? "~" + p.slice(home.length) : p
-  if (max > 1 && s.length > max) s = "…" + s.slice(s.length - max + 1)
-  return s
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
@@ -57,6 +51,7 @@ export function Projects(props: {
   /** The project to have selected, e.g. the one just left. */
   lastId: string | null
   onOpen: (p: ProjectView) => void
+  onTab: (t: HomeTab) => void
   onBack: () => void
   onQuit: () => void
 }) {
@@ -247,6 +242,7 @@ export function Projects(props: {
       return
     }
 
+    if (tabKey(key, "projects", props.onTab)) return
     const it = current()
     if (key.name !== "x") setConfirm(null)
     switch (key.name) {
@@ -325,20 +321,11 @@ export function Projects(props: {
         ? "⏎ save and open  esc back"
         : mode() === "rename"
           ? "⏎ save  esc cancel"
-          : "↑↓ choose  ⏎ open  n new from a folder  r rename  x remove  esc back  q quit"
+          : "↑↓ choose  ⏎ open  n new from a folder  r rename  x remove  1 2 3 tabs  esc back  q quit"
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
-      <box flexDirection="row" height={1} backgroundColor={C.panelAlt} paddingLeft={1} paddingRight={1}>
-        <text>
-          <b>
-            <span style={{ fg: C.accent }}>arco</span>
-          </b>
-          <span style={{ fg: C.dim }}>{"  projects"}</span>
-        </text>
-        <box flexGrow={1} />
-        <text fg={C.dim}>{loaded() && !outdated() ? `${plural(projects().length, "project")} saved` : ""}</text>
-      </box>
+      <HomeHeader tab="projects" right={loaded() && !outdated() ? `${plural(projects().length, "project")} saved` : ""} />
 
       <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="column" width={width()}>

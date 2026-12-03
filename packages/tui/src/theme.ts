@@ -1,4 +1,5 @@
-import type { SessionInfo } from "@arco/core"
+import os from "node:os"
+import { isInside, type SessionInfo } from "@arco/core"
 
 export const C = {
   bg: "#0d1117",
@@ -106,4 +107,12 @@ export function splitPatch(patch: string): { path: string; patch: string }[] {
     const m = p.match(/^diff --git a\/(.+?) b\/(.+)$/m)
     return { path: m?.[2] ?? "?", patch: p }
   })
+}
+
+/** `~` for the home folder, and the start cut off when it doesn't fit. */
+export function shortPath(p: string, max: number): string {
+  const home = os.homedir()
+  let s = isInside(home, p) ? "~" + p.slice(home.length) : p
+  if (max > 1 && s.length > max) s = "…" + s.slice(s.length - max + 1)
+  return s
 }

@@ -1,0 +1,329 @@
+/**
+ * The screens after the start screen, as tabs: Projects (choose or add one), Activity (graphs of
+ * what the agents did) and Settings (the agent, model and effort each kind of work gets).
+ * 1 2 3 or tab switch between them wherever no text is being typed.
+ */
+import type { KeyEvent } from "@opentui/core"
+import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
+import { createMemo, createSignal, For, Show } from "solid-js"
+import { createStore } from "solid-js/store"
+import {
+  AGENT_KINDS,
+  EFFORT_AGENTS,
+  listModels,
+  loadSettings,
+  loadUserConfig,
+  paths,
+  PROFILE_IDS,
+  PROFILE_LABELS,
+  setDefaultType,
+  TASK_TYPES,
+  updateProfile,
+  type AgentKind,
+  type AgentModels,
+  type ProfileId,
+  type Settings as SettingsData,
+} from "@arco/core"
+import { AGENT_COLOR, C, shortPath } from "./theme.ts"
+
+export type HomeTab = "projects" | "activity" | "settings"
+export const HOME_TABS: { id: HomeTab; label: string }[] = [
+  { id: "projects", label: "Projects" },
+  { id: "activity", label: "Activity" },
+  { id: "settings", label: "Settings" },
+]
+
+/** 1 2 3 jump to a tab, tab and shift+tab cycle. True when the key switched tabs. */
+export function tabKey(key: KeyEvent, current: HomeTab, go: (t: HomeTab) => void): boolean {
+  const i = HOME_TABS.findIndex((t) => t.id === current)
+  const n = HOME_TABS.length
+  if (key.ctrl || key.meta) return false
+  if (key.name === "tab") {
+    go(HOME_TABS[(i + (key.shift ? n - 1 : 1)) % n]!.id)
+    return true
+  }
+  const digit = Number(key.sequence)
+  if (key.sequence?.length === 1 && digit >= 1 && digit <= n) {
+    go(HOME_TABS[digit - 1]!.id)
+    return true
+  }
+  return false
+}
+
+export function HomeHeader(props: { tab: HomeTab; right?: string }) {
+  return (
+    <box flexDirection="row" height={1} backgroundColor={C.panelAlt} paddingLeft={1} paddingRight={1}>
+      <text>
+        <b>
+          <span style={{ fg: C.accent }}>arco</span>
+        </b>
+        <span>{"  "}</span>
+        <For each={HOME_TABS}>
+          {(t, i) => (
+            <span style={{ fg: t.id === props.tab ? C.bg : C.dim, bg: t.id === props.tab ? C.accent : undefined }}>{` ${i() + 1} ${t.label} `}</span>
+          )}
+        </For>
+      </text>
+      <box flexGrow={1} />
+      <text fg={C.dim}>{props.right ?? ""}</text>
+    </box>
+  )
+}
+
+// ---------------------------------------------------------------- settings
+
+type Col = "agent" | "model" | "effort"
+const COLS: Col[] = ["agent", "model", "effort"]
+interface Choice {
+  value: string | null
+  label: string
+  hint?: string
+}
+
+export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onBack: () => void; onQuit: () => void }) {
+  const dims = useTerminalDimensions()
+  const width = () => Math.max(60, Math.min(118, dims().width - 4))
+  const [settings, setSettings] = createSignal<SettingsData>(loadSettings())
+  const fallback = loadUserConfig().agents.default
+  const [row, setRow] = createSignal(0)
+  const [col, setCol] = createSignal<Col>("agent")
+  const [picker, setPicker] = createSignal<{ col: Col; choices: Choice[]; sel: number } | null>(null)
+  const [typing, setTyping] = createSignal<string | null>(null)
+  const [models, setModels] = createStore<Partial<Record<AgentKind, AgentModels>>>({})
+  const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
+
+  const flash = (text: string, error = false) => {
+    setToast({ text, error })
+    setTimeout(() => setToast((x) => (x?.text === text ? null : x)), 4500)
+  }
+  const id = (): ProfileId => PROFILE_IDS[row()]!
+  const prof = (pid: ProfileId = id()) => settings().profiles[pid]
+  /** The agent a profile's model and effort are for; "auto" when review picks one per review. */
+  const agentOf = (pid: ProfileId = id()): AgentKind | "auto" => prof(pid).agent ?? (pid === "review" ? "auto" : fallback)
+  const loadModels = (agent: AgentKind | "auto") => {
+    if (agent !== "auto" && !models[agent]) void listModels(agent).then((m) => setModels(agent, m))
+  }
+  // The models of every agent in use, so the table and pickers can show what each takes.
+  for (const pid of PROFILE_IDS) loadModels(agentOf(pid))
+
+  const save = async (patch: { agent?: string | null; model?: string | null; effort?: string | null }) => {
+    try {
+      setSettings(await updateProfile(id(), patch))
+      loadModels(agentOf())
+      flash(`${PROFILE_LABELS[id()]}: saved`)
+    } catch (e: any) {
+      flash(e?.message ?? String(e), true)
+    }
+  }
+
+  const effortsFor = (pid: ProfileId): string[] | null => {
+    const agent = agentOf(pid)
+    if (agent === "auto" || !EFFORT_AGENTS.includes(agent)) return null
+    const m = models[agent]
+    return m?.models.find((x) => x.id === prof(pid).model)?.efforts ?? m?.efforts ?? []
+  }
+
+  const choicesFor = (c: Col): Choice[] | string => {
+    const pid = id()
+    const agent = agentOf(pid)
+    if (c === "agent") {
+      const kinds = pid === "review" ? AGENT_KINDS.filter((k) => k !== "shell") : AGENT_KINDS
+      const first: Choice = pid === "review" ? { value: "auto", label: "auto", hint: "a different provider than the author" } : { value: null, label: "default", hint: `your default agent (${fallback})` }
+      return [first, ...kinds.map((k) => ({ value: k, label: k }))]
+    }
+    if (agent === "auto") return "Review picks its agent per review with auto; choose an agent first to set a model or effort."
+    if (c === "model") {
+      if (agent === "shell") return "A shell has no model."
+      const m = models[agent]
+      if (!m) return "Finding models…"
+      return [
+        { value: null, label: "default", hint: `${agent}'s own default` },
+        ...m.models.map((x) => ({ value: x.id, label: x.id, hint: x.label !== x.id ? x.label : undefined })),
+        { value: "\u0000type", label: "type a model…", hint: m.source },
+      ]
+    }
+    const levels = effortsFor(pid)
+    if (levels === null) return agent === "opencode" ? "OpenCode takes effort in the model: provider/model#variant." : `arco can't set effort for ${agent}.`
+    return [{ value: null, label: "default", hint: `${agent}'s own default` }, ...levels.map((l) => ({ value: l, label: l }))]
+  }
+
+  const openPicker = () => {
+    const choices = choicesFor(col())
+    if (typeof choices === "string") return flash(choices)
+    const cur = col() === "agent" ? (prof().agent ?? (id() === "review" ? "auto" : null)) : prof()[col()]
+    setPicker({ col: col(), choices, sel: Math.max(0, choices.findIndex((c) => c.value === cur)) })
+  }
+  const pick = (c: Choice) => {
+    const p = picker()!
+    setPicker(null)
+    if (c.value === "\u0000type") return setTyping(prof().model ?? "")
+    void save({ [p.col]: c.value ?? "default" })
+  }
+
+  useKeyboard((key: KeyEvent) => {
+    if (props.tab !== "settings") return
+    if (typing() !== null) {
+      if (key.name === "return") {
+        const v = typing()!.trim()
+        setTyping(null)
+        void save({ model: v || "default" })
+      } else if (key.name === "escape") setTyping(null)
+      else return // typing goes to the input
+      key.stopPropagation()
+      key.preventDefault()
+      return
+    }
+    key.stopPropagation()
+    key.preventDefault()
+    if (key.ctrl && key.name === "c") return props.onQuit()
+    const p = picker()
+    if (p) {
+      if (key.name === "up" || key.name === "k") setPicker({ ...p, sel: Math.max(0, p.sel - 1) })
+      else if (key.name === "down" || key.name === "j") setPicker({ ...p, sel: Math.min(p.choices.length - 1, p.sel + 1) })
+      else if (key.name === "return" || key.name === "space") pick(p.choices[p.sel]!)
+      else if (key.name === "escape") setPicker(null)
+      return
+    }
+    if (tabKey(key, props.tab, props.onTab)) return
+    switch (key.name) {
+      case "up":
+      case "k":
+        return setRow((r) => Math.max(0, r - 1))
+      case "down":
+      case "j":
+        return setRow((r) => Math.min(PROFILE_IDS.length - 1, r + 1))
+      case "left":
+      case "h":
+        return setCol((c) => COLS[Math.max(0, COLS.indexOf(c) - 1)]!)
+      case "right":
+      case "l":
+        return setCol((c) => COLS[Math.min(COLS.length - 1, COLS.indexOf(c) + 1)]!)
+      case "return":
+      case "space":
+        return openPicker()
+      case "x":
+      case "backspace":
+      case "delete":
+        return void save({ [col()]: "default" })
+      case "d":
+        if (id() === "review") return flash("Review isn't a task type; d sets the type new agents start as.")
+        setSettings(setDefaultType(id() as Exclude<ProfileId, "review">))
+        return flash(`New agents start as ${PROFILE_LABELS[id()]}`)
+      case "escape":
+        return props.onBack()
+      case "q":
+        return props.onQuit()
+    }
+  })
+
+  // ---- render
+
+  const NAME_W = 24
+  const AGENT_W = 14
+  const MODEL_W = 22
+  const EFFORT_W = 10
+  const cellText = (pid: ProfileId, c: Col): { text: string; fg: string } => {
+    const p = prof(pid)
+    const agent = agentOf(pid)
+    if (c === "agent") {
+      if (p.agent === null) return { text: pid === "review" ? "auto" : `default`, fg: C.dim }
+      return { text: p.agent, fg: AGENT_COLOR[p.agent] ?? C.text }
+    }
+    if (agent === "auto" || (c === "model" && agent === "shell") || (c === "effort" && effortsFor(pid) === null)) return { text: "–", fg: C.faint }
+    const v = p[c]
+    return v ? { text: v, fg: C.text } : { text: "default", fg: C.dim }
+  }
+  const hintFor = (pid: ProfileId) => (pid === "review" ? "the agent that reviews another's work" : (TASK_TYPES.find((t) => t.id === pid)?.hint ?? ""))
+  const Row = (p: { pid: ProfileId; i: number }) => {
+    const selected = () => row() === p.i
+    const cell = (c: Col, w: number) => {
+      const t = cellText(p.pid, c)
+      const on = () => selected() && col() === c
+      return <span style={{ fg: on() ? C.bg : t.fg, bg: on() ? C.accent : undefined }}>{` ${t.text.slice(0, w - 2).padEnd(w - 2)} `}</span>
+    }
+    const label = () => `${PROFILE_LABELS[p.pid]}${p.pid === settings().defaultType ? " ·default" : ""}`
+    return (
+      <box backgroundColor={selected() ? C.selection : undefined} paddingLeft={1}>
+        <text>
+          <span style={{ fg: selected() ? C.accent : C.faint }}>{selected() ? "› " : "  "}</span>
+          <span style={{ fg: C.text }}>{label().slice(0, NAME_W).padEnd(NAME_W)}</span>
+          {cell("agent", AGENT_W)}
+          {cell("model", MODEL_W)}
+          {cell("effort", EFFORT_W)}
+          <span style={{ fg: C.faint }}>{"  " + hintFor(p.pid).slice(0, Math.max(0, width() - NAME_W - AGENT_W - MODEL_W - EFFORT_W - 8))}</span>
+        </text>
+      </box>
+    )
+  }
+
+  const pickerRows = createMemo(() => {
+    const p = picker()
+    if (!p) return []
+    const room = Math.max(3, dims().height - PROFILE_IDS.length - 12)
+    const start = Math.max(0, Math.min(p.sel - Math.floor(room / 2), p.choices.length - room))
+    return p.choices.slice(start, start + room).map((c, k) => ({ c, i: start + k }))
+  })
+
+  const hints = () =>
+    typing() !== null
+      ? "⏎ save  esc cancel"
+      : picker()
+        ? "↑↓ choose  ⏎ pick  esc cancel"
+        : "↑↓ type  ←→ agent/model/effort  ⏎ change  x default  d new agents start as this type  1 2 3 tabs  esc back  q quit"
+
+  return (
+    <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
+      <HomeHeader tab="settings" right={shortPath(paths.config, 60)} />
+      <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
+        <box flexDirection="column" width={width()}>
+          <text>
+            <span style={{ fg: C.faint }}>{" TASK TYPE".padEnd(NAME_W + 3)}</span>
+            <span style={{ fg: C.faint }}>{" AGENT".padEnd(AGENT_W)}</span>
+            <span style={{ fg: C.faint }}>{" MODEL".padEnd(MODEL_W)}</span>
+            <span style={{ fg: C.faint }}>{" EFFORT".padEnd(EFFORT_W)}</span>
+          </text>
+          <For each={PROFILE_IDS}>
+            {(pid, i) => (
+              <>
+                <Show when={pid === "review"}>
+                  <text> </text>
+                </Show>
+                <Row pid={pid} i={i()} />
+              </>
+            )}
+          </For>
+          <text> </text>
+          <text fg={C.dim}>{` New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, model and effort, and each stays changeable.`.slice(0, width())}</text>
+          <text fg={C.faint}>{` "default" is the agent's own choice. A profile's model and effort only apply to the agent they were set for.`.slice(0, width())}</text>
+
+          <Show when={picker()}>
+            <text> </text>
+            <text fg={C.faint}>{` ${PROFILE_LABELS[id()].toUpperCase()} · ${picker()!.col.toUpperCase()}`}</text>
+            <For each={pickerRows()}>
+              {({ c, i }) => (
+                <box backgroundColor={i === picker()!.sel ? C.selection : undefined} paddingLeft={1}>
+                  <text>
+                    <span style={{ fg: i === picker()!.sel ? C.accent : C.faint }}>{i === picker()!.sel ? "› " : "  "}</span>
+                    <span style={{ fg: c.value === "\u0000type" ? C.accent : C.text }}>{c.label.padEnd(26)}</span>
+                    <span style={{ fg: C.faint }}>{c.hint ?? ""}</span>
+                  </text>
+                </box>
+              )}
+            </For>
+          </Show>
+
+          <Show when={typing() !== null}>
+            <text> </text>
+            <text fg={C.faint}>{` MODEL FOR ${PROFILE_LABELS[id()].toUpperCase()} (${agentOf()})`}</text>
+            <input focused value={typing()!} onInput={(v: string) => setTyping(v)} backgroundColor={C.panel} textColor={C.text} />
+          </Show>
+        </box>
+      </box>
+      <box height={1} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
+        <Show when={toast()} fallback={<text fg={C.dim}>{hints()}</text>}>
+          <text fg={toast()!.error ? C.red : C.green}>{toast()!.text}</text>
+        </Show>
+      </box>
+    </box>
+  )
+}
