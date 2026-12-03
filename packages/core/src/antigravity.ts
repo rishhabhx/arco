@@ -12,7 +12,7 @@
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs"
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs"
 import { Database } from "bun:sqlite"
 import { jsonKeyState, readJson, setJsonKey, tryEntry, type EntryResult, type EntryState } from "./agentconfig.ts"
 import { portablePath, shellQuote } from "./paths.ts"
@@ -97,7 +97,17 @@ export function antigravityAutoMode(): boolean {
   return mode === undefined || mode === "auto"
 }
 
-const samePath = (a: string, b: string) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
+/** A folder as the file system knows it: symlinks (macOS /var is /private/var) and short names resolved. */
+function realFolder(p: string): string {
+  try {
+    return realpathSync.native(p)
+  } catch {
+    return path.resolve(p)
+  }
+}
+
+/** The same folder, however each was written (agy keeps the path the user trusted it under). */
+const samePath = (a: string, b: string) => realFolder(a).toLowerCase() === realFolder(b).toLowerCase()
 
 /**
  * Settings for one session (`agy --settings`, never saved). A key given here replaces the user's
