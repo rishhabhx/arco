@@ -129,6 +129,25 @@ function table(rows: string[][], header: string[]) {
   return all.map((r) => r.map((c, i) => (i === r.length - 1 ? c : c.padEnd(widths[i]!))).join("  ")).join("\n")
 }
 
+/**
+ * A bordered table for a terminal, tab-separated when stdout isn't one. The last column is cut
+ * to the terminal's width, so a long one never wraps the borders.
+ */
+function boxTable(rows: string[][], header: string[]) {
+  if (!process.stdout.isTTY) return [header, ...rows].map((r) => r.join("\t")).join("\n")
+  const all = [header, ...rows]
+  const widths = header.map((_, i) => Math.max(...all.map((r) => (r[i] ?? "").length)))
+  // Every column takes its width plus a space either side and a border; one more border closes it.
+  // One column is left spare: a line that fills the terminal exactly wraps early in some consoles.
+  const last = widths.length - 1
+  const room = (process.stdout.columns || 80) - widths.slice(0, last).reduce((n, w) => n + w + 3, 0) - 5
+  widths[last] = Math.max(Math.min(widths[last]!, room), header[last]!.length)
+  const cell = (s: string, w: number) => (s.length > w ? s.slice(0, w - 1) + "…" : s.padEnd(w))
+  const rule = (l: string, m: string, r: string) => l + widths.map((w) => "─".repeat(w + 2)).join(m) + r
+  const row = (r: string[]) => "│" + widths.map((w, i) => ` ${cell(r[i] ?? "", w)} `).join("│") + "│"
+  return [rule("╭", "┬", "╮"), row(header), rule("├", "┼", "┤"), ...rows.map(row), rule("╰", "┴", "╯")].join("\n")
+}
+
 async function readStdin(): Promise<string> {
   if (process.stdin.isTTY) return ""
   try {
@@ -206,7 +225,7 @@ async function main(argv: string[]): Promise<number> {
         stopped.length
           ? [
               `arco daemon stopped, and with it ${stopped.length === 1 ? "this agent" : `these ${stopped.length} agents`}:`,
-              table(
+              boxTable(
                 stopped.map((s) => [s.id, agentLabel(s), repoName(s.repoPath ?? s.worktreePath), s.title]),
                 ["ID", "AGENT", "PROJECT", "TASK"],
               ),
