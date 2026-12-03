@@ -11,7 +11,7 @@
  */
 import path from "node:path"
 import os from "node:os"
-import { copyFileSync, existsSync, mkdirSync, rmSync, cpSync, readFileSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, rmSync, cpSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { ArcoError } from "./protocol.ts"
 import type { ChangedFile } from "./types.ts"
 
@@ -163,7 +163,14 @@ export async function snapshot(worktree: string, refName?: string): Promise<Snap
   const realIndex = path.resolve(worktree, await out(["rev-parse", "--git-path", "index"], worktree))
   const tmpIndex = path.join(os.tmpdir(), `arco-index-${process.pid}-${Math.random().toString(36).slice(2)}`)
   try {
-    if (existsSync(realIndex)) copyFileSync(realIndex, tmpIndex)
+    if (existsSync(realIndex)) {
+      copyFileSync(realIndex, tmpIndex)
+      // Git re-reads a file whose timestamp isn't older than the index's own ("racily clean"), so a
+      // same-size edit within the second of its last check isn't missed. A fresh timestamp on the
+      // copy would switch that off; keep the original's (ms precision rounds down: only safer).
+      const st = statSync(realIndex)
+      utimesSync(tmpIndex, st.atime, st.mtime)
+    }
     const env = { GIT_INDEX_FILE: tmpIndex }
     const head = await headCommit(worktree)
     if (!existsSync(realIndex) && head) await git(["read-tree", head], { cwd: worktree, env })
