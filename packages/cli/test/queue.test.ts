@@ -6,7 +6,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { removeWhenFree } from "./cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-queue-"))
@@ -70,7 +71,7 @@ afterAll(async () => {
     await arco("daemon", "stop")
   } catch {}
   await Bun.sleep(400)
-  rmSync(tmp, { recursive: true, force: true })
+  await removeWhenFree(tmp)
 })
 
 test.skipIf(win && !hasNode)("a second agent on the same account waits for a free slot", async () => {

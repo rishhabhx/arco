@@ -6,7 +6,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { removeWhenFree } from "./cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const FAKE = path.resolve(import.meta.dir, "fake-acp-agent.cjs")
@@ -64,7 +65,7 @@ afterAll(async () => {
     await arco("daemon", "stop")
   } catch {}
   await Bun.sleep(500)
-  rmSync(tmp, { recursive: true, force: true })
+  await removeWhenFree(tmp)
 })
 
 test.skipIf(!canRun)("an ACP session works, asks for permission through arco, and resumes its conversation", async () => {

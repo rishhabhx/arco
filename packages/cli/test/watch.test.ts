@@ -5,11 +5,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
 import { Database } from "bun:sqlite"
+import { removeWhenFree } from "./cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
-const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-watch-"))
+// The real path, as git reports it (macOS: /private/var/..., Windows: no 8.3 short names).
+const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-watch-")))
 const repo = path.join(tmp, "shop")
 const other = path.join(tmp, "blog")
 const wt = path.join(tmp, "shop-feature")
@@ -146,7 +148,7 @@ beforeAll(() => {
 afterAll(async () => {
   await run(["daemon", "stop"])
   await Bun.sleep(500)
-  rmSync(tmp, { recursive: true, force: true })
+  await removeWhenFree(tmp)
 })
 
 const byTitle = (list: any[], t: string) => list.find((s) => s.title === t)

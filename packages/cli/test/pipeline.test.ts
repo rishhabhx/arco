@@ -6,7 +6,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { removeWhenFree } from "./cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-pipe-"))
@@ -99,7 +100,7 @@ review = "nothing"
 afterAll(async () => {
   await run("daemon", "stop")
   await Bun.sleep(500)
-  rmSync(tmp, { recursive: true, force: true })
+  await removeWhenFree(tmp)
 })
 
 test.skipIf(!canRun)("pipelines are listed and checked before anything runs", async () => {

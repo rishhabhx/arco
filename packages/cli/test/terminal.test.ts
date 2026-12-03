@@ -6,7 +6,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs"
+import { removeWhenFree } from "./cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const PROBE = path.join(import.meta.dir, "terminal-probe.ts")
@@ -79,7 +80,7 @@ afterAll(async () => {
     await arco("daemon", "stop")
   } catch {}
   await Bun.sleep(500)
-  rmSync(tmp, { recursive: true, force: true })
+  await removeWhenFree(tmp)
 })
 
 test("sessions run on a terminal the daemon can answer for", () => {

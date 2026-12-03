@@ -5,7 +5,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs"
+import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs"
+import { removeWhenFree } from "./cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-e2e-"))
@@ -75,7 +76,7 @@ afterAll(async () => {
     await arco("daemon", "stop")
   } catch {}
   await Bun.sleep(500)
-  rmSync(tmp, { recursive: true, force: true })
+  await removeWhenFree(tmp)
 })
 
 let s1: any
