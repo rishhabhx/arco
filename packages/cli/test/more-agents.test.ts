@@ -135,6 +135,12 @@ test.skipIf(!canRun)("an Antigravity session reports through arco's entry in agy
   expect(done.agentSessionId).toMatch(/^0a1b2c3d-/)
   expect(done.meta.lastMessage).toBe("Report: wrote g.txt")
   expect(existsSync(path.join(done.worktreePath, "g.txt"))).toBe(true)
+  // Tokens come from the transcript; the plan's limits from `agy usage`, read after the turn.
+  const used = await until("the plan's limits", async () => (await session(s.id))?.meta.usage?.limits && (await session(s.id)))
+  expect(used.meta.usage.tokens).toEqual({ input: 1200, output: 34, cacheRead: 800, cacheWrite: 0, reasoning: 0 })
+  expect(used.meta.usage.tokensSource).toBe("reported")
+  expect(used.meta.usage.model).toBe("gemini-4-flash")
+  expect(used.meta.usage.limits).toEqual([{ name: "Gemini weekly", usedPercent: 25, windowMinutes: 10080, resetsAt: Date.parse("2030-01-01T00:00:00Z") }])
 
   const launch = launches().find((l) => l.session === s.id)
   expect(launch.args).toEqual(["--settings", path.join(home, "sessions", s.id, "agy-settings.json"), "--model", "gemini-4-flash", "--effort", "low", "-i", "write g.txt"])

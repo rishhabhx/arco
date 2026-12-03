@@ -21,7 +21,8 @@ import { stringify } from "smol-toml"
 import { paths, ensureDir } from "./paths.ts"
 import { loadUserConfig } from "./config.ts"
 import { resolveArgv } from "./adapters.ts"
-import { AGENT_KINDS, type AgentKind, type TaskType } from "./types.ts"
+import { AGENT_KINDS, type AgentKind, type TaskType, type UsageInfo } from "./types.ts"
+import { parseAntigravityUsage } from "./antigravity.ts"
 import { ArcoError } from "./protocol.ts"
 
 export type { TaskType }
@@ -226,15 +227,23 @@ async function opencodeModels(): Promise<AgentModels> {
 /** Effort levels agy's --effort takes (its reference page). */
 const ANTIGRAVITY_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 
-/** `agy models`: one model slug per line (the first word), as --model takes it. */
+/** `agy models`: one model per line, its slug (as --model takes it) and then its name, tab apart. */
 async function antigravityModels(): Promise<AgentModels> {
   const out = await output(["agy", "models"], 20_000)
   if (out === null) return { agent: "antigravity", models: [], efforts: ANTIGRAVITY_EFFORTS, source: "agy didn't list its models; type a model name" }
-  const ids = out
-    .split(/\r?\n/)
-    .map((l) => l.trim().split(/\s+/)[0] ?? "")
-    .filter((w) => /^[a-z][\w.-]*\d[\w.-]*$/i.test(w))
-  return { agent: "antigravity", models: [...new Set(ids)].map((id) => ({ id, label: id, efforts: null })), efforts: ANTIGRAVITY_EFFORTS, source: "agy models" }
+  const models = new Map<string, string>()
+  for (const line of out.split(/\r?\n/)) {
+    const [id = "", label] = line.trim().split(/\t+/)
+    const slug = id.split(/\s+/)[0] ?? ""
+    if (/^[a-z][\w.-]*\d[\w.-]*$/i.test(slug) && !models.has(slug)) models.set(slug, label?.trim() || slug)
+  }
+  return { agent: "antigravity", models: [...models].map(([id, label]) => ({ id, label, efforts: null })), efforts: ANTIGRAVITY_EFFORTS, source: "agy models" }
+}
+
+/** The plan's limits as `agy usage` reports them (it starts agy's backend: a few seconds). */
+export async function antigravityPlanLimits(): Promise<UsageInfo["limits"]> {
+  const out = await output(["agy", "usage"], 30_000)
+  return out === null ? null : parseAntigravityUsage(out)
 }
 
 /** `grok models`: one model id per line (the first word). Its effort levels aren't documented. */

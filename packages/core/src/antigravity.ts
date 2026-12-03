@@ -11,9 +11,10 @@
  */
 import os from "node:os"
 import path from "node:path"
-import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs"
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs"
 import { jsonKeyState, readJson, setJsonKey, tryEntry, type EntryResult, type EntryState } from "./agentconfig.ts"
 import { portablePath, shellQuote } from "./paths.ts"
+import type { UsageInfo } from "./types.ts"
 
 export const ANTIGRAVITY_HOOK_EVENTS = ["SessionStart", "PreInvocation", "Stop"] as const
 
@@ -155,4 +156,57 @@ export function antigravityLastText(transcriptPath: string): string | null {
     if (o?.type === "PLANNER_RESPONSE" && typeof o.content === "string" && o.content.trim()) return o.content.trim()
   }
   return null
+}
+
+/**
+ * Tokens and model from an agy transcript: each model step reports its own input (cache reads
+ * apart), output and cache-read counts. null when the transcript has none or can't be read.
+ */
+export function antigravityTranscriptUsage(transcriptPath: string): { model: string | null; tokens: NonNullable<UsageInfo["tokens"]> } | null {
+  if (!transcriptPath || !existsSync(transcriptPath)) return null
+  let text: string
+  try {
+    if (statSync(transcriptPath).size > 64 * 1024 * 1024) return null
+    text = readFileSync(transcriptPath, "utf8")
+  } catch {
+    return null
+  }
+  const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 }
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
+  let model: string | null = null
+  let steps = 0
+  for (const line of text.split("\n")) {
+    if (!line.includes("PLANNER_RESPONSE")) continue
+    let o: any
+    try {
+      o = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (o?.type !== "PLANNER_RESPONSE" || (typeof o.input_tokens !== "number" && typeof o.output_tokens !== "number")) continue
+    tokens.input += n(o.input_tokens)
+    tokens.output += n(o.output_tokens)
+    tokens.cacheRead += n(o.cache_read_tokens)
+    if (typeof o.model === "string" && o.model) model = o.model
+    steps++
+  }
+  return steps ? { model, tokens } : null
+}
+
+/**
+ * Plan limits from `agy usage`, one line per model group: "<group>\t<Weekly Limit Remaining>\t<n>%\t<reset time>".
+ * null when no line reads that way.
+ */
+export function parseAntigravityUsage(text: string): UsageInfo["limits"] {
+  const out: NonNullable<UsageInfo["limits"]> = []
+  for (const line of text.split(/\r?\n/)) {
+    const [group, label, pct, reset] = line.split("\t").map((x) => x.trim())
+    const m = /^(\d+(?:\.\d+)?)%$/.exec(pct ?? "")
+    if (!group || !label || !m || !/remaining/i.test(label)) continue
+    const windowMinutes = /week/i.test(label) ? 10080 : /daily|day/i.test(label) ? 1440 : null
+    const window = windowMinutes === 10080 ? "weekly" : windowMinutes === 1440 ? "daily" : label.replace(/\s*limit remaining$/i, "").toLowerCase()
+    const at = reset ? Date.parse(reset) : NaN
+    out.push({ name: `${group.replace(/\s*models?$/i, "")} ${window}`.trim(), usedPercent: Math.max(0, 100 - Number(m[1])), windowMinutes, resetsAt: Number.isFinite(at) ? at : null })
+  }
+  return out.length ? out : null
 }

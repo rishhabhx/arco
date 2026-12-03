@@ -20,7 +20,7 @@ import { accountEnv, addAccount, defaultAccountId, ensureDefaultAccounts, loginA
 import * as G from "./git.ts"
 import * as M from "./merge.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
-import { isTaskType, loadSettings, resolveTask, TASK_TYPES } from "./profiles.ts"
+import { antigravityPlanLimits, isTaskType, loadSettings, resolveTask, TASK_TYPES } from "./profiles.ts"
 import type { ActivityEvent } from "./activity.ts"
 import { summarizeUsage } from "./usage.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
@@ -33,7 +33,7 @@ import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review
 import { AgentWatcher, type Observed } from "./watch.ts"
 import { findRepos, samePath, uniqueName } from "./projects.ts"
 import { childState, childView, finalMessage, reportKey, roleOf, SUBAGENT_LIMITS, SUBAGENT_ROLES, subagentPrompt, type SubagentTask } from "./subagents.ts"
-import { antigravityLastText, antigravitySetupStatus, ensureAntigravitySetup, removeAntigravitySetup } from "./antigravity.ts"
+import { antigravityLastText, antigravitySetupStatus, antigravityTranscriptUsage, ensureAntigravitySetup, removeAntigravitySetup } from "./antigravity.ts"
 import { ensureGrokSetup, grokSetupStatus, removeGrokSetup } from "./grok.ts"
 import {
   LIVE_STATUSES,
@@ -219,6 +219,8 @@ export class Daemon {
   private conflictTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private persistTimer: ReturnType<typeof setInterval> | null = null
   private stopping = false
+  /** Antigravity's plan limits as `agy usage` last reported them (one account: agy signs in once). */
+  private agyLimits: { limits: UsageInfo["limits"]; at: number; pending: boolean } = { limits: null, at: 0, pending: false }
   /** The user's terminal colours, as a dashboard or attached terminal last reported them. */
   private colors: TerminalColors | null = loadColors()
   /** Agents arco did not start, keyed by their arco id. Derived from disk, never persisted. */
@@ -1150,11 +1152,54 @@ export class Daemon {
         const file = typeof rt.info.meta.transcriptPath === "string" ? rt.info.meta.transcriptPath : null
         const last = file ? antigravityLastText(file) : null
         const now = Date.now()
-        this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) } })
+        const usage = this.antigravityUsage(file, now)
+        this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}), ...(usage ? { usage } : {}) } })
         this.afterTurn(rt)
+        this.refreshAntigravityLimits()
         break
       }
     }
+  }
+
+  /** A session's tokens from its transcript, with the plan's limits as `agy usage` last gave them. */
+  private antigravityUsage(file: string | null, now: number): UsageInfo | null {
+    const t = file ? antigravityTranscriptUsage(file) : null
+    const limits = this.agyLimits.limits
+    if (!t && !limits) return null
+    return {
+      model: t?.model ?? null,
+      tokens: t?.tokens ?? null,
+      tokensSource: t ? "reported" : "unknown",
+      costUSD: null,
+      costSource: "unknown",
+      costNote: null,
+      limits,
+      limitsSource: limits ? "reported" : "unknown",
+      plan: null,
+      updatedAt: now,
+    }
+  }
+
+  /** Re-read the plan's limits after a turn, at most every 10 minutes (`agy usage` takes seconds). */
+  private refreshAntigravityLimits() {
+    const l = this.agyLimits
+    if (l.pending || Date.now() - l.at < 10 * 60_000) return
+    l.pending = true
+    void antigravityPlanLimits()
+      .then((limits) => {
+        l.at = Date.now()
+        if (!limits) return
+        l.limits = limits
+        for (const rt of this.runtimes.values()) {
+          if (rt.info.agent !== "antigravity" || !rt.info.meta.lastTurnAt) continue
+          const u = (rt.info.meta.usage as UsageInfo | undefined) ?? this.antigravityUsage(null, l.at)
+          if (u) this.setMeta(rt, { usage: { ...u, limits, limitsSource: "reported", updatedAt: l.at } })
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        l.pending = false
+      })
   }
 
   /**

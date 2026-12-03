@@ -15,7 +15,11 @@ if (args.includes("--version")) {
   process.exit(0)
 }
 if (args[0] === "models") {
-  process.stdout.write("Available models:\ngemini-4-pro    default\ngemini-4-flash\n")
+  process.stdout.write("Fetching available models...\ngemini-4-pro\tGemini 4 Pro\ngemini-4-flash\tGemini 4 Flash\n")
+  process.exit(0)
+}
+if (args[0] === "usage") {
+  process.stdout.write("Gemini Models\tWeekly Limit Remaining\t75%\t2030-01-01T00:00:00Z\n")
   process.exit(0)
 }
 const opt = (name) => {
@@ -100,8 +104,11 @@ function finish(prompt) {
   }
   process.stdout.write(`done: ${prompt.split(/\r?\n/)[0].slice(0, 60)}\r\n`)
   const report = written.length ? `Report: wrote ${written.join(", ")}` : "Report: looked around, changed nothing"
-  if (written.length) say({ source: "MODEL", type: "PLANNER_RESPONSE", tool_calls: written.map((f) => ({ name: "write_file", args: { Path: f } })) })
-  say({ source: "MODEL", type: "PLANNER_RESPONSE", content: report })
+  // Each model step reports its tokens: 1000 in and 20 out to call the tools, then 200 in (800 from
+  // the cache) and 14 out for the reply.
+  const model = opt("--model") || "gemini-4-pro"
+  if (written.length) say({ source: "MODEL", type: "PLANNER_RESPONSE", model, input_tokens: 1000, cache_read_tokens: 0, output_tokens: 20, tool_calls: written.map((f) => ({ name: "write_file", args: { Path: f } })) })
+  say({ source: "MODEL", type: "PLANNER_RESPONSE", model, input_tokens: 200, cache_read_tokens: 800, output_tokens: 14, content: report })
   setTimeout(() => hook("Stop", { executionNum: 0, terminationReason: "NO_TOOL_CALL", fullyIdle: true, continuationActive: false }), 300)
 }
 
