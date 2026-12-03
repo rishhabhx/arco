@@ -280,3 +280,19 @@ test("an Antigravity conversation started outside arco shows with its folder, st
   await waitFor(async () => (await arco("ls")).sessions.find((s: any) => s.agent === "antigravity")?.status === "working")
   // New conversations turn up on the watcher's next folder listing, up to 15 s away.
 }, 45_000)
+
+test("Claude Code's cost adds up its runs and ignores a run's empty record", async () => {
+  const id = "22222222-2222-4222-8222-222222222222"
+  const file = path.join(claudeDir, "projects", repo.replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`)
+  const cost = async () => byTitle((await arco("ls")).sessions, "add cart tests")?.meta.usage.costUSD
+  await waitFor(async () => (await cost()) !== undefined)
+  // A resumed session starts a new run: its first record, before any use, says $0 and is no reading.
+  appendFileSync(file, jsonl([{ type: "cost-state", sessionId: id, startTime: 2, totalCostUSD: 0, modelUsage: {} }]))
+  await Bun.sleep(1500)
+  expect(await cost()).toBeCloseTo(0.0123, 6)
+  // Each run reports its own total: the session's cost is their sum, the latest record per run.
+  appendFileSync(file, jsonl([{ type: "cost-state", sessionId: id, startTime: 2, totalCostUSD: 0.01, modelUsage: { "claude-haiku-5-5": {} } }]))
+  await waitFor(async () => Math.abs(((await cost()) ?? 0) - 0.0223) < 1e-6)
+  appendFileSync(file, jsonl([{ type: "cost-state", sessionId: id, startTime: 2, totalCostUSD: 0.015, modelUsage: { "claude-haiku-5-5": {} } }]))
+  await waitFor(async () => Math.abs(((await cost()) ?? 0) - 0.0273) < 1e-6)
+}, 30_000)

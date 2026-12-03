@@ -66,6 +66,8 @@ interface ClaudeState extends FileCursor {
   startedAt: number | null
   model: string | null
   perMessage: Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>
+  /** Cost per run of Claude Code (a resumed session counts again from zero). */
+  costRuns: Map<string, number>
   cost: number | null
 }
 
@@ -224,7 +226,7 @@ export class AgentWatcher {
         s = {
           size: 0, mtimeMs: 0, offset: 0, partial: "",
           nativeId: null, cwd: null, branch: null, entrypoint: null, title: null, turn: "waiting",
-          startedAt: null, model: null, perMessage: new Map(), cost: null,
+          startedAt: null, model: null, perMessage: new Map(), costRuns: new Map(), cost: null,
         }
         this.claude.set(file, s)
       }
@@ -293,9 +295,16 @@ export class AgentWatcher {
       case "summary":
         if (j.summary && !s.title) s.title = String(j.summary)
         return
-      case "cost-state":
-        if (typeof j.totalCostUSD === "number") s.cost = j.totalCostUSD
+      case "cost-state": {
+        // One record per run of Claude Code, kept up to date during the run. A run that recorded no
+        // model usage says nothing about cost (its zero isn't a price).
+        const used = j.modelUsage && typeof j.modelUsage === "object" && Object.keys(j.modelUsage).length > 0
+        if (typeof j.totalCostUSD === "number" && (used || j.totalCostUSD > 0)) {
+          s.costRuns.set(String(j.startTime ?? "run"), j.totalCostUSD)
+          s.cost = [...s.costRuns.values()].reduce((a, b) => a + b, 0)
+        }
         return
+      }
       case "user":
         if (!j.isSidechain && !j.isMeta) s.turn = "working"
         if (!s.title && !j.isSidechain && textOfUserMessage(j.message)) {
