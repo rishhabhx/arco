@@ -100,13 +100,18 @@ function repoName(p: string | null) {
   return p ? p.split(/[\\/]/).filter(Boolean).pop()! : "-"
 }
 
+/** The agent, with its account when it isn't the default one: claude@work. */
+function agentLabel(s: SessionInfo) {
+  return `${s.agent}${s.accountId && !s.accountId.endsWith(":default") ? `@${s.accountId.split(":")[1]}` : ""}`
+}
+
 function sessionRow(s: SessionInfo) {
   const status = s.done ? "done" : s.attention ? `${s.status}:${s.attention}` : s.status
   const changed = s.meta.changed as { files: number; plus: number; minus: number } | undefined
   return [
     s.id,
     `${STATUS_GLYPH[s.status] ?? "?"} ${status}`,
-    `${s.agent}${s.accountId && !s.accountId.endsWith(":default") ? `@${s.accountId.split(":")[1]}` : ""}`,
+    agentLabel(s),
     s.kind === "external" ? String(s.meta.where ?? "outside arco") : "arco",
     repoName(s.repoPath),
     s.branch ?? (s.kind === "review" ? "(review)" : "-"),
@@ -195,9 +200,20 @@ async function main(argv: string[]): Promise<number> {
         out(json, { running: false }, () => "arco daemon is not running")
         return 0
       }
-      const { pid, exited } = await stopDaemon()
+      const { pid, exited, stopped } = await stopDaemon()
       if (!exited) throw new ArcoError("daemon_still_running", `The arco daemon (pid ${pid}) was asked to stop but is still running.`)
-      out(json, { stopped: true }, () => "arco daemon stopped (running agents were stopped)")
+      out(json, { stopped: true, sessions: stopped }, () =>
+        stopped.length
+          ? [
+              `arco daemon stopped, and with it ${stopped.length === 1 ? "this agent" : `these ${stopped.length} agents`}:`,
+              table(
+                stopped.map((s) => [s.id, agentLabel(s), repoName(s.repoPath ?? s.worktreePath), s.title]),
+                ["ID", "AGENT", "PROJECT", "TASK"],
+              ),
+              `Resume ${stopped.length === 1 ? "it" : "one"}: arco resume ${stopped.length === 1 ? stopped[0]!.id : "<id>"}`,
+            ].join("\n")
+          : "arco daemon stopped (no agents were running)",
+      )
       return 0
     }
     if (sub === "status") {

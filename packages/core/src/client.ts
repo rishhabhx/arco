@@ -184,19 +184,23 @@ const processAlive = (pid: number) => {
 
 /**
  * Stop the daemon and wait until its process has exited, so the next command starts a fresh one
- * instead of reaching this one on its way out. False if it is still running after `ms`.
+ * instead of reaching this one on its way out. `exited` is false if it is still running after
+ * `ms`. `stopped` lists the agents that were running in it (and so were stopped with it).
  */
-export async function stopDaemon(ms = 10000): Promise<{ pid: number; exited: boolean }> {
+export async function stopDaemon(ms = 10000): Promise<{ pid: number; exited: boolean; stopped: SessionInfo[] }> {
   const c = await ArcoClient.connect({ autostart: false })
   const { pid } = await c.request<{ pid: number }>("daemon.info")
+  // A session's pid is set while its agent's process runs and cleared when it exits.
+  const sessions = await c.request<SessionInfo[]>("session.list", { external: false })
+  const stopped = sessions.filter((s) => s.pid !== null)
   await c.request("daemon.stop")
   c.close()
   const end = Date.now() + ms
   while (processAlive(pid)) {
-    if (Date.now() > end) return { pid, exited: false }
+    if (Date.now() > end) return { pid, exited: false, stopped }
     await Bun.sleep(100)
   }
-  return { pid, exited: true }
+  return { pid, exited: true, stopped }
 }
 
 export async function isDaemonRunning(): Promise<boolean> {

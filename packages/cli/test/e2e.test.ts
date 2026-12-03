@@ -159,7 +159,14 @@ test("a late attach sees the current screen (snapshot), not an empty terminal", 
 }, 20000)
 
 test("daemon restart: sessions become detached and can be resumed", async () => {
-  await arco("daemon", "stop")
+  const running = (await arco("ls")).sessions.filter((s: any) => s.pid !== null).map((s: any) => s.id).sort()
+  expect(running).toContain(s1.id)
+  // Stopping says which agents were running and stopped with it.
+  const stop = await arco("daemon", "stop")
+  expect(stop.stopped).toBe(true)
+  expect(stop.sessions.map((s: any) => s.id).sort()).toEqual(running)
+  const one = stop.sessions.find((s: any) => s.id === s1.id)
+  expect([one.agent, one.title, one.repoPath]).toEqual([s1.agent, s1.title, s1.repoPath])
   await Bun.sleep(800)
   const { sessions } = await arco("ls") // autostarts a fresh daemon
   expect(sessions.every((s: any) => s.status === "detached")).toBe(true)
