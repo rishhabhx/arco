@@ -53,7 +53,7 @@ export function feedbackPrompt(reviewer: AgentKind, review: ReviewResult) {
 
 /** Prefer a different provider than the author, for a genuinely independent second opinion. */
 export function pickReviewer(author: AgentKind, installed: AgentKind[]): AgentKind {
-  const order: AgentKind[] = ["claude", "codex", "opencode"]
+  const order: AgentKind[] = ["claude", "codex", "opencode", "antigravity", "grok", "fx"]
   const others = order.filter((k) => k !== author && installed.includes(k))
   return others[0] ?? (installed.includes(author) ? author : order.find((k) => installed.includes(k)) ?? author)
 }

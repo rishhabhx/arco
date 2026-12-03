@@ -223,6 +223,31 @@ async function opencodeModels(): Promise<AgentModels> {
   return { agent: "opencode", models: ids.map((id) => ({ id, label: id, efforts: null })), efforts: [], source: "opencode models; effort goes in the model as provider/model#variant" }
 }
 
+/** Effort levels agy's --effort takes (its reference page). */
+const ANTIGRAVITY_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+
+/** `agy models`: one model slug per line (the first word), as --model takes it. */
+async function antigravityModels(): Promise<AgentModels> {
+  const out = await output(["agy", "models"], 20_000)
+  if (out === null) return { agent: "antigravity", models: [], efforts: ANTIGRAVITY_EFFORTS, source: "agy didn't list its models; type a model name" }
+  const ids = out
+    .split(/\r?\n/)
+    .map((l) => l.trim().split(/\s+/)[0] ?? "")
+    .filter((w) => /^[a-z][\w.-]*\d[\w.-]*$/i.test(w))
+  return { agent: "antigravity", models: [...new Set(ids)].map((id) => ({ id, label: id, efforts: null })), efforts: ANTIGRAVITY_EFFORTS, source: "agy models" }
+}
+
+/** `grok models`: one model id per line (the first word). Its effort levels aren't documented. */
+async function grokModels(): Promise<AgentModels> {
+  const out = await output(["grok", "models"], 20_000)
+  if (out === null) return { agent: "grok", models: [], efforts: [], source: "grok didn't list its models; type a model name" }
+  const ids = out
+    .split(/\r?\n/)
+    .map((l) => l.trim().split(/\s+/)[0] ?? "")
+    .filter((w) => /^[a-z][\w.-]*\d[\w.-]*$/i.test(w))
+  return { agent: "grok", models: [...new Set(ids)].map((id) => ({ id, label: id, efforts: null })), efforts: [], source: "grok models" }
+}
+
 const modelCache = new Map<AgentKind, { at: number; value: Promise<AgentModels> }>()
 
 export function listModels(agent: AgentKind, maxAgeMs = 10 * 60_000): Promise<AgentModels> {
@@ -235,13 +260,17 @@ export function listModels(agent: AgentKind, maxAgeMs = 10 * 60_000): Promise<Ag
         ? codexModels()
         : agent === "opencode"
           ? opencodeModels()
-          : Promise.resolve({ agent, models: [], efforts: [], source: "a shell has no model" })
+          : agent === "antigravity"
+            ? antigravityModels()
+            : agent === "grok"
+              ? grokModels()
+              : Promise.resolve({ agent, models: [], efforts: [], source: "a shell has no model" })
   modelCache.set(agent, { at: Date.now(), value })
   return value
 }
 
 /** Agents arco can set effort for (OpenCode takes it in the model, as provider/model#variant). */
-export const EFFORT_AGENTS: AgentKind[] = ["claude", "codex"]
+export const EFFORT_AGENTS: AgentKind[] = ["claude", "codex", "antigravity", "grok"]
 
 /**
  * Change a profile, checking it against what the agent accepts. Switching the agent clears a model

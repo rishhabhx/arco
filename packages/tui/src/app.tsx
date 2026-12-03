@@ -36,7 +36,7 @@ function loadUiState(): { sidebarWidth?: number } {
     return {}
   }
 }
-const AGENTS: AgentKind[] = ["claude", "codex", "opencode", "shell"]
+const AGENTS: AgentKind[] = ["claude", "codex", "opencode", "antigravity", "grok", "fx", "shell"]
 type View = "terminal" | "diff" | "activity"
 
 interface DiffState {

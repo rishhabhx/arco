@@ -16,6 +16,7 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs"
 import { Database } from "bun:sqlite"
 import type { AgentKind, ChangedFile, SessionInfo, TaskType } from "./types.ts"
+import { antigravityLastText } from "./antigravity.ts"
 
 export type SubagentRole = "research" | "build"
 export const SUBAGENT_ROLES: SubagentRole[] = ["research", "build"]
@@ -157,6 +158,10 @@ export function finalMessage(info: SessionInfo, opencodeDb: string | null): { te
   if (info.agent === "opencode" && opencodeDb && info.agentSessionId) {
     const text = opencodeLastText(opencodeDb, info.agentSessionId)
     if (text) return { text, source: "database" }
+  }
+  if (info.agent === "antigravity" && file) {
+    const text = antigravityLastText(file)
+    if (text) return { text, source: "transcript" }
   }
   return null
 }

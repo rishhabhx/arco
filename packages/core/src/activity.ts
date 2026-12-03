@@ -306,6 +306,13 @@ export function buildActivity(input: {
     agents.set("opencode", { key: "opencode", label: "opencode", agent: "opencode", prompts: unknown(), turns: unknown(), tokens: unknown() })
     notes.push("OpenCode: per-day numbers unknown (its records keep session totals only).")
   }
+  for (const [kind, label] of [["antigravity", "Antigravity"], ["grok", "Grok Build"], ["fx", "fx"]] as const) {
+    const seen = input.sessions.some((s) => s.agent === kind && (s.lastActivityAt ?? s.createdAt) >= new Date(days[0]! + "T00:00:00").getTime())
+    if (!seen) continue
+    const unknown = () => days.map(() => null)
+    agents.set(kind, { key: kind, label: kind, agent: kind, prompts: unknown(), turns: unknown(), tokens: unknown() })
+    notes.push(`${label}: per-day numbers unknown (arco doesn't read its records yet).`)
+  }
   notes.push("Tokens leave out cache reads. Cost is each account's total from the agents' own reports.")
 
   // Cost and plan limits: the latest the agents reported, per account, over sessions active in the window.

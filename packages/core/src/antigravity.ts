@@ -1,0 +1,114 @@
+/**
+ * Google's Antigravity CLI (`agy`).
+ *
+ * agy reads hooks and MCP servers only from global files (~/.gemini/config/hooks.json and
+ * mcp_config.json) or from the workspace's .agents/ folder; nothing can be passed per run. arco
+ * keeps the workspace untouched and owns one entry in each global file, named "arco"
+ * (agentconfig.ts):
+ *
+ *  - hooks: `arco hook antigravity <event>`, which exits at once outside an arco session.
+ *  - MCP: `arco mcp`, which offers no tools outside an arco session.
+ */
+import os from "node:os"
+import path from "node:path"
+import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs"
+import { jsonKeyState, setJsonKey, tryEntry, type EntryResult, type EntryState } from "./agentconfig.ts"
+import { portablePath, shellQuote } from "./paths.ts"
+
+export const ANTIGRAVITY_HOOK_EVENTS = ["SessionStart", "PreInvocation", "Stop"] as const
+
+/** ~/.gemini, where agy keeps its configuration. */
+export function geminiHome(): string {
+  return path.join(os.homedir(), ".gemini")
+}
+
+export function antigravityFiles() {
+  const config = path.join(geminiHome(), "config")
+  return { hooks: path.join(config, "hooks.json"), mcp: path.join(config, "mcp_config.json") }
+}
+
+export function antigravityHookCommand(selfArgv: string[], event: string) {
+  return [...selfArgv.map((a) => shellQuote(portablePath(a))), "hook", "antigravity", event].join(" ")
+}
+
+function hooksEntry(selfArgv: string[]) {
+  const entry: Record<string, unknown> = {}
+  for (const e of ANTIGRAVITY_HOOK_EVENTS) entry[e] = [{ hooks: [{ type: "command", command: antigravityHookCommand(selfArgv, e), timeout: 10 }] }]
+  return entry
+}
+
+function mcpEntry(selfArgv: string[]) {
+  const [command, ...args] = selfArgv
+  // A wait for sub-agents can take as long as they do.
+  return { command, args: [...args, "mcp"], timeoutSeconds: 3600 }
+}
+
+/** Make sure arco's entries are in agy's global files, pointing at this arco. */
+export function ensureAntigravitySetup(selfArgv: string[]): { hooks: EntryResult; mcp: EntryResult } {
+  const f = antigravityFiles()
+  return {
+    hooks: tryEntry(f.hooks, () => setJsonKey(f.hooks, ["arco"], hooksEntry(selfArgv))),
+    mcp: tryEntry(f.mcp, () => setJsonKey(f.mcp, ["mcpServers", "arco"], mcpEntry(selfArgv))),
+  }
+}
+
+export function removeAntigravitySetup(): { hooks: EntryResult; mcp: EntryResult } {
+  const f = antigravityFiles()
+  return { hooks: tryEntry(f.hooks, () => setJsonKey(f.hooks, ["arco"], null)), mcp: tryEntry(f.mcp, () => setJsonKey(f.mcp, ["mcpServers", "arco"], null)) }
+}
+
+/** Whether arco's entries are present, and whether they run this arco. */
+export function antigravitySetupStatus(selfArgv: string[]): { file: string; state: EntryState; error?: string }[] {
+  const f = antigravityFiles()
+  return [jsonKeyState(f.hooks, ["arco"], hooksEntry(selfArgv)), jsonKeyState(f.mcp, ["mcpServers", "arco"], mcpEntry(selfArgv))]
+}
+
+/** The tail of a file, without reading all of a long transcript. */
+function tail(file: string, max = 4 * 1024 * 1024): string {
+  const fd = openSync(file, "r")
+  try {
+    const size = fstatSync(fd).size
+    const start = Math.max(0, size - max)
+    const buf = Buffer.alloc(size - start)
+    readSync(fd, buf, 0, buf.length, start)
+    return buf.toString("utf8")
+  } finally {
+    closeSync(fd)
+  }
+}
+
+const RESPONSE_TYPE = /agent_response|planner_response|model_response|assistant|^model$|response/i
+
+function textOf(v: unknown): string | null {
+  if (typeof v === "string") return v.trim() || null
+  if (Array.isArray(v)) {
+    const parts = v.map((p) => (typeof p === "string" ? p : typeof p?.text === "string" ? p.text : "")).filter(Boolean)
+    return parts.join("\n").trim() || null
+  }
+  return null
+}
+
+/** The agent's last reply in an agy transcript (JSON lines), or null when none can be found. */
+export function antigravityLastText(transcriptPath: string): string | null {
+  if (!transcriptPath || !existsSync(transcriptPath)) return null
+  let text: string
+  try {
+    text = tail(transcriptPath)
+  } catch {
+    return null
+  }
+  const lines = text.split("\n").filter((l) => l.trim())
+  for (let i = lines.length - 1; i >= 0; i--) {
+    let o: any
+    try {
+      o = JSON.parse(lines[i]!)
+    } catch {
+      continue
+    }
+    const type = String(o.type ?? o.step_type ?? o.stepType ?? o.role ?? o.source ?? "")
+    if (!RESPONSE_TYPE.test(type)) continue
+    const t = textOf(o.text ?? o.response ?? o.content ?? o.message?.content ?? o.message)
+    if (t) return t
+  }
+  return null
+}

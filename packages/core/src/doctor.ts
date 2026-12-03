@@ -17,6 +17,8 @@ import { terminalCommand } from "./launcher.ts"
 import { Mirror, ptyBackend, PtyProcess } from "./pty.ts"
 import { conptyStatus } from "./conpty.ts"
 import type { AccountInfo, AgentKind } from "./types.ts"
+import { antigravitySetupStatus } from "./antigravity.ts"
+import { grokSetupStatus } from "./grok.ts"
 
 export type CheckStatus = "ok" | "warn" | "fail" | "info"
 
@@ -127,7 +129,7 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
   // Agents and their versions.
   const agents = await detectAgents()
   let anyAgent = false
-  for (const kind of ["claude", "codex", "opencode"] as AgentKind[]) {
+  for (const kind of ["claude", "codex", "opencode", "antigravity", "grok", "fx"] as AgentKind[]) {
     const a = agents[kind]
     const label = ADAPTERS[kind].label
     if (!a.installed) {
@@ -153,6 +155,26 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
     })
   }
   if (!anyAgent) add({ id: "agents", label: "agents", status: "fail", detail: "no coding agent found on PATH", fix: "npm install -g @anthropic-ai/claude-code" })
+
+  // agy and grok read hooks and MCP servers from their own config files only; arco keeps an entry there.
+  const globalSetups = [
+    { kind: "antigravity" as const, status: antigravitySetupStatus, hooksFile: "hooks.json" },
+    { kind: "grok" as const, status: grokSetupStatus, hooksFile: "arco.json" },
+  ]
+  for (const g of globalSetups) {
+    if (!agents[g.kind].installed) continue
+    const label = ADAPTERS[g.kind].label
+    const words = { installed: "arco's entry is in place", stale: `arco's entry runs another arco; the next ${label} session updates it`, missing: `no arco entry yet; the first ${label} session adds it` }
+    for (const f of g.status(selfCommand())) {
+      add({
+        id: `${g.kind}:${path.basename(f.file)}`,
+        label: `${label} ${path.basename(f.file)}`,
+        status: f.state === "invalid" ? "warn" : f.state === "installed" ? "ok" : "info",
+        detail: f.state === "invalid" ? `${f.error} Sessions run without ${path.basename(f.file) === g.hooksFile ? "status from hooks" : "the arco tools"}.` : `${words[f.state]} (${f.file})`,
+        fix: null,
+      })
+    }
+  }
 
   // Accounts with their own profile folders.
   for (const a of opts.accounts.filter((x) => x.profileDir)) {

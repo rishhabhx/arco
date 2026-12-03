@@ -74,8 +74,9 @@ Usage
   arco settings set <profile> [--agent a|default] [--model m|default] [--effort e|default]
   arco settings default <type>  the task type new agents start as
   arco settings models <agent>  models and effort levels arco found for an agent
-  arco hooks status|install|uninstall [--account a]
-                                Claude Code hooks for agents started outside arco (exact status)
+  arco hooks status|install|uninstall [--account a | --agent antigravity|grok]
+                                Claude Code hooks for agents started outside arco (exact status);
+                                with --agent, arco's entries in agy's or grok's own config files
   arco daemon run|start|stop|status
   arco doctor                   check agents, git, terminal, and daemon
 
@@ -200,6 +201,8 @@ async function main(argv: string[]): Promise<number> {
     // Global hooks (`arco hooks install`) also fire inside arco's own sessions, which report through
     // their per-session hooks already.
     if (flags.external && sessionId) return 0
+    // agy's and grok's hooks are global (arco's entries in their config): only arco's sessions report.
+    if ((agent === "antigravity" || agent === "grok") && !sessionId) return 0
     try {
       const raw = agent === "codex" && event === "notify" ? (arg ?? "") : await readStdin()
       let payload: unknown = {}
@@ -285,7 +288,9 @@ async function main(argv: string[]): Promise<number> {
       }
       return client.request(method, params)
     }
-    await serveMcp({ parentId: process.env.ARCO_SESSION_ID ?? null, request, input: Bun.stdin.stream(), write: (line) => void process.stdout.write(line) })
+    // ARCO_TOOLS=0: an agent whose MCP servers are global (agy, grok) runs this in sessions without the tools.
+    const parentId = process.env.ARCO_TOOLS === "0" ? null : process.env.ARCO_SESSION_ID || null
+    await serveMcp({ parentId, request, input: Bun.stdin.stream(), write: (line) => void process.stdout.write(line) })
     ;(client as ArcoClient | null)?.close()
     return 0
   }
@@ -456,6 +461,15 @@ async function main(argv: string[]): Promise<number> {
       case "hooks": {
         const sub = rest[0] ?? "status"
         if (!["status", "install", "uninstall"].includes(sub)) throw new ArcoError("unknown_command", `Unknown command arco hooks ${sub}.`, "arco hooks status")
+        if (flags.agent !== undefined) {
+          // agy and grok: arco's entries in their own config files (sessions add them as they start).
+          const files: { file: string; state: string; changed: boolean; error?: string | null }[] = await c.request(`agentconfig.${sub}`, { agent: flags.agent })
+          const words: Record<string, string> = { installed: "✓ arco's entry is in place", stale: "arco's entry runs another arco (arco hooks install --agent " + flags.agent + ")", missing: "no arco entry", invalid: "✗" }
+          out(json, { agent: flags.agent, files }, () =>
+            files.map((f) => `${words[f.state] ?? f.state}${f.error ? ` ${f.error}` : ""}${f.changed ? " (changed)" : ""}\n  ${f.file}`).join("\n"),
+          )
+          return files.some((f) => f.state === "invalid") ? 1 : 0
+        }
         const files: any[] = await c.request(`hooks.${sub}`, { account: flags.account ?? null })
         out(json, { files }, () =>
           files

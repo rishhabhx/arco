@@ -33,6 +33,8 @@ import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review
 import { AgentWatcher, type Observed } from "./watch.ts"
 import { findRepos, samePath, uniqueName } from "./projects.ts"
 import { childState, childView, finalMessage, reportKey, roleOf, SUBAGENT_LIMITS, SUBAGENT_ROLES, subagentPrompt, type SubagentTask } from "./subagents.ts"
+import { antigravityLastText, antigravitySetupStatus, ensureAntigravitySetup, removeAntigravitySetup } from "./antigravity.ts"
+import { ensureGrokSetup, grokSetupStatus, removeGrokSetup } from "./grok.ts"
 import {
   LIVE_STATUSES,
   type AccountProvider,
@@ -111,6 +113,13 @@ const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = [
   { agent: "*", what: "usage limit", re: /You['’]ve hit your (usage )?limit|usage limit (reached|exceeded)|Free limit reached|used today['’]s free messages/i },
   { agent: "*", what: "sign in", re: /Select login method|Please (log|sign) in|run \/login|Not logged in/i },
 ]
+
+/** The agents whose hooks and MCP servers arco sets in their own config files. */
+function globalSetup(agent: unknown) {
+  if (agent === "antigravity") return { ensure: ensureAntigravitySetup, remove: removeAntigravitySetup, status: antigravitySetupStatus }
+  if (agent === "grok") return { ensure: ensureGrokSetup, remove: removeGrokSetup, status: grokSetupStatus }
+  throw new ArcoError("invalid_arguments", "--agent takes antigravity or grok here; Claude Code's hooks are per account (no --agent).")
+}
 
 /** Claude's notifications: a permission prompt or a question needs the user; the idle reminder doesn't. */
 function notificationAttention(pl: any): SessionInfo["attention"] {
@@ -669,7 +678,8 @@ export class Daemon {
     let worktreePath = (await G.worktreeRoot(cwd)) ?? cwd
     let branch = repoRoot ? await G.currentBranch(worktreePath) : null
     let baseRef: string | null = p.baseRef ?? null
-    const acp = p.transport === "acp"
+    // Agents without hooks run over ACP unless asked otherwise: that's where exact status comes from.
+    const acp = p.transport === "acp" || (p.transport === undefined && adapter.defaultTransport === "acp")
     if (acp && agent === "shell") throw new ArcoError("invalid_arguments", "A shell has no ACP mode.")
     const meta: Record<string, unknown> = { statusSource: acp ? "hooks" : adapter.statusSource }
     if (acp) Object.assign(meta, { transport: "acp", approve: p.approve === "auto" ? "auto" : "ask" })
@@ -751,6 +761,7 @@ export class Daemon {
     const assignId = !resume && !rt.argvOverride && !acp && adapter.preassignsId ? newAgentSessionId(info.agent) : null
     let argv: string[]
     let env: Record<string, string> = {}
+    let notes: string[] = []
     if (rt.argvOverride) argv = rt.argvOverride
     else if (acp) {
       const command = loadUserConfig().acp?.commands?.[info.agent] ?? DEFAULT_ACP_COMMANDS[info.agent]
@@ -759,12 +770,15 @@ export class Daemon {
         return
       }
       const model = typeof info.meta.model === "string" ? info.meta.model : null
+      const mcp = this.mcpFor(info)
       argv = [
         ...selfCommand(),
         "acp-bridge",
         "--approve",
         info.meta.approve === "auto" ? "auto" : "ask",
         ...(model ? ["--model", model] : []),
+        ...(mcp ? ["--mcp", JSON.stringify({ command: mcp.argv[0], args: mcp.argv.slice(1), env: mcp.env })] : []),
+        ...(roleOf(info) === "research" ? ["--deny-edits"] : []),
         ...(resume && info.agentSessionId ? ["--resume", info.agentSessionId] : []),
         ...(!resume && info.prompt ? ["--prompt", info.prompt] : []),
         "--",
@@ -792,12 +806,14 @@ export class Daemon {
       }
       argv = spec.argv
       env = spec.env
+      notes = spec.notes ?? []
     }
     rt.phase = "agent"
     rt.stopRequested = false
     rt.resumed = resume
     rt.heardFromAgent = false
     rt.spawnedAt = Date.now()
+    for (const n of notes) rt.mirror.write(`\x1b[2m[arco] ${n}\x1b[0m\r\n`)
     const ok = this.startPty(rt, argv, { ...accountEnv(account), ...env })
     if (ok) {
       const p: Partial<SessionInfo> = { status: "starting", attention: null, exitCode: null, meta: { ...info.meta, phase: null } }
@@ -1023,6 +1039,8 @@ export class Daemon {
       }
       return
     }
+    if (p.agent === "antigravity") return this.onAntigravityHook(rt, p.event, pl)
+    if (p.agent === "grok") return this.onGrokHook(rt, p.event, pl)
     // arco's ACP bridge reports turns the way Claude Code's hooks do.
     if (p.agent === "claude" || p.agent === "acp") {
       switch (p.event) {
@@ -1077,6 +1095,72 @@ export class Daemon {
         return
       }
       finish()
+    }
+  }
+
+  /**
+   * agy's hooks: SessionStart before the first model call, PreInvocation before every model call,
+   * Stop when the agent loop stops. Each names the conversation; the session's is the first one seen,
+   * and hooks of its own sub-agents' conversations are left out.
+   */
+  private onAntigravityHook(rt: Runtime, event: string, pl: any) {
+    const conv = typeof pl.conversationId === "string" && pl.conversationId ? pl.conversationId : null
+    const known = rt.info.agentSessionId
+    if (conv && known && conv !== known) return
+    if (conv && !known) {
+      this.patch(rt, { agentSessionId: conv, meta: { ...rt.info.meta, transcriptPath: typeof pl.transcriptPath === "string" ? pl.transcriptPath : null } })
+    } else if (typeof pl.transcriptPath === "string" && pl.transcriptPath !== rt.info.meta.transcriptPath) {
+      this.setMeta(rt, { transcriptPath: pl.transcriptPath })
+    }
+    switch (event) {
+      case "SessionStart":
+      case "PreInvocation":
+        if (rt.info.status !== "working" || rt.info.attention) this.patch(rt, { status: "working", attention: null })
+        break
+      case "Stop": {
+        // Still going (a continuation, or sub-agents of its own at work): not the end of the turn.
+        if (pl.fullyIdle === false || pl.continuationActive === true) break
+        const file = typeof rt.info.meta.transcriptPath === "string" ? rt.info.meta.transcriptPath : null
+        const last = file ? antigravityLastText(file) : null
+        const now = Date.now()
+        this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) } })
+        this.afterTurn(rt)
+        break
+      }
+    }
+  }
+
+  /**
+   * grok's hooks (Claude-style events, camelCase payloads). The session id is the one arco gave it
+   * with --session-id; SessionStart corrects it if grok chose another, and other sessions' hooks
+   * (its own sub-agents') are left out.
+   */
+  private onGrokHook(rt: Runtime, event: string, pl: any) {
+    const sid = typeof (pl.sessionId ?? pl.session_id) === "string" ? String(pl.sessionId ?? pl.session_id) : null
+    const known = rt.info.agentSessionId
+    if (event === "SessionStart") {
+      if (sid && sid !== known) this.patch(rt, { agentSessionId: sid })
+      return
+    }
+    if (sid && known && sid !== known) return
+    switch (event) {
+      case "UserPromptSubmit":
+        this.patch(rt, { status: "working", attention: null })
+        break
+      case "Stop":
+      case "StopFailure": {
+        const said = pl.lastAssistantMessage ?? pl.last_assistant_message
+        const last = typeof said === "string" && said.trim() ? said : null
+        const now = Date.now()
+        this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) } })
+        this.afterTurn(rt)
+        break
+      }
+      case "Notification": {
+        const msg = String(pl.message ?? "")
+        this.patch(rt, { status: "waiting", attention: notificationAttention({ notification_type: pl.notificationType ?? pl.notification_type, message: msg }), meta: { ...rt.info.meta, lastNotification: msg } })
+        break
+      }
     }
   }
 
@@ -1314,7 +1398,7 @@ export class Daemon {
 
   /** The arco tools (arco mcp) for an agent arco starts, unless it is as deep as sub-agents go. */
   private mcpFor(info: SessionInfo): LaunchContext["mcp"] {
-    if (info.kind !== "task" || info.agent === "shell" || info.meta.transport === "acp") return null
+    if (info.kind !== "task" || info.agent === "shell") return null
     if (!loadUserConfig().subagents.enabled) return null
     if (Number(info.meta.depth ?? 0) >= SUBAGENT_LIMITS.depth) return null
     return { argv: [...selfCommand(), "mcp"], env: { ARCO_SESSION_ID: info.id, ARCO_SOCKET: socketPath(), ARCO_HOME: paths.home } }
@@ -2044,6 +2128,16 @@ export class Daemon {
     "hooks.status": (_c, p) => this.claudeAccounts(p?.account).map((a) => hookStatus(a, selfCommand())),
     "hooks.install": (_c, p) => this.claudeAccounts(p?.account).map((a) => installHooks(a, selfCommand())),
     "hooks.uninstall": (_c, p) => this.claudeAccounts(p?.account).map((a) => uninstallHooks(a, selfCommand())),
+    // arco's entries in the config files of agents that only read hooks and MCP servers from there.
+    "agentconfig.status": (_c, p) => globalSetup(p?.agent).status(selfCommand()).map((f) => ({ ...f, changed: false })),
+    "agentconfig.install": (_c, p) => {
+      const r = globalSetup(p?.agent).ensure(selfCommand())
+      return [r.hooks, r.mcp].map((f) => ({ file: f.file, state: f.ok ? "installed" : "invalid", changed: f.changed, error: f.error }))
+    },
+    "agentconfig.uninstall": (_c, p) => {
+      const r = globalSetup(p?.agent).remove()
+      return [r.hooks, r.mcp].map((f) => ({ file: f.file, state: f.ok ? "missing" : "invalid", changed: f.changed, error: f.error }))
+    },
     "run.get": (_c, p) => this.pipelines.get(String(p.id)),
     "run.stop": (_c, p) => this.pipelines.stop(String(p.id)),
     "usage.summary": (_c, p) =>

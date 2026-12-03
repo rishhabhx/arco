@@ -9,6 +9,12 @@
  *   Codex        -c notify=[arco, hook, codex] reports agent-turn-complete with the thread id.
  *   OpenCode     --session <id> pre-assigns the id (it creates the session if it doesn't exist);
  *                status comes from OpenCode's own database (busy/idle times), read by the watcher.
+ *   Antigravity  hooks from arco's entry in agy's global hooks file (antigravity.ts): the first
+ *                hook gives the conversation id we resume with --conversation.
+ *   Grok Build   hooks from arco's own file in ~/.grok/hooks (grok.ts); --session-id pre-assigns
+ *                the id we resume with --resume.
+ *   fx           no hooks: it runs over ACP (`fx acp`, through arco acp-bridge) unless a session asks
+ *                for its terminal UI, which then has status from screen activity only.
  *   shell        a plain terminal in the session's worktree.
  */
 import path from "node:path"
@@ -18,6 +24,8 @@ import { parse as parseToml } from "smol-toml"
 import { portablePath, shellQuote } from "./paths.ts"
 import type { AccountInfo, AgentKind, SessionInfo } from "./types.ts"
 import type { SubagentRole } from "./subagents.ts"
+import { ensureAntigravitySetup } from "./antigravity.ts"
+import { ensureGrokSetup } from "./grok.ts"
 
 export interface LaunchContext {
   sessionId: string
@@ -47,6 +55,8 @@ export interface LaunchSpec {
   argv: string[]
   env: Record<string, string>
   files: { path: string; content: string }[]
+  /** Shown in the session's terminal before the agent starts (something arco couldn't set up). */
+  notes?: string[]
 }
 
 export type StatusSource = "hooks" | "notify" | "activity" | "none"
@@ -59,6 +69,8 @@ export interface AgentAdapter {
   statusSource: StatusSource
   /** Can we assign the native session id ourselves before launch? */
   preassignsId: boolean
+  /** "acp": run over ACP unless a session asks for the terminal UI (agents without hooks). */
+  defaultTransport?: "tui" | "acp"
   launch(ctx: LaunchContext): LaunchSpec
   canResume(s: SessionInfo): boolean
 }
@@ -186,6 +198,70 @@ const opencode: AgentAdapter = {
   canResume: (s) => Boolean(s.agentSessionId),
 }
 
+const antigravity: AgentAdapter = {
+  kind: "antigravity",
+  label: "Antigravity",
+  binary: "agy",
+  statusSource: "hooks",
+  preassignsId: false,
+  launch(ctx) {
+    const notes: string[] = []
+    const setup = ensureAntigravitySetup(ctx.selfArgv)
+    if (!setup.hooks.ok) notes.push(`No status from hooks: ${setup.hooks.error}`)
+    if (ctx.mcp && !setup.mcp.ok) notes.push(`No arco tools: ${setup.mcp.error}`)
+    const argv = ["agy"]
+    if (ctx.model) argv.push("--model", ctx.model)
+    if (ctx.effort) argv.push("--effort", ctx.effort)
+    if (ctx.role === "research") argv.push("--mode", "plan")
+    else if (ctx.role === "build") argv.push("--mode", "accept-edits")
+    if (ctx.resumeId) argv.push("--conversation", ctx.resumeId)
+    else if (ctx.prompt) argv.push("-i", ctx.prompt)
+    // The arco tools come from the global MCP entry; this says whether this session may use them.
+    return { argv, env: { ARCO_TOOLS: ctx.mcp ? "1" : "0" }, files: [], notes }
+  },
+  canResume: (s) => Boolean(s.agentSessionId),
+}
+
+const grok: AgentAdapter = {
+  kind: "grok",
+  label: "Grok Build",
+  binary: "grok",
+  statusSource: "hooks",
+  preassignsId: true,
+  launch(ctx) {
+    const notes: string[] = []
+    const setup = ensureGrokSetup(ctx.selfArgv)
+    if (!setup.hooks.ok) notes.push(`No status from hooks: ${setup.hooks.error}`)
+    if (ctx.mcp && !setup.mcp.ok) notes.push(`No arco tools: ${setup.mcp.error}`)
+    const argv = ["grok"]
+    if (ctx.model) argv.push("--model", ctx.model)
+    if (ctx.effort) argv.push("--effort", ctx.effort)
+    if (ctx.role === "research") argv.push("--sandbox", "read-only")
+    if (ctx.resumeId) argv.push("--resume", ctx.resumeId)
+    else {
+      if (ctx.newAgentSessionId) argv.push("--session-id", ctx.newAgentSessionId)
+      if (ctx.prompt) argv.push(ctx.prompt)
+    }
+    return { argv, env: { ARCO_TOOLS: ctx.mcp ? "1" : "0" }, files: [], notes }
+  },
+  canResume: (s) => Boolean(s.agentSessionId),
+}
+
+const fx: AgentAdapter = {
+  kind: "fx",
+  label: "fx",
+  binary: "fx",
+  statusSource: "activity",
+  preassignsId: false,
+  defaultTransport: "acp",
+  launch(ctx) {
+    const argv = ["fx"]
+    if (ctx.resumeId) argv.push("resume", ctx.resumeId)
+    return { argv, env: {}, files: [], notes: ctx.prompt && !ctx.resumeId ? ["fx's own terminal UI takes no starting prompt; type it in (ACP sessions take it)."] : [] }
+  },
+  canResume: (s) => Boolean(s.agentSessionId),
+}
+
 const shell: AgentAdapter = {
   kind: "shell",
   label: "Shell",
@@ -202,7 +278,7 @@ const shell: AgentAdapter = {
   canResume: () => true,
 }
 
-export const ADAPTERS: Record<AgentKind, AgentAdapter> = { claude, codex, opencode, shell }
+export const ADAPTERS: Record<AgentKind, AgentAdapter> = { claude, codex, opencode, antigravity, grok, fx, shell }
 
 export function adapterFor(kind: AgentKind): AgentAdapter {
   const a = ADAPTERS[kind]
@@ -212,7 +288,7 @@ export function adapterFor(kind: AgentKind): AgentAdapter {
 
 /** Native session ids we assign up front: Claude wants a UUID; OpenCode accepts its own `ses_` style. */
 export function newAgentSessionId(kind: AgentKind): string | null {
-  if (kind === "claude") return crypto.randomUUID()
+  if (kind === "claude" || kind === "grok") return crypto.randomUUID()
   if (kind === "opencode") return `ses_arco${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`
   return null
 }

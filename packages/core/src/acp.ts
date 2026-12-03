@@ -135,6 +135,9 @@ export const ACP_PROTOCOL_VERSION = 1
 /** Agents that speak ACP, by agent kind; overridable with [acp.commands] in config.toml. */
 export const DEFAULT_ACP_COMMANDS: Record<string, string[]> = {
   opencode: ["opencode", "acp"],
+  antigravity: ["agy", "acp"],
+  grok: ["grok", "agent", "stdio"],
+  fx: ["fx", "acp"],
   claude: ["claude-code-acp"],
   codex: ["codex-acp"],
 }

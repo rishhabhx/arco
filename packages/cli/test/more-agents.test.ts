@@ -1,0 +1,298 @@
+/**
+ * Antigravity (agy) and Grok Build (grok) end to end, with stand-ins (fake-agy.cjs, fake-grok.cjs)
+ * that run the hooks they find in their own config files the way the real CLIs do. arco's entries sit
+ * beside the user's own (which stay as they were), status and the last message come from those
+ * hooks, sessions resume, sub-agents work, and outside arco's sessions the hook and the tools do
+ * nothing. The user's home is a temp folder.
+ */
+import { afterAll, beforeAll, expect, test } from "bun:test"
+import path from "node:path"
+import os from "node:os"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { removeWhenFree } from "./cleanup.ts"
+import { setTomlTable } from "../../core/src/agentconfig.ts"
+
+const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-agy-"))
+const repo = path.join(tmp, "proj")
+const fakeBin = path.join(tmp, "bin")
+const home = path.join(tmp, "home")
+const userHome = path.join(tmp, "user")
+const gemini = path.join(userHome, ".gemini", "config")
+const launchLog = path.join(tmp, "agy-launches.jsonl")
+const grokDir = path.join(userHome, ".grok")
+const grokLog = path.join(tmp, "grok-launches.jsonl")
+const acpHome = path.join(tmp, "acp")
+const win = process.platform === "win32"
+const canRun = Boolean(Bun.which("node")) && (!win || Boolean(Bun.which("bash")))
+
+const env: Record<string, string> = {
+  ...(process.env as Record<string, string>),
+  PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`,
+  HOME: userHome,
+  USERPROFILE: userHome,
+  ARCO_HOME: home,
+  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-agy-${process.pid}` : path.join(tmp, "s.sock"),
+  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
+  ARCO_WATCH: "0",
+  FAKE_AGY_LOG: launchLog,
+  FAKE_GROK_LOG: grokLog,
+  FAKE_ACP_HOME: acpHome,
+}
+delete env.ARCO_SESSION_ID
+delete env.ARCO_TOOLS
+delete env.GROK_HOME
+
+const MINE = { Stop: [{ hooks: [{ type: "command", command: "echo mine", timeout: 5 }] }] }
+const THEIRS = { command: "their-server", args: ["--stdio"] }
+const GROK_CONFIG = `# my grok settings
+[ui]
+permission_mode = "ask"
+
+[mcp_servers.theirs]
+command = "their-server" # keep this comment
+`
+
+async function run(args: string[], extra: Record<string, string> = {}, stdin?: string) {
+  const p = Bun.spawn([process.execPath, MAIN, ...args], { env: { ...env, ...extra }, cwd: repo, stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin), stdout: "pipe", stderr: "pipe" })
+  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
+  return { code, out, err }
+}
+async function arco(...args: string[]) {
+  const r = await run([...args, "--json"])
+  if (r.code !== 0) throw new Error(`arco ${args.join(" ")} exited ${r.code}: ${r.err || r.out}`)
+  return r.out.trim() ? JSON.parse(r.out) : null
+}
+const git = (cwd: string, ...a: string[]) => Bun.spawnSync(["git", ...a], { cwd, stdout: "pipe" }).stdout.toString().trim()
+const json = (...p: string[]) => JSON.parse(readFileSync(path.join(...p), "utf8"))
+const logged = (file: string): any[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [])
+const launches = () => logged(launchLog)
+
+async function until<T>(what: string, get: () => Promise<T | null | undefined | false>, ms = 30000): Promise<T> {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    const v = await get()
+    if (v) return v
+    await Bun.sleep(300)
+  }
+  throw new Error(`timed out waiting for ${what}`)
+}
+const session = async (id: string) => (await arco("ls")).sessions.find((x: any) => x.id === id)
+const idle = (id: string) => until(`${id} to finish its turn`, async () => {
+  const s = await session(id)
+  return s?.status === "waiting" && s.meta.turnEndedAt ? s : null
+})
+
+beforeAll(() => {
+  mkdirSync(repo, { recursive: true })
+  git(repo, "init", "-q", "-b", "main")
+  git(repo, "config", "user.email", "t@example.com")
+  git(repo, "config", "user.name", "t")
+  writeFileSync(path.join(repo, "a.txt"), "a\n")
+  git(repo, "add", "-A")
+  git(repo, "commit", "-qm", "init")
+  // The user's own agy config, which arco must leave as it is.
+  mkdirSync(gemini, { recursive: true })
+  writeFileSync(path.join(gemini, "hooks.json"), JSON.stringify({ mine: MINE }, null, 2))
+  writeFileSync(path.join(gemini, "mcp_config.json"), JSON.stringify({ mcpServers: { theirs: THEIRS } }, null, 2))
+  mkdirSync(fakeBin, { recursive: true })
+  for (const name of ["agy", "grok"]) {
+    copyFileSync(path.join(import.meta.dir, `fake-${name}.cjs`), path.join(fakeBin, `fake-${name}.cjs`))
+    if (win) writeFileSync(path.join(fakeBin, `${name}.cmd`), `@ECHO off\r\nnode "%dp0%\\fake-${name}.cjs" %*\r\n`)
+    else {
+      writeFileSync(path.join(fakeBin, name), `#!/bin/sh\nexec node "${path.join(fakeBin, `fake-${name}.cjs`)}" "$@"\n`)
+      chmodSync(path.join(fakeBin, name), 0o755)
+    }
+  }
+  // fx speaks ACP: the stand-in ACP agent plays it.
+  mkdirSync(acpHome, { recursive: true })
+  copyFileSync(path.join(import.meta.dir, "fake-acp-agent.cjs"), path.join(fakeBin, "fake-acp-agent.cjs"))
+  if (win) writeFileSync(path.join(fakeBin, "fx.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-acp-agent.cjs" %*\r\n`)
+  else {
+    writeFileSync(path.join(fakeBin, "fx"), `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-acp-agent.cjs")}" "$@"\n`)
+    chmodSync(path.join(fakeBin, "fx"), 0o755)
+  }
+  // The user's own grok config, with comments and a server of theirs.
+  mkdirSync(grokDir, { recursive: true })
+  writeFileSync(path.join(grokDir, "config.toml"), GROK_CONFIG)
+})
+
+afterAll(async () => {
+  await run(["daemon", "stop"])
+  await Bun.sleep(500)
+  await removeWhenFree(tmp)
+})
+
+let first: any
+
+test.skipIf(!canRun)("an Antigravity session reports through arco's entry in agy's global hooks, beside the user's own", async () => {
+  const s = (await arco("new", "--agent", "antigravity", "--title", "first agy", "--model", "gemini-4-flash", "--effort", "low", "write g.txt")).session
+  const done = await idle(s.id)
+  first = done
+  expect(done.agentSessionId).toMatch(/^0a1b2c3d-/)
+  expect(done.meta.lastMessage).toBe("Report: wrote g.txt")
+  expect(existsSync(path.join(done.worktreePath, "g.txt"))).toBe(true)
+
+  const launch = launches().find((l) => l.session === s.id)
+  expect(launch.args).toEqual(["--model", "gemini-4-flash", "--effort", "low", "-i", "write g.txt"])
+  expect(launch.arcoTools).toBe("1")
+
+  // arco's entries sit beside the user's, which are unchanged; the files were backed up first.
+  const hooks = json(gemini, "hooks.json")
+  expect(hooks.mine).toEqual(MINE)
+  expect(Object.keys(hooks.arco)).toEqual(["SessionStart", "PreInvocation", "Stop"])
+  expect(hooks.arco.Stop[0].hooks[0].command).toEndWith("hook antigravity Stop")
+  const mcp = json(gemini, "mcp_config.json")
+  expect(mcp.mcpServers.theirs).toEqual(THEIRS)
+  expect(mcp.mcpServers.arco.args.at(-1)).toBe("mcp")
+  expect(json(gemini, "hooks.json.arco-backup")).toEqual({ mine: MINE })
+  expect(json(gemini, "mcp_config.json.arco-backup")).toEqual({ mcpServers: { theirs: THEIRS } })
+
+  // Resuming continues the same conversation.
+  await arco("stop", s.id)
+  await until("the session to stop", async () => ["stopped", "exited", "failed"].includes((await session(s.id))?.status))
+  await arco("resume", s.id)
+  const again = await until("the resumed launch", async () => launches().filter((l) => l.session === s.id)[1])
+  expect(again.args).toEqual(["--model", "gemini-4-flash", "--effort", "low", "--conversation", done.agentSessionId])
+}, 60000)
+
+test.skipIf(!canRun)("Antigravity sub-agents: research plans only, its answer comes back, and the deepest level gets no tools", async () => {
+  if (!first) throw new Error("needs the first test")
+  const child = (await arco("spawn", "--parent", first.id, "--agent", "antigravity", "look at a.txt")).sessions[0]
+  const w = await arco("wait", "--parent", first.id, "--timeout", "60")
+  const report = w.agents.find((r: any) => r.id === child.id)
+  expect(report.message.text).toBe("Report: looked around, changed nothing")
+  const launch = launches().find((l) => l.session === child.id)
+  expect(launch.args.slice(0, 2)).toEqual(["--mode", "plan"])
+  expect(launch.args[2]).toBe("-i")
+  expect(launch.arcoTools).toBe("1")
+
+  // A sub-agent of a sub-agent is the last level: no tools for it.
+  const grandchild = (await arco("spawn", "--parent", child.id, "--agent", "antigravity", "--build", "write h.txt")).sessions[0]
+  await idle(grandchild.id)
+  const deep = launches().find((l) => l.session === grandchild.id)
+  expect(deep.args.slice(0, 2)).toEqual(["--mode", "accept-edits"])
+  expect(deep.arcoTools).toBe("0")
+}, 90000)
+
+test.skipIf(!canRun)("outside arco's sessions the hook and the tools do nothing", async () => {
+  // The hook returns at once, silently, without a daemon round trip.
+  const h = await run(["hook", "antigravity", "Stop"], {}, JSON.stringify({ conversationId: "x" }))
+  expect(h.code).toBe(0)
+  expect(h.out).toBe("")
+
+  const lines = [
+    { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } },
+    { jsonrpc: "2.0", id: 2, method: "tools/list" },
+  ]
+    .map((m) => JSON.stringify(m))
+    .join("\n")
+  for (const extra of [{}, { ARCO_SESSION_ID: first?.id ?? "abc123", ARCO_TOOLS: "0" }]) {
+    const r = await run(["mcp"], extra, lines + "\n")
+    const replies = r.out.trim().split("\n").map((l) => JSON.parse(l))
+    expect(replies.find((m) => m.id === 2).result.tools).toEqual([])
+    expect(replies.find((m) => m.id === 1).result.instructions).toBeUndefined()
+  }
+})
+
+test.skipIf(!canRun)("Antigravity runs with the user's normal login only", async () => {
+  const r = await run(["account", "add", "antigravity", "work", "--json"])
+  expect(r.code).toBe(1)
+  expect(JSON.parse(r.err.trim().split("\n").pop()!).reason).toBe("unsupported")
+})
+
+let grokFirst: any
+
+test.skipIf(!canRun)("a Grok Build session reports through arco's own hooks file, and its MCP table sits beside the user's config", async () => {
+  const s1 = (await arco("new", "--agent", "grok", "--title", "first grok", "--model", "grok-5-mini", "write k.txt")).session
+  const done = await idle(s1.id)
+  grokFirst = done
+  const launch = logged(grokLog).find((l) => l.session === s1.id)
+  expect(done.agentSessionId).toMatch(/^[0-9a-f-]{36}$/)
+  expect(launch.args).toEqual(["--model", "grok-5-mini", "--session-id", done.agentSessionId, "write k.txt"])
+  expect(launch.arcoTools).toBe("1")
+  expect(existsSync(path.join(done.worktreePath, "k.txt"))).toBe(true)
+
+  const hooks = json(grokDir, "hooks", "arco.json")
+  expect(Object.keys(hooks.hooks)).toEqual(["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Notification"])
+  expect(hooks.hooks.Stop[0].hooks[0].command).toEndWith("hook grok Stop")
+
+  // The user's config keeps its comments, settings and server; arco's table is added once.
+  const toml = readFileSync(path.join(grokDir, "config.toml"), "utf8")
+  expect(toml.startsWith(GROK_CONFIG)).toBe(true)
+  expect(toml.split("[mcp_servers.arco]").length).toBe(2)
+  expect(toml).toContain('ARCO_SESSION_ID = "${ARCO_SESSION_ID}"')
+  expect(readFileSync(path.join(grokDir, "config.toml.arco-backup"), "utf8")).toBe(GROK_CONFIG)
+
+  // Resuming continues the same session; the config isn't written twice.
+  await arco("stop", s1.id)
+  await until("the session to stop", async () => ["stopped", "exited", "failed"].includes((await session(s1.id))?.status))
+  await arco("resume", s1.id)
+  const again = await until("the resumed launch", async () => logged(grokLog).filter((l) => l.session === s1.id)[1])
+  expect(again.args).toEqual(["--model", "grok-5-mini", "--resume", done.agentSessionId])
+  expect(readFileSync(path.join(grokDir, "config.toml"), "utf8")).toBe(toml)
+}, 60000)
+
+test.skipIf(!canRun)("a Grok Build research sub-agent runs in a read-only sandbox and its answer comes back from the screen", async () => {
+  if (!grokFirst) throw new Error("needs the grok session")
+  const child = (await arco("spawn", "--parent", grokFirst.id, "--agent", "grok", "look at a.txt")).sessions[0]
+  const w = await arco("wait", "--parent", grokFirst.id, child.id, "--timeout", "60")
+  const report = w.agents.find((r: any) => r.id === child.id)
+  expect(report.state).toBe("finished")
+  // grok's Stop hook carries no message, so the answer is read off the screen, and says so.
+  expect(report.message.source).toBe("screen")
+  expect(report.message.text).toContain("Report: looked around, changed nothing")
+  const launch = logged(grokLog).find((l) => l.session === child.id)
+  expect(launch.args.slice(0, 2)).toEqual(["--sandbox", "read-only"])
+}, 60000)
+
+test("arco's TOML table is replaced in place, comments and other tables kept, and removed cleanly", () => {
+  const file = path.join(tmp, "t.toml")
+  const before = '# top\r\n[a]\r\nx = 1 # note\r\n\r\n[mcp_servers.arco]\r\ncommand = "old"\r\n\r\n[mcp_servers.arco.env]\r\nK = "v"\r\n\r\n[b]\r\ny = 2\r\n'
+  writeFileSync(file, before)
+  expect(setTomlTable(file, "mcp_servers.arco", ['command = "new"'])).toBe(true)
+  expect(readFileSync(file, "utf8")).toBe('# top\r\n[a]\r\nx = 1 # note\r\n\r\n[mcp_servers.arco]\r\ncommand = "new"\r\n\r\n[b]\r\ny = 2\r\n')
+  expect(setTomlTable(file, "mcp_servers.arco", ['command = "new"'])).toBe(false)
+  expect(setTomlTable(file, "mcp_servers.arco", null)).toBe(true)
+  expect(readFileSync(file, "utf8")).toBe('# top\r\n[a]\r\nx = 1 # note\r\n\r\n[b]\r\ny = 2\r\n')
+  // A file that isn't valid TOML is left alone.
+  writeFileSync(file, "[a\nbroken")
+  expect(() => setTomlTable(file, "mcp_servers.arco", ['command = "x"'])).toThrow(/isn't valid TOML/)
+  expect(readFileSync(file, "utf8")).toBe("[a\nbroken")
+})
+
+test.skipIf(!canRun)("arco hooks uninstall --agent takes arco's entries out and leaves the user's files as they were", async () => {
+  const agy = await arco("hooks", "uninstall", "--agent", "antigravity")
+  expect(agy.files.every((f: any) => f.state === "missing")).toBe(true)
+  expect(json(gemini, "hooks.json")).toEqual({ mine: MINE })
+  expect(json(gemini, "mcp_config.json")).toEqual({ mcpServers: { theirs: THEIRS } })
+
+  const grok = await arco("hooks", "uninstall", "--agent", "grok")
+  expect(grok.files.every((f: any) => f.state === "missing")).toBe(true)
+  expect(existsSync(path.join(grokDir, "hooks", "arco.json"))).toBe(false)
+  expect(readFileSync(path.join(grokDir, "config.toml"), "utf8")).toBe(GROK_CONFIG)
+
+  const status = await arco("hooks", "status", "--agent", "grok")
+  expect(status.files.map((f: any) => f.state)).toEqual(["missing", "missing"])
+  const bad = await run(["hooks", "status", "--agent", "codex", "--json"])
+  expect(bad.code).toBe(2)
+  expect(JSON.parse(bad.err.trim().split("\n").pop()!).reason).toBe("invalid_arguments")
+})
+
+test.skipIf(!canRun)("fx runs over ACP by default, with the arco tools as an MCP server of its session and its replies as last messages", async () => {
+  const parent = (await arco("new", "--agent", "fx", "--title", "fx parent", "hello there")).session
+  expect(parent.meta.transport).toBe("acp")
+  const done = await idle(parent.id)
+  expect(done.meta.lastMessage).toStartWith("you said: hello there")
+  const state = json(acpHome, `fake-acp-${done.agentSessionId}.json`)
+  const arcoServer = state.mcpServers.find((m: any) => m.name === "arco")
+  expect(arcoServer.args.at(-1)).toBe("mcp")
+  expect(arcoServer.env).toContainEqual({ name: "ARCO_SESSION_ID", value: parent.id })
+
+  // A research sub-agent over ACP: its edits are refused, and its reply is its answer.
+  const child = (await arco("spawn", "--parent", parent.id, "--agent", "fx", "ask before writing, then write z.txt")).sessions[0]
+  const w = await arco("wait", "--parent", parent.id, child.id, "--timeout", "60")
+  const report = w.agents.find((r: any) => r.id === child.id)
+  expect(report.message).toEqual({ text: "not allowed to write z.txt", source: "hook" })
+  expect(existsSync(path.join(done.worktreePath, "z.txt"))).toBe(false)
+}, 60000)

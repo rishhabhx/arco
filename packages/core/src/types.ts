@@ -1,5 +1,5 @@
-export type AgentKind = "claude" | "codex" | "opencode" | "shell"
-export const AGENT_KINDS: AgentKind[] = ["claude", "codex", "opencode", "shell"]
+export type AgentKind = "claude" | "codex" | "opencode" | "antigravity" | "grok" | "fx" | "shell"
+export const AGENT_KINDS: AgentKind[] = ["claude", "codex", "opencode", "antigravity", "grok", "fx", "shell"]
 
 /** The kind of work a task is, chosen by the user; it picks the agent, model and effort (profiles.ts). */
 export type TaskType = "general" | "ui" | "backend" | "fullstack" | "tough" | "bugfix" | "research"
@@ -51,7 +51,7 @@ export interface SessionInfo {
   meta: Record<string, unknown>
 }
 
-export type AccountProvider = "claude" | "codex" | "opencode"
+export type AccountProvider = "claude" | "codex" | "opencode" | "antigravity" | "grok" | "fx"
 
 export interface AccountInfo {
   id: string

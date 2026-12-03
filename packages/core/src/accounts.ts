@@ -7,6 +7,10 @@
  *   Claude Code  CLAUDE_CONFIG_DIR=<profile>   (credentials, settings, transcripts, history)
  *   Codex        CODEX_HOME=<profile>          (auth.json, config.toml, sessions/)
  *   OpenCode     XDG_DATA_HOME / XDG_STATE_HOME=<profile>/...  (auth.json, sessions)
+ *   Antigravity  none: its sign-in lives in the system keyring and it has no profile setting, so it
+ *                runs with the user's normal login only.
+ *   Grok Build   none yet: only the user's normal login.
+ *   fx           none yet: only the user's normal login (Vercel AI Gateway or a plan it signs in to).
  *
  * Login runs the agent's own login flow inside an arco session, so the user signs in exactly as
  * they normally would. Each provider also has an implicit "default" account (profileDir = null)
@@ -20,7 +24,10 @@ import { ArcoError } from "./protocol.ts"
 import type { Store } from "./store.ts"
 import type { AccountInfo, AccountProvider, AgentKind } from "./types.ts"
 
-export const PROVIDERS: AccountProvider[] = ["claude", "codex", "opencode"]
+export const PROVIDERS: AccountProvider[] = ["claude", "codex", "opencode", "antigravity", "grok", "fx"]
+
+/** Providers whose agent can be pointed at a profile folder, so they can have more than one account. */
+export const PROFILE_PROVIDERS: AccountProvider[] = ["claude", "codex", "opencode"]
 
 export function defaultAccountId(provider: AccountProvider) {
   return `${provider}:default`
@@ -46,6 +53,10 @@ export function accountEnv(account: AccountInfo | null): Record<string, string> 
       return { CODEX_HOME: dir }
     case "opencode":
       return { XDG_DATA_HOME: path.join(dir, "data"), XDG_STATE_HOME: path.join(dir, "state") }
+    case "antigravity":
+    case "grok":
+    case "fx":
+      return {}
   }
 }
 
@@ -58,6 +69,13 @@ export function loginArgv(provider: AccountProvider): string[] {
       return ["codex", "login"]
     case "opencode":
       return ["opencode", "auth", "login"]
+    case "antigravity":
+      // No login command: starting it signs in.
+      return ["agy"]
+    case "grok":
+      return ["grok", "login"]
+    case "fx":
+      return ["fx", "login"]
   }
 }
 
@@ -72,12 +90,18 @@ const INHERIT: Record<AccountProvider, { from: () => string; entries: string[] }
     entries: ["config.toml", "AGENTS.md", "prompts"],
   },
   opencode: { from: () => "", entries: [] },
+  antigravity: { from: () => "", entries: [] },
+  grok: { from: () => "", entries: [] },
+  fx: { from: () => "", entries: [] },
 }
 
 export function addAccount(store: Store, provider: AccountProvider, label: string, opts: { inherit?: boolean } = {}): AccountInfo {
   if (!PROVIDERS.includes(provider)) throw new ArcoError("invalid_arguments", `Unknown provider ${provider}. Use one of: ${PROVIDERS.join(", ")}.`)
   if (!/^[A-Za-z0-9_-]{1,32}$/.test(label)) throw new ArcoError("invalid_arguments", "Account labels use letters, digits, - and _ (at most 32).")
   if (label === "default") throw new ArcoError("invalid_arguments", `"default" is reserved for your normal ${provider} login.`)
+  if (!PROFILE_PROVIDERS.includes(provider)) {
+    throw new ArcoError("unsupported", `${provider} can't be pointed at another profile folder, so arco runs it with your normal login only.`)
+  }
   const id = `${provider}:${label}`
   if (store.getAccount(id)) throw new ArcoError("already_exists", `Account ${id} already exists.`, `arco account login ${id}`)
 
@@ -135,7 +159,7 @@ export function watchRoots(store: { listAccounts(): AccountInfo[] }): { provider
     const p = acc.profileDir
     if (acc.provider === "claude") roots.push({ provider: "claude", accountId: acc.id, dir: p ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(home, ".claude") })
     else if (acc.provider === "codex") roots.push({ provider: "codex", accountId: acc.id, dir: p ?? process.env.CODEX_HOME ?? path.join(home, ".codex") })
-    else {
+    else if (acc.provider === "opencode") {
       const data = p ? path.join(p, "data") : (process.env.XDG_DATA_HOME ?? path.join(home, ".local", "share"))
       roots.push({ provider: "opencode", accountId: acc.id, dir: path.join(data, "opencode") })
     }

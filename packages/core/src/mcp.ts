@@ -22,12 +22,12 @@ const INSTRUCTIONS = `arco runs coding agents side by side. These tools start su
 
 Give each sub-agent a self-contained task: it doesn't see this conversation. Start several in one call when the work splits; then call wait, which returns when they're done, with their results.`
 
-const AGENTS = ["claude", "codex", "opencode"]
+const AGENTS = ["claude", "codex", "opencode", "antigravity", "grok", "fx"]
 
 export const MCP_TOOLS = [
   {
     name: "start_agents",
-    description: `Start up to ${SUBAGENT_LIMITS.perCall} sub-agents that work in parallel. Returns their ids at once; call wait to get their results. Each task must stand on its own (the sub-agent doesn't see your conversation). Pick the agent per task: mixing claude, codex and opencode gives independent views.`,
+    description: `Start up to ${SUBAGENT_LIMITS.perCall} sub-agents that work in parallel. Returns their ids at once; call wait to get their results. Each task must stand on its own (the sub-agent doesn't see your conversation). Pick the agent per task: mixing claude, codex, opencode, antigravity, grok and fx gives independent views.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -43,8 +43,8 @@ export const MCP_TOOLS = [
               title: { type: "string", description: "Short label shown in arco." },
               type: { type: "string", enum: TASK_TYPES.map((t) => t.id), description: "Kind of work; the user's profile for it picks agent, model and effort when those aren't given." },
               agent: { type: "string", enum: AGENTS, description: "Which agent runs it." },
-              model: { type: "string", description: "Model for that agent, e.g. sonnet, haiku, gpt-6-luna, or provider/model for OpenCode." },
-              effort: { type: "string", description: "Reasoning effort (Claude and Codex), e.g. low, medium, high." },
+              model: { type: "string", description: "Model for that agent, e.g. sonnet, haiku, gpt-6-luna, provider/model for OpenCode, or a name from `agy models` (Antigravity) or `grok models` (Grok Build)." },
+              effort: { type: "string", description: "Reasoning effort (Claude, Codex, Antigravity, Grok Build), e.g. low, medium, high." },
             },
             required: ["task"],
           },
@@ -176,12 +176,13 @@ export async function serveMcp(opts: { parentId: string | null; request: Request
           protocolVersion: typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : "2025-06-18",
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "arco", version: VERSION },
-          instructions: INSTRUCTIONS,
+          ...(opts.parentId ? { instructions: INSTRUCTIONS } : {}),
         })
       case "ping":
         return reply(m.id, {})
       case "tools/list":
-        return reply(m.id, { tools: MCP_TOOLS })
+        // Outside a session that has them (an agent whose MCP config is global), there are no tools.
+        return reply(m.id, { tools: opts.parentId ? MCP_TOOLS : [] })
       case "tools/call": {
         const name = String(m.params?.name ?? "")
         try {
