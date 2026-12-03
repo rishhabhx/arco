@@ -27,4 +27,6 @@ export {
 export { ADAPTERS, adapterFor, detectAgents } from "./adapters.ts"
 export { AcpConnection, AcpError, ACP_PROTOCOL_VERSION, DEFAULT_ACP_COMMANDS } from "./acp.ts"
 export { ReplyFilter, normalizeColor, type TerminalColors } from "./replies.ts"
+export { ActivityScanner, buildActivity, dayKey, lastDays, type ActivityEvent, type ActivityReport, type ActivitySeries, type RecordActivity } from "./activity.ts"
+export { watchRoots } from "./accounts.ts"
 export { summarizeUsage, formatCount, formatTokens, formatCost, formatLimits, type UsageRow, type UsageSummary } from "./usage.ts"

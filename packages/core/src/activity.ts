@@ -1,0 +1,363 @@
+/**
+ * Activity over time: prompts, finished turns and tokens per day, by agent, account and project,
+ * plus reviews, merges and pull requests.
+ *
+ * Per-day work comes from the records the agents keep (Claude Code transcripts, Codex rollouts),
+ * read incrementally like the watcher does; arco's own events add reviews, merges and pull
+ * requests. OpenCode's records hold session totals only, so its per-day numbers are unknown and
+ * say so. Tokens leave out cache reads, which would dwarf everything else.
+ *
+ * The scan runs in the process that shows the graphs (dashboard or CLI), never in the daemon, so
+ * reading a few hundred megabytes of transcripts never holds up an agent's terminal.
+ */
+import path from "node:path"
+import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs"
+import { isInside, sessionHome } from "./projects.ts"
+import type { AccountProvider, AgentKind, ProjectInfo, SessionInfo } from "./types.ts"
+
+export interface DayCounts {
+  prompts: number
+  turns: number
+  tokens: number
+}
+
+/** One agent conversation's work per day, from its record file. */
+export interface RecordActivity {
+  file: string
+  agent: "claude" | "codex"
+  accountId: string
+  nativeId: string | null
+  cwd: string | null
+  days: Map<string, DayCounts>
+}
+
+export interface ActivityEvent {
+  sessionId: string
+  ts: number
+  type: "review_requested" | "review_ready" | "merge" | "pr"
+  verdict?: string | null
+  status?: string | null
+}
+
+export interface ActivitySeries {
+  key: string
+  label: string
+  agent: AgentKind | null
+  /** One value per day, oldest first; null where the day's number isn't known. */
+  prompts: (number | null)[]
+  turns: (number | null)[]
+  tokens: (number | null)[]
+}
+
+export interface ActivityReport {
+  /** Local dates (YYYY-MM-DD), oldest first. */
+  days: string[]
+  byAgent: ActivitySeries[]
+  byAccount: (ActivitySeries & { accountId: string; costUSD: number | null; costSource: string; limits: SessionInfo["meta"]["usage"] | null })[]
+  byProject: (ActivitySeries & { projectId: string; live: { working: number; waiting: number; attention: number } })[]
+  reviews: { requested: number[]; approved: number[]; changesRequested: number[]; merges: number[]; prs: number[] }
+  /** What isn't known and why, shown under the graphs. */
+  notes: string[]
+}
+
+export const dayKey = (ms: number) => {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+}
+
+export function lastDays(n: number, now = Date.now()): string[] {
+  const out: string[] = []
+  const d = new Date(now)
+  d.setHours(12, 0, 0, 0) // midday: DST shifts never skip or repeat a date
+  for (let i = n - 1; i >= 0; i--) out.push(dayKey(d.getTime() - i * 86_400_000))
+  return out
+}
+
+const yieldNow = () => new Promise<void>((r) => setTimeout(r, 0))
+const CHUNK = 8 * 1024 * 1024
+
+function textOfUserMessage(m: any): boolean {
+  const c = m?.content
+  if (typeof c === "string") return c.trim().length > 0 && !c.startsWith("<command-") && !c.startsWith("<local-command")
+  return Array.isArray(c) && c.some((b: any) => b?.type === "text")
+}
+
+interface FileState {
+  rec: RecordActivity
+  offset: number
+  partial: string
+  /** Claude: tokens per message id (a message is written more than once as it streams). */
+  messages: Map<string, { day: string; tokens: number }>
+  /** Codex: the last running total, to turn totals into per-day amounts. */
+  lastTotal: number
+}
+
+/** Reads the agents' record files incrementally; keep one per process and call scan() again. */
+export class ActivityScanner {
+  private files = new Map<string, FileState>()
+
+  async scan(roots: { provider: AccountProvider; accountId: string; dir: string }[], days: number, now = Date.now()): Promise<RecordActivity[]> {
+    const since = new Date(lastDays(days, now)[0]! + "T00:00:00").getTime()
+    const seen = new Set<string>()
+    for (const root of roots) {
+      const list = root.provider === "claude" ? claudeFiles(root.dir) : root.provider === "codex" ? codexFiles(root.dir, days, now) : []
+      for (const file of list) {
+        let st
+        try {
+          st = statSync(file)
+        } catch {
+          continue
+        }
+        if (st.mtimeMs < since) continue
+        seen.add(file)
+        let s = this.files.get(file)
+        if (!s || st.size < s.offset) {
+          s = {
+            rec: { file, agent: root.provider as "claude" | "codex", accountId: root.accountId, nativeId: null, cwd: null, days: new Map() },
+            offset: 0,
+            partial: "",
+            messages: new Map(),
+            lastTotal: 0,
+          }
+          this.files.set(file, s)
+        }
+        await this.read(s, st.size, since)
+      }
+    }
+    for (const f of this.files.keys()) if (!seen.has(f)) this.files.delete(f)
+    return [...this.files.values()].map((s) => s.rec)
+  }
+
+  private async read(s: FileState, size: number, since: number) {
+    while (s.offset < size) {
+      const len = Math.min(CHUNK, size - s.offset)
+      const buf = Buffer.alloc(len)
+      const fd = openSync(s.rec.file, "r")
+      try {
+        readSync(fd, buf, 0, len, s.offset)
+      } finally {
+        closeSync(fd)
+      }
+      s.offset += len
+      const lines = (s.partial + buf.toString("utf8")).split("\n")
+      s.partial = lines.pop() ?? ""
+      for (const line of lines) {
+        if (s.rec.agent === "claude") claudeLine(s, line, since)
+        else codexLine(s, line, since)
+      }
+      await yieldNow()
+    }
+    if (s.rec.agent === "claude") {
+      // Tokens per day from the final size of each message.
+      for (const d of s.rec.days.values()) d.tokens = 0
+      for (const m of s.messages.values()) bump(s.rec, m.day).tokens += m.tokens
+    }
+  }
+}
+
+function bump(rec: RecordActivity, day: string): DayCounts {
+  let d = rec.days.get(day)
+  if (!d) rec.days.set(day, (d = { prompts: 0, turns: 0, tokens: 0 }))
+  return d
+}
+
+function claudeLine(s: FileState, line: string, since: number) {
+  if (!line) return
+  // Tool results are most of a transcript's bytes and never a typed prompt or a turn's end.
+  if (line.includes('"tool_use_id"') && !line.includes('"type":"assistant"')) return
+  let j: any
+  try {
+    j = JSON.parse(line)
+  } catch {
+    return
+  }
+  if (j.sessionId && !s.rec.nativeId) s.rec.nativeId = j.sessionId
+  if (j.cwd && !s.rec.cwd) s.rec.cwd = j.cwd
+  const ts = j.timestamp ? Date.parse(j.timestamp) : NaN
+  if (!Number.isFinite(ts) || ts < since) return
+  const day = dayKey(ts)
+  if (j.type === "user" && !j.isSidechain && !j.isMeta && textOfUserMessage(j.message)) bump(s.rec, day).prompts++
+  else if (j.type === "system" && j.subtype === "turn_duration" && !j.isSidechain) bump(s.rec, day).turns++
+  else if (j.type === "assistant" && j.message?.id && j.message.usage) {
+    const u = j.message.usage
+    const tokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0)
+    s.messages.set(j.message.id, { day, tokens })
+  }
+}
+
+function codexLine(s: FileState, line: string, since: number) {
+  if (!line) return
+  let j: any
+  try {
+    j = JSON.parse(line)
+  } catch {
+    return
+  }
+  const p = j.payload ?? {}
+  if (j.type === "session_meta") {
+    s.rec.nativeId = p.id ?? p.session_id ?? s.rec.nativeId
+    s.rec.cwd = p.cwd ?? s.rec.cwd
+    return
+  }
+  if (j.type !== "event_msg") return
+  const ts = Date.parse(j.timestamp ?? "")
+  const inWindow = Number.isFinite(ts) && ts >= since
+  const day = inWindow ? dayKey(ts) : null
+  // Every prompt starts a task (current Codex writes no user_message event).
+  if (p.type === "task_started" && day) bump(s.rec, day).prompts++
+  else if (p.type === "task_complete" && day) bump(s.rec, day).turns++
+  else if (p.type === "token_count" && p.info?.total_token_usage) {
+    const t = p.info.total_token_usage
+    // Codex counts cached input inside input_tokens.
+    const total = Math.max(0, (t.input_tokens ?? 0) - (t.cached_input_tokens ?? 0)) + (t.output_tokens ?? 0)
+    const delta = Math.max(0, total - s.lastTotal)
+    s.lastTotal = total
+    if (day) bump(s.rec, day).tokens += delta
+  }
+}
+
+function claudeFiles(dir: string): string[] {
+  const base = path.join(dir, "projects")
+  if (!existsSync(base)) return []
+  const out: string[] = []
+  for (const d of readdirSync(base)) {
+    try {
+      for (const f of readdirSync(path.join(base, d))) if (f.endsWith(".jsonl")) out.push(path.join(base, d, f))
+    } catch {}
+  }
+  return out
+}
+
+function codexFiles(dir: string, days: number, now: number): string[] {
+  const base = path.join(dir, "sessions")
+  if (!existsSync(base)) return []
+  const out: string[] = []
+  // Rollouts are filed by the day they started.
+  for (let i = 0; i <= days + 1; i++) {
+    const d = new Date(now - i * 86_400_000)
+    const folder = path.join(base, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"))
+    if (!existsSync(folder)) continue
+    for (const f of readdirSync(folder)) if (f.startsWith("rollout-") && f.endsWith(".jsonl")) out.push(path.join(folder, f))
+  }
+  return out
+}
+
+// ---------------------------------------------------------------- the report
+
+/** Where a record's work belongs: the arco session it is, else its folder (worktrees beside a repo count as the repo). */
+function homeOf(rec: RecordActivity, byNative: Map<string, SessionInfo>): string | null {
+  const s = rec.nativeId ? byNative.get(rec.nativeId) : undefined
+  if (s) return sessionHome(s)
+  if (!rec.cwd) return null
+  const m = /^(.*?)\.arco[\\/]/.exec(rec.cwd)
+  return m ? m[1]! : rec.cwd
+}
+
+export function buildActivity(input: {
+  days: number
+  now?: number
+  records: RecordActivity[]
+  sessions: SessionInfo[]
+  events: ActivityEvent[]
+  projects: ProjectInfo[]
+  accounts: { id: string; provider: AccountProvider; label: string }[]
+}): ActivityReport {
+  const days = lastDays(input.days, input.now)
+  const index = new Map(days.map((d, i) => [d, i]))
+  const zeros = () => days.map(() => 0)
+  const series = (key: string, label: string, agent: AgentKind | null): ActivitySeries => ({ key, label, agent, prompts: zeros(), turns: zeros(), tokens: zeros() })
+  const add = (sr: ActivitySeries, rec: RecordActivity) => {
+    for (const [day, c] of rec.days) {
+      const i = index.get(day)
+      if (i === undefined) continue
+      sr.prompts[i]! += c.prompts
+      sr.turns[i]! += c.turns
+      sr.tokens[i]! += c.tokens
+    }
+  }
+  const byNative = new Map(input.sessions.filter((s) => s.agentSessionId).map((s) => [s.agentSessionId!, s]))
+
+  const agents = new Map<string, ActivitySeries>()
+  const accounts = new Map<string, ActivitySeries>()
+  const projects = new Map<string, ActivitySeries>()
+  // Deepest project first, so a project inside another gets its own work.
+  const projectList = [...input.projects].sort((a, b) => b.path.length - a.path.length)
+  const projectOf = (home: string | null) => (home ? projectList.find((p) => isInside(p.path, home)) : undefined)
+  for (const rec of input.records) {
+    if (!agents.has(rec.agent)) agents.set(rec.agent, series(rec.agent, rec.agent, rec.agent))
+    add(agents.get(rec.agent)!, rec)
+    if (!accounts.has(rec.accountId)) {
+      const acc = input.accounts.find((a) => a.id === rec.accountId)
+      accounts.set(rec.accountId, series(rec.accountId, acc ? `${acc.provider}:${acc.label}` : rec.accountId, rec.agent))
+    }
+    add(accounts.get(rec.accountId)!, rec)
+    const p = projectOf(homeOf(rec, byNative))
+    if (p) {
+      if (!projects.has(p.id)) projects.set(p.id, series(p.id, p.name, null))
+      add(projects.get(p.id)!, rec)
+    }
+  }
+
+  // OpenCode's records hold totals only: its days are unknown, not zero.
+  const notes: string[] = []
+  const opencodeSeen = input.sessions.some((s) => s.agent === "opencode" && (s.lastActivityAt ?? s.createdAt) >= new Date(days[0]! + "T00:00:00").getTime())
+  if (opencodeSeen) {
+    const unknown = () => days.map(() => null)
+    agents.set("opencode", { key: "opencode", label: "opencode", agent: "opencode", prompts: unknown(), turns: unknown(), tokens: unknown() })
+    notes.push("OpenCode: per-day numbers unknown (its records keep session totals only).")
+  }
+  notes.push("Tokens leave out cache reads. Cost is each account's total from the agents' own reports.")
+
+  // Cost and plan limits: the latest the agents reported, per account, over sessions active in the window.
+  const start = new Date(days[0]! + "T00:00:00").getTime()
+  const costs = new Map<string, { cost: number | null; source: string; limits: any }>()
+  for (const s of input.sessions) {
+    if ((s.lastActivityAt ?? s.createdAt) < start || !s.accountId) continue
+    const u: any = s.meta.usage
+    if (!u) continue
+    const c = costs.get(s.accountId) ?? { cost: null, source: "unknown", limits: null }
+    if (typeof u.costUSD === "number") {
+      c.cost = (c.cost ?? 0) + u.costUSD
+      c.source = u.costSource ?? "reported"
+    }
+    if (u.limits?.length && (!c.limits || (u.updatedAt ?? 0) > (c.limits.updatedAt ?? 0))) c.limits = { limits: u.limits, updatedAt: u.updatedAt }
+    costs.set(s.accountId, c)
+  }
+
+  const reviews = { requested: zeros(), approved: zeros(), changesRequested: zeros(), merges: zeros(), prs: zeros() }
+  for (const e of input.events) {
+    const i = index.get(dayKey(e.ts))
+    if (i === undefined) continue
+    if (e.type === "review_requested") reviews.requested[i]!++
+    else if (e.type === "review_ready") (e.verdict === "approve" ? reviews.approved : reviews.changesRequested)[i]!++
+    else if (e.type === "merge" && e.status === "merged") reviews.merges[i]!++
+    else if (e.type === "pr" && e.status !== "dry-run") reviews.prs[i]!++
+  }
+
+  const live = (p: ProjectInfo) => {
+    const c = { working: 0, waiting: 0, attention: 0 }
+    for (const s of input.sessions) {
+      if (!isInside(p.path, sessionHome(s)) || s.done) continue
+      if (s.status === "working" || s.status === "starting") c.working++
+      else if (s.status === "waiting") s.attention ? c.attention++ : c.waiting++
+    }
+    return c
+  }
+  const total = (sr: ActivitySeries) => sr.prompts.reduce<number>((n, v) => n + (v ?? 0), 0) + sr.tokens.reduce<number>((n, v) => n + (v ?? 0), 0)
+  return {
+    days,
+    byAgent: [...agents.values()],
+    byAccount: [...accounts.entries()].map(([id, sr]) => ({
+      ...sr,
+      accountId: id,
+      costUSD: costs.get(id)?.cost ?? null,
+      costSource: costs.get(id)?.source ?? "unknown",
+      limits: costs.get(id)?.limits?.limits ?? null,
+    })),
+    byProject: input.projects
+      .map((p) => ({ ...(projects.get(p.id) ?? series(p.id, p.name, null)), projectId: p.id, live: live(p) }))
+      .sort((a, b) => total(b) - total(a)),
+    reviews,
+    notes,
+  }
+}

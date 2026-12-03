@@ -21,6 +21,7 @@ import * as G from "./git.ts"
 import * as M from "./merge.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
 import { isTaskType, loadSettings, resolveTask, TASK_TYPES } from "./profiles.ts"
+import type { ActivityEvent } from "./activity.ts"
 import { summarizeUsage } from "./usage.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { warmWorktree } from "./warm.ts"
@@ -1597,6 +1598,15 @@ export class Daemon {
       this.setChanged(info.id, { files: files.length, plus, minus, at: Date.now() })
       return { base, baseRef: info.baseRef, snapshot: snap.commit, files, patch, truncated }
     },
+    /** Reviews, verdicts, merges and pull requests since a time, for the activity graphs. */
+    "activity.events": (_c, p: { since?: number }): ActivityEvent[] =>
+      this.store.listEventsSince(Number(p?.since ?? 0), ["review_requested", "review_ready", "merge", "pr"]).map((e) => ({
+        sessionId: e.sessionId,
+        ts: e.ts,
+        type: e.type as ActivityEvent["type"],
+        verdict: e.type === "review_ready" ? (e.data?.meta?.verdict ?? null) : undefined,
+        status: e.type === "merge" || e.type === "pr" ? (e.data?.status ?? (e.type === "pr" && e.data?.url ? "opened" : null)) : undefined,
+      })),
     "session.events": (_c, p) => {
       const info = this.infoOf(p.id)
       return info.kind === "external" ? [] : this.store.listEvents(info.id, p.limit ?? 200)

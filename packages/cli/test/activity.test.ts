@@ -1,0 +1,149 @@
+/**
+ * Activity over time, from the records the agents keep: prompts, finished turns and tokens per
+ * day (a streamed message counted once, cache reads left out, Codex totals turned into per-day
+ * amounts), read incrementally, mapped to projects (worktrees beside a repo count as the repo),
+ * plus reviews, verdicts and merges from arco's events. OpenCode's days are unknown, not zero.
+ */
+import { afterAll, expect, test } from "bun:test"
+import path from "node:path"
+import os from "node:os"
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { ActivityScanner, buildActivity, dayKey, lastDays } from "../../core/src/activity.ts"
+import type { SessionInfo } from "../../core/src/types.ts"
+
+const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-activity-"))
+afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+
+const now = Date.now()
+const DAY = 86_400_000
+const iso = (ms: number) => new Date(ms).toISOString()
+const product = path.join(tmp, "product")
+
+// Claude: two prompts yesterday, one finished turn, a message streamed twice (counted once).
+const claudeDir = path.join(tmp, "claude")
+const transcript = path.join(claudeDir, "projects", "p", "s1.jsonl")
+mkdirSync(path.dirname(transcript), { recursive: true })
+const yesterday = now - DAY
+const claudeLines = [
+  { type: "user", sessionId: "c-1", cwd: path.join(tmp, "product.arco", "fix-login"), timestamp: iso(yesterday), message: { content: "fix the login" } },
+  { type: "assistant", timestamp: iso(yesterday + 1000), message: { id: "m1", usage: { input_tokens: 100, cache_creation_input_tokens: 50, cache_read_input_tokens: 9999, output_tokens: 10 } } },
+  { type: "assistant", timestamp: iso(yesterday + 2000), message: { id: "m1", usage: { input_tokens: 100, cache_creation_input_tokens: 50, cache_read_input_tokens: 9999, output_tokens: 40 } } },
+  { type: "user", timestamp: iso(yesterday + 3000), message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } },
+  { type: "system", subtype: "turn_duration", timestamp: iso(yesterday + 4000) },
+  { type: "user", timestamp: iso(yesterday + 5000), message: { content: "and the logout" } },
+]
+writeFileSync(transcript, claudeLines.map((l) => JSON.stringify(l)).join("\n") + "\n")
+
+// Codex: running totals across two days; cached input is inside input_tokens.
+const codexDir = path.join(tmp, "codex")
+const d = new Date(now)
+const rollout = path.join(codexDir, "sessions", String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"), "rollout-x.jsonl")
+mkdirSync(path.dirname(rollout), { recursive: true })
+const tokenCount = (ts: number, input: number, cached: number, output: number) => ({
+  type: "event_msg",
+  timestamp: iso(ts),
+  payload: { type: "token_count", info: { total_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } } },
+})
+const codexLines = [
+  { type: "session_meta", timestamp: iso(yesterday), payload: { id: "x-1", cwd: path.join(product, "backend") } },
+  { type: "event_msg", timestamp: iso(yesterday), payload: { type: "task_started" } },
+  tokenCount(yesterday + 1000, 1000, 400, 100), // 700 fresh
+  { type: "event_msg", timestamp: iso(yesterday + 2000), payload: { type: "task_complete" } },
+]
+writeFileSync(rollout, codexLines.map((l) => JSON.stringify(l)).join("\n") + "\n")
+
+const roots = [
+  { provider: "claude" as const, accountId: "claude:default", dir: claudeDir },
+  { provider: "codex" as const, accountId: "codex:default", dir: codexDir },
+]
+const scanner = new ActivityScanner()
+
+const session = (over: Partial<SessionInfo>): SessionInfo => ({
+  id: "s",
+  title: "t",
+  kind: "task",
+  agent: "claude",
+  accountId: null,
+  repoPath: null,
+  worktreePath: tmp,
+  branch: null,
+  baseRef: null,
+  status: "waiting",
+  attention: null,
+  done: false,
+  agentSessionId: null,
+  pid: null,
+  exitCode: null,
+  prompt: null,
+  parentId: null,
+  createdAt: now,
+  updatedAt: now,
+  lastActivityAt: now,
+  attached: 0,
+  cols: 80,
+  rows: 24,
+  meta: {},
+  ...over,
+})
+
+test("prompts, turns and tokens per day from Claude and Codex records", async () => {
+  const records = await scanner.scan(roots, 14, now)
+  const claude = records.find((r) => r.agent === "claude")!
+  const codex = records.find((r) => r.agent === "codex")!
+  const y = dayKey(yesterday)
+  // Typed prompts only (a tool result isn't one); the streamed message counts once, without cache reads.
+  expect(claude.days.get(y)).toEqual({ prompts: 2, turns: 1, tokens: 100 + 50 + 40 })
+  expect(codex.days.get(y)).toEqual({ prompts: 1, turns: 1, tokens: 700 })
+  expect(codex.nativeId).toBe("x-1")
+
+  // Appended lines are read on the next scan; a running total becomes today's amount.
+  appendFileSync(rollout, JSON.stringify({ type: "event_msg", timestamp: iso(now), payload: { type: "task_started" } }) + "\n")
+  appendFileSync(rollout, JSON.stringify(tokenCount(now, 3000, 1400, 300)) + "\n") // 1900 fresh in all: 1200 today
+  const again = await scanner.scan(roots, 14, now)
+  const today = again.find((r) => r.agent === "codex")!.days.get(dayKey(now))!
+  expect(today.prompts).toBe(1)
+  expect(today.tokens).toBe(1200)
+})
+
+test("the report: agents, accounts, projects (worktrees count as their repo), reviews; OpenCode's days unknown", async () => {
+  const records = await scanner.scan(roots, 14, now)
+  const days = lastDays(14, now)
+  const iy = days.indexOf(dayKey(yesterday))
+  const report = buildActivity({
+    days: 14,
+    now,
+    records,
+    sessions: [
+      session({ id: "o1", agent: "opencode", accountId: "opencode:default", lastActivityAt: now }),
+      session({ id: "w1", agent: "codex", status: "working", repoPath: path.join(product, "backend"), worktreePath: path.join(product, "backend.arco", "x") }),
+    ],
+    events: [
+      { sessionId: "a", ts: yesterday, type: "review_requested" },
+      { sessionId: "r", ts: yesterday, type: "review_ready", verdict: "changes_requested" },
+      { sessionId: "r2", ts: now, type: "review_ready", verdict: "approve" },
+      { sessionId: "a", ts: now, type: "merge", status: "merged" },
+      { sessionId: "a", ts: now, type: "merge", status: "conflict" },
+    ],
+    projects: [{ id: "p1", name: "product", path: product, createdAt: now, openedAt: null }],
+    accounts: [
+      { id: "claude:default", provider: "claude", label: "default" },
+      { id: "codex:default", provider: "codex", label: "default" },
+    ],
+  })
+  expect(report.days).toHaveLength(14)
+  expect(report.days[13]).toBe(dayKey(now))
+  const claude = report.byAgent.find((s) => s.agent === "claude")!
+  expect(claude.prompts[iy]).toBe(2)
+  const opencode = report.byAgent.find((s) => s.agent === "opencode")!
+  expect(opencode.prompts.every((v) => v === null)).toBe(true)
+  expect(report.notes.join(" ")).toContain("OpenCode")
+  expect(report.byAccount.map((a) => a.label).sort()).toEqual(["claude:default", "codex:default"])
+  // The Claude transcript ran in product.arco/fix-login (a worktree beside product), the Codex one in product/backend.
+  const p = report.byProject.find((x) => x.projectId === "p1")!
+  expect(p.prompts[iy]).toBe(3)
+  expect(p.live.working).toBe(1)
+  expect(report.reviews.requested[iy]).toBe(1)
+  expect(report.reviews.changesRequested[iy]).toBe(1)
+  expect(report.reviews.approved[13]).toBe(1)
+  expect(report.reviews.merges[13]).toBe(1) // a merge that stopped at a conflict doesn't count
+})

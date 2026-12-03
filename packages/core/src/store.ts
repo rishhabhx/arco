@@ -212,6 +212,15 @@ export class Store {
     return rows.reverse().map((r) => ({ ...r, data: JSON.parse(r.data) }))
   }
 
+  /** Events of these types since a time, oldest first (activity graphs). */
+  listEventsSince(since: number, types: string[]): { sessionId: string; ts: number; type: string; data: any }[] {
+    if (!types.length) return []
+    const rows = this.db
+      .query(`SELECT session_id, ts, type, data FROM events WHERE ts >= ? AND type IN (${types.map(() => "?").join(",")}) ORDER BY ts`)
+      .all(since, ...types) as { session_id: string; ts: number; type: string; data: string }[]
+    return rows.map((r) => ({ sessionId: r.session_id, ts: r.ts, type: r.type, data: JSON.parse(r.data) }))
+  }
+
   // ---- accounts
 
   listAccounts(): AccountInfo[] {
