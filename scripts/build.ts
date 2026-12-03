@@ -28,6 +28,22 @@ if (process.platform === "win32") {
 }
 // The JSX transform plugin belongs to the dashboard package; resolve it from there.
 const solidPlugin = (await import(Bun.resolveSync("@opentui/solid/bun-plugin", path.join(root, "packages/tui")))).default
+
+// OpenTUI loads its native package by platform and, on Linux, by OPENTUI_LIBC at run time, and the
+// bundler keeps every import it can't rule out, including the libc variant that isn't installed.
+// The executable is built for this machine, so the libc is the one whose package is installed here.
+function linuxLibc(): string {
+  if (process.env.OPENTUI_LIBC) return process.env.OPENTUI_LIBC
+  const core = path.dirname(Bun.resolveSync("@opentui/core/package.json", path.join(root, "packages/tui")))
+  try {
+    Bun.resolveSync(`@opentui/core-linux-${process.arch}`, core)
+    return "glibc"
+  } catch {
+    return "musl"
+  }
+}
+const define: Record<string, string> = { "process.env.ARCO_BUILD": JSON.stringify("compiled") }
+if (process.platform === "linux") define["process.env.OPENTUI_LIBC"] = JSON.stringify(linuxLibc())
 const outDir = path.join(root, "dist")
 const exe = process.platform === "win32" ? "arco.exe" : "arco"
 const outfile = path.join(outDir, exe)
@@ -41,7 +57,7 @@ const result = await Bun.build({
   plugins: [solidPlugin],
   minify: true,
   sourcemap: "linked",
-  define: { "process.env.ARCO_BUILD": JSON.stringify("compiled") },
+  define,
 })
 if (!result.success) {
   for (const log of result.logs) console.error(log)
