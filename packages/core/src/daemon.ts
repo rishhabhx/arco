@@ -8,11 +8,12 @@
  */
 import net from "node:net"
 import path from "node:path"
-import { existsSync, mkdirSync, openSync, readSync, closeSync, statSync, writeFileSync, appendFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, statSync, writeFileSync, appendFileSync, rmSync } from "node:fs"
 import { Store } from "./store.ts"
 import { ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
 import { ArcoError, encodeData, encodeJson, FRAME_DATA, FrameDecoder, type Message, type Request } from "./protocol.ts"
-import { Mirror, PtyProcess } from "./pty.ts"
+import { answersQueries, Mirror, ptyBackend, PtyProcess } from "./pty.ts"
+import { mergeColors, parseColors, type TerminalColors } from "./replies.ts"
 import { adapterFor, detectAgents, newAgentSessionId, resolveArgv } from "./adapters.ts"
 import { accountEnv, addAccount, defaultAccountId, ensureDefaultAccounts, loginArgv, PROVIDERS, resolveAccount, watchRoots } from "./accounts.ts"
 import * as G from "./git.ts"
@@ -149,6 +150,16 @@ function shortId(): string {
   return Math.random().toString(36).slice(2, 8)
 }
 
+const colorsFile = () => path.join(paths.home, "colors.json")
+
+function loadColors(): TerminalColors | null {
+  try {
+    return parseColors(JSON.parse(readFileSync(colorsFile(), "utf8")))
+  } catch {
+    return null
+  }
+}
+
 export class Daemon {
   readonly store = new Store()
   private pipelines = new PipelineEngine({
@@ -193,6 +204,8 @@ export class Daemon {
   private conflictTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private persistTimer: ReturnType<typeof setInterval> | null = null
   private stopping = false
+  /** The user's terminal colours, as a dashboard or attached terminal last reported them. */
+  private colors: TerminalColors | null = loadColors()
   /** Agents arco did not start, keyed by their arco id. Derived from disk, never persisted. */
   private external = new Map<string, SessionInfo>()
   private watcher: AgentWatcher | null = null
@@ -771,14 +784,16 @@ export class Daemon {
       return false
     }
     const info = rt.info
+    let pty: PtyProcess
     try {
-      rt.pty = new PtyProcess(rt.mirror, {
+      pty = rt.pty = new PtyProcess(rt.mirror, {
         argv: resolved,
         cwd: info.worktreePath,
         env: { ...env, ARCO_SESSION_ID: info.id, ARCO_SOCKET: socketPath(), ARCO_HOME: paths.home },
         cols: info.cols,
         rows: info.rows,
         logFile: path.join(ensureDir(paths.sessionDir(info.id)), "output.log"),
+        colors: () => this.colors,
         onData: (d) => this.onOutput(rt, d),
         onExit: (code) => this.onExit(rt, code),
       })
@@ -787,8 +802,13 @@ export class Daemon {
       this.patch(rt, { status: "failed" }, "spawn_failed")
       return false
     }
-    this.patch(rt, { pid: rt.pty.pid })
-    log(`session ${info.id}: started pid ${rt.pty.pid}: ${resolved.join(" ")}`)
+    pty.started.then(
+      (pid) => {
+        if (rt.pty === pty) this.patch(rt, { pid })
+        log(`session ${info.id}: started pid ${pid}: ${resolved.join(" ")}`)
+      },
+      (e) => log(`session ${info.id}: could not start ${resolved.join(" ")}: ${(e as Error).message}`),
+    )
     return true
   }
 
@@ -1362,7 +1382,19 @@ export class Daemon {
       sessions: this.runtimes.size,
       live: [...this.runtimes.values()].filter((r) => r.pty && !r.pty.exited).length,
       clients: this.conns.size,
+      pty: ptyBackend(),
+      colorsKnown: Boolean(this.colors),
     }),
+    // The user's terminal colours, so agents that ask for them get them (merged with what's known).
+    "colors.set": (_c, p) => {
+      const next = parseColors(p)
+      if (!next) throw new ArcoError("invalid_arguments", "No colours given: send palette, foreground or background as #rrggbb.")
+      this.colors = mergeColors(this.colors, next)
+      try {
+        writeFileSync(colorsFile(), JSON.stringify(this.colors) + "\n")
+      } catch {}
+      return { colors: this.colors }
+    },
     "daemon.stop": () => ({
       result: { stopping: true },
       __after: () => setTimeout(() => this.shutdown(), 50),
@@ -1415,7 +1447,7 @@ export class Daemon {
       this.applySize(rt)
       const snap = await rt.mirror.snapshot()
       return {
-        result: { channel: ch.id, session: this.view(rt) },
+        result: { channel: ch.id, session: this.view(rt), answersQueries: rt.pty ? rt.pty.answersQueries : answersQueries() },
         __after: () => {
           if (conn.socket.destroyed) return
           conn.socket.write(encodeData(ch.id, enc.encode("\x1b[0m\x1b[H\x1b[2J" + snap)))

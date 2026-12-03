@@ -9,6 +9,8 @@ type Pending = { resolve: (v: any) => void; reject: (e: any) => void }
 export interface Attachment {
   channel: number
   session: SessionInfo
+  /** The daemon answers the session's terminal queries; don't forward a terminal's own replies (ReplyFilter). */
+  answersQueries: boolean
   write(data: Uint8Array | string): void
   resize(cols: number, rows: number, claim?: boolean): void
   claim(cols?: number, rows?: number): void
@@ -100,7 +102,7 @@ export class ArcoClient {
   }
 
   async attach(sessionId: string, opts: { cols: number; rows: number; interactive?: boolean; claim?: boolean; onData: (d: Uint8Array) => void }): Promise<Attachment> {
-    const res = await this.request<{ channel: number; session: SessionInfo }>("session.attach", {
+    const res = await this.request<{ channel: number; session: SessionInfo; answersQueries?: boolean }>("session.attach", {
       id: sessionId,
       cols: opts.cols,
       rows: opts.rows,
@@ -114,6 +116,7 @@ export class ArcoClient {
     return {
       channel,
       session: res.session,
+      answersQueries: Boolean(res.answersQueries),
       write: (data) => {
         if (!this.closed) this.socket.write(encodeData(channel, typeof data === "string" ? new TextEncoder().encode(data) : data))
       },

@@ -14,7 +14,7 @@ import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { ADAPTERS, ArcoClient, openInTerminal, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type SessionInfo } from "@arco/core"
-import { formatCost, formatLimits, formatTokens, paths, summarizeUsage } from "@arco/core"
+import { formatCost, formatLimits, formatTokens, paths, ReplyFilter, summarizeUsage } from "@arco/core"
 import { AGENT_COLOR, ago, C, filetypeOf, splitPatch, statusLook } from "./theme.ts"
 import { paletteSequences } from "./palette.ts"
 
@@ -183,12 +183,14 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
 
   // The user's terminal colours (palette, default text and background), asked for at startup and
   // updated whenever the renderer learns newer ones. Every embedded terminal starts with them, so
-  // agents look here as they would in that terminal. A terminal that doesn't answer leaves the
-  // embedded terminal's own defaults in place.
+  // agents look here as they would in that terminal, and the daemon gets them to answer agents
+  // that ask the terminal for its colours. A terminal that doesn't answer leaves both as they were.
   let outerColors: TerminalColors | null = null
   const applyOuterColors = (colors: TerminalColors) => {
     outerColors = colors
     term?.write(paletteSequences(colors))
+    const known = { palette: colors.palette, foreground: colors.defaultForeground, background: colors.defaultBackground }
+    if (known.foreground || known.background || known.palette.some(Boolean)) void client.request("colors.set", known).catch(() => {})
   }
   void renderer.getPalette({ size: 16, timeout: 1500 }).then(applyOuterColors, () => {})
   renderer.on("palette", applyOuterColors)
@@ -217,17 +219,31 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
       height: s.rows,
       maxScrollback: 256 * 1024,
       // Only the focused dashboard forwards keys and terminal replies, so a background view
-      // never answers the agent's terminal queries twice.
-      onData: (d) => {
-        if (mode() === "terminal") att?.write(d)
+      // never answers the agent's terminal queries twice. Replies the daemon gives itself are
+      // never forwarded.
+      onData: (d, source) => {
+        if (mode() !== "terminal" || !att) return
+        if (source !== "response" || !att.answersQueries) return att.write(d)
+        const kept = replies.filter(d).data
+        if (kept.length) att.write(kept)
       },
       onMouseDown: () => enterTerminal(),
     })
     host.add(t)
     term = t
     if (outerColors) t.write(paletteSequences(outerColors))
+    const replies = new ReplyFilter()
     try {
-      const a = await client.attach(s.id, { cols: pane().cols, rows: pane().rows, interactive: true, claim: false, onData: (d) => t.write(d) })
+      const a = await client.attach(s.id, {
+        cols: pane().cols,
+        rows: pane().rows,
+        interactive: true,
+        claim: false,
+        onData: (d) => {
+          replies.noteOutput(d)
+          t.write(d)
+        },
+      })
       if (seq !== attachSeq) return void a.detach()
       att = a
     } catch (e: any) {

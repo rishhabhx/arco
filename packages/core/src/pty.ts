@@ -4,12 +4,19 @@
  * The mirror (xterm headless, the approach VS Code uses for terminal reconnection) parses every
  * byte the agent writes, so a client that attaches later gets the current screen, alternate
  * buffer, and modes in one serialized blob instead of a raw replay that may start mid-sequence.
+ *
+ * The daemon is also the session's terminal: what the agent asks the terminal (device attributes,
+ * cursor position, modes, colours) is answered here, whether or not anyone is watching, and clients
+ * leave those questions to it (replies.ts). On Windows that needs Microsoft's ConPTY (conpty.ts);
+ * on Bun's built-in Windows console the console host answers and swallows queries itself, so the
+ * daemon stays out of it there.
  */
 import { Terminal } from "@xterm/headless"
 import { SerializeAddon } from "@xterm/addon-serialize"
 import { appendFileSync, existsSync, renameSync, statSync } from "node:fs"
-import type { Subprocess } from "bun"
 import { cleanInheritedEnv } from "./paths.ts"
+import { ConptyProcess, conptyFailed, conptyStatus, isLaunchError } from "./conpty.ts"
+import { ColorQueries, type TerminalColors } from "./replies.ts"
 
 const LOG_CAP = 8 * 1024 * 1024
 
@@ -20,46 +27,127 @@ export interface PtyOptions {
   cols: number
   rows: number
   logFile?: string
+  /** The user's terminal colours, for answering colour queries; null while unknown. */
+  colors?: () => TerminalColors | null
   onData: (data: Uint8Array) => void
   onExit: (code: number) => void
 }
 
+/** Which PTY sessions get: Microsoft's ConPTY, Bun's built-in Windows console, or a POSIX pty. */
+export function ptyBackend(): "conpty" | "windows-console" | "posix" {
+  if (process.platform !== "win32") return "posix"
+  return conptyStatus().available ? "conpty" : "windows-console"
+}
+
+/** Whether the daemon answers terminal queries for its sessions (clients then leave them to it). */
+export const answersQueries = () => ptyBackend() !== "windows-console"
+
+interface Backend {
+  write(data: Uint8Array | string): void
+  resize(cols: number, rows: number): void
+  kill(force: boolean): void
+}
+
 export class PtyProcess {
-  readonly proc: Subprocess
-  readonly pid: number
+  /** Set once the process runs (at once on Bun's PTY; ConPTY connects its pipes first). */
+  pid: number | null = null
+  /** Resolves with the pid when the process runs; rejects when it couldn't be started. */
+  readonly started: Promise<number>
+  private backend: Backend | null = null
+  private queued: (Uint8Array | string)[] = []
+  private resizeTo: [number, number] | null = null
+  private killWanted: boolean | null = null
   private exitedFlag = false
   private logBuf: Uint8Array[] = []
   private logTimer: ReturnType<typeof setInterval> | null = null
+  private replies: { dispose(): void } | null = null
+  private colorQueries = new ColorQueries()
 
   constructor(
     private mirror: Mirror,
     private opts: PtyOptions,
   ) {
-    this.proc = Bun.spawn(opts.argv, {
-      cwd: opts.cwd,
-      env: { ...cleanInheritedEnv(process.env), ...opts.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
-      terminal: {
-        cols: opts.cols,
-        rows: opts.rows,
-        data: (_t, data) => this.handleData(data),
-      },
+    const env = { ...cleanInheritedEnv(process.env), ...opts.env, TERM: "xterm-256color", COLORTERM: "truecolor" }
+    const backend = ptyBackend()
+    if (backend !== "windows-console") {
+      // The mirror's replies to the agent's queries go back to the agent.
+      this.replies = mirror.term.onData((reply) => this.write(reply))
+    }
+    if (backend === "conpty") {
+      const p = new ConptyProcess({ ...opts, env, onData: (d) => this.handleData(d), onExit: (code) => this.handleExit(code) })
+      this.started = p.start().then(
+        (pid) => this.ready(pid, { write: (d) => p.write(d), resize: (c, r) => p.resize(c, r), kill: () => p.kill() }),
+        (e) => {
+          if (isLaunchError(e)) throw e
+          // ConPTY itself is broken here: this session and later ones use Bun's console instead.
+          conptyFailed((e as Error).message)
+          this.replies?.dispose()
+          this.replies = null
+          return this.spawnBun(env)
+        },
+      )
+    } else {
+      this.started = Promise.resolve(this.spawnBun(env))
+    }
+    this.started.catch((e) => {
+      mirror.write(`\r\n\x1b[31m[arco] could not start ${opts.argv[0]}: ${(e as Error).message}\x1b[0m\r\n`)
+      this.handleExit(-1)
     })
-    this.pid = this.proc.pid
     if (opts.logFile) this.logTimer = setInterval(() => this.flushLog(), 500)
-    this.proc.exited.then((code) => {
-      this.exitedFlag = true
-      this.flushLog()
-      if (this.logTimer) clearInterval(this.logTimer)
-      opts.onExit(code ?? -1)
+  }
+
+  /** Whether the daemon answers this session's terminal queries (clients then leave them to it). */
+  get answersQueries(): boolean {
+    return this.replies !== null
+  }
+
+  /** Bun's own PTY: a POSIX pty, or on Windows the built-in console. */
+  private spawnBun(env: Record<string, string>): number {
+    const proc = Bun.spawn(this.opts.argv, {
+      cwd: this.opts.cwd,
+      env,
+      terminal: { cols: this.opts.cols, rows: this.opts.rows, data: (_t, data) => this.handleData(data.slice()) },
+    })
+    proc.exited.then((code) => this.handleExit(code ?? -1))
+    return this.ready(proc.pid, {
+      write: (d) => proc.terminal?.write(d),
+      resize: (c, r) => proc.terminal?.resize(c, r),
+      kill: (force) => {
+        try {
+          proc.kill(force ? "SIGKILL" : "SIGTERM")
+        } catch {}
+        if (force) proc.terminal?.close()
+      },
     })
   }
 
+  private ready(pid: number, backend: Backend): number {
+    this.pid = pid
+    this.backend = backend
+    if (this.resizeTo) backend.resize(...this.resizeTo)
+    for (const d of this.queued) backend.write(d)
+    this.queued = []
+    if (this.killWanted !== null) backend.kill(this.killWanted)
+    return pid
+  }
+
   private handleData(data: Uint8Array) {
-    // Bun may reuse the buffer after the callback returns.
-    const copy = data.slice()
-    this.mirror.write(copy)
-    if (this.opts.logFile) this.logBuf.push(copy)
-    this.opts.onData(copy)
+    this.mirror.write(data)
+    if (this.replies) {
+      const answer = this.colorQueries.answer(data, this.opts.colors?.() ?? null)
+      if (answer) this.write(answer)
+    }
+    if (this.opts.logFile) this.logBuf.push(data)
+    this.opts.onData(data)
+  }
+
+  private handleExit(code: number) {
+    if (this.exitedFlag) return
+    this.exitedFlag = true
+    this.replies?.dispose()
+    this.flushLog()
+    if (this.logTimer) clearInterval(this.logTimer)
+    this.opts.onExit(code)
   }
 
   private flushLog() {
@@ -80,20 +168,21 @@ export class PtyProcess {
   }
 
   write(data: Uint8Array | string) {
-    if (!this.exitedFlag) this.proc.terminal?.write(data)
+    if (this.exitedFlag) return
+    if (this.backend) this.backend.write(data)
+    else this.queued.push(data)
   }
 
   resize(cols: number, rows: number) {
     if (this.exitedFlag) return
-    this.proc.terminal?.resize(cols, rows)
+    if (this.backend) this.backend.resize(cols, rows)
+    else this.resizeTo = [cols, rows]
   }
 
   kill(force = false) {
     if (this.exitedFlag) return
-    try {
-      this.proc.kill(force ? "SIGKILL" : "SIGTERM")
-    } catch {}
-    if (force) this.proc.terminal?.close()
+    if (this.backend) this.backend.kill(force)
+    else this.killWanted = force || Boolean(this.killWanted)
   }
 }
 

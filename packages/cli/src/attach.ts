@@ -3,8 +3,12 @@
  *
  * Several terminals can attach to one session at once; they mirror the same PTY. The PTY takes the
  * size of whichever attached terminal typed most recently. Ctrl+] detaches (the agent keeps running).
+ *
+ * The daemon answers the agent's terminal queries itself, so this terminal's answers to the same
+ * queries are not passed on (the agent would read a second answer as typing). The colours this
+ * terminal reports are handed to the daemon, which answers colour queries with them.
  */
-import { ArcoClient, ArcoError, type SessionInfo } from "@arco/core"
+import { ArcoClient, ArcoError, ReplyFilter, type SessionInfo } from "@arco/core"
 
 const RESET =
   "\x1b[0m" + // attributes
@@ -55,12 +59,16 @@ export async function attach(id: string, opts: { view?: boolean } = {}): Promise
     done(code)
   }
 
+  const replies = new ReplyFilter()
   const att = await client.attach(session.id, {
     cols: stdout.columns,
     rows: stdout.rows,
     interactive: !opts.view,
     claim: !opts.view,
-    onData: (d) => stdout.write(d),
+    onData: (d) => {
+      replies.noteOutput(d)
+      stdout.write(d)
+    },
   })
   session = att.session
 
@@ -75,7 +83,11 @@ export async function attach(id: string, opts: { view?: boolean } = {}): Promise
       })
       return
     }
-    if (!opts.view) att.write(buf)
+    if (opts.view) return
+    if (!att.answersQueries) return att.write(buf)
+    const { data, colors } = replies.filter(buf)
+    if (colors) void client.request("colors.set", colors).catch(() => {})
+    if (data.length) att.write(data)
   })
   stdout.on("resize", () => att.resize(stdout.columns, stdout.rows))
 
