@@ -715,17 +715,17 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
       <box flexDirection="row" flexGrow={1}>
         {/* sidebar */}
         <box width={side()} flexShrink={0} flexDirection="column" backgroundColor={C.panel}>
-          <text>
+          <text flexShrink={0}>
             <span style={{ fg: C.faint }}> SESSIONS</span>
           </text>
-          <Show when={ordered().length === 0}>
-            <box paddingLeft={1} paddingTop={1} flexDirection="column">
-              <text fg={C.dim}>{`No agents in ${props.project.name} yet.`}</text>
-              <text fg={C.dim}>Press n to start one in</text>
-              <text fg={C.dim}>{props.project.repos.length > 1 ? "any of its repos." : "its own worktree."}</text>
-            </box>
-          </Show>
           <scrollbox flexGrow={1}>
+            <Show when={ordered().length === 0}>
+              <box paddingLeft={1} paddingTop={1} flexDirection="column" flexShrink={0}>
+                <text fg={C.dim}>{`No agents in ${props.project.name} yet.`}</text>
+                <text fg={C.dim}>{"Press n to start one in"}</text>
+                <text fg={C.dim}>{props.project.repos.length > 1 ? "any of its repos." : "its own worktree."}</text>
+              </box>
+            </Show>
             <For each={grouped()}>
               {(g) => (
                 <box flexDirection="column">
@@ -819,7 +819,7 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
                 <text fg={C.dim}>arco didn't start this agent, so its terminal stays in that window.</text>
                 <text fg={C.dim}>Its changes (2 diff) and conflicts with other agents are tracked here.</text>
                 <text fg={C.dim}>{" "}</text>
-                <text fg={C.accent}>A  adopt: continue this conversation in an arco terminal (close it there first)</text>
+                <text fg={C.accent}>{"A  adopt: continue this conversation in an arco terminal (close it there first)"}</text>
               </box>
             </Show>
             <box ref={(r: BoxRenderable) => (host = r)} flexGrow={1} overflow="hidden" backgroundColor={C.bg} />
@@ -855,7 +855,7 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
                   <text fg={C.yellow}>patch truncated at 512 KiB</text>
                 </Show>
                 <box flexGrow={1} />
-                <text fg={C.faint}>[ ] file  g refresh</text>
+                <text fg={C.faint}>{"[ ] file  g refresh"}</text>
               </box>
               <box flexGrow={1} overflow="hidden">
                 <Show when={diff()?.patches[diffIndex()]}>
