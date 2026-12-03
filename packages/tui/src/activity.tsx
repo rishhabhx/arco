@@ -4,7 +4,8 @@
  *   Tokens and cost    per account: a daily sparkline, totals, cost and plan limits
  *   Projects           which projects were busiest, and what runs in them now
  *   Reviews and merges reviews asked for, verdicts, merges and pull requests per day
- * Numbers that aren't known show as unknown, never as zero.
+ * Numbers that aren't known show as unknown, never as zero. Every table keeps its columns: names
+ * padded, numbers right-aligned, graphs on one baseline.
  */
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
@@ -18,18 +19,20 @@ import {
   type AccountInfo,
   type ActivityEvent,
   type ActivityReport,
-  type ActivitySeries,
   type ArcoClient,
   type ProjectView,
   type SessionInfo,
 } from "@arco/core"
 import { AGENT_COLOR, C } from "./theme.ts"
 import { HomeHeader, tabKey, type HomeTab } from "./home.tsx"
+import { fit, limitRows, right, runs, sparkCells, type Cell } from "./meters.ts"
 
 const DAYS = 14
 type Metric = "prompts" | "turns" | "tokens"
 const METRICS: Metric[] = ["prompts", "turns", "tokens"]
 const BLOCKS = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
+/** Label column of the work chart, "  139 ┤": numbers right-aligned against the axis. */
+const AXIS_W = 7
 
 // One scanner for the process: going back to the tab only reads what the agents wrote since.
 const scanner = new ActivityScanner()
@@ -37,16 +40,7 @@ const scanner = new ActivityScanner()
 const sum = (xs: (number | null)[]) => xs.reduce<number>((n, v) => n + (v ?? 0), 0)
 const known = (xs: (number | null)[]) => xs.some((v) => v !== null)
 const fmt = (n: number) => formatCount(n)
-
-/** ▁▂▃▅█ per day: · for none, ? for a day that isn't known. */
-export function sparkline(values: (number | null)[], max = Math.max(1, ...values.map((v) => v ?? 0))): string {
-  return values.map((v) => (v === null ? "?" : v <= 0 ? "·" : BLOCKS[Math.max(1, Math.round((v / max) * 8))]!)).join("")
-}
-
-interface Cell {
-  ch: string
-  fg: string
-}
+const agentColor = (agent: string | null) => AGENT_COLOR[agent ?? ""] ?? C.text
 
 /** A column chart, one column per day, each stacked by series; rows top to bottom. */
 export function stackedColumns(series: { values: (number | null)[]; color: string }[], days: number, height: number, colW: number): { rows: Cell[][]; max: number } {
@@ -67,10 +61,9 @@ export function stackedColumns(series: { values: (number | null)[]; color: strin
     for (let r = 0; r < height; r++) {
       const lo = (height - 1 - r) * 8
       const covered = Math.min(8, Math.max(0, top - lo))
-      const mid = lo + Math.min(covered, 8) / 2
+      const mid = lo + covered / 2
       const span = spans.find((sp) => mid >= sp.from && mid < sp.to) ?? spans[spans.length - 1]
-      const ch = covered >= 8 ? "█" : BLOCKS[covered]!
-      const cell = { ch: covered ? ch : " ", fg: span?.color ?? C.faint }
+      const cell = { ch: covered ? BLOCKS[covered]! : " ", fg: span?.color ?? C.faint }
       for (let k = 0; k < colW - 1; k++) rows[r]!.push(cell)
       rows[r]!.push({ ch: " ", fg: C.faint })
     }
@@ -131,25 +124,39 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   const workChart = createMemo(() => {
     const r = report()
     if (!r) return null
-    const series = r.byAgent.filter((s) => known(s[metric()])).map((s) => ({ values: s[metric()], color: AGENT_COLOR[s.agent ?? ""] ?? C.text }))
-    const colW = Math.max(2, Math.min(5, Math.floor((leftW() - 8) / DAYS)))
+    const series = r.byAgent.filter((s) => known(s[metric()])).map((s) => ({ values: s[metric()], color: agentColor(s.agent) }))
+    const colW = Math.max(2, Math.min(5, Math.floor((leftW() - AXIS_W - 2) / DAYS)))
     return { ...stackedColumns(series, DAYS, 8, colW), colW }
   })
 
+  /** A section: its title on the left, what it shows on the right, both on one line. */
   const Section = (p: { title: string; right?: string; children: any; width: number }) => (
     <box flexDirection="column" width={p.width} marginBottom={1}>
-      <text>
-        <span style={{ fg: C.faint }}>{` ${p.title}`}</span>
-        <span style={{ fg: C.faint }}>{p.right ? `  ${p.right}` : ""}</span>
-      </text>
+      <box flexDirection="row" width={p.width}>
+        <text wrapMode="none" fg={C.dim}>{` ${p.title}`}</text>
+        <box flexGrow={1} />
+        <text wrapMode="none" fg={C.faint}>{p.right ?? ""}</text>
+      </box>
       {p.children}
     </box>
+  )
+
+  /** A table's column names, faint, over its columns. */
+  const Head = (p: { text: string }) => (
+    <text wrapMode="none" fg={C.faint}>
+      {p.text}
+    </text>
   )
 
   const WorkOverTime = () => {
     const r = () => report()!
     const chart = () => workChart()!
-    const axisW = 6
+    const tick = (i: number) => {
+      const rows = chart().rows.length
+      if (i === 0) return fmt(chart().max)
+      if (i === rows / 2) return fmt(Math.round(chart().max / 2))
+      return ""
+    }
     const dayLabels = () => {
       // Day of month under each column; every other one when columns are narrow.
       let line = ""
@@ -160,51 +167,89 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       })
       return line
     }
+    // The legend as columns: name padded, total right-aligned, so totals line up across rows.
+    const legend = () => {
+      const items = r().byAgent.map((s) => ({ s, value: known(s[metric()]) ? fmt(sum(s[metric()])) : "unknown" }))
+      const nameW = Math.max(...items.map((i) => i.s.label.length), 4)
+      const numW = Math.max(...items.map((i) => i.value.length), 1)
+      const itemW = 2 + nameW + 1 + numW + 3
+      const perLine = Math.max(1, Math.floor((leftW() - AXIS_W) / itemW))
+      const lines: (typeof items)[] = []
+      for (let i = 0; i < items.length; i += perLine) lines.push(items.slice(i, i + perLine))
+      return { lines, nameW, numW }
+    }
     return (
-      <Section title="WORK OVER TIME" right={`${metric()} per day · m switches`} width={leftW()}>
+      <Section title="WORK OVER TIME" right={`${metric()} per day · m switches `} width={leftW()}>
         <For each={chart().rows}>
           {(row, i) => (
-            <text>
-              <span style={{ fg: C.faint }}>{(i() === 0 ? fmt(chart().max) : i() === chart().rows.length - 1 ? "0" : "").padStart(axisW - 1) + " "}</span>
-              <For each={row}>{(c) => <span style={{ fg: c.fg }}>{c.ch}</span>}</For>
+            <text wrapMode="none">
+              <span style={{ fg: C.faint }}>{right(tick(i()), AXIS_W - 2) + (tick(i()) ? " ┤" : " │")}</span>
+              <For each={runs(row)}>{(c) => <span style={{ fg: c.fg }}>{c.ch}</span>}</For>
             </text>
           )}
         </For>
-        <text fg={C.faint}>{" ".repeat(axisW) + dayLabels()}</text>
-        <text>
-          <span>{" ".repeat(axisW)}</span>
-          <For each={r().byAgent}>
-            {(s) => (
-              <>
-                <span style={{ fg: AGENT_COLOR[s.agent ?? ""] ?? C.text }}>{"■ "}</span>
-                <span style={{ fg: C.dim }}>{`${s.label} ${known(s[metric()]) ? fmt(sum(s[metric()])) : "unknown"}   `}</span>
-              </>
-            )}
-          </For>
+        <text wrapMode="none" fg={C.faint}>
+          {right("0", AXIS_W - 2) + " └" + "─".repeat(chart().colW * DAYS - 1)}
         </text>
+        <text wrapMode="none" fg={C.faint}>
+          {" ".repeat(AXIS_W) + dayLabels()}
+        </text>
+        <For each={legend().lines}>
+          {(line) => (
+            <text wrapMode="none">
+              <span>{" ".repeat(AXIS_W)}</span>
+              <For each={line}>
+                {(it) => (
+                  <>
+                    <span style={{ fg: agentColor(it.s.agent) }}>{"■ "}</span>
+                    <span style={{ fg: C.dim }}>{fit(it.s.label, legend().nameW) + " "}</span>
+                    <span style={{ fg: it.value === "unknown" ? C.faint : C.text }}>{right(it.value, legend().numW) + "   "}</span>
+                  </>
+                )}
+              </For>
+            </text>
+          )}
+        </For>
       </Section>
     )
   }
 
-  const limitsText = (limits: any[] | null) =>
-    limits?.length ? limits.map((l) => `${l.name} ${Math.round(l.usedPercent)}%`).join(" · ") : ""
+  const costText = (a: { costUSD: number | null; costSource: string }) =>
+    a.costUSD === null ? "unknown" : `${a.costSource === "estimated" ? "~" : ""}$${a.costUSD.toFixed(2)}`
 
   const TokensAndCost = () => {
     const r = () => report()!
-    const nameW = () => Math.min(18, Math.max(10, ...r().byAccount.map((a) => a.label.length)))
+    const nameW = () => Math.min(20, Math.max(10, ...r().byAccount.map((a) => a.label.length)))
+    const TOK_W = 7
+    const COST_W = 9
     return (
-      <Section title="TOKENS AND COST" right="per account, last 14 days" width={rightW()}>
+      <Section title="TOKENS AND COST" right={`per account, last ${DAYS} days `} width={rightW()}>
         <Show when={r().byAccount.length} fallback={<text fg={C.dim}> No agent records in the last 14 days.</text>}>
+          <Head text={` ${fit("account", nameW())} ${fit("per day", DAYS)}  ${right("tokens", TOK_W)}  ${right("cost", COST_W)}`} />
           <For each={r().byAccount}>
             {(a) => (
-              <text>
-                <span style={{ fg: AGENT_COLOR[a.agent ?? ""] ?? C.text }}>{` ${a.label.slice(0, nameW()).padEnd(nameW())} `}</span>
-                <span style={{ fg: AGENT_COLOR[a.agent ?? ""] ?? C.text }}>{sparkline(a.tokens)}</span>
-                <span style={{ fg: C.text }}>{`  ${fmt(sum(a.tokens)).padStart(6)} tok`}</span>
-                <span style={{ fg: a.costUSD === null ? C.faint : C.text }}>{a.costUSD === null ? "  cost unknown" : `  $${a.costUSD.toFixed(2)}`}</span>
-                <span style={{ fg: C.faint }}>{a.costUSD === null ? "" : ` ${a.costSource}`}</span>
-                <span style={{ fg: C.yellow }}>{limitsText(a.limits as any) ? `  ${limitsText(a.limits as any)}` : ""}</span>
-              </text>
+              <>
+                <text wrapMode="none">
+                  <span style={{ fg: agentColor(a.agent) }}>{` ${fit(a.label, nameW())} `}</span>
+                  <For each={runs(sparkCells(a.tokens, agentColor(a.agent)))}>{(c) => <span style={{ fg: c.fg }}>{c.ch}</span>}</For>
+                  <span style={{ fg: known(a.tokens) ? C.text : C.faint }}>{`  ${right(known(a.tokens) ? fmt(sum(a.tokens)) : "unknown", TOK_W)}`}</span>
+                  <span style={{ fg: a.costUSD === null ? C.faint : C.text }}>{`  ${right(costText(a), COST_W)}`}</span>
+                </text>
+                {/* Plan limits under their account: the meter sits in the sparkline's column. */}
+                <For each={limitRows(a.limits as any, DAYS)}>
+                  {(l) => (
+                    <text wrapMode="none">
+                      <span style={{ fg: C.dim }}>{`   ${fit(l.name, nameW() - 2)} `}</span>
+                      <Show when={l.bar} fallback={<span style={{ fg: C.faint }}>{"░".repeat(DAYS)}</span>}>
+                        <span style={{ fg: l.bar!.color }}>{l.bar!.fill}</span>
+                        <span style={{ fg: C.border }}>{l.bar!.track}</span>
+                      </Show>
+                      <span style={{ fg: C.text }}>{`  ${right(l.used, TOK_W + 2)}`}</span>
+                      <span style={{ fg: C.faint }}>{`  ${l.reset}`}</span>
+                    </text>
+                  )}
+                </For>
+              </>
             )}
           </For>
         </Show>
@@ -217,23 +262,31 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     const list = () => r().byProject.slice(0, 8)
     const maxPrompts = () => Math.max(1, ...list().map((p) => sum(p.prompts)))
     const nameW = () => Math.min(18, Math.max(8, ...r().byProject.map((p) => p.label.length)))
-    const barW = 16
+    const BAR_W = 16
+    const NUM_W = 7
     return (
-      <Section title="PROJECTS" right="prompts in 14 days · running now" width={leftW()}>
+      <Section title="PROJECTS" right={`last ${DAYS} days · running now `} width={leftW()}>
         <Show when={list().length} fallback={<text fg={C.dim}> No saved projects yet (Projects tab, n).</text>}>
+          <Head text={` ${fit("project", nameW())} ${fit("", BAR_W)} ${right("prompts", NUM_W)} ${right("tokens", NUM_W)}  now`} />
           <For each={list()}>
             {(p) => {
               const n = sum(p.prompts)
-              const fill = Math.round((n / maxPrompts()) * barW)
+              const fill = Math.round((n / maxPrompts()) * BAR_W)
+              const live = [
+                p.live.working ? { text: `${p.live.working} working`, fg: C.cyan } : null,
+                p.live.attention ? { text: `${p.live.attention} need you`, fg: C.red } : null,
+                p.live.waiting ? { text: `${p.live.waiting} waiting`, fg: C.yellow } : null,
+              ].filter(Boolean) as { text: string; fg: string }[]
               return (
-                <text>
-                  <span style={{ fg: C.text }}>{` ${p.label.slice(0, nameW()).padEnd(nameW())} `}</span>
+                <text wrapMode="none">
+                  <span style={{ fg: C.text }}>{` ${fit(p.label, nameW())} `}</span>
                   <span style={{ fg: C.accent }}>{"█".repeat(fill)}</span>
-                  <span style={{ fg: C.faint }}>{"░".repeat(barW - fill)}</span>
-                  <span style={{ fg: C.dim }}>{` ${String(n).padStart(4)} · ${fmt(sum(p.tokens))} tok `}</span>
-                  <span style={{ fg: C.cyan }}>{p.live.working ? ` ${p.live.working} working` : ""}</span>
-                  <span style={{ fg: C.red }}>{p.live.attention ? ` ${p.live.attention} need you` : ""}</span>
-                  <span style={{ fg: C.yellow }}>{p.live.waiting ? ` ${p.live.waiting} waiting` : ""}</span>
+                  <span style={{ fg: C.border }}>{"░".repeat(BAR_W - fill)}</span>
+                  <span style={{ fg: C.text }}>{` ${right(String(n), NUM_W)}`}</span>
+                  <span style={{ fg: C.dim }}>{` ${right(fmt(sum(p.tokens)), NUM_W)}  `}</span>
+                  <Show when={live.length} fallback={<span style={{ fg: C.faint }}>-</span>}>
+                    <For each={live}>{(l, i) => <span style={{ fg: l.fg }}>{(i() ? " · " : "") + l.text}</span>}</For>
+                  </Show>
                 </text>
               )
             }}
@@ -255,13 +308,13 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       ]
     }
     return (
-      <Section title="REVIEWS AND MERGES" right="per day" width={rightW()}>
+      <Section title="REVIEWS AND MERGES" right={`per day, last ${DAYS} days `} width={rightW()}>
         <For each={rows()}>
           {(row) => (
-            <text>
-              <span style={{ fg: C.dim }}>{` ${row.label.padEnd(14)} `}</span>
-              <span style={{ fg: row.color }}>{sparkline(row.values)}</span>
-              <span style={{ fg: C.text }}>{`  ${sum(row.values)}`}</span>
+            <text wrapMode="none">
+              <span style={{ fg: C.dim }}>{` ${fit(row.label, 14)} `}</span>
+              <For each={runs(sparkCells(row.values, row.color))}>{(c) => <span style={{ fg: c.fg }}>{c.ch}</span>}</For>
+              <span style={{ fg: sum(row.values) ? C.text : C.faint }}>{`  ${right(String(sum(row.values)), 5)}`}</span>
             </text>
           )}
         </For>

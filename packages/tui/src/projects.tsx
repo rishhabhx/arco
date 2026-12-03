@@ -343,7 +343,7 @@ export function Projects(props: {
             <Show when={mode() === "rename"}>
               <text> </text>
               <text fg={C.faint}>{` RENAME ${current()?.kind === "project" ? (current() as { p: ProjectView }).p.name : ""}`}</text>
-              <input focused value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
+              <input focused marginLeft={1} value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
             </Show>
           </Show>
 
@@ -387,7 +387,7 @@ export function Projects(props: {
             </text>
             <text> </text>
             <text fg={C.faint}> NAME</text>
-            <input focused value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
+            <input focused marginLeft={1} value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
           </Show>
         </box>
       </box>

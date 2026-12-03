@@ -14,7 +14,7 @@ import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, openInTerminal, samePath, sessionHome, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
-import { formatCost, formatLimits, formatTokens, paths, ReplyFilter, summarizeUsage } from "@arco/core"
+import { formatCount, paths, ReplyFilter, summarizeUsage } from "@arco/core"
 import { EFFORT_AGENTS, listModels, loadSettings, resolveTask, TASK_TYPES, type AgentModels, type TaskType } from "@arco/core"
 import { AGENT_COLOR, ago, C, filetypeOf, sessionCounts, splitPatch, statusLook } from "./theme.ts"
 import { paletteSequences } from "./palette.ts"
@@ -22,6 +22,7 @@ import { sessionsLine, Splash, type Step } from "./splash.tsx"
 import { Projects } from "./projects.tsx"
 import { Settings, type HomeTab } from "./home.tsx"
 import { Activity } from "./activity.tsx"
+import { limitRows } from "./meters.ts"
 
 const SIDEBAR_DEFAULT = 38
 const SIDEBAR_MIN = 24
@@ -628,11 +629,12 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
     const width = side() - 4 - p.depth * 2
     return (
       <box flexDirection="column" backgroundColor={isSel() ? C.selection : undefined} paddingLeft={1 + p.depth * 2} paddingRight={1}>
-        <text>
+        {/* One line each: what doesn't fit is cut at the edge, never wrapped under the row. */}
+        <text wrapMode="none">
           <span style={{ fg: look().color }}>{look().glyph} </span>
           <span style={{ fg: isSel() ? C.text : C.text }}>{(p.depth ? "↳ " : "") + p.s.title.slice(0, width - (p.depth ? 4 : 2))}</span>
         </text>
-        <text>
+        <text wrapMode="none">
           <span style={{ fg: AGENT_COLOR[p.s.agent] }}>{"  " + p.s.agent + acct()}</span>
           <Show when={p.s.meta.role}>
             <span style={{ fg: C.purple }}>{` ${p.s.meta.role === "build" ? "build" : "research"}`}</span>
@@ -879,27 +881,95 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
                     ["last activity", s.lastActivityAt ? `${ago(s.lastActivityAt)} ago` : "-"],
                   ]
                   const u = summarizeUsage([s]).sessions[0]
-                  if (u) {
-                    rows.push(
-                      ["model", u.models.join(", ") || String(s.meta.model ?? "unknown")],
-                      ["tokens", u.tokens ? `${formatTokens(u)}  (${u.tokensSource})` : "unknown (no usage records yet)"],
-                      ["cost", u.costUSD === null ? "unknown (the agent doesn't record it)" : `${formatCost(u)}  (${u.costSource})`],
-                      ["plan limits", u.limits ? `${formatLimits(u)}  (${u.limitsSource}${u.plan ? `, ${u.plan} plan` : ""})` : "not reported"],
-                    )
-                  }
+                  // Usage in columns, the way the agents' own usage screens show it: labels on the
+                  // left, numbers right-aligned in one column, a meter per plan-limit window.
+                  const NUM = 9
+                  const tokenRows: [string, number][] = u?.tokens
+                    ? ([
+                        ["input", u.tokens.input],
+                        ["output", u.tokens.output],
+                        ["cache read", u.tokens.cacheRead],
+                        ["cache write", u.tokens.cacheWrite],
+                        ["reasoning", u.tokens.reasoning],
+                      ] as [string, number][]).filter(([k, n]) => n > 0 || k === "input" || k === "output")
+                    : []
+                  const lower = u && u.withTokens < u.sessions ? "≥" : ""
+                  const cost = u?.costUSD === null || !u ? "unknown" : `${u.costSource === "estimated" ? "~" : ""}$${u.costUSD.toFixed(2)}`
+                  const costNote = !u || u.costUSD === null ? `${ADAPTERS[s.agent].label} doesn't record it` : u.costSource === "estimated" ? "estimated at API prices" : u.costSource
+                  const limitsHead = u?.limits
+                    ? [u.limitsSource, u.limitsAt ? `${ago(u.limitsAt)} ago` : "", u.plan ? `${u.plan} plan` : ""].filter(Boolean).join(" · ")
+                    : ""
+                  const meterW = Math.max(10, Math.min(24, pane().cols - 16 - NUM - 24))
                   return (
                     // Never squeezed by the events list below (shrunk one-line rows round to zero height).
                     <box flexDirection="column" flexShrink={0}>
                       <For each={rows}>
                         {([k, v]) => (
-                          <text flexShrink={0}>
+                          <text flexShrink={0} wrapMode="none">
                             <span style={{ fg: C.dim }}>{k.padEnd(16)}</span>
                             <span style={{ fg: C.text }}>{v}</span>
                           </text>
                         )}
                       </For>
                       <Show when={s.prompt}>
-                        <text fg={C.dim}>{`prompt          ${s.prompt!.split("\n")[0]!.slice(0, pane().cols - 20)}`}</text>
+                        <text fg={C.dim} wrapMode="none">{`prompt          ${s.prompt!.split("\n")[0]!.slice(0, pane().cols - 20)}`}</text>
+                      </Show>
+                      <Show when={u}>
+                        <text flexShrink={0}> </text>
+                        <text flexShrink={0} wrapMode="none">
+                          <span style={{ fg: C.faint }}>{"USAGE".padEnd(16)}</span>
+                          <span style={{ fg: C.faint }}>{u!.tokens ? `${u!.tokensSource}` : ""}</span>
+                        </text>
+                        <text flexShrink={0} wrapMode="none">
+                          <span style={{ fg: C.dim }}>{"model".padEnd(16)}</span>
+                          <span style={{ fg: C.text }}>{u!.models.join(", ") || String(s.meta.model ?? "unknown")}</span>
+                        </text>
+                        <Show
+                          when={tokenRows.length}
+                          fallback={
+                            <text flexShrink={0} wrapMode="none">
+                              <span style={{ fg: C.dim }}>{"tokens".padEnd(16)}</span>
+                              <span style={{ fg: C.faint }}>{"unknown (no usage records yet)"}</span>
+                            </text>
+                          }
+                        >
+                          <For each={tokenRows}>
+                            {([k, n]) => (
+                              <text flexShrink={0} wrapMode="none">
+                                <span style={{ fg: C.dim }}>{k.padEnd(16)}</span>
+                                <span style={{ fg: C.text }}>{(lower + formatCount(n)).padStart(NUM)}</span>
+                              </text>
+                            )}
+                          </For>
+                        </Show>
+                        <text flexShrink={0} wrapMode="none">
+                          <span style={{ fg: C.dim }}>{"cost".padEnd(16)}</span>
+                          <span style={{ fg: u!.costUSD === null ? C.faint : C.text }}>{cost.padStart(NUM)}</span>
+                          <span style={{ fg: C.faint }}>{`   ${costNote}`}</span>
+                        </text>
+                        <text flexShrink={0}> </text>
+                        <text flexShrink={0} wrapMode="none">
+                          <span style={{ fg: C.faint }}>{"PLAN LIMITS".padEnd(16)}</span>
+                          <span style={{ fg: C.faint }}>{limitsHead}</span>
+                        </text>
+                        <Show
+                          when={u!.limits?.length}
+                          fallback={<text flexShrink={0} fg={C.faint} wrapMode="none">{`${"".padEnd(16)}not reported by ${ADAPTERS[s.agent].label}`}</text>}
+                        >
+                          <For each={limitRows(u!.limits, meterW)}>
+                            {(l) => (
+                              <text flexShrink={0} wrapMode="none">
+                                <span style={{ fg: C.dim }}>{l.name.padEnd(16)}</span>
+                                <Show when={l.bar} fallback={<span style={{ fg: C.border }}>{"░".repeat(meterW)}</span>}>
+                                  <span style={{ fg: l.bar!.color }}>{l.bar!.fill}</span>
+                                  <span style={{ fg: C.border }}>{l.bar!.track}</span>
+                                </Show>
+                                <span style={{ fg: l.bar ? C.text : C.faint }}>{`  ${l.used.padStart(NUM)}`}</span>
+                                <span style={{ fg: C.faint }}>{`   ${l.reset}`}</span>
+                              </text>
+                            )}
+                          </For>
+                        </Show>
                       </Show>
                     </box>
                   )
@@ -1006,24 +1076,31 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
                     <span style={{ fg: C.text }}>{form.worktree ? "[x] new branch + worktree" : "[ ] run in the current checkout"}</span>
                   </Show>
                 </text>
-                <text>{label(field("title"), "title")}</text>
-                <input
-                  focused={form.field === field("title")}
-                  value={form.title}
-                  placeholder="optional, defaults to the prompt's first line"
-                  onInput={(v: string) => setForm("title", v)}
-                  backgroundColor={C.panel}
-                  textColor={C.text}
-                />
-                <text>{label(field("prompt"), "prompt")}</text>
-                <input
-                  focused={form.field === field("prompt")}
-                  value={form.prompt}
-                  placeholder="what should the agent do? (empty: just open it)"
-                  onInput={(v: string) => setForm("prompt", v)}
-                  backgroundColor={C.panel}
-                  textColor={C.text}
-                />
+                {/* Inputs sit on their label's row, in the column every other value uses. */}
+                <box flexDirection="row">
+                  <text>{label(field("title"), "title")}</text>
+                  <input
+                    flexGrow={1}
+                    focused={form.field === field("title")}
+                    value={form.title}
+                    placeholder="optional, defaults to the prompt's first line"
+                    onInput={(v: string) => setForm("title", v)}
+                    backgroundColor={C.panel}
+                    textColor={C.text}
+                  />
+                </box>
+                <box flexDirection="row">
+                  <text>{label(field("prompt"), "prompt")}</text>
+                  <input
+                    flexGrow={1}
+                    focused={form.field === field("prompt")}
+                    value={form.prompt}
+                    placeholder="what should the agent do? (empty: just open it)"
+                    onInput={(v: string) => setForm("prompt", v)}
+                    backgroundColor={C.panel}
+                    textColor={C.text}
+                  />
+                </box>
                 <text fg={C.faint}>
                   {"\n  " +
                     (!target().repo
