@@ -22,6 +22,9 @@ export const AGENT_COLOR: Record<string, string> = {
   claude: "#d97757",
   codex: "#10a37f",
   opencode: "#58a6ff",
+  antigravity: "#c58af9",
+  grok: "#f2f2f2",
+  fx: "#ff9bce",
   shell: "#7d8590",
 }
 

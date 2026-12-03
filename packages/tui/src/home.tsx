@@ -120,7 +120,10 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
     const agent = agentOf(pid)
     if (agent === "auto" || !EFFORT_AGENTS.includes(agent)) return null
     const m = models[agent]
-    return m?.models.find((x) => x.id === prof(pid).model)?.efforts ?? m?.efforts ?? []
+    const own = m?.models.find((x) => x.id === prof(pid).model)?.efforts
+    // A model whose name carries its effort (Antigravity's gemini-…-low) takes none on top.
+    if (own && !own.length) return null
+    return own ?? m?.efforts ?? []
   }
 
   const choicesFor = (c: Col): Choice[] | string => {
@@ -143,7 +146,11 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
       ]
     }
     const levels = effortsFor(pid)
-    if (levels === null) return agent === "opencode" ? "OpenCode takes effort in the model: provider/model#variant." : `arco can't set effort for ${agent}.`
+    if (levels === null) {
+      if (agent === "opencode") return "OpenCode takes effort in the model: provider/model#variant."
+      if (EFFORT_AGENTS.includes(agent)) return `${prof(pid).model} sets its own effort (it's in the name).`
+      return `arco can't set effort for ${agent}.`
+    }
     return [{ value: null, label: "default", hint: `${agent}'s own default` }, ...levels.map((l) => ({ value: l, label: l }))]
   }
 

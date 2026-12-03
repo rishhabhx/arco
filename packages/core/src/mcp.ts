@@ -15,7 +15,7 @@ import type { SessionInfo } from "./types.ts"
 
 export type Requester = (method: string, params: Record<string, unknown>) => Promise<any>
 
-const INSTRUCTIONS = `arco runs coding agents side by side. These tools start sub-agents (Claude Code, Codex or OpenCode) that work in parallel with you, each as its own session the user can watch in arco, nested under yours.
+const INSTRUCTIONS = `arco runs coding agents side by side. These tools start sub-agents (Claude Code, Codex, OpenCode, Antigravity, Grok Build or fx) that work in parallel with you, each as its own session the user can watch in arco, nested under yours.
 
 - research sub-agents investigate read-only in your checkout and report back in their final message. Use them to explore several questions or parts of the code at once, or to get independent opinions from different agents.
 - build sub-agents make changes in their own git worktree, started from your current files. When one finishes, read its summary, then pull its changes into your checkout and check them.

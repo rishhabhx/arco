@@ -28,6 +28,8 @@ const SIDEBAR_DEFAULT = 38
 const SIDEBAR_MIN = 24
 /** Columns the main pane keeps however wide the sidebar gets. */
 const PANE_MIN = 40
+/** The new-session form: 72 cells wide, less its border and padding. */
+const FORM_INNER_W = 68
 /** Dashboard layout remembered between runs (not settings: those live in config.toml). */
 const uiStateFile = () => path.join(paths.home, "ui.json")
 function loadUiState(): { sidebarWidth?: number } {
@@ -379,11 +381,22 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
     const listed = (models[form.agent]?.models ?? []).map((m) => m.id)
     return ["default", ...listed, ...(form.model !== "default" && !listed.includes(form.model) ? [form.model] : [])]
   })
+  /** A model whose name carries its effort (Antigravity's gemini-…-low) takes none on top. */
+  const modelSetsEffort = createMemo(() => models[form.agent]?.models.find((x) => x.id === form.model)?.efforts?.length === 0)
   const effortChoices = createMemo(() => {
-    if (!EFFORT_AGENTS.includes(form.agent)) return []
+    if (!EFFORT_AGENTS.includes(form.agent) || modelSetsEffort()) return []
     const m = models[form.agent]
     const levels = m?.models.find((x) => x.id === form.model)?.efforts ?? m?.efforts ?? []
     return ["default", ...levels, ...(form.effort !== "default" && !levels.includes(form.effort) ? [form.effort] : [])]
+  })
+  /** "2 of 5" after the model, or that the list is still loading. */
+  const modelCount = createMemo(() => (models[form.agent] ? `  ${modelChoices().indexOf(form.model) + 1} of ${modelChoices().length}` : "  finding models…"))
+  /** The model's own name when the agent lists one that differs from its id, and only if it fits the row. */
+  const modelLabel = createMemo(() => {
+    const m = models[form.agent]?.models.find((x) => x.id === form.model)
+    if (!m || m.label === m.id) return ""
+    const used = 12 + 2 + m.id.length + 2 + modelCount().length
+    return used + 2 + m.label.length <= FORM_INNER_W ? `  ${m.label}` : ""
   })
   /** The type's profile picks agent, model and effort; each stays changeable. */
   const applyType = (type: TaskType, agent?: AgentKind) => {
@@ -1041,14 +1054,19 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
                     <span style={{ fg: form.field === field("model") ? C.accent : C.faint }}>◂ </span>
                     <span style={{ fg: form.model === "default" ? C.dim : C.text }}>{form.model === "default" ? `${form.agent}'s default` : form.model}</span>
                     <span style={{ fg: form.field === field("model") ? C.accent : C.faint }}> ▸</span>
-                    <span style={{ fg: C.faint }}>{models[form.agent] ? `  ${modelChoices().indexOf(form.model) + 1} of ${modelChoices().length}` : "  finding models…"}</span>
+                    <span style={{ fg: C.faint }}>{modelCount()}</span>
+                    <span style={{ fg: C.dim }}>{modelLabel()}</span>
                   </Show>
                 </text>
                 <text>
                   {label(field("effort"), "effort")}
                   <Show
                     when={effortChoices().length}
-                    fallback={<span style={{ fg: C.faint }}>{form.agent === "opencode" ? "n/a: OpenCode takes it in the model (provider/model#variant)" : "n/a"}</span>}
+                    fallback={
+                      <span style={{ fg: C.faint }}>
+                        {form.agent === "opencode" ? "n/a: OpenCode takes it in the model (provider/model#variant)" : modelSetsEffort() ? "n/a: this model sets its own effort" : "n/a"}
+                      </span>
+                    }
                   >
                     <For each={effortChoices()}>
                       {(e) => <span style={{ fg: form.effort === e ? C.bg : C.text, bg: form.effort === e ? C.accent : undefined }}>{` ${e} `}</span>}

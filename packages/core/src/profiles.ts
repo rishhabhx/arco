@@ -227,7 +227,10 @@ async function opencodeModels(): Promise<AgentModels> {
 /** Effort levels agy's --effort takes (its reference page). */
 const ANTIGRAVITY_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 
-/** `agy models`: one model per line, its slug (as --model takes it) and then its name, tab apart. */
+/**
+ * `agy models`: one model per line, its slug (as --model takes it) and then its name, tab apart. A
+ * slug ending in an effort level (gemini-4-hydrogen-low) sets its own effort: no levels to pick.
+ */
 async function antigravityModels(): Promise<AgentModels> {
   const out = await output(["agy", "models"], 20_000)
   if (out === null) return { agent: "antigravity", models: [], efforts: ANTIGRAVITY_EFFORTS, source: "agy didn't list its models; type a model name" }
@@ -237,7 +240,8 @@ async function antigravityModels(): Promise<AgentModels> {
     const slug = id.split(/\s+/)[0] ?? ""
     if (/^[a-z][\w.-]*\d[\w.-]*$/i.test(slug) && !models.has(slug)) models.set(slug, label?.trim() || slug)
   }
-  return { agent: "antigravity", models: [...models].map(([id, label]) => ({ id, label, efforts: null })), efforts: ANTIGRAVITY_EFFORTS, source: "agy models" }
+  const ownEffort = (id: string) => new RegExp(`-(${ANTIGRAVITY_EFFORTS.join("|")})$`, "i").test(id)
+  return { agent: "antigravity", models: [...models].map(([id, label]) => ({ id, label, efforts: ownEffort(id) ? [] : null })), efforts: ANTIGRAVITY_EFFORTS, source: "agy models" }
 }
 
 /**
@@ -315,7 +319,9 @@ export async function updateProfile(id: ProfileId, patch: { agent?: string | nul
       throw new ArcoError("invalid_arguments", `arco can't set effort for ${effective}${effective === "opencode" ? "; put it in the model as provider/model#variant" : ""}.`)
     }
     const known = await listModels(effective)
-    const levels = known.models.find((m) => m.id === next.model)?.efforts ?? known.efforts
+    const own = known.models.find((m) => m.id === next.model)?.efforts
+    if (own && !own.length) throw new ArcoError("invalid_arguments", `${next.model} sets its own effort (it's in the name); leave effort unset or pick another model.`)
+    const levels = own ?? known.efforts
     if (levels.length && !levels.includes(next.effort)) {
       throw new ArcoError("invalid_arguments", `${effective}${next.model ? ` (${next.model})` : ""} takes effort ${levels.join(", ")}; not ${next.effort}.`)
     }
