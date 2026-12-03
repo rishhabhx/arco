@@ -1,0 +1,398 @@
+/**
+ * The projects screen: the folders the user works in, saved under names, most recently opened
+ * first. Choosing one opens its dashboard. A new one is a folder chosen here (the repo arco was
+ * started in is offered directly), named (the folder's name by default), then opened. A project is
+ * one repo or a parent folder holding several, each with its own history.
+ */
+import os from "node:os"
+import path from "node:path"
+import type { KeyEvent } from "@opentui/core"
+import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import {
+  findRepos,
+  isInside,
+  listFolders,
+  repoRootOf,
+  sessionHome,
+  uniqueName,
+  type ArcoClient,
+  type FolderList,
+  type ProjectRepo,
+  type ProjectView,
+  type SessionInfo,
+} from "@arco/core"
+import { C, sessionCounts } from "./theme.ts"
+
+type Item = { kind: "project"; p: ProjectView } | { kind: "here"; path: string } | { kind: "browse" }
+type FolderRow = { kind: "use" | "up" | "dir"; name: string; path: string; repo?: boolean }
+interface Seg {
+  text: string
+  fg: string
+}
+
+/** `~` for the home folder, and the start cut off when it doesn't fit. */
+export function shortPath(p: string, max: number): string {
+  const home = os.homedir()
+  let s = isInside(home, p) ? "~" + p.slice(home.length) : p
+  if (max > 1 && s.length > max) s = "…" + s.slice(s.length - max + 1)
+  return s
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+
+/** "4 repos · 2 working · 1 needs you", in colour. */
+function summary(repos: number | null, sessions: SessionInfo[]): Seg[] {
+  const segs: Seg[] = [{ text: repos === null ? "folder missing" : plural(repos, "repo"), fg: repos === null ? C.red : C.dim }]
+  const c = sessionCounts(sessions)
+  if (c.working) segs.push({ text: `${c.working} working`, fg: C.cyan })
+  if (c.attention) segs.push({ text: `${c.attention} need${c.attention === 1 ? "s" : ""} you`, fg: C.red })
+  if (c.waiting) segs.push({ text: `${c.waiting} waiting`, fg: C.yellow })
+  return segs.flatMap((s, i) => (i ? [{ text: " · ", fg: C.faint }, s] : [s]))
+}
+
+export function Projects(props: {
+  client: ArcoClient
+  cwd: string
+  /** The project to have selected, e.g. the one just left. */
+  lastId: string | null
+  onOpen: (p: ProjectView) => void
+  onBack: () => void
+  onQuit: () => void
+}) {
+  const dims = useTerminalDimensions()
+  const width = () => Math.max(40, Math.min(120, dims().width - 4))
+  const [projects, setProjects] = createSignal<ProjectView[]>([])
+  const [sessions, setSessions] = createSignal<SessionInfo[]>([])
+  const [loaded, setLoaded] = createSignal(false)
+  const [sel, setSel] = createSignal(0)
+  const [mode, setMode] = createSignal<"list" | "rename" | "browse" | "name">("list")
+  const [text, setText] = createSignal("")
+  const [confirm, setConfirm] = createSignal<string | null>(null)
+  const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
+  const [folder, setFolder] = createSignal<FolderList | null>(null)
+  const [filter, setFilter] = createSignal("")
+  const [fsel, setFsel] = createSignal(0)
+  const [chosen, setChosen] = createSignal<{ path: string; repos: ProjectRepo[]; from: "list" | "browse" } | null>(null)
+
+  const flash = (t: string, error = false) => {
+    setToast({ text: t, error })
+    setTimeout(() => setToast((x) => (x?.text === t ? null : x)), 4500)
+  }
+  const run = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn()
+    } catch (e: any) {
+      flash(`${e?.message ?? e}${e?.next ? `  (${e.next})` : ""}`, true)
+    }
+  }
+
+  // The repo arco was started in (or a folder of repos), offered when no saved project holds it.
+  const candidate = repoRootOf(props.cwd) ?? (findRepos(props.cwd, 1).length ? path.resolve(props.cwd) : null)
+  const sorted = createMemo(() => [...projects()].sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0) || b.createdAt - a.createdAt))
+  const here = createMemo(() => (candidate && !projects().some((p) => isInside(p.path, candidate)) ? candidate : null))
+  const items = createMemo<Item[]>(() => [
+    ...sorted().map((p) => ({ kind: "project" as const, p })),
+    ...(here() ? [{ kind: "here" as const, path: here()! }] : []),
+    { kind: "browse" as const },
+  ])
+  const current = () => items()[Math.min(sel(), items().length - 1)]
+  const sessionsOf = (p: ProjectView) => sessions().filter((s) => isInside(p.path, sessionHome(s)))
+
+  const load = async () => {
+    const [ps, ss] = await Promise.all([props.client.request("project.list"), props.client.request("session.list")])
+    setProjects(ps)
+    setSessions(ss)
+  }
+  onMount(async () => {
+    await run(load)
+    const list = items()
+    let i = props.lastId ? list.findIndex((it) => it.kind === "project" && it.p.id === props.lastId) : -1
+    if (i < 0) {
+      // The deepest saved project that holds the folder arco was started in.
+      let best = -1
+      list.forEach((it, k) => {
+        if (it.kind === "project" && isInside(it.p.path, props.cwd) && (best < 0 || it.p.path.length > (list[best] as { p: ProjectView }).p.path.length)) best = k
+      })
+      i = best
+    }
+    if (i < 0) i = list.findIndex((it) => it.kind === "here")
+    setSel(Math.max(0, i))
+    setLoaded(true)
+  })
+  const timer = setInterval(() => void props.client.request("session.list").then(setSessions, () => {}), 2000)
+  onCleanup(() => clearInterval(timer))
+
+  // ---- actions
+
+  // Opened on the next turn, so the key that opened it never reaches the dashboard.
+  const open = (p: ProjectView) =>
+    run(async () => {
+      if (!p.exists) throw new Error(`${p.path} is gone; x removes ${p.name} from the list`)
+      const opened: ProjectView = await props.client.request("project.open", { id: p.id })
+      setTimeout(() => props.onOpen(opened), 0)
+    })
+  const startNaming = (dir: string) => {
+    setChosen({ path: dir, repos: findRepos(dir), from: mode() === "browse" ? "browse" : "list" })
+    setText(uniqueName(path.basename(dir) || dir, projects().map((p) => p.name)))
+    setMode("name")
+  }
+  const save = () =>
+    run(async () => {
+      const c = chosen()
+      if (!c) return
+      const r: { project: ProjectView } = await props.client.request("project.add", { path: c.path, name: text().trim() || undefined })
+      const opened: ProjectView = await props.client.request("project.open", { id: r.project.id })
+      setTimeout(() => props.onOpen(opened), 0)
+    })
+  const rename = (p: ProjectView) =>
+    run(async () => {
+      await props.client.request("project.rename", { id: p.id, name: text() })
+      await load()
+      setMode("list")
+      flash(`Renamed to ${text().trim()}`)
+    })
+  const remove = (p: ProjectView) =>
+    run(async () => {
+      await props.client.request("project.remove", { id: p.id })
+      await load()
+      setSel((i) => Math.min(i, items().length - 1))
+      flash(`Removed ${p.name} from projects; its folder and agents are untouched`)
+    })
+
+  // ---- folder browser
+
+  const browse = (dir: string) => {
+    setFolder(listFolders(dir))
+    setFilter("")
+    setMode("browse")
+    setFsel(firstDir())
+  }
+  const folderRows = createMemo<FolderRow[]>(() => {
+    const f = folder()
+    if (!f) return []
+    const q = filter().toLowerCase()
+    const rows: FolderRow[] = []
+    if (f.path) rows.push({ kind: "use", name: "use this folder", path: f.path })
+    if (f.parent !== null && !q) rows.push({ kind: "up", name: "..", path: f.parent })
+    for (const d of f.folders) if (!q || d.name.toLowerCase().includes(q)) rows.push({ kind: "dir", ...d })
+    return rows
+  })
+  const firstDir = () => Math.max(0, folderRows().findIndex((r) => r.kind === "dir"))
+  const visibleRows = createMemo(() => {
+    const room = Math.max(3, dims().height - 10)
+    const rows = folderRows()
+    const start = Math.max(0, Math.min(fsel() - Math.floor(room / 2), rows.length - room))
+    return rows.slice(start, start + room).map((r, k) => ({ r, i: start + k }))
+  })
+
+  // ---- keys
+
+  useKeyboard((key: KeyEvent) => {
+    const m = mode()
+    if (m === "rename" || m === "name") {
+      if (key.name === "return") {
+        const it = current()
+        if (m === "name") void save()
+        else if (it?.kind === "project") void rename(it.p)
+      } else if (key.name === "escape") setMode(m === "name" ? (chosen()?.from ?? "list") : "list")
+      else return // typing goes to the input
+      key.stopPropagation()
+      key.preventDefault()
+      return
+    }
+    // The list and the browser own the keyboard: no key may also reach an input that opens now.
+    key.stopPropagation()
+    key.preventDefault()
+    if (key.ctrl && key.name === "c") return props.onQuit()
+
+    if (m === "browse") {
+      const rows = folderRows()
+      const row = rows[fsel()]
+      const f = folder()!
+      if (key.name === "up") setFsel((i) => Math.max(0, i - 1))
+      else if (key.name === "down") setFsel((i) => Math.min(rows.length - 1, i + 1))
+      else if (key.name === "pageup") setFsel((i) => Math.max(0, i - 10))
+      else if (key.name === "pagedown") setFsel((i) => Math.min(rows.length - 1, i + 10))
+      else if (key.name === "return" && row) {
+        if (row.kind === "use") startNaming(row.path)
+        else browse(row.path)
+      } else if (key.name === "right" && row?.kind === "dir") browse(row.path)
+      else if (key.name === "tab" && row && row.kind !== "up") startNaming(row.path)
+      else if ((key.name === "left" || (key.name === "backspace" && !filter())) && f.parent !== null) browse(f.parent)
+      else if (key.name === "backspace") {
+        setFilter((q) => q.slice(0, -1))
+        setFsel(firstDir())
+      } else if (key.name === "escape") {
+        if (filter()) {
+          setFilter("")
+          setFsel(firstDir())
+        } else setMode("list")
+      } else if (key.sequence && key.sequence.length === 1 && key.sequence >= " " && !key.ctrl && !key.meta) {
+        setFilter((q) => q + key.sequence)
+        setFsel(firstDir())
+      }
+      return
+    }
+
+    const it = current()
+    if (key.name !== "x") setConfirm(null)
+    switch (key.name) {
+      case "up":
+      case "k":
+        return setSel((i) => Math.max(0, i - 1))
+      case "down":
+      case "j":
+        return setSel((i) => Math.min(items().length - 1, i + 1))
+      case "return":
+        if (!it) return
+        if (it.kind === "project") return void open(it.p)
+        if (it.kind === "here") return startNaming(it.path)
+        return browse(props.cwd)
+      case "n":
+      case "o":
+        return browse(props.cwd)
+      case "r":
+        if (it?.kind !== "project") return
+        setText(it.p.name)
+        return setMode("rename")
+      case "x":
+        if (it?.kind !== "project") return
+        if (confirm() !== it.p.id) {
+          setConfirm(it.p.id)
+          return flash(`Press x again to remove ${it.p.name} from projects (its folder and agents stay)`)
+        }
+        setConfirm(null)
+        return void remove(it.p)
+      case "escape":
+        return props.onBack()
+      case "q":
+        return props.onQuit()
+    }
+  })
+
+  // ---- render
+
+  // Wide enough for "+ open a folder…" and the names, up to a limit.
+  const nameW = () => Math.min(28, Math.max(16, ...sorted().map((p) => p.name.length), here() ? path.basename(here()!).length + 2 : 0))
+  const SUMMARY_W = 38
+  const pathW = () => width() - nameW() - SUMMARY_W - 8
+
+  const Row = (p: { item: Item; selected: boolean }) => {
+    const it = p.item
+    const name =
+      it.kind === "project" ? it.p.name : it.kind === "here" ? path.basename(it.path) || it.path : "open a folder…"
+    const segs = (): Seg[] =>
+      it.kind === "project"
+        ? summary(it.p.exists ? it.p.repos.length : null, sessionsOf(it.p))
+        : it.kind === "here"
+          ? [{ text: "this folder · not saved yet", fg: C.dim }]
+          : [{ text: "choose any folder to save as a project", fg: C.dim }]
+    const used = () => segs().reduce((n, s) => n + s.text.length, 0)
+    const where = it.kind === "browse" ? "" : shortPath(it.kind === "project" ? it.p.path : it.path, pathW())
+    return (
+      <box backgroundColor={p.selected ? C.selection : undefined} paddingLeft={1}>
+        <text>
+          <span style={{ fg: p.selected ? C.accent : C.faint }}>{p.selected ? "› " : "  "}</span>
+          <span style={{ fg: it.kind === "project" ? C.text : C.accent }}>
+            {it.kind === "project" ? name.slice(0, nameW()).padEnd(nameW()) : ("+ " + name).slice(0, nameW()).padEnd(nameW())}
+          </span>
+          <span>{"  "}</span>
+          <For each={segs()}>{(s) => <span style={{ fg: s.fg }}>{s.text}</span>}</For>
+          <span>{" ".repeat(Math.max(1, SUMMARY_W - used()))}</span>
+          <span style={{ fg: C.faint }}>{where}</span>
+        </text>
+      </box>
+    )
+  }
+
+  const hints = () =>
+    mode() === "browse"
+      ? "↑↓ choose  ⏎ open  ← up  tab pick this folder  type to filter  esc cancel"
+      : mode() === "name"
+        ? "⏎ save and open  esc back"
+        : mode() === "rename"
+          ? "⏎ save  esc cancel"
+          : "↑↓ choose  ⏎ open  n new from a folder  r rename  x remove  esc back  q quit"
+
+  return (
+    <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
+      <box flexDirection="row" height={1} backgroundColor={C.panelAlt} paddingLeft={1} paddingRight={1}>
+        <text>
+          <b>
+            <span style={{ fg: C.accent }}>arco</span>
+          </b>
+          <span style={{ fg: C.dim }}>{"  projects"}</span>
+        </text>
+        <box flexGrow={1} />
+        <text fg={C.dim}>{loaded() ? `${plural(projects().length, "project")} saved` : ""}</text>
+      </box>
+
+      <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
+        <box flexDirection="column" width={width()}>
+          <Show when={mode() === "list" || mode() === "rename"}>
+            <text fg={C.faint}> PROJECTS</text>
+            <Show when={loaded() && !projects().length}>
+              <text fg={C.dim}> No projects yet. Save the folder you work in, or choose one.</text>
+            </Show>
+            <For each={items()}>{(it, i) => <Row item={it} selected={i() === sel()} />}</For>
+            <Show when={mode() === "rename"}>
+              <text> </text>
+              <text fg={C.faint}>{` RENAME ${current()?.kind === "project" ? (current() as { p: ProjectView }).p.name : ""}`}</text>
+              <input focused value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
+            </Show>
+          </Show>
+
+          <Show when={mode() === "browse" && folder()}>
+            <text fg={C.faint}> OPEN A FOLDER</text>
+            <text fg={C.text}>{` ${folder()!.path || "drives"}`}</text>
+            <Show when={filter()}>
+              <text>
+                <span style={{ fg: C.dim }}> filter </span>
+                <span style={{ fg: C.accent }}>{filter()}</span>
+              </text>
+            </Show>
+            <Show when={!folderRows().some((r) => r.kind === "dir")}>
+              <text fg={C.dim}>{filter() ? " No folder matches." : " No folders inside."}</text>
+            </Show>
+            <For each={visibleRows()}>
+              {({ r, i }) => (
+                <box backgroundColor={i === fsel() ? C.selection : undefined} paddingLeft={1}>
+                  <text>
+                    <span style={{ fg: i === fsel() ? C.accent : C.faint }}>{i === fsel() ? "› " : "  "}</span>
+                    <span style={{ fg: r.kind === "use" ? C.green : r.kind === "up" ? C.dim : C.text }}>{(r.kind === "use" ? "✓ " : "") + r.name}</span>
+                    <Show when={r.repo}>
+                      <span style={{ fg: C.purple }}>{"  git"}</span>
+                    </Show>
+                  </text>
+                </box>
+              )}
+            </For>
+          </Show>
+
+          <Show when={mode() === "name" && chosen()}>
+            <text fg={C.faint}> NEW PROJECT</text>
+            <text fg={C.text}>{` ${chosen()!.path}`}</text>
+            <text fg={C.dim}>
+              {chosen()!.repos.length
+                ? ` ${plural(chosen()!.repos.length, "repo")}: ${chosen()!
+                    .repos.map((r) => (r.rel === "." ? "this folder" : r.rel.replaceAll("\\", "/")))
+                    .join(", ")
+                    .slice(0, width() - 12)}`
+                : " no git repositories yet (agents can still work in it)"}
+            </text>
+            <text> </text>
+            <text fg={C.faint}> NAME</text>
+            <input focused value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
+          </Show>
+        </box>
+      </box>
+
+      <box height={1} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
+        <Show when={toast()} fallback={<text fg={C.dim}>{hints()}</text>}>
+          <text fg={toast()!.error ? C.red : C.green}>{toast()!.text}</text>
+        </Show>
+      </box>
+    </box>
+  )
+}

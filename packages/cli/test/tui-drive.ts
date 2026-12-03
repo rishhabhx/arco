@@ -179,10 +179,10 @@ try {
   )
   const entered = Date.now()
   await key("\r", 0)
-  // Enter swings the pickaxe while "starting arco" fills, then the dashboard opens.
+  // Enter swings the pickaxe while "starting arco" fills, then the projects open.
   let loader = false
   let swung = false
-  while (!screenText().includes("SESSIONS") && Date.now() - entered < 20000) {
+  while (!screenText().includes(" PROJECTS") && Date.now() - entered < 20000) {
     const s = screenText()
     if (s.includes("starting arco")) loader = true
     if (loader && !swung && !artShown(s)) {
@@ -193,7 +193,18 @@ try {
   }
   check("enter shows the loader and swings the pickaxe", loader && swung)
   const opened = Date.now() - entered
-  check("then the dashboard opens", screenText().includes("SESSIONS") && opened >= SWING_MS, `${opened} ms (swing ${SWING_MS} ms)`)
+  check("then the projects open", screenText().includes(" PROJECTS") && opened >= SWING_MS, `${opened} ms (swing ${SWING_MS} ms)`)
+  await Bun.sleep(300)
+  await show("projects")
+  // Nothing is saved yet: the repo arco was started in is offered, and selected.
+  check("the repo arco started in is offered", Boolean(find("› + demo")) && screenText().includes("this folder · not saved yet"))
+  await key("\r", 600)
+  await show("naming the new project")
+  check("a new project is named after its folder by default", screenText().includes("NEW PROJECT") && /^\s*demo\s*$/m.test(screenText()))
+  await key("\r", 0)
+  const saving = Date.now()
+  while (!screenText().includes("SESSIONS") && Date.now() - saving < 10000) await Bun.sleep(100)
+  check("saving it opens its dashboard", screenText().includes("SESSIONS") && Boolean(find("arco  demo")))
   await Bun.sleep(1500) // let the embedded terminal attach and draw
   await show("dashboard")
   await key("\r", 1200) // focus the embedded terminal of the selected session
@@ -266,13 +277,40 @@ try {
   await show("diff view")
   await key("n", 900)
   await show("new session dialog")
+  check("a new agent can choose the project's repo", /repo\s+◂ {1,2}demo/.test(screenText()))
   await key("\x1b")
   await key("1", 600)
+  // The outside agent works in another folder: f shows every project's sessions.
+  check("the dashboard shows only the project's sessions", !find("write the launch post"))
+  await key("f", 600)
+  check("f shows every project", Boolean(find("write the launch post")))
   for (let i = 0; i < 4; i++) await key("j", 250)
   await show("outside agent selected")
   await key("3", 2500)
   await show("activity view: usage from the agent's records")
   await key("1", 400)
+  // Esc goes back to the projects, where the project is saved with what its agents are doing.
+  await key("\x1b", 1200)
+  await show("back to the projects")
+  check("esc goes back to the saved project", Boolean(find("› demo")) && /› demo\s+1 repo · \d+ (working|waiting)/.test(screenText()))
+  // Another project from a folder: n browses from where arco started; ← goes up, typing filters.
+  await key("n", 600)
+  await key("\x1b[D", 600) // ←
+  for (const ch of "blo") await key(ch, 150)
+  await Bun.sleep(400)
+  await show("choosing a folder, filtered")
+  check("the folder browser lists and filters folders", screenText().includes("OPEN A FOLDER") && Boolean(find("› blog")) && !find("demo  git"))
+  await key("\r", 600) // into blog
+  await key("\r", 600) // "use this folder" is all there is: choose it
+  check("a chosen folder is named after itself", screenText().includes("NEW PROJECT") && /^\s*blog\s*$/m.test(screenText()))
+  await key("\r", 0)
+  const blogAt = Date.now()
+  while (!find("arco  blog") && Date.now() - blogAt < 10000) await Bun.sleep(100)
+  await Bun.sleep(600)
+  check("it opens with the agents working in that folder", Boolean(find("arco  blog")) && Boolean(find("write the launch post")))
+  await key("\x1b", 1200)
+  await show("two projects, most recent first")
+  check("the list starts with the most recently opened", (find("› blog")?.y ?? 99) < (find("demo ")?.y ?? -1))
   await key("q", 1500)
   const code = await Promise.race([tui.exited, Bun.sleep(4000).then(() => "still running")])
   console.log("\nTUI exit:", code)

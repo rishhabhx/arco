@@ -19,7 +19,7 @@ const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "mo
 const HELP = `arco - parallel coding agents, one dashboard
 
 Usage
-  arco                          open the dashboard
+  arco                          open arco: choose a project, then its dashboard
   arco new [prompt] [options]   start an agent in a new worktree
       --agent claude|codex|opencode|shell   (default claude)
       --account <id|label|auto>             which login to use

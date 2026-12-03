@@ -11,13 +11,14 @@ import path from "node:path"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createCliRenderer, EmbeddedTerminalRenderable, RGBA, SyntaxStyle, type BoxRenderable, type KeyEvent, type TerminalColors } from "@opentui/core"
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
-import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { ADAPTERS, ArcoClient, isDaemonRunning, openInTerminal, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type SessionInfo } from "@arco/core"
+import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, openInTerminal, samePath, sessionHome, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
 import { formatCost, formatLimits, formatTokens, paths, ReplyFilter, summarizeUsage } from "@arco/core"
 import { AGENT_COLOR, ago, C, filetypeOf, sessionCounts, splitPatch, statusLook } from "./theme.ts"
 import { paletteSequences } from "./palette.ts"
 import { sessionsLine, Splash, type Step } from "./splash.tsx"
+import { Projects } from "./projects.tsx"
 
 const SIDEBAR_DEFAULT = 38
 const SIDEBAR_MIN = 24
@@ -46,7 +47,7 @@ interface DiffState {
 
 const isDetachKey = (key: KeyEvent) => key.raw === "\x1d" || (key.ctrl && key.name === "]")
 
-function App(props: { client: ArcoClient; cwd: string; quit: () => void; renderer: Awaited<ReturnType<typeof createCliRenderer>> }) {
+function App(props: { client: ArcoClient; project: ProjectView; back: () => void; quit: () => void; renderer: Awaited<ReturnType<typeof createCliRenderer>> }) {
   const { client, renderer } = props
   const dims = useTerminalDimensions()
   const [state, setState] = createStore<{ sessions: SessionInfo[]; conflicts: ConflictReport[]; accounts: (AccountInfo & { running: number })[] }>({
@@ -67,25 +68,31 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
 
   // ---- data
 
-  const [scope, setScope] = createSignal<"all" | "here">("all")
-  const [hereRepo, setHereRepo] = createSignal<string | null>(null)
+  // The project's sessions, or (f) every session arco knows of.
+  const [scope, setScope] = createSignal<"project" | "all">("project")
   const repoKey = (p: string | null) => (p ? p.replace(/[\\/]+$/, "").toLowerCase() : "")
-  const repoLabel = (p: string | null) => (p ? p.split(/[\\/]/).filter(Boolean).pop()! : "no repository")
+  const inProject = (p: string | null) => isInside(props.project.path, p)
+  /** A repo by its place in the project ("backend", or the project's name for its own folder). */
+  const repoLabel = (p: string | null) =>
+    !p
+      ? "no repository"
+      : inProject(p)
+        ? path.relative(props.project.path, p).replaceAll("\\", "/") || props.project.name
+        : p.split(/[\\/]/).filter(Boolean).pop()!
+  const visibleSessions = createMemo(() => (scope() === "project" ? state.sessions.filter((s) => inProject(sessionHome(s))) : state.sessions))
 
-  /** Sessions grouped by repository (this repo first), reviews nested under their author. */
+  /** Sessions grouped by repository (the project's first), reviews nested under their author. */
   const grouped = createMemo(() => {
-    const all = [...state.sessions].sort((a, b) => b.createdAt - a.createdAt)
-    const here = repoKey(hereRepo())
-    const visible = scope() === "here" && here ? all.filter((s) => repoKey(s.repoPath) === here) : all
+    const all = [...visibleSessions()].sort((a, b) => b.createdAt - a.createdAt)
     const repos = new Map<string, { path: string | null; sessions: SessionInfo[]; last: number }>()
-    for (const s of visible) {
-      const k = repoKey(s.repoPath)
-      const g = repos.get(k) ?? { path: s.repoPath, sessions: [], last: 0 }
+    for (const s of all) {
+      const k = repoKey(sessionHome(s))
+      const g = repos.get(k) ?? { path: sessionHome(s), sessions: [], last: 0 }
       g.sessions.push(s)
       g.last = Math.max(g.last, s.lastActivityAt ?? s.updatedAt)
       repos.set(k, g)
     }
-    const groups = [...repos.entries()].sort(([ka, a], [kb, b]) => (ka === here ? -1 : kb === here ? 1 : !ka ? 1 : !kb ? -1 : b.last - a.last))
+    const groups = [...repos.entries()].sort(([, a], [, b]) => Number(inProject(b.path)) - Number(inProject(a.path)) || b.last - a.last)
     return groups.map(([, g]) => {
       const top = g.sessions.filter((s) => !s.parentId || !g.sessions.some((p) => p.id === s.parentId))
       const rows: { s: SessionInfo; depth: number }[] = []
@@ -147,10 +154,6 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
       setState("sessions", snap.sessions)
       setState("conflicts", snap.conflicts)
     })
-    void client
-      .request("repo.info", { cwd: props.cwd })
-      .then((r: { repoPath: string | null }) => setHereRepo(r.repoPath))
-      .catch(() => {})
     if (!selectedId() && ordered()[0]) setSelectedId(ordered()[0]!.s.id)
     void refreshAccounts()
     void client.request("conflicts.scan", {}).catch(() => {})
@@ -347,15 +350,33 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
 
   // ---- new session dialog
 
-  const [form, setForm] = createStore({ field: 0, agent: "claude" as AgentKind, account: "default", worktree: true, title: "", prompt: "" })
-  const FIELDS = ["agent", "account", "worktree", "title", "prompt"] as const
+  const [form, setForm] = createStore({ field: 0, agent: "claude" as AgentKind, target: 0, account: "default", worktree: true, title: "", prompt: "" })
+  const FIELDS = ["agent", "repo", "account", "worktree", "title", "prompt"] as const
   const accountsFor = (agent: AgentKind) => (agent === "shell" ? [] : state.accounts.filter((a) => a.provider === agent))
   const accountChoices = createMemo(() => ["default", ...accountsFor(form.agent).filter((a) => a.label !== "default").map((a) => a.label), "auto"])
   const cycle = <T,>(list: T[], cur: T, d: number) => list[(list.indexOf(cur) + d + list.length) % list.length]!
 
+  /**
+   * Where a new agent can work: each repo of the project (in its own worktree, or its checkout),
+   * and the whole project folder for work across repos. Several repos can't share one worktree,
+   * so that one runs in the folder itself.
+   */
+  const targets = createMemo(() => {
+    const list = props.project.repos.map((r) => ({ label: r.rel === "." ? props.project.name : r.rel.replaceAll("\\", "/"), path: r.path, repo: true }))
+    if (!list.some((t) => samePath(t.path, props.project.path)) || list.length > 1) {
+      list.push({ label: "whole project", path: props.project.path, repo: false })
+    }
+    return list
+  })
+  const target = () => targets()[Math.min(form.target, targets().length - 1)]!
+
   const openDialog = () => {
     void refreshAccounts()
-    setForm({ field: 4, agent: form.agent, account: "default", worktree: true, title: "", prompt: "" })
+    // Where the selected session works (its repo, or the whole project) when it is the project's,
+    // else the first repo. Repos come first, so a root that is itself a repo picks the repo.
+    const home = selected() ? sessionHome(selected()!) : null
+    const i = home ? targets().findIndex((t) => samePath(t.path, home)) : -1
+    setForm({ field: 5, agent: form.agent, target: Math.max(0, i), account: "default", worktree: true, title: "", prompt: "" })
     setDialog(true)
   }
   const submitDialog = () =>
@@ -365,8 +386,8 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
         title: form.title || undefined,
         prompt: form.prompt || undefined,
         accountId: form.agent === "shell" ? null : form.account === "default" ? null : form.account === "auto" ? "auto" : `${form.agent}:${form.account}`,
-        cwd: props.cwd,
-        worktree: form.worktree,
+        cwd: target().path,
+        worktree: target().repo && form.worktree,
         cols: pane().cols,
         rows: pane().rows,
       })
@@ -395,6 +416,8 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
       else if (key.name === "return") submitDialog()
       else if (f === "agent" && (key.name === "left" || key.name === "right")) {
         setForm({ agent: cycle(AGENTS, form.agent, key.name === "left" ? -1 : 1), account: "default" })
+      } else if (f === "repo" && (key.name === "left" || key.name === "right")) {
+        setForm("target", (form.target + (key.name === "left" ? targets().length - 1 : 1)) % targets().length)
       } else if (f === "account" && (key.name === "left" || key.name === "right")) {
         setForm("account", cycle(accountChoices(), form.account, key.name === "left" ? -1 : 1))
       } else if (f === "worktree" && (key.name === "space" || key.name === "left" || key.name === "right")) setForm("worktree", (w) => !w)
@@ -427,8 +450,10 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
       case "n":
         return openDialog()
       case "f":
-        setScope((v) => (v === "all" ? "here" : "all"))
-        return flash(scope() === "here" ? `Showing ${repoLabel(hereRepo())} only` : "Showing every repository")
+        setScope((v) => (v === "all" ? "project" : "all"))
+        return flash(scope() === "project" ? `Showing ${props.project.name} only` : "Showing every project")
+      case "escape":
+        return props.back()
       case "tab":
         return setView((v) => (v === "terminal" ? "diff" : v === "diff" ? "activity" : "terminal"))
       case "1":
@@ -539,7 +564,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
 
   // ---- render
 
-  const counts = createMemo(() => sessionCounts(state.sessions))
+  const counts = createMemo(() => sessionCounts(visibleSessions()))
 
   const SessionRow = (p: { s: SessionInfo; depth: number }) => {
     const look = () => statusLook(p.s, tick())
@@ -590,8 +615,8 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
       : dialog()
         ? "tab next field · ←/→ change · enter start · esc cancel"
         : selected()?.kind === "external"
-          ? "A adopt into arco  2 diff  r review  f this repo/all  n new  q quit"
-          : "n new  ⏎ type  o open  r review  a apply  m merge  M sync  h hand off  < > sidebar  d done  s stop  R resume  x remove  f repo/all  tab view  q quit"
+          ? "A adopt into arco  2 diff  r review  f project/all  n new  esc projects  q quit"
+          : "n new  ⏎ type  o open  r review  a apply  m merge  M sync  h hand off  < > sidebar  d done  s stop  R resume  x remove  f project/all  tab view  esc projects  q quit"
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
@@ -601,7 +626,8 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
           <b>
             <span style={{ fg: C.accent }}>arco</span>
           </b>
-          <span style={{ fg: C.dim }}>{`  ${props.cwd}`}</span>
+          <span style={{ fg: C.text }}>{`  ${props.project.name}`}</span>
+          <span style={{ fg: C.dim }}>{`  ${props.project.path}${scope() === "all" ? "  (showing every project)" : ""}`}</span>
         </text>
         <box flexGrow={1} />
         <text>
@@ -625,9 +651,9 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
           </text>
           <Show when={ordered().length === 0}>
             <box paddingLeft={1} paddingTop={1} flexDirection="column">
-              <text fg={C.dim}>No sessions yet.</text>
-              <text fg={C.dim}>Press n to start an agent</text>
-              <text fg={C.dim}>in its own worktree.</text>
+              <text fg={C.dim}>{`No agents in ${props.project.name} yet.`}</text>
+              <text fg={C.dim}>Press n to start one in</text>
+              <text fg={C.dim}>{props.project.repos.length > 1 ? "any of its repos." : "its own worktree."}</text>
             </box>
           </Show>
           <scrollbox flexGrow={1}>
@@ -635,7 +661,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
               {(g) => (
                 <box flexDirection="column">
                   <text>
-                    <span style={{ fg: repoKey(g.path) === repoKey(hereRepo()) && g.path ? C.accent : C.purple }}>{` ▾ ${repoLabel(g.path)}`}</span>
+                    <span style={{ fg: inProject(g.path) ? C.accent : C.purple }}>{` ▾ ${repoLabel(g.path)}`}</span>
                     <span style={{ fg: C.faint }}>{` ${g.rows.length}`}</span>
                   </text>
                   <For each={g.rows}>{(row) => <SessionRow s={row.s} depth={row.depth} />}</For>
@@ -850,7 +876,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
           left={Math.max(2, Math.floor((dims().width - 72) / 2))}
           top={Math.max(2, Math.floor((dims().height - 16) / 2))}
           width={72}
-          height={15}
+          height={16}
           border
           borderStyle="rounded"
           borderColor={C.accent}
@@ -873,7 +899,14 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
                   </For>
                 </text>
                 <text>
-                  {label(1, "account")}
+                  {label(1, "repo")}
+                  <span style={{ fg: form.field === 1 ? C.accent : C.faint }}>◂ </span>
+                  <span style={{ fg: C.bg, bg: target().repo ? C.purple : C.yellow }}>{` ${target().label} `}</span>
+                  <span style={{ fg: form.field === 1 ? C.accent : C.faint }}> ▸</span>
+                  <span style={{ fg: C.faint }}>{targets().length > 1 ? `  ${Math.min(form.target, targets().length - 1) + 1} of ${targets().length}` : ""}</span>
+                </text>
+                <text>
+                  {label(2, "account")}
                   <Show when={form.agent !== "shell"} fallback={<span style={{ fg: C.faint }}>n/a</span>}>
                     <For each={accountChoices()}>
                       {(a) => <span style={{ fg: form.account === a ? C.bg : C.text, bg: form.account === a ? C.accent : undefined }}>{` ${a} `}</span>}
@@ -881,28 +914,37 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
                   </Show>
                 </text>
                 <text>
-                  {label(2, "worktree")}
-                  <span style={{ fg: C.text }}>{form.worktree ? "[x] new branch + worktree" : "[ ] run in the current checkout"}</span>
+                  {label(3, "worktree")}
+                  <Show when={target().repo} fallback={<span style={{ fg: C.faint }}>n/a: several repos can't share one worktree</span>}>
+                    <span style={{ fg: C.text }}>{form.worktree ? "[x] new branch + worktree" : "[ ] run in the current checkout"}</span>
+                  </Show>
                 </text>
-                <text>{label(3, "title")}</text>
+                <text>{label(4, "title")}</text>
                 <input
-                  focused={form.field === 3}
+                  focused={form.field === 4}
                   value={form.title}
                   placeholder="optional, defaults to the prompt's first line"
                   onInput={(v: string) => setForm("title", v)}
                   backgroundColor={C.panel}
                   textColor={C.text}
                 />
-                <text>{label(4, "prompt")}</text>
+                <text>{label(5, "prompt")}</text>
                 <input
-                  focused={form.field === 4}
+                  focused={form.field === 5}
                   value={form.prompt}
                   placeholder="what should the agent do? (empty: just open it)"
                   onInput={(v: string) => setForm("prompt", v)}
                   backgroundColor={C.panel}
                   textColor={C.text}
                 />
-                <text fg={C.faint}>{"\n  " + (form.worktree ? `runs in a new worktree next to the repo, on branch arco/<title>` : `runs in ${props.cwd}`)}</text>
+                <text fg={C.faint}>
+                  {"\n  " +
+                    (!target().repo
+                      ? "runs in the project folder, across its repos"
+                      : form.worktree
+                        ? `runs in a new worktree next to ${target().label}, on branch arco/<title>`
+                        : `runs in ${target().label}'s own checkout`)}
+                </text>
               </>
             )
           })()}
@@ -914,11 +956,15 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
 
 type Renderer = Awaited<ReturnType<typeof createCliRenderer>>
 
-/** The start screen while the daemon is reached and the sessions load, then the dashboard on Enter. */
+/**
+ * The start screen while the daemon is reached and the sessions load; Enter leads to the projects,
+ * and a project to its dashboard. Esc goes back a screen.
+ */
 function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) => void; onClient: (c: ArcoClient) => void }) {
   const [steps, setSteps] = createStore<Step[]>([])
   const [client, setClient] = createSignal<ArcoClient | null>(null)
-  const [started, setStarted] = createSignal(false)
+  const [screen, setScreen] = createSignal<"start" | "projects" | "dashboard">("start")
+  const [project, setProject] = createSignal<ProjectView | null>(null)
   let failure: unknown = null
 
   onMount(async () => {
@@ -947,20 +993,34 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
   })
 
   return (
-    <Show
-      when={started() ? client() : null}
+    <Switch
       fallback={
         <Splash
           version={VERSION}
           steps={steps}
           ready={client() !== null}
-          onStart={() => setStarted(true)}
+          onStart={() => setScreen("projects")}
           onQuit={() => props.quit(failure)}
         />
       }
     >
-      {(c) => <App client={c()} cwd={props.cwd} quit={() => props.quit()} renderer={props.renderer} />}
-    </Show>
+      <Match when={screen() === "dashboard" && client() && project()}>
+        <App client={client()!} project={project()!} back={() => setScreen("projects")} quit={() => props.quit()} renderer={props.renderer} />
+      </Match>
+      <Match when={screen() === "projects" && client()}>
+        <Projects
+          client={client()!}
+          cwd={props.cwd}
+          lastId={project()?.id ?? null}
+          onOpen={(p) => {
+            setProject(p)
+            setScreen("dashboard")
+          }}
+          onBack={() => setScreen("start")}
+          onQuit={() => props.quit()}
+        />
+      </Match>
+    </Switch>
   )
 }
 
