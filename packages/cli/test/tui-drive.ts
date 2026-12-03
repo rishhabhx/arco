@@ -202,7 +202,7 @@ try {
   // The other tabs: graphs of what the agents did, and the profile for each kind of work.
   await key("2", 0)
   const graphing = Date.now()
-  const overview = ["Overview", "Work over time", "Reviews and merges", "Prompts", "Cost"]
+  const overview = ["Overview", "Activity · prompts per day", "Active days", "Longest streak", "Work over time", "Prompts", "Cost"]
   while (!overview.every((t) => screenText().includes(t)) && Date.now() - graphing < 20000) await Bun.sleep(100)
   await show("activity tab")
   check("2 shows the activity graphs", overview.every((t) => screenText().includes(t)))
@@ -211,7 +211,7 @@ try {
   check("→ shows accounts and models, by provider", ["provider", "Accounts · tokens", "Tokens per day by model", "Models · tokens by kind"].every((t) => screenText().includes(t)))
   await key("\x1b[C", 500)
   await show("activity: projects")
-  check("→ again shows the projects", screenText().includes("Projects · last 14 days"))
+  check("→ again shows the projects, reviews and merges", ["Projects · last 14 days", "Reviews and merges"].every((t) => screenText().includes(t)))
   await key("3", 800)
   await show("settings tab")
   check("3 shows a profile for every task type and review", ["TASK TYPE", "Frontend + backend", "Minor bug fix", "Review"].every((t) => screenText().includes(t)))

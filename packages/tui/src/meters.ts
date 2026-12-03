@@ -196,6 +196,61 @@ export function dayLabels(days: string[], step: number): string {
   return (line.padEnd(todayAt) + "today").slice(0, width).padEnd(width)
 }
 
+/** "Dec 3" for 2026-12-03. */
+export const shortDate = (day: string) => `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8))}`
+
+/** A calendar cell by level: no work, then four strengths. */
+export const HEAT = ["·", "░", "▒", "▓", "█"]
+
+/**
+ * How strong each day's cell is: 0 for no work, 1 to 4 by where the day falls among the days with
+ * work (the busiest is always 4), null for a day that isn't known.
+ */
+export function heatLevels(values: (number | null)[]): (number | null)[] {
+  const worked = values.filter((v): v is number => v !== null && v > 0)
+  const max = Math.max(0, ...worked)
+  return values.map((v) => {
+    if (v === null) return null
+    if (v <= 0) return 0
+    if (v >= max) return 4
+    const below = worked.filter((w) => w < v).length
+    return 1 + Math.min(3, Math.floor((below * 4) / worked.length))
+  })
+}
+
+/**
+ * A calendar of the days, the last of which is today: `weeks` columns ending with this week, rows
+ * Sunday to Saturday, each cell the day's index in `days` or null outside them. Each month is
+ * named over the first column that starts in it, `cellW` columns to a week, where there's room.
+ */
+export function calendar(days: string[], weeks: number, cellW: number): { cells: (number | null)[][]; months: string } {
+  const today = new Date(days[days.length - 1]! + "T12:00:00")
+  const wd = today.getDay()
+  const cells = Array.from({ length: 7 }, (_, r) =>
+    Array.from({ length: weeks }, (_, c) => {
+      const back = (weeks - 1 - c) * 7 + (wd - r)
+      const i = days.length - 1 - back
+      return back < 0 || i < 0 ? null : i
+    }),
+  )
+  const starts: { at: number; name: string }[] = []
+  let last = -1
+  for (let c = 0; c < weeks; c++) {
+    const sunday = new Date(today)
+    sunday.setDate(today.getDate() - wd - (weeks - 1 - c) * 7)
+    if (sunday.getMonth() !== last) starts.push({ at: c * cellW, name: MONTHS[sunday.getMonth()]! })
+    last = sunday.getMonth()
+  }
+  // The first column's month is only a tail: it gives way when the next month starts right after.
+  if (starts.length > 1 && starts[1]!.at <= starts[0]!.name.length) starts.shift()
+  let months = ""
+  for (const m of starts) {
+    if (m.at < months.length + (months ? 1 : 0) || m.at + m.name.length > weeks * cellW) continue
+    months = months.padEnd(m.at) + m.name
+  }
+  return { cells, months: months.padEnd(weeks * cellW) }
+}
+
 /** A model id as people say it: claude-opus-5-5 is "Opus 5.5"; other agents' ids as they are. */
 export function modelName(model: string): string {
   if (model === "unknown") return "model not recorded"

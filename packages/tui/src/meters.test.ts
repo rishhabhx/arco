@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { axisLabels, compact, dayLabels, fit, limitRows, lineChart, meter, modelName, right, runs, sparkCells, untilText, wrapWords } from "./meters.ts"
+import { axisLabels, calendar, compact, dayLabels, fit, heatLevels, limitRows, lineChart, meter, modelName, right, runs, shortDate, sparkCells, untilText, wrapWords } from "./meters.ts"
 import { C } from "./theme.ts"
 
 test("a meter is always exactly its width, filled in eighths of a cell", () => {
@@ -130,3 +130,40 @@ test("numbers and model names read the way people say them", () => {
   expect(modelName("gpt-6-luna")).toBe("gpt-6-luna")
   expect(modelName("unknown")).toBe("model not recorded")
 })
+
+test("a calendar of days: weeks across ending with today's, Sunday to Saturday down, months above", () => {
+  // 2026-12-04 is a Friday: the last column ends on it, and Saturday after it is blank.
+  const days = lastDaysTo("2026-12-04", 30)
+  const { cells, months } = calendar(days, 5, 2)
+  expect(cells).toHaveLength(7)
+  expect(cells[5]![4]).toBe(29) // today
+  expect(cells[6]![4]).toBeNull() // tomorrow
+  expect(cells[0]![4]).toBe(24) // Sunday Nov 29
+  expect(cells[0]![0]).toBeNull() // Sunday Nov 1: before the days given (they start on Nov 5)
+  expect(cells[6]![0]).toBe(2) // Saturday Nov 7
+  // Sundays Nov 1, 8, 15, 22, 29: November from the first column; no other month starts.
+  expect(months).toBe("Nov".padEnd(10))
+  // A month that starts right after the first column takes the label from it.
+  expect(calendar(lastDaysTo("2026-12-04", 30), 3, 1).months.trim()).toBe("Nov")
+  expect(calendar(lastDaysTo("2026-12-19", 30), 4, 2).months).toBe("Nov Dec ")
+  // October's tail in the first column gives way to November starting in the second.
+  expect(calendar(lastDaysTo("2026-12-26", 70), 9, 1).months).toBe(" Nov  Dec")
+})
+
+test("heat levels: none, four strengths among the days with work, the busiest always strongest; unknown stays unknown", () => {
+  expect(heatLevels([0, 1, 2, 3, 4, null])).toEqual([0, 1, 2, 3, 4, null])
+  expect(heatLevels([5, 5, 0])).toEqual([4, 4, 0])
+  expect(heatLevels([1, 1, 1, 100])).toEqual([1, 1, 1, 4])
+  expect(heatLevels([])).toEqual([])
+  expect(shortDate("2026-12-03")).toBe("Dec 3")
+})
+
+/** `n` dates ending with `last`, oldest first. */
+function lastDaysTo(last: string, n: number): string[] {
+  const end = new Date(last + "T12:00:00")
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(end)
+    d.setDate(end.getDate() - (n - 1 - i))
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+  })
+}

@@ -1,10 +1,12 @@
 /**
  * The Activity tab: what the agents did over the last 7, 14 or 30 days (r), in three views (← →):
- *   Overview             totals, work over time as a line chart per agent (m: prompts, turns or
- *                        tokens), reviews and merges per day
+ *   Overview             totals; a calendar of every day in the agents' records (a year at most)
+ *                        with active days, streaks and the most used model beside it; work over
+ *                        time as a line chart per agent (m: prompts, turns or tokens)
  *   Accounts and models  pick a provider (↑↓), then its accounts with cost and plan limits, its
  *                        tokens per day by model, and each model's input, output and cache
- *   Projects             every project: its days, its share of the work, what runs in it now
+ *   Projects             every project: its days, its share of the work, what runs in it now;
+ *                        reviews and merges per day
  * Each section is a card. Numbers that aren't known show as unknown, never as zero, and every
  * table keeps its columns: names padded, numbers right-aligned.
  */
@@ -14,10 +16,12 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-j
 import {
   ActivityScanner,
   buildActivity,
+  buildHistory,
   lastDays,
   watchRoots,
   type AccountInfo,
   type ActivityEvent,
+  type ActivityHistory,
   type ActivityReport,
   type ArcoClient,
   type ModelUsage,
@@ -26,7 +30,7 @@ import {
 } from "@arco/core"
 import { AGENT_COLOR, C, sessionCounts } from "./theme.ts"
 import { HomeHeader, tabKey, type HomeTab } from "./home.tsx"
-import { axisLabels, compact, dayLabels, fit, limitRows, lineChart, modelName, right, runs, sparkCells, wrapWords } from "./meters.ts"
+import { axisLabels, calendar, compact, dayLabels, fit, HEAT, heatLevels, limitRows, lineChart, modelName, right, runs, shortDate, sparkCells, wrapWords, type Cell } from "./meters.ts"
 import { Card } from "./card.tsx"
 
 type Metric = "prompts" | "turns" | "tokens"
@@ -50,6 +54,15 @@ const COST_W = 10
 const REVIEW_LABEL_W = 14
 /** The narrowest a model's block in the model grid gets. */
 const MODEL_MIN_W = 34
+/** How far back the calendar of days reads the agents' records: 53 weeks. */
+const HISTORY_DAYS = 371
+/** The calendar: weekday names on the left, at least a quarter of weeks, the stats beside it. */
+const WEEKDAYS = ["    ", "Mon ", "    ", "Wed ", "    ", "Fri ", "    "]
+const WEEKDAY_W = 4
+const MIN_WEEKS = 13
+const STATS_LABEL_W = 16
+const STATS_W = 46
+const STATS_GAP = 6
 
 // One scanner for the process: going back to the tab only reads what the agents wrote since.
 const scanner = new ActivityScanner()
@@ -173,6 +186,7 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   const dims = useTerminalDimensions()
   const width = () => Math.max(60, Math.min(160, dims().width - 4))
   const [report, setReport] = createSignal<ActivityReport | null>(null)
+  const [history, setHistory] = createSignal<ActivityHistory | null>(null)
   const [now, setNow] = createSignal({ working: 0, waiting: 0, attention: 0, done: 0 })
   const [error, setError] = createSignal<string | null>(null)
   const [metric, setMetric] = createSignal<Metric>("prompts")
@@ -193,10 +207,12 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
         props.client.request("account.list"),
         props.client.request("activity.events", { since }).catch(() => []),
       ])) as [SessionInfo[], ProjectView[], AccountInfo[], ActivityEvent[]]
-      const records = await scanner.scan(watchRoots({ listAccounts: () => accounts }), n)
+      // A year of records for the calendar; the range's graphs take their days from the same read.
+      const records = await scanner.scan(watchRoots({ listAccounts: () => accounts }), Math.max(n, HISTORY_DAYS))
       // A newer load (the range changed meanwhile) wins.
       if (mine !== loads) return
       setReport(buildActivity({ days: n, records, sessions, events, projects, accounts }))
+      setHistory(buildHistory({ records, days: HISTORY_DAYS }))
       setNow(sessionCounts(sessions.filter((s) => !s.done)))
       setError(null)
     } catch (e: any) {
@@ -321,8 +337,111 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   const overviewChartH = () => {
     const r = report()
     if (!r) return 6
-    const fixed = TOP_ROWS + 4 * tileRows(6) + lineCardChrome(width(), agentSeries()) + (2 + 5) + noteLines().length + 1
+    const fixed = TOP_ROWS + 4 * tileRows(6) + calendarRows() + lineCardChrome(width(), agentSeries()) + noteLines().length + 1
     return Math.max(6, Math.min(16, dims().height - fixed))
+  }
+
+  // ---- the calendar of days
+  /**
+   * How the calendar lies: from the week of the first day in the records (a quarter at least, a
+   * year at most, as many weeks as fit), two columns to a week when they fit, the stats beside it
+   * when they fit, under it otherwise. Days before the records start are unknown: left blank.
+   */
+  const heat = createMemo(() => {
+    const h = history()
+    if (!h?.first) return null
+    const w = inner(width())
+    const firstAt = h.days.indexOf(h.first)
+    const weekday = new Date(h.days[h.days.length - 1]! + "T12:00:00").getDay()
+    const back = h.days.length - 1 - firstAt
+    const need = back <= weekday ? 1 : Math.ceil((back - weekday) / 7) + 1
+    const beside = w - WEEKDAY_W - STATS_GAP - STATS_W >= MIN_WEEKS
+    const room = beside ? w - WEEKDAY_W - STATS_GAP - STATS_W : w - WEEKDAY_W
+    const weeks = Math.max(1, Math.min(room, Math.floor(HISTORY_DAYS / 7), Math.max(MIN_WEEKS, need)))
+    const cellW = weeks * 2 <= room ? 2 : 1
+    const values = h[metric()].map((v, i) => (i < firstAt ? null : v))
+    return { beside, weeks, cellW, firstAt, clipped: need > weeks, cal: calendar(h.days, weeks, cellW), levels: heatLevels(values) }
+  })
+  /** The stats over every day in the records, label and value. */
+  const calendarStats = (): [string, string][] => {
+    const h = history()!
+    const values = h[metric()]
+    let best = -1
+    values.forEach((v, i) => {
+      if (v > 0 && (best < 0 || v > values[best]!)) best = i
+    })
+    const modelTokens = h.byModel.reduce((n, m) => n + sum(m.tokens), 0)
+    const top = h.byModel[0]
+    const kind = (k: "input" | "output" | "cacheRead" | "cacheWrite") => {
+      const told = h.byModel.filter((m) => m[k] !== null)
+      if (!told.length) return "unknown"
+      return compact(told.reduce((n, m) => n + m[k]!, 0)) + (told.length < h.byModel.length ? "+" : "")
+    }
+    const dayCount = (n: number) => `${n} ${n === 1 ? "day" : "days"}`
+    const firstAt = h.first ? h.days.indexOf(h.first) : h.days.length
+    return [
+      ["Active days", `${h.activeDays} of ${h.days.length - firstAt}`],
+      ["Longest streak", dayCount(h.longestStreak)],
+      ["Current streak", dayCount(h.currentStreak)],
+      ["Busiest day", best < 0 ? "none" : `${shortDate(h.days[best]!)} · ${compact(values[best]!)} ${metric()}`],
+      ["Most used model", top ? `${modelName(top.model)} · ${modelTokens ? Math.round((sum(top.tokens) / modelTokens) * 100) : 0}% of tokens` : "none recorded"],
+      ["Conversations", String(h.conversations)],
+      ["Tokens", `${compact(sum(h.tokens))} · in ${kind("input")} · out ${kind("output")}`],
+      ["Cache", `${kind("cacheRead")} read · ${kind("cacheWrite")} write`],
+    ]
+  }
+  /** The calendar card's rows: borders, months, seven days, the legend, and the stats when they sit under it. */
+  const calendarRows = () => (!history() ? 0 : !heat() ? 3 : 2 + 9 + (heat()!.beside ? 0 : 1 + calendarStats().length))
+  const heatRow = (r: number): Cell[] => {
+    const h = heat()!
+    return h.cal.cells[r]!.flatMap((i) => {
+      const level = i === null ? null : h.levels[i]!
+      const cell = { ch: level === null ? " " : HEAT[level]!, fg: level ? C.accent : C.faint }
+      return h.cellW === 2 ? [cell, { ch: " ", fg: cell.fg }] : [cell]
+    })
+  }
+  const Calendar = () => {
+    const title = () => {
+      const h = heat()
+      const since = !h ? "the last year" : h.clipped ? `last ${h.weeks} weeks` : `since ${shortDate(history()!.first!)}`
+      return `Activity · ${metric()} per day · ${since}`
+    }
+    return (
+      <Card title={title()} width={width()}>
+        <Show when={heat()} fallback={<text fg={C.dim}>No agent records in the last year.</text>}>
+          <box flexDirection={heat()!.beside ? "row" : "column"}>
+            <box flexDirection="column" flexShrink={0}>
+              <text wrapMode="none" fg={C.dim}>
+                {" ".repeat(WEEKDAY_W) + heat()!.cal.months}
+              </text>
+              <For each={WEEKDAYS}>
+                {(name, r) => (
+                  <text wrapMode="none">
+                    <span style={{ fg: C.faint }}>{name}</span>
+                    <For each={runs(heatRow(r()))}>{(c) => <span style={{ fg: c.fg }}>{c.ch}</span>}</For>
+                  </text>
+                )}
+              </For>
+              <text wrapMode="none">
+                <span style={{ fg: C.faint }}>{" ".repeat(WEEKDAY_W) + "Less "}</span>
+                <span style={{ fg: C.accent }}>{HEAT.slice(1).join(" ")}</span>
+                <span style={{ fg: C.faint }}>{" More"}</span>
+              </text>
+            </box>
+            <box flexDirection="column" flexShrink={0} marginLeft={heat()!.beside ? STATS_GAP : 0} marginTop={1}>
+              <For each={calendarStats()}>
+                {([label, value]) => (
+                  <text wrapMode="none">
+                    <span style={{ fg: C.dim }}>{fit(label, STATS_LABEL_W)}</span>
+                    <span style={{ fg: C.text }}>{fit(value, STATS_W - STATS_LABEL_W)}</span>
+                  </text>
+                )}
+              </For>
+            </box>
+          </box>
+        </Show>
+      </Card>
+    )
   }
   const WorkOverTime = () => {
     return (
@@ -612,8 +731,8 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     <box flexDirection="column" width={width()}>
       <Show when={view() === "overview"}>
         <OverviewTiles />
+        <Calendar />
         <WorkOverTime />
-        <Reviews />
       </Show>
       <Show when={view() === "accounts"}>
         <Chooser />
@@ -631,6 +750,7 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       </Show>
       <Show when={view() === "projects"}>
         <Projects />
+        <Reviews />
       </Show>
       <Notes />
     </box>
