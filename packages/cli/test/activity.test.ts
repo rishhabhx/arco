@@ -2,6 +2,7 @@
  * Activity over time, from the records the agents keep: prompts, finished turns and tokens per
  * day (a streamed message counted once, cache reads left out, Codex totals turned into per-day
  * amounts), tokens per model by kind, read incrementally (again when the window widens), mapped to projects (worktrees beside a repo count as the repo),
+ * a year's history (active days, streaks, conversations),
  * plus reviews, verdicts and merges from arco's events. Antigravity's conversations are placed by the
  * folder in their store. OpenCode's days are unknown, not zero.
  */
@@ -9,7 +10,7 @@ import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { ActivityScanner, buildActivity, dayKey, lastDays } from "../../core/src/activity.ts"
+import { ActivityScanner, buildActivity, buildHistory, dayKey, lastDays, type RecordActivity } from "../../core/src/activity.ts"
 import type { SessionInfo } from "../../core/src/types.ts"
 import { agyAsk, agyReply, writeAgyConversation } from "./agy-records.ts"
 
@@ -211,4 +212,38 @@ test("Antigravity: prompts, finished turns and tokens per day, placed by the fol
   expect(report.byModel).toHaveLength(1)
   const m = report.byModel[0]!
   expect([m.agent, m.model, m.input, m.output, m.cacheRead, m.cacheWrite]).toEqual(["antigravity", "gemini-4-hydrogen-low", 1500, 64, 5800, null])
+})
+
+test("history: active days, streaks and conversations; a record without work in a window adds nothing to it", () => {
+  const at = new Date(2026, 11, 4, 12).getTime()
+  const d = lastDays(10, at)
+  const record = (file: string, work: Record<string, number>): RecordActivity => ({
+    file,
+    agent: "claude",
+    accountId: "claude:default",
+    nativeId: null,
+    cwd: null,
+    days: new Map(Object.entries(work).map(([day, n]) => [day, { prompts: n, turns: n, tokens: n * 10 }])),
+    models: new Map(),
+  })
+  // Work on days 1-3 (three in a row), 6 and 8; none yet today (day 9). An old record has work
+  // only before the window.
+  const records = [
+    record("a", { [d[1]!]: 2, [d[2]!]: 1, [d[3]!]: 4, [d[8]!]: 1 }),
+    record("b", { [d[6]!]: 3 }),
+    record("old", { "2026-01-02": 9 }),
+  ]
+  const h = buildHistory({ records, days: 10, now: at })
+  expect(h.days).toEqual(d)
+  expect(h.prompts).toEqual([0, 2, 1, 4, 0, 0, 3, 0, 1, 0])
+  expect(h.tokens[3]).toBe(40)
+  expect([h.first, h.activeDays, h.longestStreak, h.currentStreak, h.conversations]).toEqual([d[1], 5, 3, 1, 2])
+  // Today's work extends the streak; a day without work ends it.
+  expect(buildHistory({ records: [...records, record("c", { [d[9]!]: 1 })], days: 10, now: at }).currentStreak).toBe(2)
+  expect(buildHistory({ records: [record("d", { [d[7]!]: 1 })], days: 10, now: at }).currentStreak).toBe(0)
+  expect(buildHistory({ records: [], days: 10, now: at })).toMatchObject({ first: null, activeDays: 0, longestStreak: 0, currentStreak: 0, conversations: 0 })
+  // The last three days: only "a" (day 8) has work there; "b" and "old" add no line at zero.
+  const recent = buildActivity({ days: 3, now: at, records, sessions: [], events: [], projects: [], accounts: [] })
+  expect(recent.byAgent.map((a) => [a.agent, a.prompts])).toEqual([["claude", [0, 1, 0]]])
+  expect(recent.byAccount).toHaveLength(1)
 })

@@ -1,6 +1,6 @@
 /**
  * Activity over time: prompts, finished turns and tokens per day, by agent, account, model and
- * project, plus reviews, merges and pull requests.
+ * project, plus reviews, merges and pull requests; and a longer history of the days with work.
  *
  * Per-day work comes from the records the agents keep (Claude Code transcripts, Codex rollouts,
  * Antigravity transcripts), read incrementally like the watcher does; arco's own events add reviews, merges and pull
@@ -87,6 +87,30 @@ export interface ActivityReport {
   reviews: { requested: number[]; approved: number[]; changesRequested: number[]; merges: number[]; prs: number[] }
   /** What isn't known and why, shown under the graphs. */
   notes: string[]
+}
+
+/** A longer view of the work: every agent's work per day, and what the days add up to. */
+export interface ActivityHistory {
+  /** Local dates (YYYY-MM-DD), oldest first, ending today. */
+  days: string[]
+  /** Every agent's work per day, together. */
+  prompts: number[]
+  turns: number[]
+  tokens: number[]
+  /**
+   * The first day the records have work on, or null when they have none. The days before it are
+   * unknown rather than idle: the agents remove old records.
+   */
+  first: string | null
+  /** Days with any work. */
+  activeDays: number
+  longestStreak: number
+  /** Days with work in a row up to today, or up to yesterday while today has none yet. */
+  currentStreak: number
+  /** Agent conversations with any work over the days. */
+  conversations: number
+  /** Every model over the days, most tokens first. */
+  byModel: ModelUsage[]
 }
 
 export const dayKey = (ms: number) => {
@@ -396,6 +420,8 @@ export function buildActivity(input: {
   const projectList = [...input.projects].sort((a, b) => b.path.length - a.path.length)
   const projectOf = (home: string | null) => (home ? projectList.find((p) => isInside(p.path, home)) : undefined)
   for (const rec of input.records) {
+    // A record read for a longer window may have no work in this one: it adds nothing, not a line at zero.
+    if (![...rec.days.keys()].some((d) => index.has(d))) continue
     if (!agents.has(rec.agent)) agents.set(rec.agent, series(rec.agent, rec.agent, rec.agent))
     add(agents.get(rec.agent)!, rec)
     for (const [model, byDay] of rec.models) {
@@ -494,5 +520,37 @@ export function buildActivity(input: {
       .sort((a, b) => total(b) - total(a)),
     reviews,
     notes,
+  }
+}
+
+/** The history over the last `days` days (a year by default) of the records already read. */
+export function buildHistory(input: { records: RecordActivity[]; days?: number; now?: number }): ActivityHistory {
+  const r = buildActivity({ days: input.days ?? 365, now: input.now, records: input.records, sessions: [], events: [], projects: [], accounts: [] })
+  const across = (k: "prompts" | "turns" | "tokens") => r.days.map((_, i) => r.byAgent.reduce((n, a) => n + (a[k][i] ?? 0), 0))
+  const prompts = across("prompts")
+  const turns = across("turns")
+  const tokens = across("tokens")
+  const worked = r.days.map((_, i) => prompts[i]! + turns[i]! + tokens[i]! > 0)
+  let longestStreak = 0
+  let run = 0
+  for (const w of worked) longestStreak = Math.max(longestStreak, (run = w ? run + 1 : 0))
+  let currentStreak = 0
+  let i = worked.length - 1
+  if (i >= 0 && !worked[i]) i-- // today without work yet doesn't end the streak
+  while (i >= 0 && worked[i--]) currentStreak++
+  const window = new Set(r.days)
+  const conversations = input.records.filter((rec) => [...rec.days].some(([d, c]) => window.has(d) && c.prompts + c.turns + c.tokens > 0)).length
+  const first = worked.indexOf(true)
+  return {
+    days: r.days,
+    prompts,
+    turns,
+    tokens,
+    first: first < 0 ? null : r.days[first]!,
+    activeDays: worked.filter(Boolean).length,
+    longestStreak,
+    currentStreak,
+    conversations,
+    byModel: r.byModel,
   }
 }
