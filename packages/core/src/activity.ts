@@ -1,6 +1,6 @@
 /**
- * Activity over time: prompts, finished turns and tokens per day, by agent, account and project,
- * plus reviews, merges and pull requests.
+ * Activity over time: prompts, finished turns and tokens per day, by agent, account, model and
+ * project, plus reviews, merges and pull requests.
  *
  * Per-day work comes from the records the agents keep (Claude Code transcripts, Codex rollouts,
  * Antigravity transcripts), read incrementally like the watcher does; arco's own events add reviews, merges and pull
@@ -22,6 +22,18 @@ export interface DayCounts {
   tokens: number
 }
 
+/**
+ * Tokens by kind. `total` is what the graphs count: everything but cache reads. A kind an agent's
+ * records don't give is null.
+ */
+export interface TokenParts {
+  total: number
+  input: number
+  output: number
+  cacheRead: number | null
+  cacheWrite: number | null
+}
+
 /** One agent conversation's work per day, from its record file. */
 export interface RecordActivity {
   file: string
@@ -30,6 +42,8 @@ export interface RecordActivity {
   nativeId: string | null
   cwd: string | null
   days: Map<string, DayCounts>
+  /** Tokens per model per day; "unknown" where the record doesn't name the model. */
+  models: Map<string, Map<string, TokenParts>>
 }
 
 export interface ActivityEvent {
@@ -50,10 +64,24 @@ export interface ActivitySeries {
   tokens: (number | null)[]
 }
 
+/** One model's tokens over the window, for one agent. */
+export interface ModelUsage {
+  agent: AgentKind
+  model: string
+  /** Tokens per day (cache reads left out, as in the other graphs), oldest first. */
+  tokens: number[]
+  input: number
+  output: number
+  cacheRead: number | null
+  cacheWrite: number | null
+}
+
 export interface ActivityReport {
   /** Local dates (YYYY-MM-DD), oldest first. */
   days: string[]
   byAgent: ActivitySeries[]
+  /** Every model that used tokens in the window, most tokens first. */
+  byModel: ModelUsage[]
   byAccount: (ActivitySeries & { accountId: string; costUSD: number | null; costSource: string; limits: SessionInfo["meta"]["usage"] | null })[]
   byProject: (ActivitySeries & { projectId: string; live: { working: number; waiting: number; attention: number } })[]
   reviews: { requested: number[]; approved: number[]; changesRequested: number[]; merges: number[]; prs: number[] }
@@ -85,12 +113,32 @@ function textOfUserMessage(m: any): boolean {
 
 interface FileState {
   rec: RecordActivity
+  /** The start of the window it was read for: a wider window reads it again. */
+  since: number
   offset: number
   partial: string
   /** Claude: tokens per message id (a message is written more than once as it streams). */
-  messages: Map<string, { day: string; tokens: number }>
-  /** Codex: the last running total, to turn totals into per-day amounts. */
-  lastTotal: number
+  messages: Map<string, { day: string; model: string; parts: TokenParts }>
+  /** Codex: the last running totals, to turn totals into per-day amounts, and the model in use. */
+  last: TokenParts
+  model: string | null
+}
+
+const noTokens = (): TokenParts => ({ total: 0, input: 0, output: 0, cacheRead: null, cacheWrite: null })
+/** Adds b into a; a kind stays unknown only while neither knows it. */
+function addParts(a: TokenParts, b: TokenParts) {
+  a.total += b.total
+  a.input += b.input
+  a.output += b.output
+  if (b.cacheRead !== null) a.cacheRead = (a.cacheRead ?? 0) + b.cacheRead
+  if (b.cacheWrite !== null) a.cacheWrite = (a.cacheWrite ?? 0) + b.cacheWrite
+}
+function addModel(rec: RecordActivity, model: string, day: string, p: TokenParts) {
+  let byDay = rec.models.get(model)
+  if (!byDay) rec.models.set(model, (byDay = new Map()))
+  let t = byDay.get(day)
+  if (!t) byDay.set(day, (t = noTokens()))
+  addParts(t, p)
 }
 
 /** Reads the agents' record files incrementally; keep one per process and call scan() again. */
@@ -113,13 +161,15 @@ export class ActivityScanner {
         if (st.mtimeMs < since) continue
         seen.add(file)
         let s = this.files.get(file)
-        if (!s || st.size < s.offset) {
+        if (!s || st.size < s.offset || since < s.since) {
           s = {
-            rec: { file, agent: root.provider as RecordActivity["agent"], accountId: root.accountId, nativeId: null, cwd: null, days: new Map() },
+            rec: { file, agent: root.provider as RecordActivity["agent"], accountId: root.accountId, nativeId: null, cwd: null, days: new Map(), models: new Map() },
+            since,
             offset: 0,
             partial: "",
             messages: new Map(),
-            lastTotal: 0,
+            last: noTokens(),
+            model: null,
           }
           this.files.set(file, s)
         }
@@ -156,9 +206,13 @@ export class ActivityScanner {
       await yieldNow()
     }
     if (s.rec.agent === "claude") {
-      // Tokens per day from the final size of each message.
+      // Tokens per day and per model from the final size of each message.
       for (const d of s.rec.days.values()) d.tokens = 0
-      for (const m of s.messages.values()) bump(s.rec, m.day).tokens += m.tokens
+      s.rec.models = new Map()
+      for (const m of s.messages.values()) {
+        bump(s.rec, m.day).tokens += m.parts.total
+        addModel(s.rec, m.model, m.day, m.parts)
+      }
     }
   }
 }
@@ -188,8 +242,11 @@ function claudeLine(s: FileState, line: string, since: number) {
   else if (j.type === "system" && j.subtype === "turn_duration" && !j.isSidechain) bump(s.rec, day).turns++
   else if (j.type === "assistant" && j.message?.id && j.message.usage) {
     const u = j.message.usage
-    const tokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0)
-    s.messages.set(j.message.id, { day, tokens })
+    const input = u.input_tokens ?? 0
+    const output = u.output_tokens ?? 0
+    const cacheWrite = u.cache_creation_input_tokens ?? 0
+    const parts = { total: input + cacheWrite + output, input, output, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite }
+    s.messages.set(j.message.id, { day, model: typeof j.message.model === "string" && j.message.model ? j.message.model : "unknown", parts })
   }
 }
 
@@ -207,6 +264,11 @@ function codexLine(s: FileState, line: string, since: number) {
     s.rec.cwd = p.cwd ?? s.rec.cwd
     return
   }
+  // Each turn names the model it runs with.
+  if (j.type === "turn_context") {
+    if (typeof p.model === "string" && p.model) s.model = p.model
+    return
+  }
   if (j.type !== "event_msg") return
   const ts = Date.parse(j.timestamp ?? "")
   const inWindow = Number.isFinite(ts) && ts >= since
@@ -217,10 +279,23 @@ function codexLine(s: FileState, line: string, since: number) {
   else if (p.type === "token_count" && p.info?.total_token_usage) {
     const t = p.info.total_token_usage
     // Codex counts cached input inside input_tokens.
-    const total = Math.max(0, (t.input_tokens ?? 0) - (t.cached_input_tokens ?? 0)) + (t.output_tokens ?? 0)
-    const delta = Math.max(0, total - s.lastTotal)
-    s.lastTotal = total
-    if (day) bump(s.rec, day).tokens += delta
+    const cached = t.cached_input_tokens ?? 0
+    const input = Math.max(0, (t.input_tokens ?? 0) - cached)
+    const output = t.output_tokens ?? 0
+    const now: TokenParts = { total: input + output, input, output, cacheRead: cached, cacheWrite: typeof t.cache_write_input_tokens === "number" ? t.cache_write_input_tokens : null }
+    const grew = (a: number | null, b: number | null) => (a === null ? null : Math.max(0, a - (b ?? 0)))
+    const delta: TokenParts = {
+      total: Math.max(0, now.total - s.last.total),
+      input: Math.max(0, now.input - s.last.input),
+      output: Math.max(0, now.output - s.last.output),
+      cacheRead: grew(now.cacheRead, s.last.cacheRead),
+      cacheWrite: grew(now.cacheWrite, s.last.cacheWrite),
+    }
+    s.last = now
+    if (day) {
+      bump(s.rec, day).tokens += delta.total
+      addModel(s.rec, s.model ?? "unknown", day, delta)
+    }
   }
 }
 
@@ -231,7 +306,11 @@ function agyLine(s: FileState, line: string, since: number) {
   const day = dayKey(step.at)
   if (step.type === "USER_INPUT" && (step.source === null || step.source === "USER_EXPLICIT")) bump(s.rec, day).prompts++
   else if (step.type === "PLANNER_RESPONSE") {
-    if (step.tokens) bump(s.rec, day).tokens += step.tokens.input + step.tokens.output
+    if (step.tokens) {
+      const t = step.tokens
+      bump(s.rec, day).tokens += t.input + t.output
+      addModel(s.rec, step.model ?? "unknown", day, { total: t.input + t.output, input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: null })
+    }
     // A reply that calls no tool ends the turn.
     if (!step.toolCalls) bump(s.rec, day).turns++
   }
@@ -310,6 +389,7 @@ export function buildActivity(input: {
   const byNative = new Map(input.sessions.filter((s) => s.agentSessionId).map((s) => [s.agentSessionId!, s]))
 
   const agents = new Map<string, ActivitySeries>()
+  const models = new Map<string, ModelUsage & { parts: TokenParts }>()
   const accounts = new Map<string, ActivitySeries>()
   const projects = new Map<string, ActivitySeries>()
   // Deepest project first, so a project inside another gets its own work.
@@ -318,6 +398,17 @@ export function buildActivity(input: {
   for (const rec of input.records) {
     if (!agents.has(rec.agent)) agents.set(rec.agent, series(rec.agent, rec.agent, rec.agent))
     add(agents.get(rec.agent)!, rec)
+    for (const [model, byDay] of rec.models) {
+      const key = `${rec.agent} ${model}`
+      let m = models.get(key)
+      if (!m) models.set(key, (m = { agent: rec.agent, model, tokens: zeros(), input: 0, output: 0, cacheRead: null, cacheWrite: null, parts: noTokens() }))
+      for (const [day, t] of byDay) {
+        const i = index.get(day)
+        if (i === undefined) continue
+        m.tokens[i]! += t.total
+        addParts(m.parts, t)
+      }
+    }
     if (!accounts.has(rec.accountId)) {
       const acc = input.accounts.find((a) => a.id === rec.accountId)
       accounts.set(rec.accountId, series(rec.accountId, acc ? `${acc.provider}:${acc.label}` : rec.accountId, rec.agent))
@@ -383,9 +474,14 @@ export function buildActivity(input: {
     return c
   }
   const total = (sr: ActivitySeries) => sr.prompts.reduce<number>((n, v) => n + (v ?? 0), 0) + sr.tokens.reduce<number>((n, v) => n + (v ?? 0), 0)
+  const sized = (m: TokenParts) => m.total + (m.cacheRead ?? 0)
   return {
     days,
     byAgent: [...agents.values()],
+    byModel: [...models.values()]
+      .filter((m) => sized(m.parts) > 0)
+      .sort((a, b) => b.parts.total - a.parts.total || sized(b.parts) - sized(a.parts))
+      .map(({ parts, ...m }) => ({ ...m, input: parts.input, output: parts.output, cacheRead: parts.cacheRead, cacheWrite: parts.cacheWrite })),
     byAccount: [...accounts.entries()].map(([id, sr]) => ({
       ...sr,
       accountId: id,

@@ -1,7 +1,7 @@
 /**
  * Activity over time, from the records the agents keep: prompts, finished turns and tokens per
  * day (a streamed message counted once, cache reads left out, Codex totals turned into per-day
- * amounts), read incrementally, mapped to projects (worktrees beside a repo count as the repo),
+ * amounts), tokens per model by kind, read incrementally (again when the window widens), mapped to projects (worktrees beside a repo count as the repo),
  * plus reviews, verdicts and merges from arco's events. Antigravity's conversations are placed by the
  * folder in their store. OpenCode's days are unknown, not zero.
  */
@@ -28,8 +28,8 @@ mkdirSync(path.dirname(transcript), { recursive: true })
 const yesterday = now - DAY
 const claudeLines = [
   { type: "user", sessionId: "c-1", cwd: path.join(tmp, "product.arco", "fix-login"), timestamp: iso(yesterday), message: { content: "fix the login" } },
-  { type: "assistant", timestamp: iso(yesterday + 1000), message: { id: "m1", usage: { input_tokens: 100, cache_creation_input_tokens: 50, cache_read_input_tokens: 9999, output_tokens: 10 } } },
-  { type: "assistant", timestamp: iso(yesterday + 2000), message: { id: "m1", usage: { input_tokens: 100, cache_creation_input_tokens: 50, cache_read_input_tokens: 9999, output_tokens: 40 } } },
+  { type: "assistant", timestamp: iso(yesterday + 1000), message: { id: "m1", model: "claude-opus-5-5", usage: { input_tokens: 100, cache_creation_input_tokens: 50, cache_read_input_tokens: 9999, output_tokens: 10 } } },
+  { type: "assistant", timestamp: iso(yesterday + 2000), message: { id: "m1", model: "claude-opus-5-5", usage: { input_tokens: 100, cache_creation_input_tokens: 50, cache_read_input_tokens: 9999, output_tokens: 40 } } },
   { type: "user", timestamp: iso(yesterday + 3000), message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } },
   { type: "system", subtype: "turn_duration", timestamp: iso(yesterday + 4000) },
   { type: "user", timestamp: iso(yesterday + 5000), message: { content: "and the logout" } },
@@ -49,6 +49,7 @@ const tokenCount = (ts: number, input: number, cached: number, output: number) =
 const codexLines = [
   { type: "session_meta", timestamp: iso(yesterday), payload: { id: "x-1", cwd: path.join(product, "backend") } },
   { type: "event_msg", timestamp: iso(yesterday), payload: { type: "task_started" } },
+  { type: "turn_context", timestamp: iso(yesterday), payload: { cwd: path.join(product, "backend"), model: "gpt-6-luna" } },
   tokenCount(yesterday + 1000, 1000, 400, 100), // 700 fresh
   { type: "event_msg", timestamp: iso(yesterday + 2000), payload: { type: "task_complete" } },
 ]
@@ -97,6 +98,9 @@ test("prompts, turns and tokens per day from Claude and Codex records", async ()
   expect(claude.days.get(y)).toEqual({ prompts: 2, turns: 1, tokens: 100 + 50 + 40 })
   expect(codex.days.get(y)).toEqual({ prompts: 1, turns: 1, tokens: 700 })
   expect(codex.nativeId).toBe("x-1")
+  // Per model, by kind: Claude reports cache writes, this Codex doesn't (unknown, not zero).
+  expect(claude.models.get("claude-opus-5-5")!.get(y)).toEqual({ total: 190, input: 100, output: 40, cacheRead: 9999, cacheWrite: 50 })
+  expect(codex.models.get("gpt-6-luna")!.get(y)).toEqual({ total: 700, input: 600, output: 100, cacheRead: 400, cacheWrite: null })
 
   // Appended lines are read on the next scan; a running total becomes today's amount.
   appendFileSync(rollout, JSON.stringify({ type: "event_msg", timestamp: iso(now), payload: { type: "task_started" } }) + "\n")
@@ -148,6 +152,24 @@ test("the report: agents, accounts, projects (worktrees count as their repo), re
   expect(report.reviews.changesRequested[iy]).toBe(1)
   expect(report.reviews.approved[13]).toBe(1)
   expect(report.reviews.merges[13]).toBe(1) // a merge that stopped at a conflict doesn't count
+  // Models, most tokens first: Codex's running totals add up to 1900 fresh tokens over two days.
+  expect(report.byModel.map((m) => [m.agent, m.model])).toEqual([
+    ["codex", "gpt-6-luna"],
+    ["claude", "claude-opus-5-5"],
+  ])
+  const luna = report.byModel[0]!
+  expect([luna.tokens[iy], luna.tokens[13]]).toEqual([700, 1200])
+  expect([luna.input, luna.output, luna.cacheRead, luna.cacheWrite]).toEqual([1600, 300, 1400, null])
+  const opus = report.byModel[1]!
+  expect([opus.input, opus.output, opus.cacheRead, opus.cacheWrite]).toEqual([100, 40, 9999, 50])
+})
+
+test("a wider window reads the records again for the days it adds", async () => {
+  const fresh = new ActivityScanner()
+  const today = await fresh.scan(roots, 1, now)
+  expect(today.find((r) => r.agent === "claude")?.days.get(dayKey(yesterday))).toBeUndefined()
+  const wider = await fresh.scan(roots, 14, now)
+  expect(wider.find((r) => r.agent === "claude")!.days.get(dayKey(yesterday))).toEqual({ prompts: 2, turns: 1, tokens: 190 })
 })
 
 test("Antigravity: prompts, finished turns and tokens per day, placed by the folder in its store", async () => {
@@ -185,4 +207,8 @@ test("Antigravity: prompts, finished turns and tokens per day, placed by the fol
   // Its days are known, so no note calls them unknown.
   expect(report.notes.join(" ")).not.toContain("Antigravity")
   expect(report.byProject.find((x) => x.projectId === "p1")!.prompts[13]).toBe(1)
+  // Its model and kinds: agy reports cache reads but not writes.
+  expect(report.byModel).toHaveLength(1)
+  const m = report.byModel[0]!
+  expect([m.agent, m.model, m.input, m.output, m.cacheRead, m.cacheWrite]).toEqual(["antigravity", "gemini-4-hydrogen-low", 1500, 64, 5800, null])
 })
