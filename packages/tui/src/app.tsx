@@ -919,7 +919,6 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
   const [steps, setSteps] = createStore<Step[]>([])
   const [client, setClient] = createSignal<ArcoClient | null>(null)
   const [started, setStarted] = createSignal(false)
-  let startWanted = false
   let failure: unknown = null
 
   onMount(async () => {
@@ -945,8 +944,6 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
       return
     }
     setClient(c)
-    // Enter pressed while loading starts as soon as it's ready.
-    if (startWanted) setStarted(true)
   })
 
   return (
@@ -957,7 +954,7 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
           version={VERSION}
           steps={steps}
           ready={client() !== null}
-          onStart={() => (client() ? setStarted(true) : (startWanted = true))}
+          onStart={() => setStarted(true)}
           onQuit={() => props.quit(failure)}
         />
       }

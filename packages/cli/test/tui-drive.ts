@@ -6,6 +6,7 @@ import path from "node:path"
 import os from "node:os"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { Terminal } from "@xterm/headless"
+import { lockupRows, REST, SWING_MS } from "../../tui/src/art.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-tui-"))
@@ -167,7 +168,10 @@ try {
   console.log(`start screen ready after ${Date.now() - started} ms`)
   await show("start screen")
   const splash = screenText()
-  check("start screen shows the wordmark", splash.includes("▄▀█ █▀█ █▀▀ █▀█") && splash.includes("parallel coding agents, one dashboard"))
+  // The wordmark and pickaxe at rest, row by row, as the art module draws them.
+  const restRows = lockupRows({ deg: REST, sparks: 0 }).map((runs) => runs.map((r) => r.text).join("").trimEnd())
+  const artShown = (s: string) => restRows.every((row) => s.includes(row))
+  check("start screen shows the wordmark and pickaxe", artShown(splash) && splash.includes("parallel coding agents, one dashboard"))
   check(
     "start screen reports the real steps",
     /✓ daemon (started|running)/.test(splash) && /✓ (\d+ sessions?|no sessions yet)/.test(splash) && !/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(splash),
@@ -175,8 +179,21 @@ try {
   )
   const entered = Date.now()
   await key("\r", 0)
-  while (!screenText().includes("SESSIONS") && Date.now() - entered < 20000) await Bun.sleep(200)
-  check("enter opens the dashboard", screenText().includes("SESSIONS"), `${Date.now() - entered} ms`)
+  // Enter swings the pickaxe while "starting arco" fills, then the dashboard opens.
+  let loader = false
+  let swung = false
+  while (!screenText().includes("SESSIONS") && Date.now() - entered < 20000) {
+    const s = screenText()
+    if (s.includes("starting arco")) loader = true
+    if (loader && !swung && !artShown(s)) {
+      swung = true
+      await show("pickaxe swinging")
+    }
+    await Bun.sleep(25)
+  }
+  check("enter shows the loader and swings the pickaxe", loader && swung)
+  const opened = Date.now() - entered
+  check("then the dashboard opens", screenText().includes("SESSIONS") && opened >= SWING_MS, `${opened} ms (swing ${SWING_MS} ms)`)
   await Bun.sleep(1500) // let the embedded terminal attach and draw
   await show("dashboard")
   await key("\r", 1200) // focus the embedded terminal of the selected session

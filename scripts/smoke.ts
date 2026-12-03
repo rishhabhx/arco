@@ -77,9 +77,14 @@ try {
   }
   const end = Date.now() + 20000
   while (!text().includes("enter to start") && Date.now() < end) await Bun.sleep(200)
-  check("start screen", text().includes("▄▀█ █▀█ █▀▀ █▀█") && /✓ \d+ sessions?/.test(text()), text().match(/✓ .*/g)?.map((l) => l.trim()).join(" | "))
+  check("start screen", text().includes("parallel coding agents") && /✓ \d+ sessions?/.test(text()), text().match(/✓ .*/g)?.map((l) => l.trim()).join(" | "))
   tui.terminal!.write("\r")
-  while (!text().includes("SESSIONS") && Date.now() < end) await Bun.sleep(200)
+  let loader = false
+  while (!text().includes("SESSIONS") && Date.now() < end) {
+    loader ||= text().includes("starting arco")
+    await Bun.sleep(50)
+  }
+  check("enter shows the loader, then the dashboard", loader && text().includes("SESSIONS"))
   await Bun.sleep(800)
   const drawn = text()
   check("dashboard draws", drawn.includes("SESSIONS") && drawn.includes("smoke"))
