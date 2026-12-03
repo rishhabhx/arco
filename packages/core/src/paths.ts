@@ -99,10 +99,18 @@ const INHERITED_SESSION_VARS = [
 
 export function cleanInheritedEnv(env: Record<string, string | undefined>): Record<string, string> {
   const out: Record<string, string> = {}
+  // Windows names are case-insensitive: Path and PATH side by side would leave a child to read
+  // either. One entry per name, the last given, as in a ConPTY environment block.
+  const spelled = new Map<string, string>()
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined || INHERITED_SESSION_VARS.some((re) => re.test(k))) continue
     // Editor git prompts only work inside that editor's terminal.
     if (k === "GIT_ASKPASS" && /code/i.test(v)) continue
+    if (process.platform === "win32") {
+      const before = spelled.get(k.toUpperCase())
+      if (before !== undefined) delete out[before]
+      spelled.set(k.toUpperCase(), k)
+    }
     out[k] = v
   }
   return out

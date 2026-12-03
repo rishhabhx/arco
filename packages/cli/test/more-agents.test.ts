@@ -10,6 +10,7 @@ import path from "node:path"
 import os from "node:os"
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "./cleanup.ts"
+import { envWithBin } from "./env.ts"
 import { setTomlTable } from "../../core/src/agentconfig.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -27,8 +28,7 @@ const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node")) && (!win || Boolean(Bun.which("bash")))
 
 const env: Record<string, string> = {
-  ...(process.env as Record<string, string>),
-  PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`,
+  ...envWithBin(fakeBin),
   HOME: userHome,
   USERPROFILE: userHome,
   ARCO_HOME: home,

@@ -6,6 +6,7 @@
 import { expect, test } from "bun:test"
 import { ColorQueries, mergeColors, normalizeColor, parseColors, ReplyFilter, type TerminalColors } from "../../core/src/replies.ts"
 import { environmentBlock, quoteArg } from "../../core/src/conpty.ts"
+import { cleanInheritedEnv } from "../../core/src/paths.ts"
 
 const enc = (s: string) => Buffer.from(s, "latin1")
 const dec = (b: Uint8Array) => Buffer.from(b).toString("latin1")
@@ -100,6 +101,11 @@ test("ConPTY command lines quote arguments the way the C runtime reads them back
   expect(quoteArg("C:\\dir with space\\")).toBe('"C:\\dir with space\\\\"')
   expect(quoteArg("C:\\no\\quotes\\needed\\")).toBe("C:\\no\\quotes\\needed\\")
   expect(quoteArg('a\\"b c')).toBe('"a\\\\\\"b c"')
+})
+
+test("the environment a daemon or agent inherits has one PATH on Windows, the last given", () => {
+  const env = cleanInheritedEnv({ Path: "old", A: "1", PATH: "new", ARCO_SESSION_ID: "x" })
+  expect(env).toEqual(process.platform === "win32" ? { A: "1", PATH: "new" } : { Path: "old", A: "1", PATH: "new" })
 })
 
 test("ConPTY environment blocks are sorted, one entry per name whatever its case", () => {

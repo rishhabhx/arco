@@ -10,6 +10,7 @@ import path from "node:path"
 import os from "node:os"
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "./cleanup.ts"
+import { envWithBin } from "./env.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-sub-"))
@@ -20,8 +21,7 @@ const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node")) && (!win || Boolean(Bun.which("bash")))
 
 const env: Record<string, string> = {
-  ...(process.env as Record<string, string>),
-  PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`,
+  ...envWithBin(fakeBin),
   ARCO_HOME: home,
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-sub-${process.pid}` : path.join(tmp, "s.sock"),

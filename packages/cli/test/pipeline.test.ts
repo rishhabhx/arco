@@ -8,6 +8,7 @@ import path from "node:path"
 import os from "node:os"
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "./cleanup.ts"
+import { envWithBin } from "./env.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-pipe-"))
@@ -17,8 +18,7 @@ const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node")) && (!win || Boolean(Bun.which("bash")))
 
 const env = {
-  ...process.env,
-  PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`,
+  ...envWithBin(fakeBin),
   ARCO_HOME: path.join(tmp, "home"),
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-pipe-${process.pid}` : path.join(tmp, "s.sock"),
@@ -121,20 +121,6 @@ test.skipIf(!canRun)("doctor probes the real setup and fails on a broken pipelin
   const byId = Object.fromEntries(r.out.checks.map((c: any) => [c.id, c]))
   expect(byId.git.status).toBe("ok")
   expect(byId.pty.status).toBe("ok")
-  if (byId["agent:claude"].status !== "ok") {
-    // The daemon didn't find the stand-in: what this process finds on the same PATH says whether
-    // the PATH reached the daemon or the lookup itself fails.
-    const paths = Object.keys(env).filter((k) => k.toUpperCase() === "PATH")
-    console.log(
-      JSON.stringify({
-        check: byId["agent:claude"],
-        shim: existsSync(path.join(fakeBin, win ? "claude.cmd" : "claude")),
-        which: Bun.which("claude", { PATH: env.PATH }),
-        keys: paths.map((k) => [k, String((env as Record<string, unknown>)[k]).split(path.delimiter)[0]]),
-        length: env.PATH.length,
-      }),
-    )
-  }
   expect(byId["agent:claude"].status).toBe("ok")
   expect(byId["pipeline:broken"]).toMatchObject({ status: "fail" })
   expect(byId["pipeline:broken"].detail).toContain("nothing")
