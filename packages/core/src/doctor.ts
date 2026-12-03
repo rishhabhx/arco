@@ -3,6 +3,7 @@
  * Each check says ok, warn (works, but something is missing), fail (arco can't do its job), or
  * info, and gives one command that fixes it when there is one.
  */
+import os from "node:os"
 import path from "node:path"
 import { accessSync, constants, existsSync } from "node:fs"
 import { ADAPTERS, codexTrusts, detectAgents, resolveArgv } from "./adapters.ts"
@@ -13,6 +14,8 @@ import { hookStatus } from "./hooks.ts"
 import { resolvePipeline } from "./pipeline.ts"
 import { selfCommand } from "./paths.ts"
 import { terminalCommand } from "./launcher.ts"
+import { Mirror, ptyBackend, PtyProcess } from "./pty.ts"
+import { conptyStatus } from "./conpty.ts"
 import type { AccountInfo, AgentKind } from "./types.ts"
 
 export type CheckStatus = "ok" | "warn" | "fail" | "info"
@@ -37,29 +40,74 @@ async function run(argv: string[], ms = 10000): Promise<{ code: number | null; o
   }
 }
 
-/** A real PTY round trip: what every agent session depends on. */
+/** A real round trip through the PTY sessions use: what every agent session depends on. */
 async function ptyProbe(): Promise<Check> {
   const label = "terminal (PTY)"
-  if (typeof (Bun as any).Terminal !== "function" && process.platform === "win32") {
+  if (ptyBackend() === "windows-console" && typeof (Bun as any).Terminal !== "function") {
     return { id: "pty", label, status: "fail", detail: "this Bun has no PTY support", fix: "bun upgrade" }
   }
   const argv = process.platform === "win32" ? ["cmd.exe", "/d", "/c", "echo arco-pty-ok"] : ["/bin/sh", "-c", "echo arco-pty-ok"]
+  const mirror = new Mirror(80, 10)
+  const decoder = new TextDecoder()
   let seen = ""
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const p = Bun.spawn(argv, { terminal: { cols: 80, rows: 10, data: (_t: unknown, d: Uint8Array) => (seen += new TextDecoder().decode(d)) } } as any)
-    const timer = setTimeout(() => p.kill(), 5000)
-    await p.exited
-    clearTimeout(timer)
-    await Bun.sleep(100)
+    await new Promise<void>((resolve) => {
+      const p = new PtyProcess(mirror, {
+        argv,
+        cwd: os.homedir(),
+        env: {},
+        cols: 80,
+        rows: 10,
+        onData: (d) => void (seen += decoder.decode(d, { stream: true })),
+        onExit: () => resolve(),
+      })
+      timer = setTimeout(() => p.kill(true), 5000)
+    })
+    await mirror.snapshot(0)
   } catch (e) {
     return { id: "pty", label, status: "fail", detail: (e as Error).message, fix: null }
+  } finally {
+    clearTimeout(timer)
   }
-  return seen.includes("arco-pty-ok")
-    ? { id: "pty", label, status: "ok", detail: "a test process ran and its output came back", fix: null }
-    : { id: "pty", label, status: "fail", detail: "a test process produced no output through the PTY", fix: null }
+  const screen = mirror.screenText()
+  mirror.dispose()
+  if (!seen.includes("arco-pty-ok")) {
+    const why = /\[arco\] (could not start .*)/.exec(screen)?.[1]?.trim()
+    return { id: "pty", label, status: "fail", detail: why ?? "a test process produced no output through the PTY", fix: null }
+  }
+  const backend = ptyBackend()
+  if (backend === "posix") return { id: "pty", label, status: "ok", detail: "a test process ran and its output came back", fix: null }
+  const status = conptyStatus()
+  if (backend === "conpty") return { id: "pty", label, status: "ok", detail: `a test process ran on ${status.detail}`, fix: null }
+  // Windows' built-in console answers and swallows terminal queries itself.
+  const compiled = Bun.isStandaloneExecutable
+  return {
+    id: "pty",
+    label,
+    status: "warn",
+    detail:
+      `sessions run on Windows' built-in console, so agents can't learn your terminal's colours (${status.detail})` +
+      (compiled ? "; reinstall arco, then run arco daemon stop" : "; after fetching it, run arco daemon stop"),
+    fix: compiled ? null : "bun run fetch-conpty",
+  }
 }
 
-export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[] }): Promise<Check[]> {
+/** Whether the colours agents ask for are known (an attached terminal or the dashboard reports them). */
+function colorsCheck(known: boolean): Check | null {
+  if (ptyBackend() !== "conpty") return null
+  return {
+    id: "colors",
+    label: "terminal colours",
+    status: "info",
+    detail: known
+      ? "known: agents that ask for your terminal's colours get them"
+      : "not known yet: open the dashboard (arco) or attach a session in your terminal and they're picked up",
+    fix: null,
+  }
+}
+
+export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; colorsKnown?: boolean }): Promise<Check[]> {
   const checks: Check[] = []
   const add = (c: Check) => checks.push(c)
 
@@ -73,6 +121,8 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[] }):
   }
 
   add(await ptyProbe())
+  const colors = colorsCheck(Boolean(opts.colorsKnown))
+  if (colors) add(colors)
 
   // Agents and their versions.
   const agents = await detectAgents()

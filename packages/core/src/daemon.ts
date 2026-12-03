@@ -1707,7 +1707,7 @@ export class Daemon {
       )
     },
     "agents.detect": () => detectAgents(),
-    doctor: (_c, p) => runDoctor({ cwd: path.resolve(String(p?.cwd ?? ".")), accounts: this.store.listAccounts() }),
+    doctor: (_c, p) => runDoctor({ cwd: path.resolve(String(p?.cwd ?? ".")), accounts: this.store.listAccounts(), colorsKnown: Boolean(this.colors) }),
     "pipeline.list": async (_c, p) => {
       const repoPath = await G.mainRepoRoot(path.resolve(String(p?.cwd ?? ".")))
       const configured = loadRepoConfig(repoPath).pipelines ?? {}
