@@ -75,6 +75,10 @@ export function Projects(props: {
   const [fsel, setFsel] = createSignal(0)
   const [chosen, setChosen] = createSignal<{ path: string; repos: ProjectRepo[]; from: "list" | "browse" } | null>(null)
 
+  // A daemon started by an older arco keeps running until it is stopped, and knows no projects.
+  const [outdated, setOutdated] = createSignal(false)
+  const OUTDATED = "The running daemon is from an older arco: q, then arco daemon stop (its agents stop too), then arco"
+
   const flash = (t: string, error = false) => {
     setToast({ text: t, error })
     setTimeout(() => setToast((x) => (x?.text === t ? null : x)), 4500)
@@ -83,6 +87,7 @@ export function Projects(props: {
     try {
       await fn()
     } catch (e: any) {
+      if (e?.reason === "unknown_method") return flash(OUTDATED, true)
       flash(`${e?.message ?? e}${e?.next ? `  (${e.next})` : ""}`, true)
     }
   }
@@ -100,7 +105,14 @@ export function Projects(props: {
   const sessionsOf = (p: ProjectView) => sessions().filter((s) => isInside(p.path, sessionHome(s)))
 
   const load = async () => {
-    const [ps, ss] = await Promise.all([props.client.request("project.list"), props.client.request("session.list")])
+    const [ps, ss] = await Promise.all([
+      props.client.request("project.list").catch((e: any) => {
+        if (e?.reason !== "unknown_method") throw e
+        setOutdated(true)
+        return []
+      }),
+      props.client.request("session.list"),
+    ])
     setProjects(ps)
     setSessions(ss)
   }
@@ -325,14 +337,19 @@ export function Projects(props: {
           <span style={{ fg: C.dim }}>{"  projects"}</span>
         </text>
         <box flexGrow={1} />
-        <text fg={C.dim}>{loaded() ? `${plural(projects().length, "project")} saved` : ""}</text>
+        <text fg={C.dim}>{loaded() && !outdated() ? `${plural(projects().length, "project")} saved` : ""}</text>
       </box>
 
       <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="column" width={width()}>
           <Show when={mode() === "list" || mode() === "rename"}>
             <text fg={C.faint}> PROJECTS</text>
-            <Show when={loaded() && !projects().length}>
+            <Show when={outdated()}>
+              <text fg={C.red}> The running arco daemon is from an older arco, which can't save or list projects.</text>
+              <text fg={C.dim}> To switch: q, then arco daemon stop (the agents it runs stop too), then arco.</text>
+              <text> </text>
+            </Show>
+            <Show when={loaded() && !outdated() && !projects().length}>
               <text fg={C.dim}> No projects yet. Save the folder you work in, or choose one.</text>
             </Show>
             <For each={items()}>{(it, i) => <Row item={it} selected={i() === sel()} />}</For>

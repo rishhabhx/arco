@@ -691,8 +691,13 @@ main(process.argv.slice(2)).then(
   (e) => {
     const json = process.argv.includes("--json")
     const reason = e instanceof ArcoError ? e.reason : "internal_error"
-    const message = e?.message ?? String(e)
-    const next = e instanceof ArcoError ? e.next : undefined
+    let message = e?.message ?? String(e)
+    let next = e instanceof ArcoError ? e.next : undefined
+    // A daemon started by an older arco keeps running it, and doesn't know newer requests.
+    if (reason === "unknown_method") {
+      message += ": the running daemon is from an older arco. Stopping it stops its agents too; the next arco command starts the new one"
+      next ??= "arco daemon stop"
+    }
     if (json) process.stderr.write(JSON.stringify({ status: "error", reason, message, next: next ?? null }) + "\n")
     else process.stderr.write(`✗ ${message}${next ? `\n\n    ${next}` : ""}\n`)
     process.exit(USAGE_REASONS.has(reason) ? 2 : 1)
