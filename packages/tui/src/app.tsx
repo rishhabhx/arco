@@ -980,6 +980,7 @@ export async function startApp(opts: { cwd: string }): Promise<void> {
     client?.close()
     resolveQuit(error)
   }
+  let lost = false
   const onClient = (c: ArcoClient) => {
     // Quit while the daemon was still starting: this client is no longer wanted.
     if (finished) return c.close()
@@ -987,14 +988,18 @@ export async function startApp(opts: { cwd: string }): Promise<void> {
     c.onClose = () => {
       if (finished) return
       finished = true
+      lost = true
       renderer.destroy()
-      process.stderr.write("Lost connection to the arco daemon.\n")
       resolveQuit(null)
     }
   }
   await render(() => <Root cwd={opts.cwd} renderer={renderer} quit={quit} onClient={onClient} />, renderer)
-  // A daemon that couldn't be reached is reported like any other failed command.
   const error = await quitP
+  // The renderer restores the terminal asynchronously; anything written before that lands on the
+  // alternate screen and vanishes with it.
+  await renderer.closed.catch(() => {})
+  // A daemon that couldn't be reached is reported like any other failed command.
   if (error) throw error
-  if (client) process.stdout.write("arco: agents keep running in the background. `arco` reopens the dashboard, `arco ls` lists them.\n")
+  if (lost) process.stderr.write("Lost connection to the arco daemon.\n")
+  else if (client) process.stdout.write("arco: agents keep running in the background. `arco` reopens the dashboard, `arco ls` lists them.\n")
 }

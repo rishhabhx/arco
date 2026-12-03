@@ -87,6 +87,9 @@ try {
   const exited = await Promise.race([tui.exited.then(() => true), Bun.sleep(4000).then(() => false)])
   check("dashboard quits on q", exited)
   if (!exited) tui.kill()
+  await Bun.sleep(300)
+  // Written after the terminal is restored, so it stays on the main screen.
+  check("exit note stays on screen", text().includes("agents keep running"))
 } finally {
   await arco("daemon", "stop")
   await Bun.sleep(600)
