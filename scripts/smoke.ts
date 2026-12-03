@@ -81,14 +81,14 @@ try {
   check("start screen", text().includes("parallel coding agents") && /✓ \d+ sessions?/.test(text()), text().match(/✓ .*/g)?.map((l) => l.trim()).join(" | "))
   tui.terminal!.write("\r")
   let loader = false
-  while (!text().includes(" PROJECTS") && Date.now() < end) {
+  while (!text().includes("─ Projects ─") && Date.now() < end) {
     loader ||= text().includes("starting arco")
     await Bun.sleep(50)
   }
   check("enter shows the loader, then the projects", loader && text().includes("this folder · not saved yet"))
   // The repo it was started in is offered: Enter names it (its folder's name), Enter saves and opens it.
   tui.terminal!.write("\r")
-  while (!text().includes("NEW PROJECT") && Date.now() < end) await Bun.sleep(100)
+  while (!text().includes("─ New project ─") && Date.now() < end) await Bun.sleep(100)
   tui.terminal!.write("\r")
   while (!text().includes("SESSIONS") && Date.now() < end) await Bun.sleep(100)
   check("a project opens its dashboard", text().includes("arco  repo"))
