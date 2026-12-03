@@ -155,11 +155,14 @@ function tryConnect(path: string): Promise<net.Socket | null> {
  * Start arcod in the background, detached from this terminal so it outlives it.
  * windowsHide matters on Windows: without it the daemon (and every console program it starts)
  * would open its own visible console window, which Windows 11 shows as a Windows Terminal window.
+ * It runs in the arco home, not wherever arco was first run: on Windows a long-lived process's
+ * working directory can't be renamed or deleted.
  */
 export function startDaemonDetached() {
   ensureDir(paths.logs)
   const logFd = openSync(paths.daemonLog, "a")
   const child = Bun.spawn([...selfCommand(), "daemon", "run"], {
+    cwd: paths.home,
     detached: true,
     windowsHide: true,
     stdin: "ignore",
