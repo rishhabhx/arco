@@ -34,6 +34,12 @@ test("limit rows: used and reset text line up; a window that has reset since sho
     ["old", "—", "reset since read"],
     ["no reset", "76% used", ""],
   ])
+  expect(rows.map((r) => [r.pct, r.until])).toEqual([
+    ["13%", "in 3h 05m"],
+    ["91%", "in 6d 18h"],
+    ["—", "reset"],
+    ["76%", ""],
+  ])
   expect(rows[0]!.bar!.color).toBe(C.accent)
   expect(rows[1]!.bar!.color).toBe(C.red)
   expect(rows[2]!.bar).toBeNull()

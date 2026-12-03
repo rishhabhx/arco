@@ -202,9 +202,9 @@ try {
   // The other tabs: graphs of what the agents did, and the profile for each kind of work.
   await key("2", 0)
   const graphing = Date.now()
-  while (!screenText().includes("WORK OVER TIME") && Date.now() - graphing < 20000) await Bun.sleep(100)
+  while (!screenText().includes("Work over time") && Date.now() - graphing < 20000) await Bun.sleep(100)
   await show("activity tab")
-  check("2 shows the activity graphs", ["WORK OVER TIME", "TOKENS AND COST", "REVIEWS AND MERGES", "PROJECTS"].every((t) => screenText().includes(t)))
+  check("2 shows the activity graphs", ["Work over time", "Accounts", "Reviews and merges", "Projects · last 14 days", "Prompts", "Cost"].every((t) => screenText().includes(t)))
   await key("3", 800)
   await show("settings tab")
   check("3 shows a profile for every task type and review", ["TASK TYPE", "Frontend + backend", "Minor bug fix", "Review"].every((t) => screenText().includes(t)))

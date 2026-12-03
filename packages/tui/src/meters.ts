@@ -42,15 +42,19 @@ export interface LimitRow {
   bar: { fill: string; track: string; color: string } | null
   used: string
   reset: string
+  /** The same, short, for a narrow column: "13%", "in 3h 05m". */
+  pct: string
+  until: string
 }
 
 /** Plan-limit windows as aligned rows: name, meter, "N% used", when it resets. */
 export function limitRows(limits: { name: string; usedPercent: number; resetsAt: number | null }[] | null | undefined, barW: number, now = Date.now()): LimitRow[] {
   return (limits ?? []).map((l) => {
-    if (l.resetsAt && l.resetsAt <= now) return { name: l.name, bar: null, used: "—", reset: "reset since read" }
+    if (l.resetsAt && l.resetsAt <= now) return { name: l.name, bar: null, used: "—", reset: "reset since read", pct: "—", until: "reset" }
     const m = meter(l.usedPercent, barW)
     const until = untilText(l.resetsAt, now)
-    return { name: l.name, bar: { ...m, color: limitColor(l.usedPercent) }, used: `${Math.round(l.usedPercent)}% used`, reset: until ? `resets ${until}` : "" }
+    const pct = `${Math.round(l.usedPercent)}%`
+    return { name: l.name, bar: { ...m, color: limitColor(l.usedPercent) }, used: `${pct} used`, reset: until ? `resets ${until}` : "", pct, until: until ?? "" }
   })
 }
 
