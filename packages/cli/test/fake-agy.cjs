@@ -1,7 +1,8 @@
 // A stand-in for Antigravity's CLI (`agy`) in tests: no model, no tokens. It takes the same
 // arguments, runs the hooks from ~/.gemini/config/hooks.json the way agy does (every named entry,
-// camelCase payloads on stdin), keeps a transcript, and "works" on each prompt by writing every
-// file named like "write <name>.txt".
+// a flat list of handlers per event, each command through cmd /c on Windows, camelCase payloads on
+// stdin; a handler without a command makes agy drop the whole file), keeps a transcript in agy's
+// step format, and "works" on each prompt by writing every file named like "write <name>.txt".
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
@@ -26,33 +27,46 @@ const writesDenied = (sessionSettings.permissions?.deny ?? []).includes("write_f
 const conversationId = opt("--conversation") || "0a1b2c3d-0000-4000-8000-" + String(process.pid).padStart(12, "0")
 const gemini = path.join(os.homedir(), ".gemini")
 const brain = path.join(gemini, "antigravity-cli", "brain", conversationId, ".system_generated", "logs")
-const transcriptPath = path.join(brain, "transcript.jsonl")
+const transcriptPath = path.join(brain, "transcript_full.jsonl")
 fs.mkdirSync(brain, { recursive: true })
 if (process.env.FAKE_AGY_LOG) fs.appendFileSync(process.env.FAKE_AGY_LOG, JSON.stringify({ args, settings: sessionSettings, cwd: process.cwd(), arcoTools: process.env.ARCO_TOOLS ?? null, session: process.env.ARCO_SESSION_ID ?? null }) + "\n")
-const bash = process.platform === "win32" ? "bash" : "/bin/sh"
+const FLAT_EVENTS = ["SessionStart", "PreInvocation", "PostInvocation", "Stop"]
 
 function hooks() {
+  let file
   try {
-    return JSON.parse(fs.readFileSync(path.join(gemini, "config", "hooks.json"), "utf8"))
+    file = JSON.parse(fs.readFileSync(path.join(gemini, "config", "hooks.json"), "utf8"))
   } catch {
     return {}
   }
+  for (const entry of Object.values(file)) {
+    for (const event of FLAT_EVENTS) {
+      if ((entry?.[event] ?? []).some((h) => typeof h?.command !== "string" || !h.command)) return {}
+    }
+  }
+  return file
+}
+
+function run(command, payload) {
+  const shell =
+    process.platform === "win32"
+      ? ["cmd.exe", ["/d", "/s", "/c", `"${command}"`], { windowsVerbatimArguments: true }]
+      : ["/bin/sh", ["-c", command], {}]
+  try {
+    execFileSync(shell[0], shell[1], { ...shell[2], input: payload, stdio: ["pipe", "ignore", "ignore"], windowsHide: true, timeout: 15000 })
+  } catch {}
 }
 
 function hook(event, extra = {}) {
-  const payload = JSON.stringify({ conversationId, transcriptPath, workspacePaths: [process.cwd()], cwd: process.cwd(), hookEventName: event, ...extra })
+  const payload = JSON.stringify({ conversationId, rootConversationId: conversationId, transcriptPath, workspacePaths: [process.cwd()], cwd: process.cwd(), hookEventName: event, ...extra })
   for (const entry of Object.values(hooks())) {
-    for (const group of entry?.[event] ?? []) {
-      for (const h of group.hooks ?? []) {
-        try {
-          execFileSync(bash, ["-c", h.command], { input: payload, stdio: ["pipe", "ignore", "ignore"], windowsHide: true, timeout: 15000 })
-        } catch {}
-      }
-    }
+    if (entry?.enabled === false) continue
+    for (const h of entry?.[event] ?? []) run(h.command, payload)
   }
 }
 
-const say = (o) => fs.appendFileSync(transcriptPath, JSON.stringify(o) + "\n")
+let step = 0
+const say = (o) => fs.appendFileSync(transcriptPath, JSON.stringify({ step_index: step++, status: "DONE", ...o }) + "\n")
 let started = false
 let invocation = 0
 
@@ -61,7 +75,7 @@ function work(prompt) {
     started = true
     hook("SessionStart")
   }
-  say({ type: "user_input", text: prompt })
+  say({ source: "USER_EXPLICIT", type: "USER_INPUT", content: `<USER_REQUEST>\n${prompt}\n</USER_REQUEST>` })
   hook("PreInvocation", { invocationNum: invocation++, lastUserInput: prompt })
   const written = []
   // Plan mode doesn't edit, nor does a session whose settings deny writes.
@@ -71,8 +85,9 @@ function work(prompt) {
   }
   process.stdout.write(`done: ${prompt.split(/\r?\n/)[0].slice(0, 60)}\r\n`)
   const report = written.length ? `Report: wrote ${written.join(", ")}` : "Report: looked around, changed nothing"
-  say({ type: "agent_response", text: report })
-  setTimeout(() => hook("Stop", { executionNum: 0, terminationReason: "done", fullyIdle: true, continuationActive: false }), 300)
+  if (written.length) say({ source: "MODEL", type: "PLANNER_RESPONSE", tool_calls: written.map((f) => ({ name: "write_file", args: { Path: f } })) })
+  say({ source: "MODEL", type: "PLANNER_RESPONSE", content: report })
+  setTimeout(() => hook("Stop", { executionNum: 0, terminationReason: "NO_TOOL_CALL", fullyIdle: true, continuationActive: false }), 300)
 }
 
 process.stdout.write("fake agy ready\r\n")

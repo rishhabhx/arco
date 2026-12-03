@@ -108,6 +108,7 @@ interface Launch {
 const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = [
   { agent: "claude", what: "folder trust", re: /Is this a project you created or one you trust|Do you trust the files in this folder/i },
   { agent: "codex", what: "folder trust", re: /Trust this folder\?|Do you trust the contents of this directory/i },
+  { agent: "antigravity", what: "folder trust", re: /Do you trust the contents of this project\?|Antigravity CLI requires permission to read, edit, and execute files here/i },
   { agent: "*", what: "update prompt", re: /Update available!|Update now \(|Skip until next version/i },
   // Only the agents' own limit notices, so an agent writing about rate limiting doesn't trip it.
   { agent: "*", what: "usage limit", re: /You['’]ve hit your (usage )?limit|usage limit (reached|exceeded)|Free limit reached|used today['’]s free messages/i },
@@ -1105,6 +1106,10 @@ export class Daemon {
    */
   private onAntigravityHook(rt: Runtime, event: string, pl: any) {
     const conv = typeof pl.conversationId === "string" && pl.conversationId ? pl.conversationId : null
+    // agy's own sub-agents work in conversations of their own under the same root: only the root
+    // speaks for the session.
+    const root = typeof pl.rootConversationId === "string" && pl.rootConversationId ? pl.rootConversationId : null
+    if (conv && root && conv !== root) return
     const known = rt.info.agentSessionId
     if (conv && known && conv !== known) return
     if (conv && !known) {

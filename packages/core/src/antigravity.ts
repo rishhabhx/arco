@@ -33,7 +33,8 @@ export function antigravityHookCommand(selfArgv: string[], event: string) {
 
 function hooksEntry(selfArgv: string[]) {
   const entry: Record<string, unknown> = {}
-  for (const e of ANTIGRAVITY_HOOK_EVENTS) entry[e] = [{ hooks: [{ type: "command", command: antigravityHookCommand(selfArgv, e), timeout: 10 }] }]
+  // These events take a flat list of handlers (only the tool events group them under a matcher).
+  for (const e of ANTIGRAVITY_HOOK_EVENTS) entry[e] = [{ type: "command", command: antigravityHookCommand(selfArgv, e), timeout: 10 }]
   return entry
 }
 
@@ -120,18 +121,11 @@ function tail(file: string, max = 4 * 1024 * 1024): string {
   }
 }
 
-const RESPONSE_TYPE = /agent_response|planner_response|model_response|assistant|^model$|response/i
-
-function textOf(v: unknown): string | null {
-  if (typeof v === "string") return v.trim() || null
-  if (Array.isArray(v)) {
-    const parts = v.map((p) => (typeof p === "string" ? p : typeof p?.text === "string" ? p.text : "")).filter(Boolean)
-    return parts.join("\n").trim() || null
-  }
-  return null
-}
-
-/** The agent's last reply in an agy transcript (JSON lines), or null when none can be found. */
+/**
+ * The agent's last reply in its latest turn, from an agy transcript: one JSON step per line, the
+ * user's input as USER_INPUT and the model's text as PLANNER_RESPONSE (a step that only calls tools
+ * has no content). null when the turn has no reply, rather than an earlier turn's.
+ */
 export function antigravityLastText(transcriptPath: string): string | null {
   if (!transcriptPath || !existsSync(transcriptPath)) return null
   let text: string
@@ -148,10 +142,8 @@ export function antigravityLastText(transcriptPath: string): string | null {
     } catch {
       continue
     }
-    const type = String(o.type ?? o.step_type ?? o.stepType ?? o.role ?? o.source ?? "")
-    if (!RESPONSE_TYPE.test(type)) continue
-    const t = textOf(o.text ?? o.response ?? o.content ?? o.message?.content ?? o.message)
-    if (t) return t
+    if (o?.type === "USER_INPUT") return null
+    if (o?.type === "PLANNER_RESPONSE" && typeof o.content === "string" && o.content.trim()) return o.content.trim()
   }
   return null
 }

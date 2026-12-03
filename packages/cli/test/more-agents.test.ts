@@ -43,7 +43,7 @@ delete env.ARCO_SESSION_ID
 delete env.ARCO_TOOLS
 delete env.GROK_HOME
 
-const MINE = { Stop: [{ hooks: [{ type: "command", command: "echo mine", timeout: 5 }] }] }
+const MINE = { Stop: [{ type: "command", command: "echo mine", timeout: 5 }] }
 const THEIRS = { command: "their-server", args: ["--stdio"] }
 const GROK_CONFIG = `# my grok settings
 [ui]
@@ -149,7 +149,7 @@ test.skipIf(!canRun)("an Antigravity session reports through arco's entry in agy
   const hooks = json(gemini, "hooks.json")
   expect(hooks.mine).toEqual(MINE)
   expect(Object.keys(hooks.arco)).toEqual(["SessionStart", "PreInvocation", "Stop"])
-  expect(hooks.arco.Stop[0].hooks[0].command).toEndWith("hook antigravity Stop")
+  expect(hooks.arco.Stop[0].command).toEndWith("hook antigravity Stop")
   const mcp = json(gemini, "mcp_config.json")
   expect(mcp.mcpServers.theirs).toEqual(THEIRS)
   expect(mcp.mcpServers.arco.args.at(-1)).toBe("mcp")
