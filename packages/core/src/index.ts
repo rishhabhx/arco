@@ -1,7 +1,7 @@
 export * from "./types.ts"
 export * from "./paths.ts"
 export * from "./protocol.ts"
-export { ArcoClient, isDaemonRunning, startDaemonDetached, type Attachment } from "./client.ts"
+export { ArcoClient, isDaemonRunning, startDaemonDetached, stopDaemon, type Attachment } from "./client.ts"
 export { openInTerminal, terminalCommand } from "./launcher.ts"
 export { loadRepoConfig, loadUserConfig } from "./config.ts"
 export { ADAPTERS, adapterFor, detectAgents } from "./adapters.ts"

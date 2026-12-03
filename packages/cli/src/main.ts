@@ -7,7 +7,7 @@
  * --json prints exactly one JSON document; exit 0 done, 1 failed, 2 usage error. Errors say what
  * failed and give one exact next command when there is one.
  */
-import { ArcoClient, ArcoError, isDaemonRunning, openInTerminal, paths, type AccountInfo, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
+import { ArcoClient, ArcoError, isDaemonRunning, openInTerminal, paths, stopDaemon, type AccountInfo, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
@@ -195,9 +195,8 @@ async function main(argv: string[]): Promise<number> {
         out(json, { running: false }, () => "arco daemon is not running")
         return 0
       }
-      const c = await ArcoClient.connect({ autostart: false })
-      await c.request("daemon.stop")
-      c.close()
+      const { pid, exited } = await stopDaemon()
+      if (!exited) throw new ArcoError("daemon_still_running", `The arco daemon (pid ${pid}) was asked to stop but is still running.`)
       out(json, { stopped: true }, () => "arco daemon stopped (running agents were stopped)")
       return 0
     }
