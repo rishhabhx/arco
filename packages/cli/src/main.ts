@@ -11,11 +11,12 @@ import path from "node:path"
 import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths, sessionHome, stopDaemon, VERSION, type AccountInfo, type ProjectInfo, type ProjectView, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
+import { formatPull, formatReport, formatStarted, formatWait, serveMcp, type ChildReport, type PullResult, type WaitResult } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "a", "t", "m"]
+const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -56,6 +57,13 @@ Usage
   arco review apply <review-id> send a finished review back to the author
   arco handoff <id> [--agent a|auto] [--account x] [--model m] [--acp] [--message note]
                                 stop the agent and continue its task with another one in the same worktree
+  arco spawn "<task>" [--build] [--type t] [--agent a] [--model m] [--effort e] [--title t] [--parent id]
+                                start a sub-agent under this session (from inside an arco session, or --parent):
+                                research (default) reads your checkout and reports; --build works in its own worktree
+  arco wait [id...] [--any] [--timeout s]   wait for sub-agents to finish; prints what they found and changed
+  arco result <id>              a sub-agent's full final message and changed files
+  arco pull <id>                merge a build sub-agent's changes into the parent's checkout (uncommitted)
+  arco mcp                      the arco tools over MCP on stdio (every agent arco starts gets them)
   arco pipelines                pipelines from arco.toml plus the built-in ones (review, compare)
   arco run <pipeline> "<task>"  run a pipeline: build, review, apply findings, merge
   arco runs [id] | runs stop <id>   pipeline runs and their steps
@@ -263,6 +271,22 @@ async function main(argv: string[]): Promise<number> {
   if (!cmd) {
     const { runTui } = await import("@arco/tui")
     await runTui({ cwd: process.cwd() })
+    return 0
+  }
+
+  // The arco tools for agents (MCP on stdio): stdout carries protocol messages only, and the daemon
+  // is never started from here (the agent that runs this was started by it).
+  if (cmd === "mcp") {
+    let client: ArcoClient | null = null
+    const request = async (method: string, params: Record<string, unknown>) => {
+      if (!client) {
+        client = await ArcoClient.connect({ autostart: false, client: "mcp" })
+        client.onClose = () => (client = null)
+      }
+      return client.request(method, params)
+    }
+    await serveMcp({ parentId: process.env.ARCO_SESSION_ID ?? null, request, input: Bun.stdin.stream(), write: (line) => void process.stdout.write(line) })
+    ;(client as ArcoClient | null)?.close()
     return 0
   }
 
@@ -713,6 +737,43 @@ async function main(argv: string[]): Promise<number> {
           return 0
         }
         throw new ArcoError("unknown_command", `Unknown command arco project ${sub}.`, "arco --help")
+      }
+      case "spawn": {
+        const parentId = flags.parent ?? process.env.ARCO_SESSION_ID
+        if (!parentId) throw new ArcoError("missing_argument", "Whose sub-agent? Run this inside an arco session, or pass --parent <id>.", "arco ls")
+        const task = rest.join(" ").trim()
+        if (!task) throw new ArcoError("missing_argument", 'What should it do? arco spawn "<task>"')
+        const list: SessionInfo[] = await c.request("subagent.start", {
+          parentId,
+          tasks: [{ task, role: flags.build ? "build" : "research", title: flags.title ?? flags.t, type: flags.type, agent: flags.agent ?? flags.a, model: flags.model ?? flags.m, effort: flags.effort }],
+        })
+        const started = formatStarted(list).split("\n\n")[0]
+        out(json, { sessions: list }, () => `${started}\n  wait for it: arco wait ${list.map((x) => x.id).join(" ")}`)
+        return 0
+      }
+      case "wait": {
+        const parentId = flags.parent ?? process.env.ARCO_SESSION_ID
+        let parent = parentId
+        // Outside a session, the ids say whose sub-agents these are.
+        if (!parent && rest[0]) parent = (await c.request("session.get", { id: rest[0] })).parentId
+        if (!parent) throw new ArcoError("missing_argument", "Whose sub-agents? Run this inside an arco session, or pass ids or --parent <id>.", "arco ls")
+        const timeout = flags.timeout === undefined ? 600 : Number(flags.timeout)
+        if (!Number.isFinite(timeout) || timeout <= 0) throw new ArcoError("invalid_arguments", "--timeout takes seconds, e.g. --timeout 300.")
+        const w: WaitResult = await c.request("subagent.wait", { parentId: parent, ids: rest.length ? rest : undefined, any: Boolean(flags.any), timeoutMs: timeout * 1000 })
+        out(json, w, () => formatWait(w, Infinity))
+        return w.timedOut ? 1 : 0
+      }
+      case "result": {
+        if (!rest[0]) throw new ArcoError("missing_argument", "Which sub-agent? Pass its id.", "arco ls")
+        const r: ChildReport = await c.request("subagent.result", { id: rest[0], parentId: flags.parent })
+        out(json, r, () => formatReport(r))
+        return 0
+      }
+      case "pull": {
+        if (!rest[0]) throw new ArcoError("missing_argument", "Which sub-agent? Pass its id.", "arco ls")
+        const r: PullResult = await c.request("subagent.pull", { id: rest[0], parentId: flags.parent })
+        out(json, r, () => formatPull(rest[0]!, r))
+        return r.status === "conflicts" ? 1 : 0
       }
       case "doctor": {
         const checks: { id: string; label: string; status: string; detail: string; fix: string | null }[] = await c.request("doctor", { cwd: process.cwd() })

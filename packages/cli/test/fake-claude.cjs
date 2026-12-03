@@ -19,7 +19,7 @@ const opt = (name) => {
 }
 const settings = JSON.parse(fs.readFileSync(opt("--settings"), "utf8"))
 const sessionId = opt("--session-id") || opt("--resume") || "fake-session"
-const valued = new Set(["--settings", "--session-id", "--resume", "--model"])
+const valued = new Set(["--settings", "--session-id", "--resume", "--model", "--effort", "--mcp-config", "--permission-mode"])
 const positional = args.filter((a, i) => !a.startsWith("--") && !valued.has(args[i - 1]))
 const bash = process.platform === "win32" ? "bash" : "/bin/sh"
 
@@ -40,11 +40,18 @@ function work(prompt) {
   } else if (/looked at your changes/.test(prompt)) {
     fs.writeFileSync("fixed.txt", "fixed\n")
   } else {
-    for (const m of prompt.matchAll(/write ([\w.-]+\.txt)/g)) fs.writeFileSync(m[1], `${m[1]}\n`)
+    for (const m of prompt.matchAll(/write ([\w.-]+\.txt)/g)) {
+      fs.writeFileSync(m[1], `${m[1]}\n`)
+      written.push(m[1])
+    }
   }
   process.stdout.write(`done: ${prompt.split(/\r?\n/)[0].slice(0, 60)}\r\n`)
-  setTimeout(() => hook("Stop", { stop_hook_active: false }), 300)
+  // Claude Code's Stop hook carries the turn's last message.
+  const report = written.length ? `Report: wrote ${written.join(", ")}` : "Report: looked around, changed nothing"
+  written = []
+  setTimeout(() => hook("Stop", { stop_hook_active: false, last_assistant_message: report }), 300)
 }
+let written = []
 
 process.stdout.write("fake agent ready\r\n")
 hook("SessionStart", { source: opt("--resume") ? "resume" : "startup", transcript_path: null })

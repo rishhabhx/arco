@@ -30,3 +30,21 @@ export { ReplyFilter, normalizeColor, type TerminalColors } from "./replies.ts"
 export { ActivityScanner, buildActivity, dayKey, lastDays, type ActivityEvent, type ActivityReport, type ActivitySeries, type RecordActivity } from "./activity.ts"
 export { watchRoots } from "./accounts.ts"
 export { summarizeUsage, formatCount, formatTokens, formatCost, formatLimits, type UsageRow, type UsageSummary } from "./usage.ts"
+export {
+  childState,
+  formatPull,
+  formatReport,
+  formatStarted,
+  formatWait,
+  roleOf,
+  SUBAGENT_LIMITS,
+  SUBAGENT_ROLES,
+  type ChildReport,
+  type ChildState,
+  type ChildView,
+  type PullResult,
+  type SubagentRole,
+  type SubagentTask,
+  type WaitResult,
+} from "./subagents.ts"
+export { callTool, MCP_TOOLS, serveMcp } from "./mcp.ts"
