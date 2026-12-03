@@ -1,6 +1,9 @@
 export type AgentKind = "claude" | "codex" | "opencode" | "shell"
 export const AGENT_KINDS: AgentKind[] = ["claude", "codex", "opencode", "shell"]
 
+/** The kind of work a task is, chosen by the user; it picks the agent, model and effort (profiles.ts). */
+export type TaskType = "general" | "ui" | "backend" | "fullstack" | "tough" | "bugfix" | "research"
+
 /**
  * Process + agent state, as precise as the evidence allows.
  *  starting  spawned, no signal from the agent yet
@@ -107,7 +110,10 @@ export interface ConflictReport {
 }
 
 export interface CreateSessionParams {
-  agent: AgentKind
+  /** Omitted: the task type's profile, else the default agent. */
+  agent?: AgentKind
+  /** The kind of work: fills in agent, model and effort that weren't given, from its profile. */
+  taskType?: TaskType
   title?: string
   prompt?: string
   accountId?: string | null
@@ -120,6 +126,8 @@ export interface CreateSessionParams {
   parentId?: string | null
   /** Model override, e.g. "haiku" (Claude), "gpt-6-luna" (Codex), "opencode/…" (OpenCode). */
   model?: string
+  /** Effort override, e.g. "high" (Claude --effort, Codex model_reasoning_effort). */
+  effort?: string
   /** Continue this native agent session instead of starting a new one (adopting an external session). */
   resumeAgentSessionId?: string
   /** Pipeline step that created this session. */

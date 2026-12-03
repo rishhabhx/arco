@@ -6,6 +6,24 @@ export { VERSION } from "./version.ts"
 export { findRepos, headBranch, isInside, listFolders, repoRootOf, samePath, sessionHome, uniqueName, type FolderList } from "./projects.ts"
 export { openInTerminal, terminalCommand } from "./launcher.ts"
 export { loadRepoConfig, loadUserConfig } from "./config.ts"
+export {
+  EFFORT_AGENTS,
+  isProfileId,
+  isTaskType,
+  listModels,
+  loadSettings,
+  PROFILE_IDS,
+  PROFILE_LABELS,
+  resolveTask,
+  setDefaultType,
+  TASK_TYPES,
+  updateProfile,
+  type AgentModels,
+  type ModelChoice,
+  type Profile,
+  type ProfileId,
+  type Settings,
+} from "./profiles.ts"
 export { ADAPTERS, adapterFor, detectAgents } from "./adapters.ts"
 export { AcpConnection, AcpError, ACP_PROTOCOL_VERSION, DEFAULT_ACP_COMMANDS } from "./acp.ts"
 export { ReplyFilter, normalizeColor, type TerminalColors } from "./replies.ts"

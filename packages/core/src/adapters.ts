@@ -32,6 +32,8 @@ export interface LaunchContext {
   selfArgv: string[]
   /** Model override for this session. */
   model: string | null
+  /** Effort override (Claude --effort, Codex model_reasoning_effort); null: the agent's default. */
+  effort: string | null
   /** Main repository, when the session is in one (for carrying over folder trust). */
   repoPath: string | null
 }
@@ -73,6 +75,7 @@ const claude: AgentAdapter = {
     const settingsPath = path.join(ctx.sessionDir, "claude-settings.json")
     const argv = ["claude", "--settings", settingsPath]
     if (ctx.model) argv.push("--model", ctx.model)
+    if (ctx.effort) argv.push("--effort", ctx.effort)
     if (ctx.resumeId) argv.push("--resume", ctx.resumeId)
     else {
       if (ctx.newAgentSessionId) argv.push("--session-id", ctx.newAgentSessionId)
@@ -105,6 +108,7 @@ const codex: AgentAdapter = {
       argv.push("-c", `projects={ ${tomlLiteral(process.platform === "win32" ? ctx.cwd.toLowerCase() : ctx.cwd)} = { trust_level = "trusted" } }`)
     }
     if (ctx.model) argv.push("-m", ctx.model)
+    if (ctx.effort) argv.push("-c", `model_reasoning_effort=${JSON.stringify(ctx.effort)}`)
     if (ctx.resumeId) argv.push("resume", ctx.resumeId)
     else if (ctx.prompt) argv.push(ctx.prompt)
     return { argv, env: {}, files: [] }

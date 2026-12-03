@@ -10,20 +10,24 @@
 import path from "node:path"
 import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths, sessionHome, stopDaemon, VERSION, type AccountInfo, type ProjectInfo, type ProjectView, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
+import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "a", "t", "m"]
+const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
 Usage
   arco                          open arco: choose a project, then its dashboard
   arco new [prompt] [options]   start an agent in a new worktree
-      --agent claude|codex|opencode|shell   (default claude)
+      --type general|ui|backend|fullstack|tough|bugfix|research
+                      the kind of work; its profile picks agent, model and effort (arco settings)
+      --agent claude|codex|opencode|shell   (default: the type's profile, else claude)
       --account <id|label|auto>             which login to use
       --model <m>     model for this session (e.g. haiku, gpt-6-luna)
+      --effort <e>    effort for this session (e.g. high; Claude and Codex)
       --title <text>  --base <ref>  --no-worktree  --open  --review
       --acp [--approve auto]   drive the agent over the Agent Client Protocol
                                (exact status; permission prompts answered in arco)
@@ -58,6 +62,10 @@ Usage
   arco project ls | add [folder] [--name n] | rename <project> <name> | rm <project> | show <project>
                                 saved project folders: one repo, or a parent of several
   arco account ls | add <provider> <label> [--no-inherit] | login <id> | default <id> | rm <id>
+  arco settings                 task types and review: which agent, model and effort each gets
+  arco settings set <profile> [--agent a|default] [--model m|default] [--effort e|default]
+  arco settings default <type>  the task type new agents start as
+  arco settings models <agent>  models and effort levels arco found for an agent
   arco hooks status|install|uninstall [--account a]
                                 Claude Code hooks for agents started outside arco (exact status)
   arco daemon run|start|stop|status
@@ -263,6 +271,52 @@ async function main(argv: string[]): Promise<number> {
     return attach(rest[0], { view: Boolean(flags.view) })
   }
 
+  // Settings live in config.toml: no daemon needed.
+  if (cmd === "settings") {
+    const sub = rest[0] ?? "show"
+    const showSettings = (st: Settings) =>
+      out(json, { settings: st }, () => {
+        const rows = PROFILE_IDS.map((id) => {
+          const p = st.profiles[id]
+          const agent = p.agent ?? (id === "review" ? "auto" : "default")
+          return [`${PROFILE_LABELS[id]}${id === st.defaultType ? " (default)" : ""}`, id, agent, p.model ?? "default", p.effort ?? "default"]
+        })
+        return `${boxTable(rows, ["TYPE", "ID", "AGENT", "MODEL", "EFFORT"])}\n"default" is the agent's own; review "auto" picks a different provider than the author. Saved in ${paths.config}`
+      })
+    if (sub === "show") {
+      showSettings(loadSettings())
+      return 0
+    }
+    if (sub === "set") {
+      const id = rest[1]
+      if (!id || !isProfileId(id)) throw new ArcoError("invalid_arguments", `Which profile? One of: ${PROFILE_IDS.join(", ")}.`, "arco settings")
+      if (flags.agent === undefined && flags.model === undefined && flags.effort === undefined) {
+        throw new ArcoError("missing_argument", "Nothing to set: pass --agent, --model and/or --effort.", `arco settings set ${id} --agent codex --effort high`)
+      }
+      const str = (v: unknown) => (v === undefined ? undefined : String(v))
+      showSettings(await updateProfile(id, { agent: str(flags.agent), model: str(flags.model), effort: str(flags.effort) }))
+      return 0
+    }
+    if (sub === "default") {
+      const type = rest[1]
+      if (!type || !isTaskType(type)) throw new ArcoError("invalid_arguments", `Which task type? One of: ${TASK_TYPES.map((t) => t.id).join(", ")}.`)
+      showSettings(setDefaultType(type))
+      return 0
+    }
+    if (sub === "models") {
+      const agent = rest[1] as AgentKind
+      if (!agent || !AGENT_KINDS.includes(agent)) throw new ArcoError("invalid_arguments", `Which agent? One of: ${AGENT_KINDS.join(", ")}.`)
+      const m = await listModels(agent)
+      out(json, { models: m }, () =>
+        m.models.length
+          ? `${table(m.models.map((x) => [x.id, x.label === x.id ? "" : x.label, (x.efforts ?? m.efforts).join(" ")]), ["MODEL", "NAME", "EFFORT"])}\nfrom ${m.source}`
+          : `No models listed (${m.source}).`,
+      )
+      return 0
+    }
+    throw new ArcoError("invalid_arguments", `Unknown settings command ${sub}.`, "arco settings")
+  }
+
   const c = await ArcoClient.connect({ client: "cli" })
   try {
     switch (cmd) {
@@ -277,11 +331,16 @@ async function main(argv: string[]): Promise<number> {
         return 0
       }
       case "new": {
-        const agent = String(flags.agent ?? flags.a ?? "claude") as AgentKind
-        if (!AGENT_KINDS.includes(agent)) throw new ArcoError("invalid_arguments", `Unknown agent ${agent}. Use one of: ${AGENT_KINDS.join(", ")}.`)
+        const agentFlag = flags.agent ?? flags.a
+        const agent = agentFlag === undefined ? undefined : (String(agentFlag) as AgentKind)
+        if (agent !== undefined && !AGENT_KINDS.includes(agent)) throw new ArcoError("invalid_arguments", `Unknown agent ${agent}. Use one of: ${AGENT_KINDS.join(", ")}.`)
+        const taskType = flags.type === undefined ? loadSettings().defaultType : String(flags.type)
+        if (!isTaskType(taskType)) throw new ArcoError("invalid_arguments", `Unknown task type ${taskType}. Use one of: ${TASK_TYPES.map((t) => t.id).join(", ")}.`)
         const prompt = rest.join(" ").trim() || undefined
         const s: SessionInfo = await c.request("session.create", {
           agent,
+          taskType,
+          effort: flags.effort,
           prompt,
           title: flags.title ?? flags.t,
           accountId: flags.account ?? null,
@@ -296,7 +355,8 @@ async function main(argv: string[]): Promise<number> {
         })
         if (flags.review) await c.request("session.update", { id: s.id, meta: { autoReview: true, autoApply: true } })
         if (flags.open) openInTerminal(s.id, s.title, s.worktreePath)
-        out(json, { session: s }, () => `${s.id}  ${s.agent} in ${s.worktreePath}${s.branch ? ` (${s.branch})` : ""}\n  attach: arco attach ${s.id}    new terminal: arco open ${s.id}`)
+        const how = [s.meta.model, s.meta.effort && `effort ${s.meta.effort}`].filter(Boolean).join(", ")
+        out(json, { session: s }, () => `${s.id}  ${s.agent}${how ? ` (${how})` : ""} in ${s.worktreePath}${s.branch ? ` (${s.branch})` : ""}\n  attach: arco attach ${s.id}    new terminal: arco open ${s.id}`)
         return 0
       }
       case "adopt": {

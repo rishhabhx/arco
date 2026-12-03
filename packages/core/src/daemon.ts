@@ -20,6 +20,7 @@ import { accountEnv, addAccount, defaultAccountId, ensureDefaultAccounts, loginA
 import * as G from "./git.ts"
 import * as M from "./merge.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
+import { isTaskType, loadSettings, resolveTask, TASK_TYPES } from "./profiles.ts"
 import { summarizeUsage } from "./usage.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { warmWorktree } from "./warm.ts"
@@ -643,7 +644,12 @@ export class Daemon {
   // ---------------------------------------------------------------- sessions: processes
 
   private async createSession(p: CreateSessionParams, opts: { argv?: string[] } = {}): Promise<SessionInfo> {
-    const agent = p.agent
+    if (p.taskType !== undefined && !isTaskType(p.taskType)) {
+      throw new ArcoError("invalid_arguments", `Unknown task type ${p.taskType}; one of ${TASK_TYPES.map((t) => t.id).join(", ")}.`)
+    }
+    // The task type's profile fills in what wasn't chosen explicitly.
+    const task = resolveTask(p.taskType ?? null, { agent: p.agent, model: p.model, effort: p.effort })
+    const agent = task.agent
     const adapter = adapterFor(agent)
     const cwd = path.resolve(p.cwd)
     if (!existsSync(cwd)) throw new ArcoError("not_found", `Directory ${cwd} does not exist.`)
@@ -665,7 +671,9 @@ export class Daemon {
     if (acp && agent === "shell") throw new ArcoError("invalid_arguments", "A shell has no ACP mode.")
     const meta: Record<string, unknown> = { statusSource: acp ? "hooks" : adapter.statusSource }
     if (acp) Object.assign(meta, { transport: "acp", approve: p.approve === "auto" ? "auto" : "ask" })
-    if (p.model) meta.model = p.model
+    if (task.model) meta.model = task.model
+    if (task.effort) meta.effort = task.effort
+    if (p.taskType) meta.taskType = p.taskType
     if (p.pipeline) meta.pipeline = p.pipeline
     const repoCfg = loadRepoConfig(repoRoot)
     if (wantWorktree && repoRoot) {
@@ -770,6 +778,7 @@ export class Daemon {
         account,
         selfArgv: selfCommand(),
         model: typeof info.meta.model === "string" ? info.meta.model : null,
+        effort: typeof info.meta.effort === "string" ? info.meta.effort : null,
         repoPath: info.repoPath,
       })
       for (const f of spec.files) {
@@ -1190,8 +1199,14 @@ export class Daemon {
       .filter(([k, v]) => v.installed && k !== "shell")
       .map(([k]) => k as AgentKind)
     const cfg = loadRepoConfig(a.repoPath)
-    const requested = p.agent && p.agent !== "auto" ? p.agent : cfg.review.agent !== "auto" ? cfg.review.agent : null
+    // An explicit reviewer, then the repo's arco.toml, then the user's review profile, then auto.
+    const prof = loadSettings().profiles.review
+    const profAgent = prof.agent && prof.agent !== "auto" ? prof.agent : null
+    const requested = p.agent && p.agent !== "auto" ? p.agent : cfg.review.agent !== "auto" ? cfg.review.agent : profAgent
     const agent = requested ?? pickReviewer(a.agent, installed)
+    // The profile's model and effort were chosen for its agent.
+    const model = p.model ?? (profAgent === agent ? prof.model : null)
+    const effort = profAgent === agent ? prof.effort : null
     const account = resolveAccount(this.store, agent, p.accountId ?? "auto", this.busyByAccount(), a.accountId ? [a.accountId] : [])
     const round = ((a.meta.reviewRounds as number) ?? 0) + 1
 
@@ -1224,7 +1239,7 @@ export class Daemon {
       attached: 0,
       cols: a.cols,
       rows: a.rows,
-      meta: { statusSource: adapterFor(agent).statusSource, ownsWorktree: true, reviewOf: a.id, snapshot: snap.commit, round, ...(p.model ? { model: p.model } : {}) },
+      meta: { statusSource: adapterFor(agent).statusSource, ownsWorktree: true, reviewOf: a.id, snapshot: snap.commit, round, ...(model ? { model } : {}), ...(effort ? { effort } : {}) },
     }
     this.store.insertSession(info)
     this.store.addEvent(a.id, "review_requested", { reviewer: id, agent, round })
