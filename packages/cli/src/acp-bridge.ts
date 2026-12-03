@@ -7,7 +7,7 @@
  * start, turn end and permission waits are reported to the daemon exactly, as hook events, so
  * everything else in arco (attach, send, stop, resume, queue, pipelines) works unchanged.
  */
-import { AcpConnection, AcpError, ACP_PROTOCOL_VERSION, ArcoClient } from "@arco/core"
+import { AcpConnection, AcpError, ACP_PROTOCOL_VERSION, ArcoClient, VERSION } from "@arco/core"
 
 const dim = (s: string) => `\x1b[2m${s}\x1b[0m`
 const cyan = (s: string) => `\x1b[36m${s}\x1b[0m`
@@ -157,7 +157,7 @@ export async function acpBridge(argv: string[]): Promise<number> {
     const init = await conn.request("initialize", {
       protocolVersion: ACP_PROTOCOL_VERSION,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      clientInfo: { name: "arco", version: "0.0.1" },
+      clientInfo: { name: "arco", version: VERSION },
     })
     const name = init?.agentInfo?.name ?? agentArgv[0]
     let configOptions: any[] = []

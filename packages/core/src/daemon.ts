@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, sta
 import { Store } from "./store.ts"
 import { ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
 import { ArcoError, encodeData, encodeJson, FRAME_DATA, FrameDecoder, type Message, type Request } from "./protocol.ts"
+import { VERSION } from "./version.ts"
 import { answersQueries, Mirror, ptyBackend, PtyProcess } from "./pty.ts"
 import { mergeColors, parseColors, type TerminalColors } from "./replies.ts"
 import { adapterFor, detectAgents, newAgentSessionId, resolveArgv } from "./adapters.ts"
@@ -37,8 +38,6 @@ import {
   type SessionInfo,
   type UsageInfo,
 } from "./types.ts"
-
-export const VERSION = "0.0.1"
 
 interface Conn {
   socket: net.Socket

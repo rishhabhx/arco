@@ -7,7 +7,7 @@
  * --json prints exactly one JSON document; exit 0 done, 1 failed, 2 usage error. Errors say what
  * failed and give one exact next command when there is one.
  */
-import { ArcoClient, ArcoError, isDaemonRunning, openInTerminal, paths, stopDaemon, type AccountInfo, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
+import { ArcoClient, ArcoError, isDaemonRunning, openInTerminal, paths, stopDaemon, VERSION, type AccountInfo, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
@@ -145,7 +145,7 @@ async function main(argv: string[]): Promise<number> {
     return 0
   }
   if (flags.version || flags.v) {
-    out(json, { version: "0.0.1" }, () => "0.0.1")
+    out(json, { version: VERSION }, () => VERSION)
     return 0
   }
 
