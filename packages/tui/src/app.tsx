@@ -634,6 +634,9 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
         </text>
         <text>
           <span style={{ fg: AGENT_COLOR[p.s.agent] }}>{"  " + p.s.agent + acct()}</span>
+          <Show when={p.s.meta.role}>
+            <span style={{ fg: C.purple }}>{` ${p.s.meta.role === "build" ? "build" : "research"}`}</span>
+          </Show>
           <span style={{ fg: C.dim }}>{` ${look().label}`}</span>
           <Show when={changed()}>
             <span style={{ fg: C.green }}>{` +${changed()!.plus}`}</span>
@@ -777,7 +780,12 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
             <Show when={selected()}>
               <text>
                 <span style={{ fg: AGENT_COLOR[selected()!.agent] }}>{ADAPTERS[selected()!.agent].label}</span>
-                <span style={{ fg: C.faint }}>{[selected()!.meta.taskType, selected()!.meta.model, selected()!.meta.effort].filter(Boolean).map((v) => ` · ${v}`).join("")}</span>
+                <span style={{ fg: C.faint }}>
+                  {[selected()!.meta.role && `${selected()!.meta.role} sub-agent of ${selected()!.parentId}`, selected()!.meta.taskType, selected()!.meta.model, selected()!.meta.effort]
+                    .filter(Boolean)
+                    .map((v) => ` · ${v}`)
+                    .join("")}
+                </span>
                 <span style={{ fg: C.dim }}>{`  ${selected()!.branch ?? (selected()!.kind === "review" ? "review snapshot" : "")}  ${selected()!.id} `}</span>
                 <Show when={mode() === "terminal"}>
                   <span style={{ fg: C.bg, bg: C.green }}> TYPING </span>
