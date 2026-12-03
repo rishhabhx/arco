@@ -190,10 +190,32 @@ export class PtyProcess {
 export class Mirror {
   readonly term: Terminal
   private serializer = new SerializeAddon()
+  /**
+   * How the program wants mouse reports encoded (DECSET 1005 utf8, 1006 SGR, 1015 urxvt, 1016 SGR
+   * pixels), or null for the default. The serializer restores mouse tracking but not this, and a
+   * view left on the default sends reports the program can't read: ConPTY, which asks for SGR,
+   * passes the old `ESC [ M` reports on as typing.
+   */
+  private mouseEncoding: number | null = null
 
   constructor(cols: number, rows: number) {
     this.term = new Terminal({ cols, rows, scrollback: 2000, allowProposedApi: true })
     this.term.loadAddon(this.serializer as any)
+    const note = (on: boolean) => (params: (number | number[])[]) => {
+      for (const p of params) {
+        const mode = Array.isArray(p) ? p[0] : p
+        if (mode !== 1005 && mode !== 1006 && mode !== 1015 && mode !== 1016) continue
+        if (on) this.mouseEncoding = mode
+        else if (this.mouseEncoding === mode) this.mouseEncoding = null
+      }
+      return false // observe only: the emulator applies the mode as usual
+    }
+    this.term.parser.registerCsiHandler({ prefix: "?", final: "h" }, note(true))
+    this.term.parser.registerCsiHandler({ prefix: "?", final: "l" }, note(false))
+    this.term.parser.registerEscHandler({ final: "c" }, () => {
+      this.mouseEncoding = null // full reset
+      return false
+    })
   }
 
   write(data: Uint8Array | string) {
@@ -207,7 +229,8 @@ export class Mirror {
   /** Wait for queued writes to be parsed, then serialize screen + recent scrollback + modes. */
   async snapshot(scrollback = 500): Promise<string> {
     await new Promise<void>((r) => this.term.write("", r))
-    return this.serializer.serialize({ scrollback })
+    const s = this.serializer.serialize({ scrollback })
+    return this.mouseEncoding ? `${s}\x1b[?${this.mouseEncoding}h` : s
   }
 
   get bracketedPaste(): boolean {
