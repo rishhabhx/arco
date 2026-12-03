@@ -87,6 +87,8 @@ interface Runtime {
   spawnedAt: number
   probeTimer: ReturnType<typeof setTimeout> | null
   lastProbeAt: number
+  /** A permission prompt seen on screen mid-turn (agents whose hooks don't report them). */
+  turnPrompt: boolean
   /** How to start it once its account has a free slot (set while queued). */
   pendingLaunch: Launch | null
 }
@@ -114,6 +116,12 @@ const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = [
   { agent: "*", what: "usage limit", re: /You['’]ve hit your (usage )?limit|usage limit (reached|exceeded)|Free limit reached|used today['’]s free messages/i },
   { agent: "*", what: "sign in", re: /Select login method|Please (log|sign) in|run \/login|Not logged in/i },
 ]
+
+/**
+ * Permission prompts in the middle of a turn, for agents whose hooks don't report them: while such
+ * an agent works, the screen is watched, so a session waiting on one shows it instead of looking busy.
+ */
+const TURN_PROMPTS: { agent: AgentKind; re: RegExp }[] = [{ agent: "antigravity", re: /Requesting permission for:[\s\S]*?(No, cancel|Yes, )/ }]
 
 /** The agents whose hooks and MCP servers arco sets in their own config files. */
 function globalSetup(agent: unknown) {
@@ -290,6 +298,7 @@ export class Daemon {
       spawnedAt: 0,
       probeTimer: null,
       lastProbeAt: 0,
+      turnPrompt: false,
       pendingLaunch: null,
     }
   }
@@ -896,8 +905,9 @@ export class Daemon {
 
   private scheduleProbe(rt: Runtime) {
     if (rt.probeTimer || rt.phase !== "agent") return
-    if (rt.heardFromAgent && !rt.info.meta.blocker) return
-    if (Date.now() - rt.spawnedAt > 180_000 && !rt.info.meta.blocker) return
+    const turn = rt.turnPrompt || (rt.info.status === "working" && TURN_PROMPTS.some((p) => p.agent === rt.info.agent))
+    if (rt.heardFromAgent && !rt.info.meta.blocker && !turn) return
+    if (Date.now() - rt.spawnedAt > 180_000 && !rt.info.meta.blocker && !turn) return
     const wait = Math.max(400, 900 - (Date.now() - rt.lastProbeAt))
     rt.probeTimer = setTimeout(() => {
       rt.probeTimer = null
@@ -917,6 +927,16 @@ export class Daemon {
     } else if (!hit && current) {
       const status = rt.heardFromAgent ? rt.info.status : rt.info.prompt && !rt.resumed ? "working" : "waiting"
       this.patch(rt, { status, attention: null, meta: { ...rt.info.meta, blocker: null } }, "unblocked")
+    }
+    const turn = TURN_PROMPTS.find((p) => p.agent === rt.info.agent)
+    if (!turn || !rt.heardFromAgent) return
+    const asking = turn.re.test(text)
+    if (asking && !rt.turnPrompt && rt.info.status === "working") {
+      rt.turnPrompt = true
+      this.patch(rt, { status: "waiting", attention: "permission" }, "permission")
+    } else if (!asking && rt.turnPrompt) {
+      rt.turnPrompt = false
+      if (rt.info.attention === "permission") this.patch(rt, { status: "working", attention: null }, "answered")
     }
   }
 
@@ -1105,6 +1125,8 @@ export class Daemon {
    * and hooks of its own sub-agents' conversations are left out.
    */
   private onAntigravityHook(rt: Runtime, event: string, pl: any) {
+    // The agent moved on: whatever prompt was up has been answered.
+    rt.turnPrompt = false
     const conv = typeof pl.conversationId === "string" && pl.conversationId ? pl.conversationId : null
     // agy's own sub-agents work in conversations of their own under the same root: only the root
     // speaks for the session.

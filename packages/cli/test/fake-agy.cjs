@@ -2,7 +2,8 @@
 // arguments, runs the hooks from ~/.gemini/config/hooks.json the way agy does (every named entry,
 // a flat list of handlers per event, each command through cmd /c on Windows, camelCase payloads on
 // stdin; a handler without a command makes agy drop the whole file), keeps a transcript in agy's
-// step format, and "works" on each prompt by writing every file named like "write <name>.txt".
+// step format, and "works" on each prompt by writing every file named like "write <name>.txt". A
+// prompt saying "ask before running" puts up agy's permission prompt first, until a key is pressed.
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
@@ -69,6 +70,7 @@ let step = 0
 const say = (o) => fs.appendFileSync(transcriptPath, JSON.stringify({ step_index: step++, status: "DONE", ...o }) + "\n")
 let started = false
 let invocation = 0
+let pendingPermission = null
 
 function work(prompt) {
   if (!started) {
@@ -77,6 +79,19 @@ function work(prompt) {
   }
   say({ source: "USER_EXPLICIT", type: "USER_INPUT", content: `<USER_REQUEST>\n${prompt}\n</USER_REQUEST>` })
   hook("PreInvocation", { invocationNum: invocation++, lastUserInput: prompt })
+  if (/ask before running/.test(prompt)) {
+    process.stdout.write("Requesting permission for:\r\n   git push\r\nRun this command?\r\n> 1. Yes, run command\r\n  4. No, cancel\r\n")
+    pendingPermission = () => {
+      process.stdout.write("\x1b[2J\x1b[Hran: git push\r\n")
+      hook("PreInvocation", { invocationNum: invocation++, lastUserInput: prompt })
+      finish(prompt)
+    }
+    return
+  }
+  finish(prompt)
+}
+
+function finish(prompt) {
   const written = []
   // Plan mode doesn't edit, nor does a session whose settings deny writes.
   for (const m of opt("--mode") === "plan" || writesDenied ? [] : prompt.matchAll(/write ([\w.-]+\.txt)/g)) {
@@ -103,7 +118,11 @@ process.stdin.on("data", (d) => {
   timer = setTimeout(() => {
     const text = buf.replace(/\x1b\[20[01]~/g, "").replace(/\r/g, "\n").trim()
     buf = ""
-    if (text) work(text)
+    if (pendingPermission) {
+      const answer = pendingPermission
+      pendingPermission = null
+      answer()
+    } else if (text) work(text)
   }, 400)
 })
 setInterval(() => {}, 1000)

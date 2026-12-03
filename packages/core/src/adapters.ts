@@ -24,7 +24,7 @@ import { parse as parseToml } from "smol-toml"
 import { portablePath, shellQuote } from "./paths.ts"
 import type { AccountInfo, AgentKind, SessionInfo } from "./types.ts"
 import type { SubagentRole } from "./subagents.ts"
-import { antigravitySessionSettings, ensureAntigravitySetup } from "./antigravity.ts"
+import { antigravityAutoMode, antigravitySessionSettings, ensureAntigravitySetup } from "./antigravity.ts"
 import { ensureGrokSetup } from "./grok.ts"
 
 export interface LaunchContext {
@@ -220,7 +220,9 @@ const antigravity: AgentAdapter = {
     if (ctx.model) argv.push("--model", ctx.model)
     if (ctx.effort) argv.push("--effort", ctx.effort)
     // Research sub-agents can't write files (settings above); build ones don't ask before editing.
-    if (ctx.role === "build") argv.push("--mode", "accept-edits")
+    // agy's own auto mode already edits without asking and runs safe commands, which accept-edits
+    // would ask about one by one, so a build sub-agent keeps it unless the user chose another mode.
+    if (ctx.role === "build" && !antigravityAutoMode()) argv.push("--mode", "accept-edits")
     if (ctx.resumeId) argv.push("--conversation", ctx.resumeId)
     else if (ctx.prompt) argv.push("-i", ctx.prompt)
     // The arco tools come from the global MCP entry; this says whether this session may use them.

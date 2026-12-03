@@ -77,6 +77,15 @@ function userSettings(): Record<string, any> {
   }
 }
 
+/**
+ * Whether agy starts in its auto mode: the user's agentMode is "auto", or unset (agy then picks auto
+ * where the account has it).
+ */
+export function antigravityAutoMode(): boolean {
+  const mode = userSettings().agentMode
+  return mode === undefined || mode === "auto"
+}
+
 const samePath = (a: string, b: string) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
 
 /**

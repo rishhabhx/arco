@@ -177,16 +177,42 @@ test.skipIf(!canRun)("Antigravity sub-agents: research can't write, nobody waits
   expect(launch.settings.permissions.deny).toEqual(["write_file(*)"])
   expect(launch.settings.artifactReviewPolicy).toBe("always-proceed")
 
-  // A sub-agent of a sub-agent is the last level: no tools for it.
+  // A sub-agent of a sub-agent is the last level: no tools for it. A build sub-agent keeps agy's
+  // auto mode, which the user hasn't changed: it edits without asking and runs safe commands.
   const grandchild = (await arco("spawn", "--parent", child.id, "--agent", "antigravity", "--build", "write h.txt")).sessions[0]
   await idle(grandchild.id)
   const deep = launches().find((l) => l.session === grandchild.id)
-  expect(deep.args.slice(2, 4)).toEqual(["--mode", "accept-edits"])
+  expect(deep.args).not.toContain("--mode")
   expect(deep.arcoTools).toBe("0")
   // No tools, so no rule for them; its own worktree is trusted (its parent works on this repo).
   expect(deep.settings.permissions).toBeUndefined()
   expect(deep.settings.trustedWorkspaces.at(-1)).toBe(deep.cwd)
+
+  // A user who starts agy in another mode: build sub-agents still edit without asking.
+  const settingsFile = path.join(userHome, ".gemini", "antigravity-cli", "settings.json")
+  const before = readFileSync(settingsFile, "utf8")
+  writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agentMode: "" }))
+  try {
+    const other = (await arco("spawn", "--parent", child.id, "--agent", "antigravity", "--build", "write i.txt")).sessions[0]
+    await idle(other.id)
+    expect(launches().find((l) => l.session === other.id).args.slice(2, 4)).toEqual(["--mode", "accept-edits"])
+  } finally {
+    writeFileSync(settingsFile, before)
+  }
 }, 90000)
+
+test.skipIf(!canRun)("a permission prompt in the middle of an Antigravity turn shows as one", async () => {
+  const s = (await arco("new", "--agent", "antigravity", "--title", "asks", "ask before running, then write p.txt")).session
+  await until("the permission prompt", async () => {
+    const x = await session(s.id)
+    return x?.status === "waiting" && x.attention === "permission" ? x : null
+  })
+  await arco("send", s.id, "--keys", "\r")
+  const done = await idle(s.id)
+  expect(done.attention).toBeNull()
+  expect(done.meta.lastMessage).toBe("Report: wrote p.txt")
+  expect(existsSync(path.join(done.worktreePath, "p.txt"))).toBe(true)
+}, 60000)
 
 test.skipIf(!canRun)("outside arco's sessions the hook and the tools do nothing", async () => {
   // The hook returns at once, silently, without a daemon round trip.
