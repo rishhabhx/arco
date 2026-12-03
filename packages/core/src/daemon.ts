@@ -304,6 +304,9 @@ export class Daemon {
           continue
         }
         if (!this.watchExternal) continue
+        // Its folder is gone (a worktree that was removed, such as a finished review's): nothing
+        // of it is left to show or open, so it isn't listed.
+        if (!existsSync(o.cwd)) continue
         const id = externalId(o.key)
         seen.add(id)
         await this.upsertExternal(id, o)

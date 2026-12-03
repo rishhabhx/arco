@@ -113,6 +113,8 @@ beforeAll(() => {
   writeFileSync(path.join(wt, "cart.ts"), "export const total = (a: number, b: number) => (a + b) * 2\n")
   claudeTranscript("11111111-1111-4111-8111-111111111111", repo, "fix cart rounding", "claude-vscode")
   claudeTranscript("22222222-2222-4222-8222-222222222222", repo, "add cart tests", "cli")
+  // Recent, but its folder is gone (a removed worktree): nothing to show, so not listed.
+  claudeTranscript("33333333-3333-4333-8333-333333333333", path.join(tmp, "removed-worktree"), "work in a removed worktree", "cli")
 
   mkdirSync(path.dirname(codexFile), { recursive: true })
   writeFileSync(
@@ -181,6 +183,8 @@ test("agents started outside arco appear, across checkouts and repos, with statu
   expect(path.resolve(oc.repoPath).toLowerCase()).toBe(path.resolve(other).toLowerCase())
   expect(oc.status).toBe("waiting")
   expect(oc.meta.usage.model).toBe("opencode/free-model")
+
+  expect(byTitle(sessions, "work in a removed worktree")).toBeUndefined()
 })
 
 test("usage totals keep each number's source and never count missing data as zero", async () => {
