@@ -1,5 +1,6 @@
 // A stand-in ACP agent for tests: JSON-RPC over stdio, no model. Each prompt:
-//   - "write <name>.txt" creates the file (as a tool call)
+//   - "write <name>.txt" creates the file (as a tool call); with "ask before writing" it asks the
+//     client's permission for the edit first
 //   - "needs permission" asks the client first and reports what was chosen
 //   - anything else is echoed back
 // Sessions are saved in FAKE_ACP_HOME so session/load can replay them after a restart.
@@ -57,6 +58,21 @@ async function answer(s, text) {
     return reply(`permission ${chosen === "allow" ? "granted" : "refused"}\n`)
   }
   const m = text.match(/write ([\w.-]+\.txt)/)
+  if (m && /ask before writing/.test(text)) {
+    update(s.id, { sessionUpdate: "tool_call", toolCallId: "e1", title: `Write ${m[1]}`, kind: "edit", status: "pending" })
+    const r = await ask("session/request_permission", {
+      sessionId: s.id,
+      toolCall: { toolCallId: "e1", title: `Write ${m[1]}`, kind: "edit" },
+      options: [
+        { optionId: "allow", name: "Allow once", kind: "allow_once" },
+        { optionId: "deny", name: "Reject", kind: "reject_once" },
+      ],
+    })
+    const ok = r.result?.outcome?.optionId === "allow"
+    if (ok) fs.writeFileSync(path.join(s.cwd, m[1]), `${m[1]}\n`)
+    update(s.id, { sessionUpdate: "tool_call_update", toolCallId: "e1", status: ok ? "completed" : "failed" })
+    return reply(ok ? `wrote ${m[1]}` : `not allowed to write ${m[1]}`)
+  }
   if (m) {
     // Thinking that ends mid-line, then a tool call: they must not share a line on screen.
     think(s.id, "I will write ")
@@ -76,7 +92,7 @@ async function handle(msg) {
     case "initialize":
       return { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: "FakeAgent", version: "0.0.0" }, authMethods: [] }
     case "session/new": {
-      const s = { id: `fake_${Date.now().toString(36)}`, cwd: p.cwd, model: "small", history: [] }
+      const s = { id: `fake_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, cwd: p.cwd, model: "small", history: [], mcpServers: p.mcpServers ?? null }
       save(s)
       return { sessionId: s.id, configOptions: modelOption(s) }
     }

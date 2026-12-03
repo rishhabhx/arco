@@ -1,11 +1,16 @@
 /**
- * `arco acp-bridge [--prompt p] [--resume id] [--model m] [--approve ask|auto] -- <agent acp command>`
+ * `arco acp-bridge [--prompt p] [--resume id] [--model m] [--approve ask|auto] [--mcp json]
+ *                  [--deny-edits] -- <agent acp command>`
  *
  * Runs inside an arco session's terminal and drives an agent over the Agent Client Protocol: the
  * conversation is printed as a readable transcript, typed lines become prompts, and permission
  * requests are answered in the terminal (or approved automatically with --approve auto). Turn
- * start, turn end and permission waits are reported to the daemon exactly, as hook events, so
- * everything else in arco (attach, send, stop, resume, queue, pipelines) works unchanged.
+ * start, turn end (with the turn's reply) and permission waits are reported to the daemon exactly,
+ * as hook events, so everything else in arco (attach, send, stop, resume, queue, pipelines,
+ * sub-agents) works unchanged.
+ *
+ * --mcp gives the agent arco's tools ({command, args, env}) as an MCP server of the session.
+ * --deny-edits refuses the agent's requests to edit, move or delete files (research sub-agents).
  */
 import { AcpConnection, AcpError, ACP_PROTOCOL_VERSION, ArcoClient, VERSION } from "@arco/core"
 
@@ -31,6 +36,18 @@ export async function acpBridge(argv: string[]): Promise<number> {
   const model = opt("--model")
   const resumeId = opt("--resume")
   const firstPrompt = opt("--prompt")
+  const denyEdits = own.includes("--deny-edits")
+  const mcpServers: { name: string; command: string; args: string[]; env: { name: string; value: string }[] }[] = []
+  const mcpArg = opt("--mcp")
+  if (mcpArg) {
+    try {
+      const m = JSON.parse(mcpArg)
+      mcpServers.push({ name: "arco", command: String(m.command), args: (m.args ?? []).map(String), env: Object.entries(m.env ?? {}).map(([name, value]) => ({ name, value: String(value) })) })
+    } catch {
+      out(red("acp-bridge: --mcp takes JSON: {command, args, env}\n"))
+      return 2
+    }
+  }
 
   // Status goes to the daemon as hook events; without a daemon the bridge still works.
   const sessionId = process.env.ARCO_SESSION_ID ?? null
@@ -84,6 +101,7 @@ export async function acpBridge(argv: string[]): Promise<number> {
   }
 
   let inTurn = false
+  let reply = ""
   let agentSession: string | null = null
   let lastTool = ""
   const conn = new AcpConnection(agentArgv, { cwd: process.cwd(), env: process.env as Record<string, string> }, {
@@ -94,6 +112,7 @@ export async function acpBridge(argv: string[]): Promise<number> {
       switch (u.sessionUpdate) {
         case "agent_message_chunk":
           chunk("reply", text)
+          if (inTurn) reply += text
           break
         case "agent_thought_chunk":
           chunk("thought", text)
@@ -118,6 +137,11 @@ export async function acpBridge(argv: string[]): Promise<number> {
       if (method !== "session/request_permission") throw new AcpError(`arco doesn't provide ${method}`, -32601)
       const options: { optionId: string; name: string; kind: string }[] = params?.options ?? []
       const title = params?.toolCall?.title ?? params?.toolCall?.kind ?? "an action"
+      if (denyEdits && ["edit", "delete", "move"].includes(String(params?.toolCall?.kind ?? ""))) {
+        const no = options.find((o) => o.kind === "reject_once") ?? options.find((o) => o.kind?.startsWith("reject"))
+        line(dim(`  refused: ${title} (this agent only investigates)`))
+        return no ? { outcome: { outcome: "selected", optionId: no.optionId } } : { outcome: { outcome: "cancelled" } }
+      }
       if (approve === "auto") {
         const pick = options.find((o) => o.kind === "allow_once") ?? options.find((o) => o.kind?.startsWith("allow"))
         if (pick) {
@@ -164,12 +188,12 @@ export async function acpBridge(argv: string[]): Promise<number> {
     if (resumeId) {
       if (!init?.agentCapabilities?.loadSession) throw new Error(`${name} can't load earlier sessions over ACP`)
       line(dim(`[acp] ${name}: loading session ${resumeId}`))
-      const r = await conn.request("session/load", { sessionId: resumeId, cwd: process.cwd(), mcpServers: [] })
+      const r = await conn.request("session/load", { sessionId: resumeId, cwd: process.cwd(), mcpServers })
       agentSession = resumeId
       configOptions = r?.configOptions ?? []
       line(dim("─ earlier conversation loaded ─"))
     } else {
-      const r = await conn.request("session/new", { cwd: process.cwd(), mcpServers: [] })
+      const r = await conn.request("session/new", { cwd: process.cwd(), mcpServers })
       agentSession = r.sessionId
       configOptions = r?.configOptions ?? []
       line(dim(`[acp] ${name} session ${agentSession}`))
@@ -191,6 +215,7 @@ export async function acpBridge(argv: string[]): Promise<number> {
 
     const turn = async (text: string) => {
       inTurn = true
+      reply = ""
       // The terminal echoed the typed line and its Enter, so the cursor is at a line start.
       midLine = false
       stream = null
@@ -204,7 +229,8 @@ export async function acpBridge(argv: string[]): Promise<number> {
         line(red(`✗ ${(e as Error).message}`))
       }
       inTurn = false
-      void hook("Stop", { stop_reason: stopReason })
+      // The turn's reply is its last message, as Claude Code's Stop hook gives it.
+      void hook("Stop", { stop_reason: stopReason, ...(reply.trim() ? { last_assistant_message: reply.trim() } : {}) })
     }
 
     if (firstPrompt && !resumeId) {
