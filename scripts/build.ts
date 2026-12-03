@@ -4,11 +4,28 @@
  * The dashboard's native renderer is a per-platform package, so each platform is built on that
  * platform (CI builds all three). The executable runs the CLI, the dashboard, and the daemon
  * (`arco daemon run`), so it needs nothing else installed except git and the agents.
+ *
+ * On Windows it also carries Microsoft's ConPTY (conpty.dll + OpenConsole.exe, fetched and checked
+ * by scripts/fetch-conpty.ts), which its sessions run on.
  */
 import path from "node:path"
-import { mkdirSync, rmSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, rmSync, statSync } from "node:fs"
+import { CONPTY_VERSION } from "../packages/core/src/conpty.ts"
 
 const root = path.resolve(import.meta.dir, "..")
+// Asset folders are given relative to the root; each is embedded under its own name (<arch>/...).
+process.chdir(root)
+const assets: string[] = []
+if (process.platform === "win32") {
+  const fetched = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "fetch-conpty.ts")], { stdio: ["ignore", "inherit", "inherit"], windowsHide: true })
+  if (fetched.exitCode !== 0) process.exit(1)
+  const dir = path.join("vendor", "conpty", CONPTY_VERSION, process.arch)
+  if (!existsSync(path.join(root, dir, "conpty.dll"))) {
+    console.error(`no Microsoft ConPTY for ${process.arch} in ${dir}`)
+    process.exit(1)
+  }
+  assets.push(dir)
+}
 // The JSX transform plugin belongs to the dashboard package; resolve it from there.
 const solidPlugin = (await import(Bun.resolveSync("@opentui/solid/bun-plugin", path.join(root, "packages/tui")))).default
 const outDir = path.join(root, "dist")
@@ -20,7 +37,7 @@ mkdirSync(outDir, { recursive: true })
 const t0 = Date.now()
 const result = await Bun.build({
   entrypoints: [path.join(root, "packages/cli/src/main.ts")],
-  compile: { outfile },
+  compile: { outfile, ...(assets.length ? { assets } : {}) },
   plugins: [solidPlugin],
   minify: true,
   sourcemap: "linked",

@@ -13,6 +13,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "drive-tui": "bun packages/cli/test/tui-drive.ts",
     "build": "bun scripts/build.ts",
+    "fetch-conpty": "bun scripts/fetch-conpty.ts",
+    "postinstall": "bun scripts/fetch-conpty.ts --optional",
     "smoke": "bun scripts/smoke.ts",
     "install:local": "bun scripts/install.ts"
   },
