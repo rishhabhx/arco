@@ -25,6 +25,7 @@ import {
   type Settings as SettingsData,
 } from "@arco/core"
 import { AGENT_COLOR, C, shortPath } from "./theme.ts"
+import { Card, CARD_CHROME } from "./card.tsx"
 
 export type HomeTab = "projects" | "activity" | "settings"
 export const HOME_TABS: { id: HomeTab; label: string }[] = [
@@ -82,7 +83,8 @@ interface Choice {
 
 export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onBack: () => void; onQuit: () => void }) {
   const dims = useTerminalDimensions()
-  const width = () => Math.max(60, Math.min(118, dims().width - 4))
+  // Room for the table and its longest hint inside a card.
+  const width = () => Math.max(60, Math.min(126, dims().width - 4))
   const [settings, setSettings] = createSignal<SettingsData>(loadSettings())
   const fallback = loadUserConfig().agents.default
   const [row, setRow] = createSignal(0)
@@ -257,7 +259,7 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
           {cell("agent", AGENT_W)}
           {cell("model", MODEL_W)}
           {cell("effort", EFFORT_W)}
-          <span style={{ fg: C.faint }}>{"  " + hintFor(p.pid).slice(0, Math.max(0, width() - NAME_W - AGENT_W - MODEL_W - EFFORT_W - 8))}</span>
+          <span style={{ fg: C.faint }}>{"  " + hintFor(p.pid).slice(0, Math.max(0, width() - CARD_CHROME - NAME_W - AGENT_W - MODEL_W - EFFORT_W - 8))}</span>
         </text>
       </box>
     )
@@ -283,6 +285,7 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
       <HomeHeader tab="settings" right={shortPath(paths.config, 60)} />
       <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="column" width={width()}>
+          <Card title="Profiles · the agent, model and effort for each type of task" width={width()}>
           <text>
             <span style={{ fg: C.faint }}>{" TASK TYPE".padEnd(NAME_W + 3)}</span>
             <span style={{ fg: C.faint }}>{" AGENT".padEnd(AGENT_W)}</span>
@@ -299,13 +302,12 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
               </>
             )}
           </For>
-          <text> </text>
-          <text fg={C.dim}>{` New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, model and effort, and each stays changeable.`.slice(0, width())}</text>
-          <text fg={C.faint}>{` "default" is the agent's own choice. A profile's model and effort only apply to the agent they were set for.`.slice(0, width())}</text>
+          </Card>
+          <text fg={C.dim}>{` · New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, model and effort, and each stays changeable.`.slice(0, width())}</text>
+          <text fg={C.faint}>{` · "default" is the agent's own choice. A profile's model and effort only apply to the agent they were set for.`.slice(0, width())}</text>
 
           <Show when={picker()}>
-            <text> </text>
-            <text fg={C.faint}>{` ${PROFILE_LABELS[id()].toUpperCase()} · ${picker()!.col.toUpperCase()}`}</text>
+            <Card title={`${PROFILE_LABELS[id()]} · ${picker()!.col}`} hint="↑↓ choose  ⏎ pick  esc cancel" width={width()} accent>
             <For each={pickerRows()}>
               {({ c, i }) => (
                 <box backgroundColor={i === picker()!.sel ? C.selection : undefined} paddingLeft={1}>
@@ -317,12 +319,13 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
                 </box>
               )}
             </For>
+            </Card>
           </Show>
 
           <Show when={typing() !== null}>
-            <text> </text>
-            <text fg={C.faint}>{` MODEL FOR ${PROFILE_LABELS[id()].toUpperCase()} (${agentOf()})`}</text>
-            <input focused value={typing()!} onInput={(v: string) => setTyping(v)} backgroundColor={C.panel} textColor={C.text} />
+            <Card title={`Model for ${PROFILE_LABELS[id()]} (${agentOf()})`} hint="⏎ save  esc cancel" width={width()} accent>
+              <input focused value={typing()!} onInput={(v: string) => setTyping(v)} backgroundColor={C.panel} textColor={C.text} />
+            </Card>
           </Show>
         </box>
       </box>

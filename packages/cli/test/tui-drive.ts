@@ -183,7 +183,7 @@ try {
   // Enter swings the pickaxe while "starting arco" fills, then the projects open.
   let loader = false
   let swung = false
-  while (!screenText().includes(" PROJECTS") && Date.now() - entered < 20000) {
+  while (!screenText().includes("─ Projects ─") && Date.now() - entered < 20000) {
     const s = screenText()
     if (s.includes("starting arco")) loader = true
     if (loader && !swung && !artShown(s)) {
@@ -194,7 +194,7 @@ try {
   }
   check("enter shows the loader and swings the pickaxe", loader && swung)
   const opened = Date.now() - entered
-  check("then the projects open", screenText().includes(" PROJECTS") && opened >= SWING_MS, `${opened} ms (swing ${SWING_MS} ms)`)
+  check("then the projects open", screenText().includes("─ Projects ─") && opened >= SWING_MS, `${opened} ms (swing ${SWING_MS} ms)`)
   await Bun.sleep(300)
   await show("projects")
   // Nothing is saved yet: the repo arco was started in is offered, and selected.
@@ -212,7 +212,7 @@ try {
   check("1 goes back to the projects", Boolean(find("› + demo")))
   await key("\r", 600)
   await show("naming the new project")
-  check("a new project is named after its folder by default", screenText().includes("NEW PROJECT") && /^\s*demo\s*$/m.test(screenText()))
+  check("a new project is named after its folder by default", screenText().includes("─ New project ─") && /name\s+demo\s+│/.test(screenText()))
   await key("\r", 0)
   const saving = Date.now()
   while (!screenText().includes("SESSIONS") && Date.now() - saving < 10000) await Bun.sleep(100)
@@ -312,10 +312,10 @@ try {
   for (const ch of "blo") await key(ch, 150)
   await Bun.sleep(400)
   await show("choosing a folder, filtered")
-  check("the folder browser lists and filters folders", screenText().includes("OPEN A FOLDER") && Boolean(find("› blog")) && !find("demo  git"))
+  check("the folder browser lists and filters folders", screenText().includes("─ Open a folder") && Boolean(find("› blog")) && !find("demo  git"))
   await key("\r", 600) // into blog
   await key("\r", 600) // "use this folder" is all there is: choose it
-  check("a chosen folder is named after itself", screenText().includes("NEW PROJECT") && /^\s*blog\s*$/m.test(screenText()))
+  check("a chosen folder is named after itself", screenText().includes("─ New project ─") && /name\s+blog\s+│/.test(screenText()))
   await key("\r", 0)
   const blogAt = Date.now()
   while (!find("arco  blog") && Date.now() - blogAt < 10000) await Bun.sleep(100)

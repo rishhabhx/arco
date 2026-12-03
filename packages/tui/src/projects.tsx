@@ -23,6 +23,7 @@ import {
 } from "@arco/core"
 import { C, sessionCounts, shortPath } from "./theme.ts"
 import { HomeHeader, tabKey, type HomeTab } from "./home.tsx"
+import { Card, CARD_CHROME } from "./card.tsx"
 
 export { shortPath }
 
@@ -284,7 +285,7 @@ export function Projects(props: {
   // Wide enough for "+ open a folder…" and the names, up to a limit.
   const nameW = () => Math.min(28, Math.max(16, ...sorted().map((p) => p.name.length), here() ? path.basename(here()!).length + 2 : 0))
   const SUMMARY_W = 38
-  const pathW = () => width() - nameW() - SUMMARY_W - 8
+  const pathW = () => width() - CARD_CHROME - nameW() - SUMMARY_W - 8
 
   const Row = (p: { item: Item; selected: boolean }) => {
     const it = p.item
@@ -330,7 +331,7 @@ export function Projects(props: {
       <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="column" width={width()}>
           <Show when={mode() === "list" || mode() === "rename"}>
-            <text fg={C.faint}> PROJECTS</text>
+            <Card title="Projects" width={width()}>
             <Show when={outdated()}>
               <text fg={C.red}> The running arco daemon is from an older arco, which can't save or list projects.</text>
               <text fg={C.dim}> To switch: q, then arco daemon stop (the agents it runs stop too), then arco.</text>
@@ -340,16 +341,16 @@ export function Projects(props: {
               <text fg={C.dim}> No projects yet. Save the folder you work in, or choose one.</text>
             </Show>
             <For each={items()}>{(it, i) => <Row item={it} selected={i() === sel()} />}</For>
+            </Card>
             <Show when={mode() === "rename"}>
-              <text> </text>
-              <text fg={C.faint}>{` RENAME ${current()?.kind === "project" ? (current() as { p: ProjectView }).p.name : ""}`}</text>
-              <input focused marginLeft={1} value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
+              <Card title={`Rename ${current()?.kind === "project" ? (current() as { p: ProjectView }).p.name : ""}`} hint="⏎ save  esc cancel" width={width()} accent>
+                <input focused value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
+              </Card>
             </Show>
           </Show>
 
           <Show when={mode() === "browse" && folder()}>
-            <text fg={C.faint}> OPEN A FOLDER</text>
-            <text fg={C.text}>{` ${folder()!.path || "drives"}`}</text>
+            <Card title={`Open a folder · ${shortPath(folder()!.path || "drives", width() - 24)}`} width={width()}>
             <Show when={filter()}>
               <text>
                 <span style={{ fg: C.dim }}> filter </span>
@@ -372,22 +373,31 @@ export function Projects(props: {
                 </box>
               )}
             </For>
+            </Card>
           </Show>
 
           <Show when={mode() === "name" && chosen()}>
-            <text fg={C.faint}> NEW PROJECT</text>
-            <text fg={C.text}>{` ${chosen()!.path}`}</text>
-            <text fg={C.dim}>
-              {chosen()!.repos.length
-                ? ` ${plural(chosen()!.repos.length, "repo")}: ${chosen()!
-                    .repos.map((r) => (r.rel === "." ? "this folder" : r.rel.replaceAll("\\", "/")))
-                    .join(", ")
-                    .slice(0, width() - 12)}`
-                : " no git repositories yet (agents can still work in it)"}
+            <Card title="New project" width={width()} accent>
+            <text wrapMode="none">
+              <span style={{ fg: C.dim }}>{"folder  "}</span>
+              <span style={{ fg: C.text }}>{shortPath(chosen()!.path, width() - CARD_CHROME - 8)}</span>
+            </text>
+            <text wrapMode="none">
+              <span style={{ fg: C.dim }}>{"repos   "}</span>
+              <span style={{ fg: C.text }}>
+                {chosen()!.repos.length
+                  ? `${plural(chosen()!.repos.length, "repo")}: ${chosen()!
+                      .repos.map((r) => (r.rel === "." ? "this folder" : r.rel.replaceAll("\\", "/")))
+                      .join(", ")}`.slice(0, width() - CARD_CHROME - 8)
+                  : "no git repositories yet (agents can still work in it)"}
+              </span>
             </text>
             <text> </text>
-            <text fg={C.faint}> NAME</text>
-            <input focused marginLeft={1} value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
+            <box flexDirection="row">
+              <text fg={C.dim}>{"name    "}</text>
+              <input flexGrow={1} focused value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
+            </box>
+            </Card>
           </Show>
         </box>
       </box>
