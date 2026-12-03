@@ -17,6 +17,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { parse as parseToml } from "smol-toml"
 import { portablePath, shellQuote } from "./paths.ts"
 import type { AccountInfo, AgentKind, SessionInfo } from "./types.ts"
+import type { SubagentRole } from "./subagents.ts"
 
 export interface LaunchContext {
   sessionId: string
@@ -36,6 +37,10 @@ export interface LaunchContext {
   effort: string | null
   /** Main repository, when the session is in one (for carrying over folder trust). */
   repoPath: string | null
+  /** A sub-agent's role: research agents get no file-editing tools. */
+  role?: SubagentRole | null
+  /** The arco tools (arco mcp) this agent gets, with the environment they need. */
+  mcp?: { argv: string[]; env: Record<string, string> } | null
 }
 
 export interface LaunchSpec {
@@ -74,6 +79,17 @@ const claude: AgentAdapter = {
     for (const e of events) hooks[e] = [{ hooks: [{ type: "command", command: hookCommand(ctx.selfArgv, "claude", e), timeout: 10 }] }]
     const settingsPath = path.join(ctx.sessionDir, "claude-settings.json")
     const argv = ["claude", "--settings", settingsPath]
+    const files: LaunchSpec["files"] = []
+    const permissions: Record<string, string[]> = {}
+    if (ctx.mcp) {
+      const [command, ...args] = ctx.mcp.argv
+      const mcpPath = path.join(ctx.sessionDir, "arco-mcp.json")
+      files.push({ path: mcpPath, content: JSON.stringify({ mcpServers: { arco: { type: "stdio", command, args, env: ctx.mcp.env, timeout: 3_600_000 } } }, null, 2) })
+      argv.push("--mcp-config", mcpPath)
+      permissions.allow = ["mcp__arco"]
+    }
+    if (ctx.role === "research") permissions.deny = ["Edit", "Write", "NotebookEdit"]
+    if (ctx.role === "build") argv.push("--permission-mode", "acceptEdits")
     if (ctx.model) argv.push("--model", ctx.model)
     if (ctx.effort) argv.push("--effort", ctx.effort)
     if (ctx.resumeId) argv.push("--resume", ctx.resumeId)
@@ -81,7 +97,8 @@ const claude: AgentAdapter = {
       if (ctx.newAgentSessionId) argv.push("--session-id", ctx.newAgentSessionId)
       if (ctx.prompt) argv.push(ctx.prompt)
     }
-    return { argv, env: {}, files: [{ path: settingsPath, content: JSON.stringify({ hooks }, null, 2) }] }
+    files.push({ path: settingsPath, content: JSON.stringify({ hooks, ...(Object.keys(permissions).length ? { permissions } : {}) }, null, 2) })
+    return { argv, env: {}, files }
   },
   canResume: (s) => Boolean(s.agentSessionId),
 }
@@ -103,12 +120,21 @@ const codex: AgentAdapter = {
     // npm install; users update Codex from their own terminal.
     const argv = ["codex", "-c", `notify=${notify}`, "-c", "check_for_update_on_startup=false"]
     // A worktree of a repository the user already trusts gets the same trust, instead of a prompt
-    // for every new worktree path.
-    if (ctx.repoPath && !samePathLoose(ctx.repoPath, ctx.cwd) && codexTrusts(ctx.account?.profileDir ?? null, ctx.repoPath)) {
+    // for every new worktree path. So does a sub-agent: its parent already works in that checkout.
+    const trusted = ctx.repoPath && !samePathLoose(ctx.repoPath, ctx.cwd) && codexTrusts(ctx.account?.profileDir ?? null, ctx.repoPath)
+    if (trusted || ctx.role) {
       argv.push("-c", `projects={ ${tomlLiteral(process.platform === "win32" ? ctx.cwd.toLowerCase() : ctx.cwd)} = { trust_level = "trusted" } }`)
     }
     if (ctx.model) argv.push("-m", ctx.model)
     if (ctx.effort) argv.push("-c", `model_reasoning_effort=${JSON.stringify(ctx.effort)}`)
+    if (ctx.mcp) {
+      const [command, ...args] = ctx.mcp.argv
+      const k = "mcp_servers.arco"
+      argv.push("-c", `${k}.command=${JSON.stringify(command)}`, "-c", `${k}.args=${tomlArray(args)}`)
+      for (const [name, value] of Object.entries(ctx.mcp.env)) argv.push("-c", `${k}.env.${name}=${JSON.stringify(value)}`)
+      argv.push("-c", `${k}.tool_timeout_sec=3600`, "-c", `${k}.startup_timeout_sec=30`, "-c", `${k}.default_tools_approval_mode="approve"`)
+    }
+    if (ctx.role === "research") argv.push("-s", "read-only")
     if (ctx.resumeId) argv.push("resume", ctx.resumeId)
     else if (ctx.prompt) argv.push(ctx.prompt)
     return { argv, env: {}, files: [] }
@@ -150,7 +176,11 @@ const opencode: AgentAdapter = {
     if (id) argv.push("--session", id)
     if (!ctx.resumeId && ctx.prompt) argv.push("--prompt", ctx.prompt)
     const env: Record<string, string> = {}
-    if (ctx.model) env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ model: ctx.model })
+    const config: Record<string, unknown> = {}
+    if (ctx.model) config.model = ctx.model
+    if (ctx.mcp) config.mcp = { arco: { type: "local", command: ctx.mcp.argv, environment: ctx.mcp.env, enabled: true } }
+    if (ctx.role === "research") config.permission = { edit: "deny" }
+    if (Object.keys(config).length) env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config)
     return { argv, env, files: [] }
   },
   canResume: (s) => Boolean(s.agentSessionId),

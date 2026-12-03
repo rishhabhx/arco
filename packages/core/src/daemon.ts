@@ -15,7 +15,7 @@ import { ArcoError, encodeData, encodeJson, FRAME_DATA, FrameDecoder, type Messa
 import { VERSION } from "./version.ts"
 import { answersQueries, Mirror, ptyBackend, PtyProcess } from "./pty.ts"
 import { mergeColors, parseColors, type TerminalColors } from "./replies.ts"
-import { adapterFor, detectAgents, newAgentSessionId, resolveArgv } from "./adapters.ts"
+import { adapterFor, detectAgents, newAgentSessionId, resolveArgv, type LaunchContext } from "./adapters.ts"
 import { accountEnv, addAccount, defaultAccountId, ensureDefaultAccounts, loginArgv, PROVIDERS, resolveAccount, watchRoots } from "./accounts.ts"
 import * as G from "./git.ts"
 import * as M from "./merge.ts"
@@ -32,6 +32,7 @@ import { BUILTIN_PIPELINES, PipelineEngine, resolvePipeline } from "./pipeline.t
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
 import { AgentWatcher, type Observed } from "./watch.ts"
 import { findRepos, samePath, uniqueName } from "./projects.ts"
+import { childState, childView, finalMessage, reportKey, roleOf, SUBAGENT_LIMITS, SUBAGENT_ROLES, subagentPrompt, type SubagentTask } from "./subagents.ts"
 import {
   LIVE_STATUSES,
   type AccountProvider,
@@ -644,7 +645,7 @@ export class Daemon {
 
   // ---------------------------------------------------------------- sessions: processes
 
-  private async createSession(p: CreateSessionParams, opts: { argv?: string[] } = {}): Promise<SessionInfo> {
+  private async createSession(p: CreateSessionParams, opts: { argv?: string[]; meta?: Record<string, unknown> } = {}): Promise<SessionInfo> {
     if (p.taskType !== undefined && !isTaskType(p.taskType)) {
       throw new ArcoError("invalid_arguments", `Unknown task type ${p.taskType}; one of ${TASK_TYPES.map((t) => t.id).join(", ")}.`)
     }
@@ -676,6 +677,7 @@ export class Daemon {
     if (task.effort) meta.effort = task.effort
     if (p.taskType) meta.taskType = p.taskType
     if (p.pipeline) meta.pipeline = p.pipeline
+    if (opts.meta) Object.assign(meta, opts.meta)
     const repoCfg = loadRepoConfig(repoRoot)
     if (wantWorktree && repoRoot) {
       const location = repoCfg.worktree.location ?? loadUserConfig().worktree.location
@@ -781,6 +783,8 @@ export class Daemon {
         model: typeof info.meta.model === "string" ? info.meta.model : null,
         effort: typeof info.meta.effort === "string" ? info.meta.effort : null,
         repoPath: info.repoPath,
+        role: roleOf(info),
+        mcp: this.mcpFor(info),
       })
       for (const f of spec.files) {
         mkdirSync(path.dirname(f.path), { recursive: true })
@@ -1013,7 +1017,7 @@ export class Daemon {
           if (rt.info.attention) this.patch(rt, { status: "working", attention: null })
           break
         case "Stop":
-          this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastMessage: pl.last_assistant_message ?? null, lastTurnAt: Date.now() } })
+          this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastMessage: pl.last_assistant_message ?? null, lastMessageAt: Date.now(), lastTurnAt: Date.now() } })
           this.afterTurn(rt)
           break
       }
@@ -1028,10 +1032,13 @@ export class Daemon {
         case "UserPromptSubmit":
           this.patch(rt, { status: "working", attention: null })
           break
-        case "Stop":
-          this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: Date.now() } })
+        case "Stop": {
+          const last = typeof pl.last_assistant_message === "string" ? pl.last_assistant_message : null
+          const now = Date.now()
+          this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) } })
           this.afterTurn(rt)
           break
+        }
         case "Notification": {
           const msg = String(pl.message ?? "")
           this.patch(rt, { status: "waiting", attention: notificationAttention(pl), meta: { ...rt.info.meta, lastNotification: msg } })
@@ -1055,7 +1062,7 @@ export class Daemon {
           attention: null,
           // With records the id comes from the rollout, which is always the real thread.
           agentSessionId: rt.info.agentSessionId ?? (this.watcher ? null : threadId),
-          meta: { ...rt.info.meta, lastMessage: pl["last-assistant-message"] ?? null, lastTurnAt: Date.now() },
+          meta: { ...rt.info.meta, lastMessage: pl["last-assistant-message"] ?? null, lastMessageAt: Date.now(), lastTurnAt: Date.now() },
         })
         this.afterTurn(rt)
       }
@@ -1081,6 +1088,8 @@ export class Daemon {
   }
 
   private afterTurn(rt: Runtime) {
+    // When the turn ended, for sub-agents: one that ended after it was last given work has finished.
+    this.setMeta(rt, { turnEndedAt: Date.now() })
     this.rescanSoon()
     // A turn can end because a plan limit was hit; only the screen says so.
     if (rt.pty && !rt.pty.exited) setTimeout(() => void this.probeScreen(rt).catch(() => {}), 600)
@@ -1301,6 +1310,198 @@ export class Daemon {
     }
   }
 
+  // ---------------------------------------------------------------- sub-agents
+
+  /** The arco tools (arco mcp) for an agent arco starts, unless it is as deep as sub-agents go. */
+  private mcpFor(info: SessionInfo): LaunchContext["mcp"] {
+    if (info.kind !== "task" || info.agent === "shell" || info.meta.transport === "acp") return null
+    if (!loadUserConfig().subagents.enabled) return null
+    if (Number(info.meta.depth ?? 0) >= SUBAGENT_LIMITS.depth) return null
+    return { argv: [...selfCommand(), "mcp"], env: { ARCO_SESSION_ID: info.id, ARCO_SOCKET: socketPath(), ARCO_HOME: paths.home } }
+  }
+
+  private children(parentId: string): Runtime[] {
+    return [...this.runtimes.values()].filter((r) => r.info.parentId === parentId && roleOf(r.info))
+  }
+
+  /** A sub-agent, checked to belong to the parent when one is given. */
+  private childOf(parentId: string | null | undefined, id: string): Runtime {
+    const rt = this.rt(String(id ?? ""))
+    if (!roleOf(rt.info)) throw new ArcoError("invalid_arguments", `${rt.info.id} is not a sub-agent.`)
+    if (parentId && rt.info.parentId !== parentId) throw new ArcoError("not_found", `${rt.info.id} is not a sub-agent of ${parentId}.`)
+    return rt
+  }
+
+  private async startSubagents(p: { parentId: string; tasks: SubagentTask[] }): Promise<SessionInfo[]> {
+    const parent = this.rt(String(p.parentId ?? ""))
+    const pi = parent.info
+    const tasks = Array.isArray(p.tasks) ? p.tasks : []
+    if (!tasks.length) throw new ArcoError("missing_argument", "Give at least one task.")
+    if (tasks.length > SUBAGENT_LIMITS.perCall) throw new ArcoError("invalid_arguments", `At most ${SUBAGENT_LIMITS.perCall} sub-agents per call.`)
+    const depth = Number(pi.meta.depth ?? 0) + 1
+    if (depth > SUBAGENT_LIMITS.depth) {
+      throw new ArcoError("too_deep", `Sub-agents nest ${SUBAGENT_LIMITS.depth} levels deep and ${pi.id} is already at the last level; do this work yourself.`)
+    }
+    const live = this.children(pi.id).filter((r) => childState(r.info) !== "ended").length
+    if (live + tasks.length > SUBAGENT_LIMITS.live) {
+      throw new ArcoError("too_many", `${pi.id} has ${live} sub-agents running; at most ${SUBAGENT_LIMITS.live} at once. Wait for some to finish, or stop ones you don't need.`)
+    }
+    for (const t of tasks) {
+      if (typeof t?.task !== "string" || !t.task.trim()) throw new ArcoError("missing_argument", "Every sub-agent needs a task.")
+      if (t.role !== undefined && !SUBAGENT_ROLES.includes(t.role)) throw new ArcoError("invalid_arguments", `Unknown role ${t.role}; research or build.`)
+      if (t.agent !== undefined && !(PROVIDERS as string[]).includes(t.agent)) throw new ArcoError("invalid_arguments", `Unknown agent ${t.agent}; one of ${PROVIDERS.join(", ")}.`)
+      if (t.type !== undefined && !isTaskType(t.type)) throw new ArcoError("invalid_arguments", `Unknown task type ${t.type}; one of ${TASK_TYPES.map((x) => x.id).join(", ")}.`)
+    }
+    // Build sub-agents branch from the parent's files as they are now, uncommitted changes included.
+    let forkedAt: string | null = null
+    if (tasks.some((t) => t.role === "build")) {
+      if (!pi.repoPath) throw new ArcoError("not_a_repo", `Build sub-agents work in their own git worktree, and ${pi.worktreePath} is not in a git repository. Use research sub-agents here.`)
+      forkedAt = (await G.snapshot(pi.worktreePath, `refs/arco/snapshots/${pi.id}`)).commit
+    }
+    const started: SessionInfo[] = []
+    for (const t of tasks) {
+      const role = t.role ?? "research"
+      const title = (t.title?.trim() || t.task.trim().split("\n")[0]!).slice(0, 80)
+      const info = await this.createSession(
+        {
+          agent: t.agent,
+          taskType: t.type,
+          model: t.model || undefined,
+          effort: t.effort || undefined,
+          cwd: pi.worktreePath,
+          worktree: role === "build",
+          baseRef: role === "build" ? forkedAt! : undefined,
+          parentId: pi.id,
+          title,
+          prompt: subagentPrompt({ role, task: t.task, parent: pi, canNest: depth < SUBAGENT_LIMITS.depth }),
+          cols: pi.cols,
+          rows: pi.rows,
+        },
+        { meta: { role, depth, task: t.task, askedAt: Date.now(), ...(forkedAt && role === "build" ? { forkedAt } : {}) } },
+      )
+      this.store.addEvent(pi.id, "subagent_started", { id: info.id, role, agent: info.agent })
+      started.push(info)
+    }
+    return started
+  }
+
+  /** What a finished sub-agent said, from its agent's records, else its screen. */
+  private async subagentMessage(rt: Runtime): Promise<{ text: string; source: string } | null> {
+    const i = rt.info
+    const db = i.agent === "opencode" ? (watchRoots(this.store).find((r) => r.provider === "opencode" && (!i.accountId || r.accountId === i.accountId))?.dir ?? null) : null
+    const found = finalMessage(i, db ? path.join(db, "opencode.db") : null)
+    if (found) return found
+    await rt.mirror.snapshot(0)
+    const screen = rt.mirror.screenText().trim()
+    return screen ? { text: screen.split("\n").slice(-60).join("\n"), source: "screen" } : null
+  }
+
+  /** A build sub-agent's changes since it started (or since it was last pulled). */
+  private async subagentChanges(rt: Runtime) {
+    const i = rt.info
+    const base = String(i.meta.pulledCommit ?? i.meta.forkedAt ?? "")
+    if (roleOf(i) !== "build" || !base || !existsSync(i.worktreePath)) return null
+    const snap = await G.snapshot(i.worktreePath, `refs/arco/snapshots/${i.id}`)
+    return { since: i.meta.pulledCommit ? "last pull" : "start", files: await G.changedFiles(i.worktreePath, base, snap.commit) }
+  }
+
+  private async subagentReport(rt: Runtime, withMessage: boolean) {
+    const v = childView(rt.info)
+    const done = v.state === "finished" || v.state === "ended"
+    const message = withMessage && done ? await this.subagentMessage(rt) : null
+    const changes = done ? await this.subagentChanges(rt).catch(() => null) : null
+    if (message) this.setMeta(rt, { reported: reportKey(rt.info) })
+    return { ...v, message, changes }
+  }
+
+  /**
+   * Wait until every sub-agent has finished its turn or ended, or with `any` until one has, or until
+   * the timeout. One waiting on a person (a permission or trust prompt) keeps the wait going: the user
+   * answers it in arco and the parent carries on. Without ids: the parent's sub-agents that are
+   * working or haven't been reported since they finished.
+   */
+  private async waitSubagents(conn: Conn, p: { parentId: string; ids?: string[]; any?: boolean; timeoutMs?: number }) {
+    const parent = this.rt(String(p.parentId ?? ""))
+    const pending = (r: Runtime) => {
+      const s = childState(r.info)
+      return s === "running" || s === "needs_input" || r.info.meta.reported !== reportKey(r.info)
+    }
+    const rts = p.ids?.length ? p.ids.map((id) => this.childOf(parent.info.id, id)) : this.children(parent.info.id).filter(pending)
+    const timeout = Math.min(Math.max(Number(p.timeoutMs ?? 600_000), 1000), 3_600_000)
+    const deadline = Date.now() + timeout
+    let timedOut = false
+    while (rts.length) {
+      const states = rts.map((r) => childState(r.info))
+      const running = states.filter((s) => s === "running" || s === "needs_input").length
+      if (!running) break
+      if (p.any && states.some((s) => s === "finished" || s === "ended" || s === "limited")) break
+      if (conn.socket.destroyed || this.stopping) break
+      if (Date.now() >= deadline) {
+        timedOut = true
+        break
+      }
+      await Bun.sleep(400)
+    }
+    const agents = []
+    for (const r of rts) agents.push(await this.subagentReport(r, true))
+    return { timedOut, agents }
+  }
+
+  /** Send a sub-agent more work (or an answer); it counts as running until it ends that turn. */
+  private async messageSubagent(p: { parentId?: string; id: string; text: string }) {
+    const rt = this.childOf(p.parentId, p.id)
+    const text = String(p.text ?? "").trim()
+    if (!text) throw new ArcoError("missing_argument", "Give the message to send.")
+    if (!rt.pty || rt.pty.exited) {
+      if (!adapterFor(rt.info.agent).canResume(rt.info)) throw new ArcoError("not_running", `${rt.info.id} has ended and can't be resumed.`)
+      this.spawnAgent(rt, true)
+      for (let i = 0; i < 40 && (!rt.pty || rt.info.status === "starting"); i++) await Bun.sleep(250)
+      await Bun.sleep(1500)
+    }
+    await this.inject(rt, text, true)
+    this.patch(rt, { done: false, meta: { ...rt.info.meta, askedAt: Date.now() } }, "subagent_message")
+    return childView(rt.info)
+  }
+
+  /**
+   * Bring a build sub-agent's changes into its parent's checkout: a three-way merge of the parent's
+   * files and the sub-agent's, from where the sub-agent started (or was last pulled). The result is
+   * written as uncommitted changes; conflicting files keep both sides between conflict markers.
+   */
+  private async pullSubagent(p: { parentId?: string; id: string }) {
+    const child = this.childOf(p.parentId, p.id)
+    const c = child.info
+    if (roleOf(c) !== "build") throw new ArcoError("invalid_state", `${c.id} is a research sub-agent; it doesn't change files. Read its findings instead.`)
+    const parent = this.rt(c.parentId!)
+    const base = String(c.meta.pulledCommit ?? c.meta.forkedAt ?? "")
+    if (!base || !c.repoPath) throw new ArcoError("invalid_state", `arco doesn't know where ${c.id} started, so it can't pull its changes.`)
+    if (!existsSync(c.worktreePath)) throw new ArcoError("not_found", `${c.id}'s worktree ${c.worktreePath} no longer exists.`)
+    if (!existsSync(parent.info.worktreePath)) throw new ArcoError("not_found", `${parent.info.id}'s checkout ${parent.info.worktreePath} no longer exists.`)
+    const theirs = await G.snapshot(c.worktreePath, `refs/arco/snapshots/${c.id}`)
+    const files = await G.changedFiles(c.worktreePath, base, theirs.commit)
+    if (!files.length) return { status: "nothing", files, conflicts: [] as string[] }
+    const ours = await G.snapshot(parent.info.worktreePath, `refs/arco/snapshots/${parent.info.id}`)
+    const mt = await G.git(["merge-tree", "--write-tree", "--name-only", "--no-messages", `--merge-base=${base}`, ours.commit, theirs.commit], { cwd: c.repoPath, allowFail: true })
+    if (mt.code !== 0 && mt.code !== 1) throw new ArcoError("git_failed", `git merge-tree failed (it needs git 2.40 or newer): ${mt.stderr.trim()}`)
+    const [tree, ...rest] = mt.stdout.trim().split("\n")
+    const conflicts = mt.code === 1 ? [...new Set(rest.map((l) => l.trim()).filter(Boolean))] : []
+    const diff = await G.git(["diff", "--binary", "--no-color", "--no-ext-diff", "--no-renames", ours.tree, tree!], { cwd: c.repoPath })
+    if (diff.stdout.trim()) {
+      const patchFile = path.join(ensureDir(paths.sessionDir(c.id)), `pull-${Date.now()}.patch`)
+      writeFileSync(patchFile, diff.stdout)
+      try {
+        const ap = await G.git(["apply", "--whitespace=nowarn", patchFile], { cwd: parent.info.worktreePath, allowFail: true })
+        if (ap.code !== 0) throw new ArcoError("apply_failed", `Could not write ${c.id}'s changes into ${parent.info.worktreePath}: ${ap.stderr.trim()}`)
+      } finally {
+        rmSync(patchFile, { force: true })
+      }
+    }
+    this.setMeta(child, { pulledCommit: theirs.commit, pulledAt: Date.now() })
+    this.store.addEvent(parent.info.id, "subagent_pulled", { from: c.id, files: files.length, conflicts })
+    if (parent.info.repoPath) this.scheduleConflictScan(parent.info.repoPath, 0)
+    return { status: conflicts.length ? "conflicts" : diff.stdout.trim() ? "applied" : "nothing", files, conflicts }
+  }
+
   // ---------------------------------------------------------------- conflicts
 
   private scheduleConflictScan(repoPath: string, delay = 1500) {
@@ -1322,6 +1523,7 @@ export class Daemon {
       const i = r.info
       // Review worktrees are detached snapshots and never merge; logins have no code.
       if (i.repoPath !== repoPath || (i.kind !== "task" && i.kind !== "shell") || !existsSync(i.worktreePath)) continue
+      if (roleOf(i) === "research") continue
       all.push(this.view(r))
     }
     for (const i of this.external.values()) {
@@ -1556,6 +1758,19 @@ export class Daemon {
       if (done && rt.info.meta.autoReview && rt.info.kind === "task") void this.startReview({ id: rt.info.id, autoApply: true }).catch((e) => log("auto review failed", String(e)))
       if (rt.info.repoPath) this.scheduleConflictScan(rt.info.repoPath, 0)
       return this.view(rt)
+    },
+    "subagent.start": (_c, p) => this.startSubagents(p),
+    "subagent.wait": (conn, p) => this.waitSubagents(conn, p),
+    "subagent.result": (_c, p) => this.subagentReport(this.childOf(p.parentId, p.id), true),
+    "subagent.message": (_c, p) => this.messageSubagent(p),
+    "subagent.pull": (_c, p) => this.pullSubagent(p),
+    "subagent.list": (_c, p) => this.children(this.rt(String(p.parentId ?? "")).info.id).map((r) => childView(r.info)),
+    "subagent.stop": (_c, p) => {
+      const rt = this.childOf(p.parentId, p.id)
+      rt.stopRequested = true
+      rt.pty?.kill(false)
+      if (!rt.pty) this.patch(rt, { status: "stopped" })
+      return childView(rt.info)
     },
     "session.update": (_c, p) => {
       const rt = this.rt(p.id)

@@ -67,6 +67,10 @@ export interface UserConfig {
     /** Detach from an attached terminal (arco attach) or leave the embedded terminal (TUI). */
     detach: string
   }
+  subagents: {
+    /** Give every agent arco starts the arco tools (arco mcp), so it can start sub-agents. */
+    enabled: boolean
+  }
 }
 
 const REPO_DEFAULTS: RepoConfig = {
@@ -83,6 +87,7 @@ const USER_DEFAULTS: UserConfig = {
   queue: { perAccount: 0, accounts: {} },
   acp: { commands: {} },
   keys: { detach: "ctrl+]" },
+  subagents: { enabled: true },
 }
 
 function readToml(file: string): Record<string, any> {
