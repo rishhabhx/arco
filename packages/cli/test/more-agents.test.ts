@@ -95,6 +95,9 @@ beforeAll(() => {
   mkdirSync(gemini, { recursive: true })
   writeFileSync(path.join(gemini, "hooks.json"), JSON.stringify({ mine: MINE }, null, 2))
   writeFileSync(path.join(gemini, "mcp_config.json"), JSON.stringify({ mcpServers: { theirs: THEIRS } }, null, 2))
+  // agy's own settings: the user trusts the repo and allows a command.
+  mkdirSync(path.join(userHome, ".gemini", "antigravity-cli"), { recursive: true })
+  writeFileSync(path.join(userHome, ".gemini", "antigravity-cli", "settings.json"), JSON.stringify({ trustedWorkspaces: [repo], permissions: { allow: ["command(git status)"] }, colorScheme: "terminal" }))
   mkdirSync(fakeBin, { recursive: true })
   for (const name of ["agy", "grok"]) {
     copyFileSync(path.join(import.meta.dir, `fake-${name}.cjs`), path.join(fakeBin, `fake-${name}.cjs`))
@@ -134,8 +137,13 @@ test.skipIf(!canRun)("an Antigravity session reports through arco's entry in agy
   expect(existsSync(path.join(done.worktreePath, "g.txt"))).toBe(true)
 
   const launch = launches().find((l) => l.session === s.id)
-  expect(launch.args).toEqual(["--model", "gemini-4-flash", "--effort", "low", "-i", "write g.txt"])
+  expect(launch.args).toEqual(["--settings", path.join(home, "sessions", s.id, "agy-settings.json"), "--model", "gemini-4-flash", "--effort", "low", "-i", "write g.txt"])
   expect(launch.arcoTools).toBe("1")
+  // Session settings carry the user's own: the trusted repo's worktree is trusted too, their allow
+  // rule stays, and the arco tools run without asking.
+  expect(launch.settings.trustedWorkspaces).toEqual([repo, done.worktreePath])
+  expect(launch.settings.permissions).toEqual({ allow: ["command(git status)", "mcp(arco/*)"], deny: [] })
+  expect(launch.settings.artifactReviewPolicy).toBeUndefined()
 
   // arco's entries sit beside the user's, which are unchanged; the files were backed up first.
   const hooks = json(gemini, "hooks.json")
@@ -153,26 +161,31 @@ test.skipIf(!canRun)("an Antigravity session reports through arco's entry in agy
   await until("the session to stop", async () => ["stopped", "exited", "failed"].includes((await session(s.id))?.status))
   await arco("resume", s.id)
   const again = await until("the resumed launch", async () => launches().filter((l) => l.session === s.id)[1])
-  expect(again.args).toEqual(["--model", "gemini-4-flash", "--effort", "low", "--conversation", done.agentSessionId])
+  expect(again.args.slice(2)).toEqual(["--model", "gemini-4-flash", "--effort", "low", "--conversation", done.agentSessionId])
 }, 60000)
 
-test.skipIf(!canRun)("Antigravity sub-agents: research plans only, its answer comes back, and the deepest level gets no tools", async () => {
+test.skipIf(!canRun)("Antigravity sub-agents: research can't write, nobody waits on their plans, and the deepest level gets no tools", async () => {
   if (!first) throw new Error("needs the first test")
   const child = (await arco("spawn", "--parent", first.id, "--agent", "antigravity", "look at a.txt")).sessions[0]
   const w = await arco("wait", "--parent", first.id, "--timeout", "60")
   const report = w.agents.find((r: any) => r.id === child.id)
   expect(report.message.text).toBe("Report: looked around, changed nothing")
   const launch = launches().find((l) => l.session === child.id)
-  expect(launch.args.slice(0, 2)).toEqual(["--mode", "plan"])
+  expect(launch.args[0]).toBe("--settings")
   expect(launch.args[2]).toBe("-i")
   expect(launch.arcoTools).toBe("1")
+  expect(launch.settings.permissions.deny).toEqual(["write_file(*)"])
+  expect(launch.settings.artifactReviewPolicy).toBe("always-proceed")
 
   // A sub-agent of a sub-agent is the last level: no tools for it.
   const grandchild = (await arco("spawn", "--parent", child.id, "--agent", "antigravity", "--build", "write h.txt")).sessions[0]
   await idle(grandchild.id)
   const deep = launches().find((l) => l.session === grandchild.id)
-  expect(deep.args.slice(0, 2)).toEqual(["--mode", "accept-edits"])
+  expect(deep.args.slice(2, 4)).toEqual(["--mode", "accept-edits"])
   expect(deep.arcoTools).toBe("0")
+  // No tools, so no rule for them; its own worktree is trusted (its parent works on this repo).
+  expect(deep.settings.permissions).toBeUndefined()
+  expect(deep.settings.trustedWorkspaces.at(-1)).toBe(deep.cwd)
 }, 90000)
 
 test.skipIf(!canRun)("outside arco's sessions the hook and the tools do nothing", async () => {

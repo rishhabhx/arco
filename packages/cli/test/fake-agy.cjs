@@ -20,12 +20,15 @@ const opt = (name) => {
   const i = args.indexOf(name)
   return i >= 0 ? args[i + 1] : null
 }
+// --settings: this session's settings (a file path here); a write_file deny rule stops edits.
+const sessionSettings = opt("--settings") ? JSON.parse(fs.readFileSync(opt("--settings"), "utf8")) : {}
+const writesDenied = (sessionSettings.permissions?.deny ?? []).includes("write_file(*)")
 const conversationId = opt("--conversation") || "0a1b2c3d-0000-4000-8000-" + String(process.pid).padStart(12, "0")
 const gemini = path.join(os.homedir(), ".gemini")
 const brain = path.join(gemini, "antigravity-cli", "brain", conversationId, ".system_generated", "logs")
 const transcriptPath = path.join(brain, "transcript.jsonl")
 fs.mkdirSync(brain, { recursive: true })
-if (process.env.FAKE_AGY_LOG) fs.appendFileSync(process.env.FAKE_AGY_LOG, JSON.stringify({ args, cwd: process.cwd(), arcoTools: process.env.ARCO_TOOLS ?? null, session: process.env.ARCO_SESSION_ID ?? null }) + "\n")
+if (process.env.FAKE_AGY_LOG) fs.appendFileSync(process.env.FAKE_AGY_LOG, JSON.stringify({ args, settings: sessionSettings, cwd: process.cwd(), arcoTools: process.env.ARCO_TOOLS ?? null, session: process.env.ARCO_SESSION_ID ?? null }) + "\n")
 const bash = process.platform === "win32" ? "bash" : "/bin/sh"
 
 function hooks() {
@@ -61,8 +64,8 @@ function work(prompt) {
   say({ type: "user_input", text: prompt })
   hook("PreInvocation", { invocationNum: invocation++, lastUserInput: prompt })
   const written = []
-  // Plan mode doesn't edit.
-  for (const m of opt("--mode") === "plan" ? [] : prompt.matchAll(/write ([\w.-]+\.txt)/g)) {
+  // Plan mode doesn't edit, nor does a session whose settings deny writes.
+  for (const m of opt("--mode") === "plan" || writesDenied ? [] : prompt.matchAll(/write ([\w.-]+\.txt)/g)) {
     fs.writeFileSync(m[1], `${m[1]}\n`)
     written.push(m[1])
   }

@@ -12,7 +12,7 @@
 import os from "node:os"
 import path from "node:path"
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs"
-import { jsonKeyState, setJsonKey, tryEntry, type EntryResult, type EntryState } from "./agentconfig.ts"
+import { jsonKeyState, readJson, setJsonKey, tryEntry, type EntryResult, type EntryState } from "./agentconfig.ts"
 import { portablePath, shellQuote } from "./paths.ts"
 
 export const ANTIGRAVITY_HOOK_EVENTS = ["SessionStart", "PreInvocation", "Stop"] as const
@@ -61,6 +61,49 @@ export function removeAntigravitySetup(): { hooks: EntryResult; mcp: EntryResult
 export function antigravitySetupStatus(selfArgv: string[]): { file: string; state: EntryState; error?: string }[] {
   const f = antigravityFiles()
   return [jsonKeyState(f.hooks, ["arco"], hooksEntry(selfArgv)), jsonKeyState(f.mcp, ["mcpServers", "arco"], mcpEntry(selfArgv))]
+}
+
+/** agy's own settings file (the user's choices, which a session's --settings must keep). */
+export function antigravitySettingsFile(): string {
+  return path.join(geminiHome(), "antigravity-cli", "settings.json")
+}
+
+function userSettings(): Record<string, any> {
+  try {
+    return readJson(antigravitySettingsFile()).data
+  } catch {
+    return {}
+  }
+}
+
+const samePath = (a: string, b: string) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
+
+/**
+ * Settings for one session (`agy --settings`, never saved). A key given here replaces the user's
+ * for the session, so the user's own entries are carried in:
+ *  - trust: a worktree of a repository the user trusts, and a sub-agent's folder (its parent already
+ *    works there), are trusted too, instead of a prompt nobody may be watching.
+ *  - the arco tools run without asking; a research sub-agent may not write files.
+ *  - sub-agents don't stop to wait for a review of their plan.
+ * null when nothing differs from the user's settings.
+ */
+export function antigravitySessionSettings(o: { cwd: string; repoPath: string | null; role: "research" | "build" | null; tools: boolean }): Record<string, unknown> | null {
+  const user = userSettings()
+  const out: Record<string, unknown> = {}
+  const trusted: string[] = Array.isArray(user.trustedWorkspaces) ? user.trustedWorkspaces.filter((t: unknown) => typeof t === "string") : []
+  const repoTrusted = o.repoPath ? trusted.some((t) => samePath(t, o.repoPath!)) : false
+  if ((repoTrusted || o.role) && !trusted.some((t) => samePath(t, o.cwd))) out.trustedWorkspaces = [...trusted, o.cwd]
+  const perms = user.permissions && typeof user.permissions === "object" ? user.permissions : {}
+  const allow: string[] = Array.isArray(perms.allow) ? [...perms.allow] : []
+  const deny: string[] = Array.isArray(perms.deny) ? [...perms.deny] : []
+  if (o.tools && !allow.includes("mcp(arco/*)")) allow.push("mcp(arco/*)")
+  if (o.role === "research" && !deny.includes("write_file(*)")) deny.push("write_file(*)")
+  if (allow.length !== (perms.allow?.length ?? 0) || deny.length !== (perms.deny?.length ?? 0)) out.permissions = { ...perms, allow, deny }
+  if (o.role) {
+    out.artifactReviewPolicy = "always-proceed"
+    out.showFeedbackSurvey = false
+  }
+  return Object.keys(out).length ? out : null
 }
 
 /** The tail of a file, without reading all of a long transcript. */

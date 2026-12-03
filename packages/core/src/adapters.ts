@@ -24,7 +24,7 @@ import { parse as parseToml } from "smol-toml"
 import { portablePath, shellQuote } from "./paths.ts"
 import type { AccountInfo, AgentKind, SessionInfo } from "./types.ts"
 import type { SubagentRole } from "./subagents.ts"
-import { ensureAntigravitySetup } from "./antigravity.ts"
+import { antigravitySessionSettings, ensureAntigravitySetup } from "./antigravity.ts"
 import { ensureGrokSetup } from "./grok.ts"
 
 export interface LaunchContext {
@@ -210,14 +210,21 @@ const antigravity: AgentAdapter = {
     if (!setup.hooks.ok) notes.push(`No status from hooks: ${setup.hooks.error}`)
     if (ctx.mcp && !setup.mcp.ok) notes.push(`No arco tools: ${setup.mcp.error}`)
     const argv = ["agy"]
+    const files: LaunchSpec["files"] = []
+    const settings = antigravitySessionSettings({ cwd: ctx.cwd, repoPath: ctx.repoPath, role: ctx.role ?? null, tools: Boolean(ctx.mcp) })
+    if (settings) {
+      const file = path.join(ctx.sessionDir, "agy-settings.json")
+      files.push({ path: file, content: JSON.stringify(settings, null, 2) })
+      argv.push("--settings", file)
+    }
     if (ctx.model) argv.push("--model", ctx.model)
     if (ctx.effort) argv.push("--effort", ctx.effort)
-    if (ctx.role === "research") argv.push("--mode", "plan")
-    else if (ctx.role === "build") argv.push("--mode", "accept-edits")
+    // Research sub-agents can't write files (settings above); build ones don't ask before editing.
+    if (ctx.role === "build") argv.push("--mode", "accept-edits")
     if (ctx.resumeId) argv.push("--conversation", ctx.resumeId)
     else if (ctx.prompt) argv.push("-i", ctx.prompt)
     // The arco tools come from the global MCP entry; this says whether this session may use them.
-    return { argv, env: { ARCO_TOOLS: ctx.mcp ? "1" : "0" }, files: [], notes }
+    return { argv, env: { ARCO_TOOLS: ctx.mcp ? "1" : "0" }, files, notes }
   },
   canResume: (s) => Boolean(s.agentSessionId),
 }
@@ -302,7 +309,7 @@ export function resolveArgv(argv: string[]): string[] {
   const [cmd, ...rest] = argv
   if (!cmd) throw new Error("empty argv")
   if (path.isAbsolute(cmd) && !/\.(cmd|bat)$/i.test(cmd)) return argv
-  const found = Bun.which(cmd)
+  const found = whichFresh(cmd)
   if (!found) throw Object.assign(new Error(`${cmd} is not installed or not on PATH`), { reason: "agent_not_found" })
   if (process.platform !== "win32" || !/\.(cmd|bat)$/i.test(found)) return [found, ...rest]
   const shim = readFileSync(found, "utf8")
@@ -319,11 +326,41 @@ export function resolveArgv(argv: string[]): string[] {
   throw Object.assign(new Error(`Could not resolve the npm shim ${found}`), { reason: "agent_not_found" })
 }
 
+/**
+ * Find a command on PATH. On Windows the daemon's PATH is the one it started with, so an agent
+ * installed since (winget and installers add to the user's PATH) is looked up again on the PATH
+ * Windows has now, read from the registry.
+ */
+export function whichFresh(cmd: string): string | null {
+  const found = Bun.which(cmd)
+  if (found || process.platform !== "win32") return found
+  const fresh = currentWindowsPath()
+  return fresh ? Bun.which(cmd, { PATH: fresh }) : null
+}
+
+let pathCache: { at: number; value: string | null } | null = null
+
+function currentWindowsPath(): string | null {
+  if (pathCache && Date.now() - pathCache.at < 10_000) return pathCache.value
+  const keys = ["HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", "HKCU\\Environment"]
+  const parts: string[] = []
+  for (const key of keys) {
+    try {
+      const r = Bun.spawnSync(["reg", "query", key, "/v", "Path"], { stdout: "pipe", stderr: "ignore", windowsHide: true })
+      const m = /^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.*)$/im.exec(r.stdout.toString())
+      if (m) parts.push(m[1]!.trim().replace(/%([^%]+)%/g, (all, name: string) => process.env[name] ?? all))
+    } catch {}
+  }
+  const value = parts.length ? [process.env.PATH ?? "", ...parts].join(";") : null
+  pathCache = { at: Date.now(), value }
+  return value
+}
+
 export async function detectAgents(): Promise<Record<AgentKind, { installed: boolean; path: string | null }>> {
   const out = {} as Record<AgentKind, { installed: boolean; path: string | null }>
   for (const kind of Object.keys(ADAPTERS) as AgentKind[]) {
     const bin = ADAPTERS[kind].binary
-    const p = kind === "shell" ? "builtin" : Bun.which(bin)
+    const p = kind === "shell" ? "builtin" : whichFresh(bin)
     out[kind] = { installed: Boolean(p), path: p }
   }
   return out
