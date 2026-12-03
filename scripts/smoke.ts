@@ -50,7 +50,10 @@ try {
   const d = await arco("doctor", "--json")
   const report = d.out ? JSON.parse(d.out) : null
   const byId = Object.fromEntries((report?.checks ?? []).map((c: any) => [c.id, c.status]))
-  check("doctor (daemon autostarted from the executable)", d.code === 0 && byId.git === "ok" && byId.pty === "ok", JSON.stringify(byId))
+  // A machine with no coding agent installed (CI) fails the agents check; nothing else may fail.
+  const failed = (report?.checks ?? []).filter((c: any) => c.status === "fail").map((c: any) => c.id)
+  const doctorOk = report !== null && byId.git === "ok" && byId.pty === "ok" && failed.every((id: string) => id === "agents")
+  check("doctor (daemon autostarted from the executable)", doctorOk && d.code === (failed.length ? 1 : 0), JSON.stringify(byId))
 
   const n = await arco("new", "--agent", "shell", "--worktree", "--title", "smoke", "--json")
   const s = n.out ? JSON.parse(n.out).session : null
