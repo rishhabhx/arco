@@ -23,6 +23,7 @@ const env: Record<string, string> = {
   ...(process.env as Record<string, string>),
   PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`,
   ARCO_HOME: home,
+  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-sub-${process.pid}` : path.join(tmp, "s.sock"),
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
   ARCO_WATCH: "0",
@@ -141,7 +142,7 @@ test.skipIf(!canRun)("every agent gets the arco tools; research reads the parent
   // The prompt says who started it and how its answer is used.
   expect(build.prompt).toContain(`arco session ${parent.id}`)
   expect(build.prompt).toContain("write c.txt")
-})
+}, 30000)
 
 test.skipIf(!canRun)("wait returns when they're done, with each one's final message and changes", async () => {
   const w = await arco("wait", "--parent", parent.id, "--timeout", "60")

@@ -14,6 +14,7 @@ const repo = path.join(tmp, "demo")
 const env: Record<string, string> = {
   ...(process.env as Record<string, string>),
   ARCO_HOME: path.join(tmp, "home"),
+  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-tui-${process.pid}` : path.join(tmp, "s.sock"),
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
   CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),

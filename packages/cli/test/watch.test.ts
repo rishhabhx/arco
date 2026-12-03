@@ -1,12 +1,14 @@
 /**
- * Agents arco did not start: fake Claude Code transcripts, a Codex rollout and an OpenCode database,
- * written where those tools keep them, show up as sessions with status, usage, diffs and conflicts.
+ * Agents arco did not start: fake Claude Code transcripts, a Codex rollout, an OpenCode database and
+ * an Antigravity conversation, written where those tools keep them, show up as sessions with status,
+ * usage, diffs and conflicts.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
 import { Database } from "bun:sqlite"
+import { agyAsk, agyReply, agyTranscriptPath, writeAgyConversation } from "./agy-records.ts"
 import { removeWhenFree } from "./cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -21,6 +23,7 @@ const xdgData = path.join(tmp, "xdg-data")
 const env = {
   ...process.env,
   ARCO_HOME: path.join(tmp, "home"),
+  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-watch-${process.pid}` : path.join(tmp, "arcod.sock"),
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
   CLAUDE_CONFIG_DIR: claudeDir,
@@ -247,3 +250,33 @@ test("records and global hooks update status live", async () => {
   })
   expect(s.status).toBe("waiting")
 })
+
+test("an Antigravity conversation started outside arco shows with its folder, status and tokens", async () => {
+  const home = path.join(env.ARCO_GEMINI_HOME, "antigravity-cli")
+  const id = "7c0ffee0-0000-4000-8000-00000000a6e1"
+  writeAgyConversation(home, id, other, [
+    agyAsk("write the changelog\nfor the blog", iso(30_000)),
+    agyReply(iso(25_000), { input: 1000, cacheRead: 0, output: 20 }, ["write_file"]),
+    { step_index: 2, source: "SYSTEM", type: "GENERIC", status: "DONE", created_at: iso(24_000), content: "wrote CHANGELOG.md" },
+    agyReply(iso(20_000), { input: 200, cacheRead: 800, output: 14 }),
+  ])
+  // Its folder isn't recorded: nothing to place it in, so it isn't listed.
+  writeAgyConversation(home, "7c0ffee0-0000-4000-8000-00000000a6e2", null, [agyAsk("lost conversation", iso(10_000))])
+
+  const agy = await waitFor(async () => (await arco("ls")).sessions.find((s: any) => s.agent === "antigravity"), 30_000)
+  expect(agy.kind).toBe("external")
+  expect(agy.title).toBe("write the changelog")
+  expect(path.resolve(agy.repoPath).toLowerCase()).toBe(path.resolve(other).toLowerCase())
+  expect(agy.meta.where).toBe("terminal")
+  // A reply that called no tool ended the turn.
+  expect(agy.status).toBe("waiting")
+  // agy's own counts per step, input without cache reads; no cost, and no limits read for a home
+  // that may not be the signed-in account's.
+  expect(agy.meta.usage).toMatchObject({ model: "gemini-4-hydrogen-low", tokensSource: "reported", costUSD: null, costSource: "unknown", limits: null })
+  expect(agy.meta.usage.tokens).toEqual({ input: 1200, output: 34, cacheRead: 800, cacheWrite: 0, reasoning: 0 })
+  expect((await arco("ls")).sessions.filter((s: any) => s.agent === "antigravity").length).toBe(1)
+
+  appendFileSync(agyTranscriptPath(home, id), jsonl([agyAsk("now the readme", iso())]))
+  await waitFor(async () => (await arco("ls")).sessions.find((s: any) => s.agent === "antigravity")?.status === "working")
+  // New conversations turn up on the watcher's next folder listing, up to 15 s away.
+}, 45_000)

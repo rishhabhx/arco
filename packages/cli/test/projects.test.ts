@@ -16,6 +16,7 @@ const solo = path.join(tmp, "solo")
 const env = {
   ...process.env,
   ARCO_HOME: path.join(tmp, "home"),
+  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-projects-${process.pid}` : path.join(tmp, "s.sock"),
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
   ARCO_WATCH: "0",

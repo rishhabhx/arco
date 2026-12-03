@@ -11,16 +11,26 @@
  */
 import os from "node:os"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs"
+import { Database } from "bun:sqlite"
 import { jsonKeyState, readJson, setJsonKey, tryEntry, type EntryResult, type EntryState } from "./agentconfig.ts"
 import { portablePath, shellQuote } from "./paths.ts"
 import type { UsageInfo } from "./types.ts"
 
 export const ANTIGRAVITY_HOOK_EVENTS = ["SessionStart", "PreInvocation", "Stop"] as const
 
-/** ~/.gemini, where agy keeps its configuration. */
+/**
+ * ~/.gemini, where agy keeps its configuration and records. agy has no setting to move it;
+ * ARCO_GEMINI_HOME points arco elsewhere (tests use it so they never touch the real one).
+ */
 export function geminiHome(): string {
-  return path.join(os.homedir(), ".gemini")
+  return process.env.ARCO_GEMINI_HOME || path.join(os.homedir(), ".gemini")
+}
+
+/** agy's own folder: conversations, transcripts, settings and logs. */
+export function antigravityHome(): string {
+  return path.join(geminiHome(), "antigravity-cli")
 }
 
 export function antigravityFiles() {
@@ -172,25 +182,111 @@ export function antigravityTranscriptUsage(transcriptPath: string): { model: str
     return null
   }
   const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 }
-  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
   let model: string | null = null
   let steps = 0
   for (const line of text.split("\n")) {
     if (!line.includes("PLANNER_RESPONSE")) continue
-    let o: any
-    try {
-      o = JSON.parse(line)
-    } catch {
-      continue
-    }
-    if (o?.type !== "PLANNER_RESPONSE" || (typeof o.input_tokens !== "number" && typeof o.output_tokens !== "number")) continue
-    tokens.input += n(o.input_tokens)
-    tokens.output += n(o.output_tokens)
-    tokens.cacheRead += n(o.cache_read_tokens)
-    if (typeof o.model === "string" && o.model) model = o.model
+    const step = parseAgyStep(line)
+    if (step?.type !== "PLANNER_RESPONSE" || !step.tokens) continue
+    tokens.input += step.tokens.input
+    tokens.output += step.tokens.output
+    tokens.cacheRead += step.tokens.cacheRead
+    if (step.model) model = step.model
     steps++
   }
   return steps ? { model, tokens } : null
+}
+
+/** One step of an agy transcript, as far as arco reads it. */
+export interface AgyStep {
+  type: string
+  source: string | null
+  at: number | null
+  content: string | null
+  toolCalls: number
+  model: string | null
+  /** The model's own counts for this step (input leaves out cache reads); null when it gave none. */
+  tokens: { input: number; output: number; cacheRead: number } | null
+}
+
+export function parseAgyStep(line: string): AgyStep | null {
+  if (!line.trim()) return null
+  let o: any
+  try {
+    o = JSON.parse(line)
+  } catch {
+    return null
+  }
+  if (!o || typeof o.type !== "string") return null
+  const at = typeof o.created_at === "string" ? Date.parse(o.created_at) : NaN
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
+  const counted = typeof o.input_tokens === "number" || typeof o.output_tokens === "number"
+  return {
+    type: o.type,
+    source: typeof o.source === "string" ? o.source : null,
+    at: Number.isFinite(at) ? at : null,
+    content: typeof o.content === "string" ? o.content : null,
+    toolCalls: Array.isArray(o.tool_calls) ? o.tool_calls.length : 0,
+    model: typeof o.model === "string" && o.model ? o.model : null,
+    tokens: counted ? { input: n(o.input_tokens), output: n(o.output_tokens), cacheRead: n(o.cache_read_tokens) } : null,
+  }
+}
+
+/** What the user typed, from a USER_INPUT step (agy wraps it in tags with metadata). */
+export function agyUserRequest(content: string | null): string | null {
+  if (!content) return null
+  const m = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(content)
+  return (m ? m[1]! : content).trim() || null
+}
+
+/** A conversation's transcript (agy writes a full one beside a shorter copy); null when there is none. */
+export function antigravityTranscript(home: string, conversationId: string): string | null {
+  const logs = path.join(home, "brain", conversationId, ".system_generated", "logs")
+  for (const f of ["transcript_full.jsonl", "transcript.jsonl"]) {
+    if (existsSync(path.join(logs, f))) return path.join(logs, f)
+  }
+  return null
+}
+
+const URI = /^file:\/\/\/[A-Za-z0-9%/._~:!$&'()*+,;=@-]*$/
+
+/** The first file URI in a protobuf message, read with its length prefix (one or two bytes). */
+function firstFileUri(b: Buffer): string | null {
+  for (let at = b.indexOf("file:///"); at >= 1; at = b.indexOf("file:///", at + 1)) {
+    const lengths: number[] = []
+    if (b[at - 1]! < 0x80) {
+      if (at >= 2 && b[at - 2]! >= 0x80) lengths.push((b[at - 2]! & 0x7f) | (b[at - 1]! << 7))
+      lengths.push(b[at - 1]!)
+    }
+    for (const len of lengths) {
+      if (at + len > b.length) continue
+      const s = b.subarray(at, at + len).toString("utf8")
+      if (URI.test(s)) return s
+    }
+  }
+  return null
+}
+
+/**
+ * The folder a conversation works in: the workspace in its store's metadata, the only place agy
+ * writes it down. null when the store can't be read.
+ */
+export function antigravityConversationCwd(home: string, conversationId: string): string | null {
+  const file = path.join(home, "conversations", `${conversationId}.db`)
+  if (!existsSync(file)) return null
+  let db: Database | null = null
+  try {
+    db = new Database(file, { readonly: true })
+    const row = db.query("SELECT data FROM trajectory_metadata_blob LIMIT 1").get() as { data?: Uint8Array } | null
+    const uri = row?.data ? firstFileUri(Buffer.from(row.data)) : null
+    if (!uri) return null
+    const p = fileURLToPath(uri)
+    return p.length > 3 ? p.replace(/[\\/]+$/, "") : p
+  } catch {
+    return null
+  } finally {
+    db?.close()
+  }
 }
 
 /**

@@ -2,8 +2,8 @@
  * Activity over time: prompts, finished turns and tokens per day, by agent, account and project,
  * plus reviews, merges and pull requests.
  *
- * Per-day work comes from the records the agents keep (Claude Code transcripts, Codex rollouts),
- * read incrementally like the watcher does; arco's own events add reviews, merges and pull
+ * Per-day work comes from the records the agents keep (Claude Code transcripts, Codex rollouts,
+ * Antigravity transcripts), read incrementally like the watcher does; arco's own events add reviews, merges and pull
  * requests. OpenCode's records hold session totals only, so its per-day numbers are unknown and
  * say so. Tokens leave out cache reads, which would dwarf everything else.
  *
@@ -14,6 +14,7 @@ import path from "node:path"
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs"
 import { isInside, sessionHome } from "./projects.ts"
 import type { AccountProvider, AgentKind, ProjectInfo, SessionInfo } from "./types.ts"
+import { antigravityConversationCwd, antigravityTranscript, parseAgyStep } from "./antigravity.ts"
 
 export interface DayCounts {
   prompts: number
@@ -24,7 +25,7 @@ export interface DayCounts {
 /** One agent conversation's work per day, from its record file. */
 export interface RecordActivity {
   file: string
-  agent: "claude" | "codex"
+  agent: "claude" | "codex" | "antigravity"
   accountId: string
   nativeId: string | null
   cwd: string | null
@@ -100,7 +101,8 @@ export class ActivityScanner {
     const since = new Date(lastDays(days, now)[0]! + "T00:00:00").getTime()
     const seen = new Set<string>()
     for (const root of roots) {
-      const list = root.provider === "claude" ? claudeFiles(root.dir) : root.provider === "codex" ? codexFiles(root.dir, days, now) : []
+      const list =
+        root.provider === "claude" ? claudeFiles(root.dir) : root.provider === "codex" ? codexFiles(root.dir, days, now) : root.provider === "antigravity" ? agyFiles(root.dir) : []
       for (const file of list) {
         let st
         try {
@@ -113,13 +115,18 @@ export class ActivityScanner {
         let s = this.files.get(file)
         if (!s || st.size < s.offset) {
           s = {
-            rec: { file, agent: root.provider as "claude" | "codex", accountId: root.accountId, nativeId: null, cwd: null, days: new Map() },
+            rec: { file, agent: root.provider as RecordActivity["agent"], accountId: root.accountId, nativeId: null, cwd: null, days: new Map() },
             offset: 0,
             partial: "",
             messages: new Map(),
             lastTotal: 0,
           }
           this.files.set(file, s)
+        }
+        if (s.rec.agent === "antigravity" && !s.rec.cwd) {
+          // <home>/brain/<conversation>/.system_generated/logs/<transcript>; the folder is in its store.
+          s.rec.nativeId = path.basename(path.dirname(path.dirname(path.dirname(file))))
+          s.rec.cwd = antigravityConversationCwd(root.dir, s.rec.nativeId)
         }
         await this.read(s, st.size, since)
       }
@@ -143,7 +150,8 @@ export class ActivityScanner {
       s.partial = lines.pop() ?? ""
       for (const line of lines) {
         if (s.rec.agent === "claude") claudeLine(s, line, since)
-        else codexLine(s, line, since)
+        else if (s.rec.agent === "codex") codexLine(s, line, since)
+        else agyLine(s, line, since)
       }
       await yieldNow()
     }
@@ -214,6 +222,30 @@ function codexLine(s: FileState, line: string, since: number) {
     s.lastTotal = total
     if (day) bump(s.rec, day).tokens += delta
   }
+}
+
+function agyLine(s: FileState, line: string, since: number) {
+  if (!line.includes('"USER_INPUT"') && !line.includes('"PLANNER_RESPONSE"')) return
+  const step = parseAgyStep(line)
+  if (!step || step.at === null || step.at < since) return
+  const day = dayKey(step.at)
+  if (step.type === "USER_INPUT" && (step.source === null || step.source === "USER_EXPLICIT")) bump(s.rec, day).prompts++
+  else if (step.type === "PLANNER_RESPONSE") {
+    if (step.tokens) bump(s.rec, day).tokens += step.tokens.input + step.tokens.output
+    // A reply that calls no tool ends the turn.
+    if (!step.toolCalls) bump(s.rec, day).turns++
+  }
+}
+
+function agyFiles(dir: string): string[] {
+  const base = path.join(dir, "brain")
+  if (!existsSync(base)) return []
+  const out: string[] = []
+  for (const id of readdirSync(base)) {
+    const f = antigravityTranscript(dir, id)
+    if (f) out.push(f)
+  }
+  return out
 }
 
 function claudeFiles(dir: string): string[] {
@@ -306,7 +338,7 @@ export function buildActivity(input: {
     agents.set("opencode", { key: "opencode", label: "opencode", agent: "opencode", prompts: unknown(), turns: unknown(), tokens: unknown() })
     notes.push("OpenCode: per-day numbers unknown (its records keep session totals only).")
   }
-  for (const [kind, label] of [["antigravity", "Antigravity"], ["grok", "Grok Build"], ["fx", "fx"]] as const) {
+  for (const [kind, label] of [["grok", "Grok Build"], ["fx", "fx"]] as const) {
     const seen = input.sessions.some((s) => s.agent === kind && (s.lastActivityAt ?? s.createdAt) >= new Date(days[0]! + "T00:00:00").getTime())
     if (!seen) continue
     const unknown = () => days.map(() => null)

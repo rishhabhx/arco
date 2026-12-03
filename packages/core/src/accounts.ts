@@ -20,6 +20,7 @@ import os from "node:os"
 import path from "node:path"
 import { cpSync, existsSync } from "node:fs"
 import { ensureDir, paths } from "./paths.ts"
+import { antigravityHome } from "./antigravity.ts"
 import { ArcoError } from "./protocol.ts"
 import type { Store } from "./store.ts"
 import type { AccountInfo, AccountProvider, AgentKind } from "./types.ts"
@@ -162,7 +163,7 @@ export function watchRoots(store: { listAccounts(): AccountInfo[] }): { provider
     else if (acc.provider === "opencode") {
       const data = p ? path.join(p, "data") : (process.env.XDG_DATA_HOME ?? path.join(home, ".local", "share"))
       roots.push({ provider: "opencode", accountId: acc.id, dir: path.join(data, "opencode") })
-    }
+    } else if (acc.provider === "antigravity") roots.push({ provider: "antigravity", accountId: acc.id, dir: antigravityHome() })
   }
   return roots
 }

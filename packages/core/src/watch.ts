@@ -6,6 +6,7 @@
  *   Claude Code  <config>/projects/<dir>/<session>.jsonl   turn boundaries, cwd, branch, entrypoint, tokens
  *   Codex        <home>/sessions/YYYY/MM/DD/rollout-*.jsonl  task start/complete, cwd, originator, tokens, rate limits
  *   OpenCode     <data>/opencode.db (session_v2)             busy/idle times, directory, tokens, cost
+ *   Antigravity  <home>/brain/<id>/…/transcript_full.jsonl   turn steps, tokens; the folder from <home>/conversations/<id>.db
  *
  * Files are parsed incrementally (only appended bytes are read). Every number keeps its provenance.
  */
@@ -13,11 +14,12 @@ import path from "node:path"
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs"
 import { Database } from "bun:sqlite"
 import type { AccountProvider, UsageInfo } from "./types.ts"
+import { agyUserRequest, antigravityConversationCwd, antigravityTranscript, parseAgyStep } from "./antigravity.ts"
 
 export interface WatchRoot {
   provider: AccountProvider
   accountId: string
-  /** Claude: config dir. Codex: CODEX_HOME. OpenCode: its data dir (holding opencode.db). */
+  /** Claude: config dir. Codex: CODEX_HOME. OpenCode: its data dir (holding opencode.db). Antigravity: ~/.gemini/antigravity-cli. */
   dir: string
 }
 
@@ -65,6 +67,18 @@ interface ClaudeState extends FileCursor {
   model: string | null
   perMessage: Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>
   cost: number | null
+}
+
+interface AgyState extends FileCursor {
+  nativeId: string
+  cwd: string | null
+  title: string | null
+  turn: "working" | "waiting"
+  startedAt: number | null
+  model: string | null
+  tokens: ReturnType<typeof EMPTY_TOKENS>
+  /** Steps that reported tokens. */
+  counted: number
 }
 
 interface CodexState extends FileCursor {
@@ -136,6 +150,7 @@ function textOfUserMessage(m: any): boolean {
 export class AgentWatcher {
   private claude = new Map<string, ClaudeState>()
   private codex = new Map<string, CodexState>()
+  private agy = new Map<string, AgyState>()
   private dbs = new Map<string, Database>()
   private lastFull = 0
 
@@ -156,7 +171,8 @@ export class AgentWatcher {
       try {
         if (r.provider === "claude") out.push(...this.scanClaude(r, full, now))
         else if (r.provider === "codex") out.push(...this.scanCodex(r, full, now))
-        else out.push(...this.scanOpencode(r, now))
+        else if (r.provider === "antigravity") out.push(...this.scanAntigravity(r, full, now))
+        else if (r.provider === "opencode") out.push(...this.scanOpencode(r, now))
       } catch {
         // A store we can't read is skipped, never reported as "no sessions".
       }
@@ -306,6 +322,99 @@ export class AgentWatcher {
       case "system":
         if (j.subtype === "turn_duration" && !j.isSidechain) s.turn = "waiting"
         return
+    }
+  }
+
+  // ---------------------------------------------------------------- Antigravity
+
+  private agyFiles(root: WatchRoot, full: boolean): string[] {
+    const base = path.join(root.dir, "brain")
+    if (!full) return [...this.agy.keys()].filter((f) => f.startsWith(base))
+    if (!existsSync(base)) return []
+    const files: string[] = []
+    for (const id of readdirSync(base)) {
+      const f = antigravityTranscript(root.dir, id)
+      if (f) files.push(f)
+    }
+    return files
+  }
+
+  private scanAntigravity(root: WatchRoot, full: boolean, now: number): Observed[] {
+    const out: Observed[] = []
+    for (const file of this.agyFiles(root, full)) {
+      let st
+      try {
+        st = statSync(file)
+      } catch {
+        this.agy.delete(file)
+        continue
+      }
+      if (now - st.mtimeMs > this.opts.windowMs) {
+        this.agy.delete(file)
+        continue
+      }
+      let s = this.agy.get(file)
+      if (!s) {
+        // <home>/brain/<conversation>/.system_generated/logs/<transcript>
+        const nativeId = path.basename(path.dirname(path.dirname(path.dirname(file))))
+        s = { size: 0, mtimeMs: 0, offset: 0, partial: "", nativeId, cwd: null, title: null, turn: "waiting", startedAt: null, model: null, tokens: EMPTY_TOKENS(), counted: 0 }
+        this.agy.set(file, s)
+      }
+      if (st.size !== s.size || st.mtimeMs !== s.mtimeMs) {
+        for (const line of readAppended(file, s, st.size)) this.agyLine(s, line)
+        s.size = st.size
+        s.mtimeMs = st.mtimeMs
+        if (!s.cwd) s.cwd = antigravityConversationCwd(root.dir, s.nativeId)
+      }
+      // A conversation nobody typed into, or one whose folder isn't recorded, has nothing to show.
+      if (!s.cwd || !s.title) continue
+      out.push({
+        key: `antigravity:${s.nativeId}`,
+        agent: "antigravity",
+        accountId: root.accountId,
+        nativeId: s.nativeId,
+        cwd: s.cwd,
+        title: s.title,
+        branch: null,
+        where: "terminal",
+        status: liveStatus(s.turn, st.mtimeMs, now),
+        startedAt: s.startedAt,
+        lastActivityAt: st.mtimeMs,
+        usage: {
+          model: s.model,
+          tokens: s.counted ? { ...s.tokens } : null,
+          tokensSource: s.counted ? "reported" : "unknown",
+          costUSD: null,
+          costSource: "unknown",
+          costNote: null,
+          limits: null,
+          limitsSource: "unknown",
+          plan: null,
+          updatedAt: st.mtimeMs,
+        },
+        source: file,
+      })
+    }
+    return out
+  }
+
+  private agyLine(s: AgyState, line: string) {
+    const step = parseAgyStep(line)
+    if (!step) return
+    if (step.at !== null && !s.startedAt) s.startedAt = step.at
+    if (step.type === "USER_INPUT") {
+      s.turn = "working"
+      if (!s.title) s.title = agyUserRequest(step.content)?.split("\n")[0]!.slice(0, 80) ?? null
+    } else if (step.type === "PLANNER_RESPONSE") {
+      if (step.model) s.model = step.model
+      if (step.tokens) {
+        s.tokens.input += step.tokens.input
+        s.tokens.output += step.tokens.output
+        s.tokens.cacheRead += step.tokens.cacheRead
+        s.counted++
+      }
+      // A reply that calls no tool ends the turn.
+      s.turn = step.toolCalls ? "working" : "waiting"
     }
   }
 

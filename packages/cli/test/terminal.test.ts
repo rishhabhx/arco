@@ -18,6 +18,7 @@ const socket = process.platform === "win32" ? `\\\\.\\pipe\\arco-term-${process.
 const env = {
   ...process.env,
   ARCO_HOME: home,
+  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: socket,
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
   CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),

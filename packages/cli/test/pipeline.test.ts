@@ -20,6 +20,7 @@ const env = {
   ...process.env,
   PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`,
   ARCO_HOME: path.join(tmp, "home"),
+  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-pipe-${process.pid}` : path.join(tmp, "s.sock"),
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
   ARCO_WATCH: "0",

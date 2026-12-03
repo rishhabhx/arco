@@ -2,7 +2,8 @@
  * Activity over time, from the records the agents keep: prompts, finished turns and tokens per
  * day (a streamed message counted once, cache reads left out, Codex totals turned into per-day
  * amounts), read incrementally, mapped to projects (worktrees beside a repo count as the repo),
- * plus reviews, verdicts and merges from arco's events. OpenCode's days are unknown, not zero.
+ * plus reviews, verdicts and merges from arco's events. Antigravity's conversations are placed by the
+ * folder in their store. OpenCode's days are unknown, not zero.
  */
 import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
@@ -10,6 +11,7 @@ import os from "node:os"
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { ActivityScanner, buildActivity, dayKey, lastDays } from "../../core/src/activity.ts"
 import type { SessionInfo } from "../../core/src/types.ts"
+import { agyAsk, agyReply, writeAgyConversation } from "./agy-records.ts"
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-activity-"))
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))
@@ -146,4 +148,41 @@ test("the report: agents, accounts, projects (worktrees count as their repo), re
   expect(report.reviews.changesRequested[iy]).toBe(1)
   expect(report.reviews.approved[13]).toBe(1)
   expect(report.reviews.merges[13]).toBe(1) // a merge that stopped at a conflict doesn't count
+})
+
+test("Antigravity: prompts, finished turns and tokens per day, placed by the folder in its store", async () => {
+  const home = path.join(tmp, "gemini", "antigravity-cli")
+  writeAgyConversation(home, "agy-1", path.join(product, "web"), [
+    agyAsk("make the page", iso(yesterday)),
+    agyReply(iso(yesterday + 1000), { input: 1000, cacheRead: 5000, output: 20 }, ["write_file"]),
+    agyReply(iso(yesterday + 2000), { input: 200, cacheRead: 800, output: 14 }),
+    // Not typed by the user: no prompt.
+    agyAsk("a sub-agent's report", iso(now - 4000), "SYSTEM"),
+    agyAsk("now the footer", iso(now - 3000)),
+    agyReply(iso(now - 2000), { input: 300, cacheRead: 0, output: 30 }),
+  ])
+  const records = await new ActivityScanner().scan([{ provider: "antigravity", accountId: "antigravity:default", dir: home }], 14, now)
+  const agy = records.find((r) => r.agent === "antigravity")!
+  expect(agy.nativeId).toBe("agy-1")
+  expect(path.resolve(agy.cwd!).toLowerCase()).toBe(path.resolve(product, "web").toLowerCase())
+  // A reply that calls no tool ends a turn; tokens leave out cache reads, as for the others.
+  expect(agy.days.get(dayKey(yesterday))).toEqual({ prompts: 1, turns: 1, tokens: 1000 + 20 + 200 + 14 })
+  expect(agy.days.get(dayKey(now))).toEqual({ prompts: 1, turns: 1, tokens: 330 })
+
+  const days = lastDays(14, now)
+  const report = buildActivity({
+    days: 14,
+    now,
+    records,
+    sessions: [],
+    events: [],
+    projects: [{ id: "p1", name: "product", path: product, createdAt: now, openedAt: null }],
+    accounts: [{ id: "antigravity:default", provider: "antigravity", label: "default" }],
+  })
+  const series = report.byAgent.find((s) => s.agent === "antigravity")!
+  expect(series.prompts[days.indexOf(dayKey(yesterday))]).toBe(1)
+  expect(series.prompts[13]).toBe(1)
+  // Its days are known, so no note calls them unknown.
+  expect(report.notes.join(" ")).not.toContain("Antigravity")
+  expect(report.byProject.find((x) => x.projectId === "p1")!.prompts[13]).toBe(1)
 })

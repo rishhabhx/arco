@@ -316,6 +316,12 @@ export class Daemon {
       for (const rt of this.runtimes.values()) if (rt.info.agentSessionId) byNative.set(`${rt.info.agent}:${rt.info.agentSessionId}`, rt)
       const seen = new Set<string>()
       for (const o of observed) {
+        // agy's records hold no plan limits: the latest `agy usage` reading goes with them, read
+        // again once a conversation has moved on since (at most every 10 minutes).
+        if (o.agent === "antigravity") {
+          if (o.lastActivityAt > this.agyLimits.at) this.refreshAntigravityLimits()
+          if (o.usage && this.agyLimits.limits) o.usage = { ...o.usage, limits: this.agyLimits.limits, limitsSource: "reported" }
+        }
         const rt = byNative.get(o.key) ?? (o.agent === "codex" ? this.matchCodexRollout(o) : undefined)
         if (rt) {
           this.applyObserved(rt, o)
@@ -365,8 +371,8 @@ export class Daemon {
     if (!rt.info.meta.transcriptPath && o.source.endsWith(".jsonl")) meta.transcriptPath = o.source
     // Claude's hooks are already exact; Codex's notify only reports turn ends; OpenCode has no hooks.
     const live = rt.pty && !rt.pty.exited && rt.phase === "agent"
-    // Claude's hooks and ACP turns are exact; the records only fill in what they don't say.
-    if (live && rt.info.agent !== "claude" && rt.info.meta.transport !== "acp" && o.status !== "idle") {
+    // Hooks (Claude's, agy's) and ACP turns are exact; the records only fill in what they don't say.
+    if (live && adapterFor(rt.info.agent).statusSource !== "hooks" && rt.info.meta.transport !== "acp" && o.status !== "idle") {
       if (!rt.recordsStatus) {
         rt.recordsStatus = true
         meta.statusSource = rt.info.agent === "codex" ? "notify+records" : "records"

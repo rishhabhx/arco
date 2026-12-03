@@ -240,8 +240,13 @@ async function antigravityModels(): Promise<AgentModels> {
   return { agent: "antigravity", models: [...models].map(([id, label]) => ({ id, label, efforts: null })), efforts: ANTIGRAVITY_EFFORTS, source: "agy models" }
 }
 
-/** The plan's limits as `agy usage` reports them (it starts agy's backend: a few seconds). */
+/**
+ * The plan's limits as `agy usage` reports them (it starts agy's backend: a few seconds). agy
+ * reports the account signed in under ~/.gemini; with arco reading records from another folder
+ * (ARCO_GEMINI_HOME) that account may not be theirs, so it isn't asked.
+ */
 export async function antigravityPlanLimits(): Promise<UsageInfo["limits"]> {
+  if (process.env.ARCO_GEMINI_HOME) return null
   const out = await output(["agy", "usage"], 30_000)
   return out === null ? null : parseAntigravityUsage(out)
 }
