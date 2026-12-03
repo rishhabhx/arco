@@ -121,6 +121,20 @@ test.skipIf(!canRun)("doctor probes the real setup and fails on a broken pipelin
   const byId = Object.fromEntries(r.out.checks.map((c: any) => [c.id, c]))
   expect(byId.git.status).toBe("ok")
   expect(byId.pty.status).toBe("ok")
+  if (byId["agent:claude"].status !== "ok") {
+    // The daemon didn't find the stand-in: what this process finds on the same PATH says whether
+    // the PATH reached the daemon or the lookup itself fails.
+    const paths = Object.keys(env).filter((k) => k.toUpperCase() === "PATH")
+    console.log(
+      JSON.stringify({
+        check: byId["agent:claude"],
+        shim: existsSync(path.join(fakeBin, win ? "claude.cmd" : "claude")),
+        which: Bun.which("claude", { PATH: env.PATH }),
+        keys: paths.map((k) => [k, String((env as Record<string, unknown>)[k]).split(path.delimiter)[0]]),
+        length: env.PATH.length,
+      }),
+    )
+  }
   expect(byId["agent:claude"].status).toBe("ok")
   expect(byId["pipeline:broken"]).toMatchObject({ status: "fail" })
   expect(byId["pipeline:broken"].detail).toContain("nothing")
