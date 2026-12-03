@@ -24,7 +24,18 @@ export const AGENT_COLOR: Record<string, string> = {
   shell: "#7d8590",
 }
 
-const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+export const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+
+/** Sessions by what they need from the user, as the header and the start screen show them. */
+export function sessionCounts(list: SessionInfo[]): { working: number; waiting: number; attention: number; done: number } {
+  const c = { working: 0, waiting: 0, attention: 0, done: 0 }
+  for (const s of list) {
+    if (s.done) c.done++
+    else if (s.status === "working" || s.status === "starting") c.working++
+    else if (s.status === "waiting") s.attention ? c.attention++ : c.waiting++
+  }
+  return c
+}
 
 /** Glyph, color and label for a session's state, as precise as the evidence allows. */
 export function statusLook(s: SessionInfo, tick: number): { glyph: string; color: string; label: string } {

@@ -162,8 +162,21 @@ const screenText = () => {
 
 try {
   const started = Date.now()
-  while (!screenText().includes("SESSIONS") && Date.now() - started < 20000) await Bun.sleep(200)
-  console.log(`dashboard ready after ${Date.now() - started} ms`)
+  // The start screen: the wordmark, what happened while loading, then Enter to start.
+  while (!screenText().includes("enter to start") && Date.now() - started < 20000) await Bun.sleep(100)
+  console.log(`start screen ready after ${Date.now() - started} ms`)
+  await show("start screen")
+  const splash = screenText()
+  check("start screen shows the wordmark", splash.includes("▄▀█ █▀█ █▀▀ █▀█") && splash.includes("parallel coding agents, one dashboard"))
+  check(
+    "start screen reports the real steps",
+    /✓ daemon (started|running)/.test(splash) && /✓ (\d+ sessions?|no sessions yet)/.test(splash) && !/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(splash),
+    splash.match(/✓ .*/g)?.map((l) => l.trim()).join(" | ") ?? "no steps",
+  )
+  const entered = Date.now()
+  await key("\r", 0)
+  while (!screenText().includes("SESSIONS") && Date.now() - entered < 20000) await Bun.sleep(200)
+  check("enter opens the dashboard", screenText().includes("SESSIONS"), `${Date.now() - entered} ms`)
   await Bun.sleep(1500) // let the embedded terminal attach and draw
   await show("dashboard")
   await key("\r", 1200) // focus the embedded terminal of the selected session

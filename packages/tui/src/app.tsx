@@ -13,10 +13,11 @@ import { createCliRenderer, EmbeddedTerminalRenderable, RGBA, SyntaxStyle, type 
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { ADAPTERS, ArcoClient, openInTerminal, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type SessionInfo } from "@arco/core"
+import { ADAPTERS, ArcoClient, isDaemonRunning, openInTerminal, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type SessionInfo } from "@arco/core"
 import { formatCost, formatLimits, formatTokens, paths, ReplyFilter, summarizeUsage } from "@arco/core"
-import { AGENT_COLOR, ago, C, filetypeOf, splitPatch, statusLook } from "./theme.ts"
+import { AGENT_COLOR, ago, C, filetypeOf, sessionCounts, splitPatch, statusLook } from "./theme.ts"
 import { paletteSequences } from "./palette.ts"
+import { sessionsLine, Splash, type Step } from "./splash.tsx"
 
 const SIDEBAR_DEFAULT = 38
 const SIDEBAR_MIN = 24
@@ -538,15 +539,7 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
 
   // ---- render
 
-  const counts = createMemo(() => {
-    const c = { working: 0, waiting: 0, attention: 0, done: 0 }
-    for (const s of state.sessions) {
-      if (s.done) c.done++
-      else if (s.status === "working" || s.status === "starting") c.working++
-      else if (s.status === "waiting") s.attention ? c.attention++ : c.waiting++
-    }
-    return c
-  })
+  const counts = createMemo(() => sessionCounts(state.sessions))
 
   const SessionRow = (p: { s: SessionInfo; depth: number }) => {
     const look = () => statusLook(p.s, tick())
@@ -919,22 +912,89 @@ function App(props: { client: ArcoClient; cwd: string; quit: () => void; rendere
   )
 }
 
+type Renderer = Awaited<ReturnType<typeof createCliRenderer>>
+
+/** The start screen while the daemon is reached and the sessions load, then the dashboard on Enter. */
+function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) => void; onClient: (c: ArcoClient) => void }) {
+  const [steps, setSteps] = createStore<Step[]>([])
+  const [client, setClient] = createSignal<ArcoClient | null>(null)
+  const [started, setStarted] = createSignal(false)
+  let startWanted = false
+  let failure: unknown = null
+
+  onMount(async () => {
+    const running = await isDaemonRunning()
+    setSteps([{ label: running ? "connecting to the daemon" : "starting the daemon", state: "running" }])
+    let c: ArcoClient
+    try {
+      c = await ArcoClient.connect({ client: "tui" })
+    } catch (e) {
+      failure = e
+      setSteps(0, { state: "failed", label: running ? "couldn't reach the daemon" : "couldn't start the daemon", detail: (e as Error).message })
+      return
+    }
+    props.onClient(c)
+    setSteps(0, { state: "done", label: running ? "daemon running" : "daemon started" })
+    setSteps(1, { label: "loading sessions", state: "running" })
+    try {
+      const list: SessionInfo[] = await c.request("session.list")
+      setSteps(1, { state: "done", label: sessionsLine({ total: list.length, ...sessionCounts(list) }) })
+    } catch (e) {
+      failure = e
+      setSteps(1, { state: "failed", label: "couldn't load the sessions", detail: (e as Error).message })
+      return
+    }
+    setClient(c)
+    // Enter pressed while loading starts as soon as it's ready.
+    if (startWanted) setStarted(true)
+  })
+
+  return (
+    <Show
+      when={started() ? client() : null}
+      fallback={
+        <Splash
+          version={VERSION}
+          steps={steps}
+          ready={client() !== null}
+          onStart={() => (client() ? setStarted(true) : (startWanted = true))}
+          onQuit={() => props.quit(failure)}
+        />
+      }
+    >
+      {(c) => <App client={c()} cwd={props.cwd} quit={() => props.quit()} renderer={props.renderer} />}
+    </Show>
+  )
+}
+
 export async function startApp(opts: { cwd: string }): Promise<void> {
-  const client = await ArcoClient.connect({ client: "tui" })
   const renderer = await createCliRenderer({ exitOnCtrlC: false, targetFps: 30 })
-  let resolveQuit!: () => void
-  const quitP = new Promise<void>((r) => (resolveQuit = r))
-  const quit = () => {
+  let client: ArcoClient | null = null
+  let finished = false
+  let resolveQuit!: (error: unknown) => void
+  const quitP = new Promise<unknown>((r) => (resolveQuit = r))
+  const quit = (error: unknown = null) => {
+    if (finished) return
+    finished = true
     renderer.destroy()
-    client.close()
-    resolveQuit()
+    client?.close()
+    resolveQuit(error)
   }
-  client.onClose = () => {
-    renderer.destroy()
-    process.stderr.write("Lost connection to the arco daemon.\n")
-    resolveQuit()
+  const onClient = (c: ArcoClient) => {
+    // Quit while the daemon was still starting: this client is no longer wanted.
+    if (finished) return c.close()
+    client = c
+    c.onClose = () => {
+      if (finished) return
+      finished = true
+      renderer.destroy()
+      process.stderr.write("Lost connection to the arco daemon.\n")
+      resolveQuit(null)
+    }
   }
-  await render(() => <App client={client} cwd={opts.cwd} quit={quit} renderer={renderer} />, renderer)
-  await quitP
-  process.stdout.write("arco: agents keep running in the background. `arco` reopens the dashboard, `arco ls` lists them.\n")
+  await render(() => <Root cwd={opts.cwd} renderer={renderer} quit={quit} onClient={onClient} />, renderer)
+  // A daemon that couldn't be reached is reported like any other failed command.
+  const error = await quitP
+  if (error) throw error
+  if (client) process.stdout.write("arco: agents keep running in the background. `arco` reopens the dashboard, `arco ls` lists them.\n")
 }
