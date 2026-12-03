@@ -7,13 +7,14 @@
  * --json prints exactly one JSON document; exit 0 done, 1 failed, 2 usage error. Errors say what
  * failed and give one exact next command when there is one.
  */
-import { ArcoClient, ArcoError, isDaemonRunning, openInTerminal, paths, stopDaemon, VERSION, type AccountInfo, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
+import path from "node:path"
+import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths, sessionHome, stopDaemon, VERSION, type AccountInfo, type ProjectInfo, type ProjectView, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "a", "t", "m"]
+const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -54,6 +55,8 @@ Usage
   arco pipelines                pipelines from arco.toml plus the built-in ones (review, compare)
   arco run <pipeline> "<task>"  run a pipeline: build, review, apply findings, merge
   arco runs [id] | runs stop <id>   pipeline runs and their steps
+  arco project ls | add [folder] [--name n] | rename <project> <name> | rm <project> | show <project>
+                                saved project folders: one repo, or a parent of several
   arco account ls | add <provider> <label> [--no-inherit] | login <id> | default <id> | rm <id>
   arco hooks status|install|uninstall [--account a]
                                 Claude Code hooks for agents started outside arco (exact status)
@@ -588,6 +591,68 @@ async function main(argv: string[]): Promise<number> {
           return 0
         }
         throw new ArcoError("unknown_command", `Unknown command arco account ${sub}.`, "arco --help")
+      }
+      case "project":
+      case "projects": {
+        const sub = cmd === "projects" ? "ls" : (rest[0] ?? "ls")
+        const agentsIn = (p: ProjectView, sessions: SessionInfo[]) => {
+          const mine = sessions.filter((s) => !s.done && isInside(p.path, sessionHome(s)))
+          const n = (f: (s: SessionInfo) => boolean) => mine.filter(f).length
+          const parts = [
+            [n((s) => s.status === "working" || s.status === "starting"), "working"],
+            [n((s) => s.status === "waiting" && Boolean(s.attention)), "need you"],
+            [n((s) => s.status === "waiting" && !s.attention), "waiting"],
+          ] as const
+          return parts.filter(([k]) => k).map(([k, label]) => `${k} ${label}`).join(" · ") || "-"
+        }
+        const repoCount = (p: ProjectView) => (p.exists ? `${p.repos.length} repo${p.repos.length === 1 ? "" : "s"}` : "folder missing")
+        if (sub === "ls" || sub === "list") {
+          const [projects, sessions]: [ProjectView[], SessionInfo[]] = await Promise.all([c.request("project.list"), c.request("session.list")])
+          out(json, { projects }, () =>
+            projects.length
+              ? table(
+                  projects.map((p) => [p.name, repoCount(p), agentsIn(p, sessions), p.path]),
+                  ["PROJECT", "REPOS", "AGENTS", "PATH"],
+                )
+              : "No projects yet. Save one: arco project add <folder> [--name <name>]",
+          )
+          return 0
+        }
+        if (sub === "add") {
+          const dir = path.resolve(rest[1] ?? process.cwd())
+          const r: { project: ProjectView; added: boolean } = await c.request("project.add", { path: dir, name: typeof flags.name === "string" ? flags.name : undefined })
+          out(json, r, () => (r.added ? `Saved ${r.project.name}: ${r.project.path} (${repoCount(r.project)})` : `Already saved as ${r.project.name}`))
+          return 0
+        }
+        if (sub === "rename") {
+          const [ref, ...name] = rest.slice(1)
+          if (!ref || !name.length) throw new ArcoError("missing_argument", "Usage: arco project rename <project> <new name>", "arco project ls")
+          const p: ProjectView = await c.request("project.rename", { id: ref, name: name.join(" ") })
+          out(json, { project: p }, () => `Renamed to ${p.name}`)
+          return 0
+        }
+        if (sub === "rm" || sub === "remove") {
+          if (!rest[1]) throw new ArcoError("missing_argument", "Which project?", "arco project ls")
+          const r: { removed: ProjectInfo } = await c.request("project.remove", { id: rest[1] })
+          out(json, r, () => `Removed ${r.removed.name} from arco's projects (its folder and agents are untouched)`)
+          return 0
+        }
+        if (sub === "show") {
+          if (!rest[1]) throw new ArcoError("missing_argument", "Which project?", "arco project ls")
+          const [projects, sessions]: [ProjectView[], SessionInfo[]] = await Promise.all([c.request("project.list"), c.request("session.list")])
+          const p = projects.find((x) => x.id === rest[1] || x.name.toLowerCase() === rest[1]!.toLowerCase())
+          if (!p) throw new ArcoError("not_found", `No project ${rest[1]}.`, "arco project ls")
+          const mine = sessions.filter((s) => isInside(p.path, sessionHome(s)))
+          out(json, { project: p, sessions: mine }, () =>
+            [
+              `${p.name}  ${p.path}${p.exists ? "" : "  (folder missing)"}`,
+              p.repos.length ? table(p.repos.map((r) => [r.rel === "." ? `. (${p.name})` : r.rel, r.branch ?? "-"]), ["REPO", "BRANCH"]) : "No git repositories in it.",
+              `Agents: ${agentsIn(p, sessions)}${mine.length ? `  (arco ls lists them)` : ""}`,
+            ].join("\n"),
+          )
+          return 0
+        }
+        throw new ArcoError("unknown_command", `Unknown command arco project ${sub}.`, "arco --help")
       }
       case "doctor": {
         const checks: { id: string; label: string; status: string; detail: string; fix: string | null }[] = await c.request("doctor", { cwd: process.cwd() })

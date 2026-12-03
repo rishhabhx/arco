@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite"
 import { ensureDir, paths } from "./paths.ts"
 import path from "node:path"
-import type { AccountInfo, AccountProvider, SessionInfo } from "./types.ts"
+import type { AccountInfo, AccountProvider, ProjectInfo, SessionInfo } from "./types.ts"
 
 const MIGRATIONS: string[] = [
   `
@@ -48,6 +48,15 @@ const MIGRATIONS: string[] = [
     data TEXT NOT NULL DEFAULT '{}'
   );
   CREATE INDEX events_session ON events(session_id, id);
+  `,
+  `
+  CREATE TABLE projects (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    opened_at INTEGER
+  );
   `,
 ]
 
@@ -236,5 +245,25 @@ export class Store {
 
   deleteAccount(id: string) {
     this.db.query("DELETE FROM accounts WHERE id = ?").run(id)
+  }
+
+  // ---- projects
+
+  listProjects(): ProjectInfo[] {
+    const rows = this.db.query("SELECT * FROM projects ORDER BY created_at").all() as any[]
+    return rows.map((r) => ({ id: r.id, name: r.name, path: r.path, createdAt: r.created_at, openedAt: r.opened_at }))
+  }
+
+  insertProject(p: ProjectInfo) {
+    this.db.query("INSERT INTO projects (id, name, path, created_at, opened_at) VALUES (?, ?, ?, ?, ?)").run(p.id, p.name, p.path, p.createdAt, p.openedAt)
+  }
+
+  updateProject(id: string, patch: { name?: string; openedAt?: number }) {
+    if (patch.name !== undefined) this.db.query("UPDATE projects SET name = ? WHERE id = ?").run(patch.name, id)
+    if (patch.openedAt !== undefined) this.db.query("UPDATE projects SET opened_at = ? WHERE id = ?").run(patch.openedAt, id)
+  }
+
+  deleteProject(id: string) {
+    this.db.query("DELETE FROM projects WHERE id = ?").run(id)
   }
 }

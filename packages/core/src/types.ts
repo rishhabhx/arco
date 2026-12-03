@@ -60,6 +60,31 @@ export interface AccountInfo {
   isDefault: boolean
 }
 
+/** A folder the user works in, saved under a name: one repo, or a parent of several. */
+export interface ProjectInfo {
+  id: string
+  name: string
+  path: string
+  createdAt: number
+  /** When it was last opened in the dashboard; null if never. */
+  openedAt: number | null
+}
+
+/** A git repository inside a project (the project folder itself counts when it is one). */
+export interface ProjectRepo {
+  path: string
+  /** Relative to the project folder; "." for the folder itself. */
+  rel: string
+  /** The checked-out branch; null when detached or unreadable. */
+  branch: string | null
+}
+
+export interface ProjectView extends ProjectInfo {
+  /** False when the folder is gone (moved or deleted); the project stays until removed. */
+  exists: boolean
+  repos: ProjectRepo[]
+}
+
 export interface ChangedFile {
   path: string
   status: string

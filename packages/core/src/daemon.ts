@@ -29,12 +29,16 @@ import { handoffPrompt } from "./handoff.ts"
 import { BUILTIN_PIPELINES, PipelineEngine, resolvePipeline } from "./pipeline.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
 import { AgentWatcher, type Observed } from "./watch.ts"
+import { findRepos, samePath, uniqueName } from "./projects.ts"
 import {
   LIVE_STATUSES,
   type AccountProvider,
   type AgentKind,
   type ConflictReport,
   type CreateSessionParams,
+  type ProjectInfo,
+  type ProjectRepo,
+  type ProjectView,
   type SessionInfo,
   type UsageInfo,
 } from "./types.ts"
@@ -104,15 +108,6 @@ const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = [
   { agent: "*", what: "usage limit", re: /You['’]ve hit your (usage )?limit|usage limit (reached|exceeded)|Free limit reached|used today['’]s free messages/i },
   { agent: "*", what: "sign in", re: /Select login method|Please (log|sign) in|run \/login|Not logged in/i },
 ]
-
-/** Paths compare case-insensitively on Windows and macOS default volumes. */
-function samePath(a: string, b: string) {
-  const n = (p: string) => {
-    const r = path.resolve(p).replace(/[\\/]+$/, "")
-    return process.platform === "linux" ? r : r.toLowerCase()
-  }
-  return n(a) === n(b)
-}
 
 /** Claude's notifications: a permission prompt or a question needs the user; the idle reminder doesn't. */
 function notificationAttention(pl: any): SessionInfo["attention"] {
@@ -614,6 +609,27 @@ export class Daemon {
       .filter((r) => r.info.status === "queued" && r.pendingLaunch)
       .sort((a, b) => Number(a.info.meta.queuedAt ?? a.info.createdAt) - Number(b.info.meta.queuedAt ?? b.info.createdAt))
     for (const rt of queued) this.launch(rt, rt.pendingLaunch!)
+  }
+
+  // ---- projects
+
+  private repoScans = new Map<string, { at: number; repos: ProjectRepo[] }>()
+
+  /** A project with whether its folder is still there and the repositories in it (rescanned at most every 15 s). */
+  private projectView(p: ProjectInfo): ProjectView {
+    const exists = existsSync(p.path)
+    let scan = this.repoScans.get(p.path)
+    if (exists && (!scan || Date.now() - scan.at > 15_000)) this.repoScans.set(p.path, (scan = { at: Date.now(), repos: findRepos(p.path) }))
+    return { ...p, exists, repos: exists ? scan!.repos : [] }
+  }
+
+  /** A project by id or name (names compare without case). */
+  private findProject(ref: unknown): ProjectInfo {
+    const r = String(ref ?? "").trim()
+    const all = this.store.listProjects()
+    const p = all.find((x) => x.id === r) ?? all.find((x) => x.name.toLowerCase() === r.toLowerCase())
+    if (!p) throw new ArcoError("not_found", r ? `No project ${r}.` : "Which project? Pass its name or id.", "arco project ls")
+    return p
   }
 
   private busyByAccount(): Map<string, number> {
@@ -1680,6 +1696,54 @@ export class Daemon {
       const out: ConflictReport[] = []
       for (const r of repos) out.push(await this.scanConflicts(r))
       return out
+    },
+    "project.list": () => this.store.listProjects().map((p) => this.projectView(p)),
+    "project.add": (_c, p) => {
+      if (!p.path) throw new ArcoError("missing_argument", "Which folder? Pass its path.")
+      const dir = path.resolve(String(p.path))
+      if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new ArcoError("not_found", `No folder at ${dir}.`)
+      const all = this.store.listProjects()
+      const same = all.find((x) => samePath(x.path, dir))
+      if (same) return { project: this.projectView(same), added: false }
+      const wanted = typeof p.name === "string" && p.name.trim() ? p.name.trim() : null
+      if (wanted && all.some((x) => x.name.toLowerCase() === wanted.toLowerCase())) {
+        throw new ArcoError("name_taken", `A project is already called ${wanted}.`, "arco project ls")
+      }
+      let id = shortId()
+      while (all.some((x) => x.id === id)) id = shortId()
+      const project: ProjectInfo = {
+        id,
+        name: wanted ?? uniqueName(path.basename(dir) || dir, all.map((x) => x.name)),
+        path: dir,
+        createdAt: Date.now(),
+        openedAt: null,
+      }
+      this.store.insertProject(project)
+      log(`project ${project.id} saved: ${project.name} ${project.path}`)
+      return { project: this.projectView(project), added: true }
+    },
+    "project.rename": (_c, p) => {
+      const project = this.findProject(p.id)
+      const name = String(p.name ?? "").trim()
+      if (!name) throw new ArcoError("missing_argument", "What should it be called?")
+      if (this.store.listProjects().some((x) => x.id !== project.id && x.name.toLowerCase() === name.toLowerCase())) {
+        throw new ArcoError("name_taken", `A project is already called ${name}.`, "arco project ls")
+      }
+      this.store.updateProject(project.id, { name })
+      return this.projectView({ ...project, name })
+    },
+    "project.remove": (_c, p) => {
+      const project = this.findProject(p.id)
+      this.store.deleteProject(project.id)
+      this.repoScans.delete(project.path)
+      return { removed: project }
+    },
+    // Opened in the dashboard: remembered, so the projects list starts with the recent ones.
+    "project.open": (_c, p) => {
+      const project = this.findProject(p.id)
+      const openedAt = Date.now()
+      this.store.updateProject(project.id, { openedAt })
+      return this.projectView({ ...project, openedAt })
     },
     "account.list": () => {
       const busy = this.busyByAccount()
