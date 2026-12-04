@@ -51,7 +51,15 @@ const source = path.join(path.parse(process.cwd()).root, "<session-flags>", "con
 const untrusted = () => Object.entries(hooks).filter(([e, h]) => !trustedHashes().has(hashOf(e, h)))
 let active = untrusted().length ? {} : hooks
 
+// FAKE_CODEX_HOOK_DELAY_MS: hooks that take that long to start (a slow shell on a busy machine).
+const hookDelay = Number(process.env.FAKE_CODEX_HOOK_DELAY_MS ?? 0)
+
 function runHook(event, extra) {
+  if (hookDelay) return void setTimeout(() => runHookNow(event, extra), hookDelay)
+  runHookNow(event, extra)
+}
+
+function runHookNow(event, extra) {
   const h = active[event]
   if (!h) return
   const payload = JSON.stringify({ session_id: threadId, transcript_path: null, cwd: process.cwd(), hook_event_name: event, model: "gpt-stand-in", ...extra })

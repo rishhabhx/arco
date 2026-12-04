@@ -127,6 +127,8 @@ interface Runtime {
   codexHooks: boolean
   /** Codex turns already counted as ended: hooks run in the background, so one can come late. */
   codexEndedTurns: string[]
+  /** Codex turns that asked for permission: their start, reported late, doesn't take that back. */
+  codexAskedTurns: string[]
   /** How to start it once its account has a free slot (set while queued). */
   pendingLaunch: Launch | null
   /** Set while the agent is stopped to start again at once (a switch): its exit ends nothing. */
@@ -373,6 +375,7 @@ export class Daemon {
       turnPrompt: null,
       codexHooks: false,
       codexEndedTurns: [],
+      codexAskedTurns: [],
       pendingLaunch: null,
       restart: null,
     }
@@ -1144,8 +1147,11 @@ export class Daemon {
     // with neither hooks nor records says nothing until its first turn ends).
     if (!turn || (!rt.heardFromAgent && rt.info.status !== "working")) return
     const asking = turn.re.test(text)
+    // Codex's hooks, once they report, raise its prompts; the screen only says when one is gone (else
+    // a report arriving after a quick answer would bring back a prompt that's no longer there).
+    const hookRaises = rt.info.agent === "codex" && rt.codexHooks
     if (asking && rt.turnPrompt === "reported") rt.turnPrompt = "shown"
-    else if (asking && !rt.turnPrompt && rt.info.status === "working") {
+    else if (asking && !rt.turnPrompt && rt.info.status === "working" && !hookRaises) {
       rt.turnPrompt = "shown"
       this.patch(rt, { status: "waiting", attention: "permission" }, "permission")
     } else if (!asking && rt.turnPrompt === "shown") {
@@ -1276,13 +1282,15 @@ export class Daemon {
           if (pl.session_id) this.patch(rt, { agentSessionId: pl.session_id, meta: { ...rt.info.meta, transcriptPath: pl.transcript_path ?? null } })
           break
         case "UserPromptSubmit":
+          if (turn && rt.codexAskedTurns.includes(turn)) break
           rt.turnPrompt = null
           this.patch(rt, { status: "working", attention: null })
           break
         case "PermissionRequest":
+          if (turn) rt.codexAskedTurns = [...rt.codexAskedTurns.slice(-19), turn]
           this.patch(rt, { status: "waiting", attention: "permission" })
-          // Nothing reports the answer: the screen says when the prompt is gone.
-          rt.turnPrompt = "reported"
+          // Nothing reports the answer: the screen says when the prompt is gone (it may have seen it already).
+          if (rt.turnPrompt !== "shown") rt.turnPrompt = "reported"
           this.scheduleProbe(rt)
           break
         // A turn ends: done (Stop), or cut short with Esc (Interrupt).

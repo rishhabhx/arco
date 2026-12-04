@@ -32,6 +32,8 @@ const env: Record<string, string> = {
   CODEX_HOME: codexHome,
   GROK_HOME: path.join(tmp, "grok"),
   FAKE_CODEX_LOG: launches,
+  // Hooks start late, as through a slow shell: a quick turn's end comes by notify first.
+  FAKE_CODEX_HOOK_DELAY_MS: "800",
 }
 
 async function run(args: string[]) {
@@ -151,11 +153,11 @@ test.skipIf(!canRun)("once trusted, Codex's hooks report the turn, a permission 
   const s = (await arco("new", "--agent", "codex", "--title", "hooked", "look around")).session
   const l = await launch(s.id)
   expect(l.hooks).toEqual(["SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop", "Interrupt"])
-  const first = await until("the turn to end", async () => {
+  // A quick turn can end by notify before its hooks (through the shell) arrive; then they take over.
+  const first = await until("the turn to end, with the hooks reporting", async () => {
     const x = await session(s.id)
-    return x?.status === "waiting" && x.meta.lastMessage === "Report: looked around, changed nothing" && x
+    return x?.status === "waiting" && x.meta.lastMessage === "Report: looked around, changed nothing" && x.meta.statusSource === "hooks" && x
   })
-  expect(first.meta.statusSource).toBe("hooks")
   expect(first.agentSessionId).toMatch(/^019a0000-0000-7000-8000-/)
 
   await arco("send", s.id, "now do it [ask]")
