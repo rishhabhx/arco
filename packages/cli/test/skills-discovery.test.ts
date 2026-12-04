@@ -58,6 +58,7 @@ const env: Record<string, string> = {
   GROK_HOME: path.join(tmp, "grok"),
   XDG_STATE_HOME: "",
   FAKE_LAUNCH_LOG: launches,
+  ARCO_FRESH_PATH: "0",
 }
 delete env.ARCO_SESSION_ID
 

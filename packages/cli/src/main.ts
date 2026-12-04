@@ -16,7 +16,7 @@ import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["agent", "account", "gateway", "skill", "ref", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
+const VALUE_FLAGS = ["agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -90,6 +90,9 @@ Usage
   arco hooks status|install --agent codex [--account a]
                                 Codex's own hooks in arco's Codex sessions (exact status), once the
                                 account trusts them: install opens Codex's review of them
+  arco init [--write [--agent a] [--model m]]
+                                lay this repository out for coding agents: AGENTS.md (CLAUDE.md points
+                                to it), .agents/skills, arco.toml; --write: an agent fills in AGENTS.md
   arco skills [ls] [-g | --project]
                                 skills (SKILL.md folders) of this project (.agents/skills, shared
                                 through git) and of this machine (-g: ~/.agents/skills), for every agent
@@ -104,6 +107,10 @@ Usage
   arco skills catalogs [add|rm <owner/repo>]
   arco skills scout [--agent a] [--model m]
                                 a read-only research agent looks for skills and plugins for this project
+  arco plugins [ls] | add <source> [--plugin p] [--agent a,b] [--project] | rm <plugin> [--agent a] [--project] | sync
+                                agent plugins through each agent's own plugin command (Claude Code, Codex,
+                                Antigravity, Grok), for every account; --project records it in arco.toml
+                                for the team, and sync installs a project's plugins here
   arco daemon run|start|stop|status
   arco doctor                   check agents, git, terminal, and daemon
 
@@ -595,6 +602,64 @@ async function main(argv: string[]): Promise<number> {
             .join("\n"),
         )
         return 0
+      }
+      case "init": {
+        const r = await c.request("project.init", { cwd: process.cwd(), write: Boolean(flags.write), agent: flags.agent ?? null, model: flags.model ?? null })
+        out(json, r, () =>
+          [
+            r.created.length ? `Created: ${r.created.join(", ")}` : "Everything was already here.",
+            r.kept.length ? `Kept as it was: ${r.kept.join(", ")}` : "",
+            ...r.notes.map((n: string) => `- ${n}`),
+            r.session ? `An agent is writing AGENTS.md in ${r.session.id}: arco attach ${r.session.id}` : r.created.includes("AGENTS.md") ? "AGENTS.md is a first draft: arco init --write has an agent fill it in from the code." : "",
+            "Next: arco skills suggest",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        )
+        return 0
+      }
+      case "plugins": {
+        const sub = rest[0] ?? "ls"
+        const cwd = process.cwd()
+        const agentsOf = (v: unknown) => (typeof v === "string" ? v.split(",").map((x) => x.trim()).filter(Boolean) : null)
+        const resultLine = (r: any) => `  ${r.ok ? "✓" : "✗"} ${r.account ? `${r.agent} (${r.account})` : r.agent}: ${r.detail}`
+        if (sub === "ls" || sub === "list") {
+          const r = await c.request("plugins.list", { cwd })
+          out(json, r, () => {
+            const lines: string[] = []
+            for (const a of r.agents) {
+              if (!a.installed) continue
+              for (const h of a.homes) {
+                const who = h.account ? `${a.agent} (${h.account})` : a.agent
+                lines.push(h.plugins === null ? `${who}: can't tell (${h.error})` : `${who}: ${h.plugins.map((x: any) => `${x.id}${x.enabled === false ? " (off)" : ""}`).join(", ") || "none"}`)
+              }
+            }
+            if (r.project) lines.push("", `This project (arco.toml): ${r.project.plugins.map((x: any) => `${x.plugin} from ${x.source}`).join(", ") || "none"}`)
+            return lines.join("\n")
+          })
+          return 0
+        }
+        if (sub === "add") {
+          const spec = rest[1]
+          if (!spec) throw new ArcoError("missing_argument", "Usage: arco plugins add <owner/repo | URL | folder> [--plugin p] [--agent a,b] [--project]", "arco plugins add GoogleChrome/modern-web-guidance")
+          const r = await c.request("plugins.add", { spec, cwd, plugin: flags.plugin ?? null, agents: agentsOf(flags.agent), project: Boolean(flags.project) })
+          if (!r.results.some((x: any) => x.ok)) throw new ArcoError("not_installed", r.results.length ? r.results.map((x: any) => `${x.agent}: ${x.detail}`).join("\n") : `No agent here takes ${r.source}'s plugins.`)
+          out(json, r, () => [`${r.plugin} from ${r.source}:`, ...r.results.map(resultLine), r.recorded ? "Recorded in arco.toml: commit it, and teammates run arco plugins sync" : ""].filter(Boolean).join("\n"))
+          return 0
+        }
+        if (sub === "rm" || sub === "remove") {
+          const name = rest[1]
+          if (!name) throw new ArcoError("missing_argument", "Usage: arco plugins rm <plugin> [--agent a] [--project]", "arco plugins ls")
+          const r = await c.request("plugins.remove", { cwd, name, agents: agentsOf(flags.agent), project: Boolean(flags.project) })
+          out(json, r, () => [...r.results.filter((x: any) => x.detail !== "not installed").map(resultLine), r.unrecorded ? "Taken out of arco.toml" : ""].filter(Boolean).join("\n") || `${name} isn't installed for any agent here.`)
+          return 0
+        }
+        if (sub === "sync") {
+          const r = await c.request("plugins.sync", { cwd })
+          out(json, r, () => r.results.map((x: any) => `${x.plugin}: ${resultLine(x).trim()}`).join("\n") || "Every plugin in arco.toml is here already.")
+          return r.results.some((x: any) => !x.ok) ? 1 : 0
+        }
+        throw new ArcoError("unknown_command", `Unknown command arco plugins ${sub}.`, "arco plugins ls")
       }
       case "skills": {
         const sub = rest[0] ?? "ls"

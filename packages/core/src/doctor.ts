@@ -21,6 +21,7 @@ import type { AccountInfo, AgentKind } from "./types.ts"
 import { antigravitySetupStatus } from "./antigravity.ts"
 import { grokSetupStatus } from "./grok.ts"
 import { codexHome, codexHooksTrust } from "./codexhooks.ts"
+import { projectReadiness } from "./projectsetup.ts"
 
 export type CheckStatus = "ok" | "warn" | "fail" | "info"
 
@@ -287,6 +288,11 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
       add({ id: "config", label: "arco.toml", status: "fail", detail: (e as Error).message, fix: null })
     }
     if (cfgOk) add({ id: "repo", label: "repository", status: "ok", detail: repo, fix: null })
+    // What agents find in this checkout: instructions, skills, MCP servers.
+    const checkout = (await G.worktreeRoot(opts.cwd)) ?? repo
+    const tracked = await G.git(["ls-files", "--", ".agents/skills"], { cwd: checkout, allowFail: true })
+    const committed = new Set(tracked.stdout.split(/\r?\n/).filter(Boolean))
+    for (const r of projectReadiness(checkout, committed)) add(r)
     if (agents.codex.installed) {
       const codex = opts.accounts.find((a) => a.id === "codex:default")
       const trusted = codexTrusts(codex?.profileDir ?? null, repo)

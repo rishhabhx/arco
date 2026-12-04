@@ -44,6 +44,8 @@ import { addSkills, checkSkills, inspectSource, restoreSkills, updateSkills } fr
 import { catalogList, catalogNews, catalogsExist, readIndex, refreshCatalogs, searchSkills, suggestSkills, writeIndex } from "./catalog.ts"
 import { detectStack } from "./stack.ts"
 import { parseSkillSource } from "./skillsource.ts"
+import { initProject } from "./projectsetup.ts"
+import { addProjectPlugin, inspectPluginSource, installPlugin, listPlugins, PLUGIN_AGENTS, removePlugin, removeProjectPlugin, type Home, type PluginAgent, type PluginResult } from "./plugins.ts"
 import { saveSkills } from "./config.ts"
 import * as M from "./merge.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
@@ -2843,6 +2845,80 @@ export class Daemon {
       const global = await restoreSkills(await this.skillScope({ global: true }), false)
       return { root: project.root, ...r, globalLinked: global.linked }
     },
+    // An agent-ready layout for the repository (projectsetup.ts); with write, an agent fills in AGENTS.md.
+    "project.init": async (_c, p) => {
+      const root = p?.cwd ? await G.worktreeRoot(p.cwd).catch(() => null) : null
+      if (!root) throw new ArcoError("not_in_project", `${p?.cwd ?? "Here"} isn't in a git repository.`, "git init")
+      const r = initProject(root)
+      let session: SessionInfo | null = null
+      if (p?.write) {
+        const prompt = [
+          "Write this repository's AGENTS.md: the instructions coding agents need to work here.",
+          "Read the code, its manifests and scripts, then replace each part marked \"not written yet\" with what you find:",
+          "- what the project is and does, in a few lines",
+          "- the exact commands to install, build, test, lint and run it",
+          "- the layout: what each top-level folder holds",
+          "- conventions: code style, patterns to follow, things to avoid, anything surprising",
+          "Keep it concrete and short (well under 200 lines); keep the Skills section. Change only AGENTS.md.",
+        ].join("\n")
+        session = await this.createSession({ agent: p.agent || undefined, model: p.model || undefined, cwd: root, worktree: false, title: "write AGENTS.md", prompt })
+      }
+      return { ...r, session }
+    },
+    // Agent plugins (plugins.ts), through each agent's own plugin command, for every account on it.
+    "plugins.list": async (_c, p) => {
+      const installed = await detectAgents()
+      const root = p?.cwd ? await G.worktreeRoot(p.cwd).catch(() => null) : null
+      const agents = []
+      for (const agent of PLUGIN_AGENTS) {
+        if (!installed[agent].installed) {
+          agents.push({ agent, installed: false, homes: [] })
+          continue
+        }
+        const homes = []
+        for (const h of this.pluginHomes(agent)) homes.push({ account: h.account, ...(await listPlugins(agent, h, root ?? paths.home)) })
+        agents.push({ agent, installed: true, homes })
+      }
+      return { agents, project: root ? { root, plugins: loadRepoConfig(root).plugins } : null }
+    },
+    "plugins.inspect": (_c, p) => inspectPluginSource(String(p?.spec ?? ""), p?.cwd ?? process.cwd()),
+    "plugins.add": async (_c, p) => {
+      const root = p?.cwd ? await G.worktreeRoot(p.cwd).catch(() => null) : null
+      if (p?.project && !root) throw new ArcoError("not_in_project", `${p?.cwd ?? "Here"} isn't in a git repository.`, "arco plugins add <source>")
+      const info = await inspectPluginSource(String(p?.spec ?? ""), p?.cwd ?? process.cwd())
+      const plugin = this.pickPlugin(info, p?.plugin ?? null, String(p?.spec))
+      const results = await this.installPlugins(info, plugin, p?.agents ?? null, Boolean(p?.project), root ?? paths.home)
+      const recorded = p?.project ? addProjectPlugin(root!, { source: info.source, plugin, ...(p?.agents?.length ? { agents: p.agents } : {}) }, loadRepoConfig(root!).plugins) : false
+      return { source: info.source, plugin, results, recorded }
+    },
+    "plugins.remove": async (_c, p) => {
+      const root = p?.cwd ? await G.worktreeRoot(p.cwd).catch(() => null) : null
+      const name = String(p?.name ?? "")
+      const installed = await detectAgents()
+      const results: PluginResult[] = []
+      for (const agent of this.pluginAgents(p?.agents ?? null)) {
+        if (!installed[agent].installed) continue
+        for (const h of this.pluginHomes(agent)) results.push(await removePlugin(agent, h, name, root ?? paths.home))
+      }
+      const unrecorded = p?.project && root ? removeProjectPlugin(root, name) : false
+      return { name, results, unrecorded }
+    },
+    "plugins.sync": async (_c, p) => {
+      const root = p?.cwd ? await G.worktreeRoot(p.cwd).catch(() => null) : null
+      if (!root) throw new ArcoError("not_in_project", `${p?.cwd ?? "Here"} isn't in a git repository.`, "arco plugins ls")
+      const results: (PluginResult & { plugin: string })[] = []
+      for (const want of loadRepoConfig(root).plugins) {
+        let info
+        try {
+          info = await inspectPluginSource(want.source, root)
+        } catch (e) {
+          results.push({ agent: "claude", account: null, ok: false, detail: (e as Error).message, plugin: want.plugin })
+          continue
+        }
+        for (const r of await this.installPlugins(info, want.plugin, (want.agents as PluginAgent[] | undefined) ?? null, false, root, true)) results.push({ ...r, plugin: want.plugin })
+      }
+      return { root, results }
+    },
     // Catalogs and discovery (catalog.ts): search, what fits a project, what's new, the scout.
     "skills.search": async (_c, p) => {
       await this.catalogsRead()
@@ -3017,6 +3093,59 @@ export class Daemon {
     if (p?.project) return [await this.skillScope({ cwd: p?.cwd })]
     const project = await this.skillScope({ cwd: p?.cwd }).catch(() => null)
     return [...(project ? [project] : []), await this.skillScope({ global: true })]
+  }
+
+  /** Where an agent keeps plugins: its own login, and each arco account's profile on it. */
+  private pluginHomes(agent: PluginAgent): Home[] {
+    const homes: Home[] = [{ account: null, env: {} }]
+    for (const a of this.store.listAccounts()) if (a.provider === agent && a.profileDir) homes.push({ account: a.id, env: accountEnv(a) })
+    return homes
+  }
+
+  private pluginAgents(asked: string[] | null): PluginAgent[] {
+    if (!asked?.length) return PLUGIN_AGENTS
+    const bad = asked.filter((a) => !PLUGIN_AGENTS.includes(a as PluginAgent))
+    if (bad.length) throw new ArcoError("invalid_arguments", `--agent takes ${PLUGIN_AGENTS.join(", ")} for plugins (not ${bad.join(", ")}).`)
+    return asked as PluginAgent[]
+  }
+
+  /** The plugin to install from a source: its only one, or the one named. */
+  private pickPlugin(info: { source: string; plugins: string[] }, asked: string | null, spec: string): string {
+    if (!info.plugins.length) throw new ArcoError("no_plugins", `${info.source} has no plugin manifest (.claude-plugin/, .agents/plugins/, plugin.json, .grok-plugin/).`)
+    if (asked) {
+      if (!info.plugins.includes(asked)) throw new ArcoError("not_found", `${info.source} has no plugin ${asked}. It has: ${info.plugins.join(", ")}.`)
+      return asked
+    }
+    if (info.plugins.length > 1) throw new ArcoError("choose_plugin", `${info.source} has ${info.plugins.length} plugins: ${info.plugins.join(", ")}. Name one with --plugin.`, `arco plugins add ${spec} --plugin ${info.plugins[0]}`)
+    return info.plugins[0]!
+  }
+
+  /**
+   * Installs a plugin for the agents asked (else every installed one it has a manifest for), in each
+   * of their homes. For a project, Claude Code's own login gets it in the project's settings too.
+   * With `missingOnly`, homes that have it already are left alone.
+   */
+  private async installPlugins(info: Awaited<ReturnType<typeof inspectPluginSource>>, plugin: string, asked: string[] | null, project: boolean, cwd: string, missingOnly = false): Promise<PluginResult[]> {
+    const installed = await detectAgents()
+    const results: PluginResult[] = []
+    for (const agent of this.pluginAgents(asked)) {
+      if (!info.agents[agent]) {
+        if (asked?.length) results.push({ agent, account: null, ok: false, detail: `${info.source} has no plugin manifest for it` })
+        continue
+      }
+      if (!installed[agent].installed) {
+        if (asked?.length) results.push({ agent, account: null, ok: false, detail: "not installed here" })
+        continue
+      }
+      for (const h of this.pluginHomes(agent)) {
+        if (missingOnly) {
+          const have = await listPlugins(agent, h, cwd)
+          if (have.plugins?.some((x) => x.id === plugin || x.id.split("@")[0] === plugin)) continue
+        }
+        results.push(await installPlugin(agent, h, info, plugin, project && agent === "claude" && !h.account ? "project" : "user", cwd))
+      }
+    }
+    return results
   }
 
   /** Codex accounts: one by id or label, or all of them. */

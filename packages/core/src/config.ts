@@ -29,6 +29,8 @@ export interface RepoConfig {
   }
   /** Named pipelines: [[pipelines.<name>.steps]] tables, run with `arco run <name> "<task>"`. */
   pipelines: Record<string, { description?: string; steps?: StepDef[] }>
+  /** Agent plugins the team uses ([[plugins]] source, plugin, agents): `arco plugins sync` installs them. */
+  plugins: { source: string; plugin: string; agents?: string[] }[]
 }
 
 export interface UserConfig {
@@ -91,6 +93,7 @@ const REPO_DEFAULTS: RepoConfig = {
   worktree: { copy: [".env", ".env.local"], setup: null, warm: [], location: null },
   review: { guidelines: null, agent: "auto" },
   pipelines: {},
+  plugins: [],
 }
 
 const USER_DEFAULTS: UserConfig = {

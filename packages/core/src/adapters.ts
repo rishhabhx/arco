@@ -29,6 +29,7 @@ import { ensureGrokSetup } from "./grok.ts"
 import { codexGatewayArgs, GATEWAYS, opencodeGatewayModel } from "./gateways.ts"
 import { codexHome, codexHookArgs, codexHooksTrust } from "./codexhooks.ts"
 import { linkGlobalSkillsInto } from "./skills.ts"
+import { checkoutRoot, claudeSkillsView, codexMcpArgs, opencodeMcp, readProjectMcp } from "./projectsetup.ts"
 
 export interface LaunchContext {
   sessionId: string
@@ -97,7 +98,10 @@ const claude: AgentAdapter = {
     // An account's own profile gets the machine's skills linked, any added since (by any tool).
     if (ctx.account?.profileDir) linkGlobalSkillsInto(ctx.account.profileDir)
     const settingsPath = path.join(ctx.sessionDir, "claude-settings.json")
-    const argv = ["claude", "--settings", settingsPath]
+    // The project's skills it wouldn't find in this checkout (git on Windows keeps no links): given
+    // as an added folder. --add-dir takes several values, so a flag must follow it.
+    const view = claudeSkillsView(ctx.cwd, ctx.sessionDir)
+    const argv = ["claude", ...(view ? ["--add-dir", view] : []), "--settings", settingsPath]
     const files: LaunchSpec["files"] = []
     const permissions: Record<string, string[]> = {}
     if (ctx.mcp) {
@@ -158,9 +162,17 @@ const codex: AgentAdapter = {
       argv.push("-c", `${k}.tool_timeout_sec=3600`, "-c", `${k}.startup_timeout_sec=30`, "-c", `${k}.default_tools_approval_mode="approve"`)
     }
     if (ctx.role === "research") argv.push("-s", "read-only")
+    // The project's MCP servers (.mcp.json), which Codex doesn't read itself.
+    const notes: string[] = []
+    const root = checkoutRoot(ctx.cwd)
+    if (root) {
+      const servers = codexMcpArgs(readProjectMcp(root).servers)
+      argv.push(...servers.args)
+      for (const s of servers.skipped) notes.push(`MCP server ${s.name} from .mcp.json not given to Codex: ${s.reason}.`)
+    }
     if (ctx.resumeId) argv.push("resume", ctx.resumeId)
     else if (ctx.prompt) argv.push(ctx.prompt)
-    return { argv, env: {}, files: [] }
+    return { argv, env: {}, files: [], notes }
   },
   canResume: (s) => Boolean(s.agentSessionId),
 }
@@ -206,7 +218,13 @@ const opencode: AgentAdapter = {
       // Which of the gateway's models to use is the user's call: OpenCode picks its own default.
       notes.push(`No model given: OpenCode picks its default. Give one as ${GATEWAYS[gw].opencodeProvider}/<model> to use ${GATEWAYS[gw].label}.`)
     }
-    if (ctx.mcp) config.mcp = { arco: { type: "local", command: ctx.mcp.argv, environment: ctx.mcp.env, enabled: true } }
+    // The project's MCP servers (.mcp.json), and arco's own tools.
+    const root = checkoutRoot(ctx.cwd)
+    const project = root ? opencodeMcp(readProjectMcp(root).servers) : { mcp: {}, skipped: [] }
+    for (const s of project.skipped) notes.push(`MCP server ${s.name} from .mcp.json not given to OpenCode: ${s.reason}.`)
+    const mcp: Record<string, unknown> = { ...project.mcp }
+    if (ctx.mcp) mcp.arco = { type: "local", command: ctx.mcp.argv, environment: ctx.mcp.env, enabled: true }
+    if (Object.keys(mcp).length) config.mcp = mcp
     if (ctx.role === "research") config.permission = { edit: "deny" }
     if (Object.keys(config).length) env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config)
     return { argv, env, files: [], notes }
@@ -354,11 +372,12 @@ export function resolveArgv(argv: string[]): string[] {
 /**
  * Find a command on PATH. On Windows the daemon's PATH is the one it started with, so an agent
  * installed since (winget and installers add to the user's PATH) is looked up again on the PATH
- * Windows has now, read from the registry.
+ * Windows has now, read from the registry. ARCO_FRESH_PATH=0 keeps to the PATH given (tests set it,
+ * so an agent installed on the machine never stands in for a missing one).
  */
 export function whichFresh(cmd: string): string | null {
   const found = Bun.which(cmd)
-  if (found || process.platform !== "win32") return found
+  if (found || process.platform !== "win32" || process.env.ARCO_FRESH_PATH === "0") return found
   const fresh = currentWindowsPath()
   return fresh ? Bun.which(cmd, { PATH: fresh }) : null
 }
