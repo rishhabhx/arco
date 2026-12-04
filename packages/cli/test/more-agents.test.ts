@@ -259,6 +259,14 @@ test.skipIf(!canRun)("a Grok Build session reports through arco's own hooks file
   expect(launch.arcoTools).toBe("1")
   expect(launch.folderTrust).toBeNull()
   expect(existsSync(path.join(done.worktreePath, "k.txt"))).toBe(true)
+  // Its tokens and cost as grok keeps them (input counts the cached tokens; cost in 1e-10 USD ticks).
+  expect(done.meta.usage).toMatchObject({
+    model: "grok-5-mini",
+    tokens: { input: 1200, output: 300, cacheRead: 800, cacheWrite: 0, reasoning: 50 },
+    tokensSource: "reported",
+    costUSD: 0.0025,
+    costSource: "reported",
+  })
 
   // Each entry is arco itself with its arguments, which grok starts directly (no shell to quote for).
   const hooks = json(grokDir, "hooks", "arco.json")

@@ -64,6 +64,25 @@ function hook(event, extra = {}) {
   }
 }
 
+// The session's tokens and cost as grok keeps them, in <GROK_HOME>/sessions/<folder, URL-encoded>/<id>/usage.json:
+// each turn adds 1200 input tokens (800 of them cached), 300 output, 50 reasoning and 25000000
+// ticks (1e-10 USD each).
+function countTurn() {
+  const file = path.join(grokHome, "sessions", encodeURIComponent(process.cwd()), sessionId, "usage.json")
+  let s = { inputTokens: 0, cachedReadTokens: 0, cacheCreationTokens: 0, outputTokens: 0, reasoningTokens: 0, costUsdTicks: 0 }
+  try {
+    s = { ...s, ...JSON.parse(fs.readFileSync(file, "utf8")).session }
+  } catch {}
+  s.inputTokens += 1200
+  s.cachedReadTokens += 800
+  s.outputTokens += 300
+  s.reasoningTokens += 50
+  s.costUsdTicks += 25000000
+  s.primaryModelId = opt("--model") || "grok-5-code"
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ version: 1, session: s, updatedAt: new Date().toISOString() }))
+}
+
 // The answer to a permission prompt that is up: the next key typed.
 let asking = null
 
@@ -88,6 +107,7 @@ function finish(prompt) {
   }
   const report = written.length ? `Report: wrote ${written.join(", ")}` : "Report: looked around, changed nothing"
   process.stdout.write(`${report}\r\n`)
+  countTurn()
   const said = (text) => ({ lastAssistantMessage: text, last_assistant_message: text })
   if (prompt.includes("[interrupt]")) return setTimeout(() => hook("StopCancelled", { reason: "user_interrupt", ...said("") }), 300)
   if (prompt.includes("[rate]")) {

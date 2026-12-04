@@ -17,12 +17,57 @@
  */
 import os from "node:os"
 import path from "node:path"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { setOwnFile, setTomlTable, tomlTableState, tryEntry, type EntryResult, type EntryState } from "./agentconfig.ts"
+import type { UsageInfo } from "./types.ts"
 export const GROK_HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "StopCancelled", "Notification"] as const
 
 export function grokHome(): string {
   return process.env.GROK_HOME || path.join(os.homedir(), ".grok")
+}
+
+/**
+ * A session's tokens and cost as grok keeps them: <GROK_HOME>/sessions/<folder, URL-encoded>/<id>/usage.json.
+ * Its cost is in ticks of 1e-10 USD; input tokens include the cached ones, as in OpenAI's usage.
+ */
+export function grokSessionUsage(sessionId: string, cwd: string | null): UsageInfo | null {
+  const root = path.join(grokHome(), "sessions")
+  let file = cwd ? path.join(root, encodeURIComponent(cwd), sessionId, "usage.json") : null
+  if (!file || !existsSync(file)) {
+    // grok may have written the folder another way (case, separators): look for the session itself.
+    file = null
+    try {
+      for (const dir of readdirSync(root)) {
+        const f = path.join(root, dir, sessionId, "usage.json")
+        if (existsSync(f)) {
+          file = f
+          break
+        }
+      }
+    } catch {}
+  }
+  if (!file) return null
+  try {
+    const j = JSON.parse(readFileSync(file, "utf8"))
+    const s = j?.session
+    if (!s || typeof s !== "object") return null
+    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
+    const updated = Date.parse(String(j.updatedAt ?? ""))
+    return {
+      model: typeof s.primaryModelId === "string" ? s.primaryModelId : null,
+      tokens: { input: n(s.inputTokens), output: n(s.outputTokens), cacheRead: n(s.cachedReadTokens), cacheWrite: n(s.cacheCreationTokens), reasoning: n(s.reasoningTokens) },
+      tokensSource: "reported",
+      costUSD: typeof s.costUsdTicks === "number" ? s.costUsdTicks / 1e10 : null,
+      costSource: typeof s.costUsdTicks === "number" ? "reported" : "unknown",
+      costNote: null,
+      limits: null,
+      limitsSource: "unknown",
+      plan: null,
+      updatedAt: Number.isFinite(updated) ? updated : Date.now(),
+    }
+  } catch {
+    return null
+  }
 }
 
 export function grokFiles() {

@@ -53,7 +53,7 @@ import { AgentWatcher, isLimitError, isTransientError, retryDelayMs, type Observ
 import { findRepos, samePath, uniqueName } from "./projects.ts"
 import { childState, childView, finalMessage, reportKey, roleOf, SUBAGENT_LIMITS, SUBAGENT_ROLES, subagentPrompt, type SubagentTask } from "./subagents.ts"
 import { antigravityLastText, antigravitySetupStatus, antigravityTranscriptUsage, ensureAntigravitySetup, removeAntigravitySetup } from "./antigravity.ts"
-import { ensureGrokSetup, grokSetupStatus, removeGrokSetup } from "./grok.ts"
+import { ensureGrokSetup, grokSessionUsage, grokSetupStatus, removeGrokSetup } from "./grok.ts"
 import {
   LIVE_STATUSES,
   type AccountInfo,
@@ -1387,6 +1387,7 @@ export class Daemon {
       case "Stop":
       case "StopCancelled":
       case "StopFailure": {
+        this.readGrokUsage(rt)
         const said = pl.lastAssistantMessage ?? pl.last_assistant_message
         const last = typeof said === "string" && said.trim() ? said : null
         if (event === "StopFailure") {
@@ -1410,6 +1411,17 @@ export class Daemon {
         break
       }
     }
+  }
+
+  /** The session's tokens and cost as grok keeps them, read as a turn ends (and once more, in case grok writes them just after). */
+  private readGrokUsage(rt: Runtime) {
+    const read = () => {
+      const id = rt.info.agentSessionId
+      const usage = id ? grokSessionUsage(id, rt.info.worktreePath) : null
+      if (usage && usageChanged(rt.info.meta.usage as UsageInfo | undefined, usage)) this.setMeta(rt, { usage })
+    }
+    read()
+    setTimeout(read, 1500)
   }
 
   /** New records were just written (a session started or a turn ended): read them now. */
