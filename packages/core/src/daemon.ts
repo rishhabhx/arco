@@ -625,10 +625,21 @@ export class Daemon {
       const failed = rt.info.meta.turnFailed as TurnFailure | null | undefined
       if (failed?.retryAt) this.patch(rt, { meta: { ...rt.info.meta, turnFailed: { ...failed, retryAt: null } } })
     }
+    this.keysWhilePrompt(rt)
     // A submitted line means the agent is about to work (prompt sent, permission answered).
     if (data.includes(13) && rt.info.status === "waiting" && adapterFor(rt.info.agent).statusSource !== "none") {
       this.patch(rt, { status: "working", attention: null })
     }
+  }
+
+  /**
+   * Keys typed while a reported permission prompt is up answer the prompt they saw, even if it went
+   * before the screen was next read: the screen then says when it's gone.
+   */
+  private keysWhilePrompt(rt: Runtime) {
+    if (rt.turnPrompt !== "reported") return
+    rt.turnPrompt = "shown"
+    this.scheduleProbe(rt)
   }
 
   // ---------------------------------------------------------------- sessions: state
@@ -2308,6 +2319,7 @@ export class Daemon {
       if (typeof p.raw === "string") {
         if (!rt.pty || rt.pty.exited) throw new ArcoError("not_running", `Session ${rt.info.id} is not running.`, `arco resume ${rt.info.id}`)
         rt.pty.write(p.raw)
+        this.keysWhilePrompt(rt)
       } else await this.inject(rt, String(p.text ?? ""), p.submit !== false)
       return { ok: true }
     },
