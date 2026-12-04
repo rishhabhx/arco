@@ -1437,14 +1437,17 @@ export class Daemon {
     else delete meta.model
     if (effort) meta.effort = effort
     else delete meta.effort
+    // The conversation's totals so far: what the account it leaves took (usage.ts splits them).
+    let before: UsageInfo | null = null
     if (accountChanged) {
       // Copied after the agent stopped, so the copy has every last line.
       const source = findConversation(provider, fromHome!, a.agentSessionId)!
+      before = AgentWatcher.readRecord({ provider, accountId: current!.id, dir: fromHome! }, source)?.usage ?? null
       const carried = carryConversation({ provider, source, fromHome: fromHome!, toHome: toHome! })
       recordCarried(carried, { sessionId: a.id, fromAccount: current!.id, toAccount: target!.id })
       meta.transcriptPath = carried.file
     }
-    const switched = { at: Date.now(), from: current?.id ?? null, to: target?.id ?? null, model, effort }
+    const switched = { at: Date.now(), from: current?.id ?? null, to: target?.id ?? null, model, effort, ...(accountChanged ? { usage: before } : {}) }
     meta.switches = [...((rt.info.meta.switches as unknown[]) ?? []), switched]
     this.store.addEvent(a.id, "switched", switched)
     this.patch(rt, { accountId: target?.id ?? a.accountId, attention: null, meta })

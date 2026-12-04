@@ -93,6 +93,8 @@ interface CodexState extends FileCursor {
   model: string | null
   tokens: ReturnType<typeof EMPTY_TOKENS> | null
   limits: UsageInfo["limits"]
+  /** When the limits were reported (the reading's own time). */
+  limitsAt: number | null
   plan: string | null
 }
 
@@ -187,6 +189,16 @@ export class AgentWatcher {
     this.dbs.clear()
   }
 
+  /** One Claude or Codex record read whole, as it stands now (other agents' records aren't files). */
+  static readRecord(root: WatchRoot, file: string): Observed | null {
+    const w = new AgentWatcher({ windowMs: Number.POSITIVE_INFINITY })
+    try {
+      if (root.provider === "claude") return w.claudeFile(root, file, Date.now())
+      if (root.provider === "codex") return w.codexFile(root, file, Date.now())
+    } catch {}
+    return null
+  }
+
   // ---------------------------------------------------------------- Claude Code
 
   private claudeFiles(root: WatchRoot, full: boolean): string[] {
@@ -210,68 +222,73 @@ export class AgentWatcher {
   private scanClaude(root: WatchRoot, full: boolean, now: number): Observed[] {
     const out: Observed[] = []
     for (const file of this.claudeFiles(root, full)) {
-      let st
-      try {
-        st = statSync(file)
-      } catch {
-        this.claude.delete(file)
-        continue
-      }
-      if (now - st.mtimeMs > this.opts.windowMs) {
-        this.claude.delete(file)
-        continue
-      }
-      let s = this.claude.get(file)
-      if (!s) {
-        s = {
-          size: 0, mtimeMs: 0, offset: 0, partial: "",
-          nativeId: null, cwd: null, branch: null, entrypoint: null, title: null, turn: "waiting",
-          startedAt: null, model: null, perMessage: new Map(), costRuns: new Map(), cost: null,
-        }
-        this.claude.set(file, s)
-      }
-      if (st.size !== s.size || st.mtimeMs !== s.mtimeMs) {
-        for (const line of readAppended(file, s, st.size)) this.claudeLine(s, line)
-        s.size = st.size
-        s.mtimeMs = st.mtimeMs
-      }
-      // A transcript with no turn at all is a session opened and closed without use.
-      if (!s.nativeId || !s.cwd || (s.perMessage.size === 0 && !s.title)) continue
-      const t = EMPTY_TOKENS()
-      for (const u of s.perMessage.values()) {
-        t.input += u.input
-        t.output += u.output
-        t.cacheRead += u.cacheRead
-        t.cacheWrite += u.cacheWrite
-      }
-      out.push({
-        key: `claude:${s.nativeId}`,
-        agent: "claude",
-        accountId: root.accountId,
-        nativeId: s.nativeId,
-        cwd: s.cwd,
-        title: s.title,
-        branch: s.branch,
-        where: whereFromClaude(s.entrypoint),
-        status: liveStatus(s.turn, st.mtimeMs, now),
-        startedAt: s.startedAt,
-        lastActivityAt: st.mtimeMs,
-        usage: {
-          model: s.model,
-          tokens: s.perMessage.size ? t : null,
-          tokensSource: s.perMessage.size ? "counted" : "unknown",
-          costUSD: s.cost,
-          costSource: s.cost === null ? "unknown" : "estimated",
-          costNote: s.cost === null ? null : "Claude Code's API-price estimate",
-          limits: null,
-          limitsSource: "unknown",
-          plan: null,
-          updatedAt: st.mtimeMs,
-        },
-        source: file,
-      })
+      const o = this.claudeFile(root, file, now)
+      if (o) out.push(o)
     }
     return out
+  }
+
+  private claudeFile(root: WatchRoot, file: string, now: number): Observed | null {
+    let st
+    try {
+      st = statSync(file)
+    } catch {
+      this.claude.delete(file)
+      return null
+    }
+    if (now - st.mtimeMs > this.opts.windowMs) {
+      this.claude.delete(file)
+      return null
+    }
+    let s = this.claude.get(file)
+    if (!s) {
+      s = {
+        size: 0, mtimeMs: 0, offset: 0, partial: "",
+        nativeId: null, cwd: null, branch: null, entrypoint: null, title: null, turn: "waiting",
+        startedAt: null, model: null, perMessage: new Map(), costRuns: new Map(), cost: null,
+      }
+      this.claude.set(file, s)
+    }
+    if (st.size !== s.size || st.mtimeMs !== s.mtimeMs) {
+      for (const line of readAppended(file, s, st.size)) this.claudeLine(s, line)
+      s.size = st.size
+      s.mtimeMs = st.mtimeMs
+    }
+    // A transcript with no turn at all is a session opened and closed without use.
+    if (!s.nativeId || !s.cwd || (s.perMessage.size === 0 && !s.title)) return null
+    const t = EMPTY_TOKENS()
+    for (const u of s.perMessage.values()) {
+      t.input += u.input
+      t.output += u.output
+      t.cacheRead += u.cacheRead
+      t.cacheWrite += u.cacheWrite
+    }
+    return {
+      key: `claude:${s.nativeId}`,
+      agent: "claude",
+      accountId: root.accountId,
+      nativeId: s.nativeId,
+      cwd: s.cwd,
+      title: s.title,
+      branch: s.branch,
+      where: whereFromClaude(s.entrypoint),
+      status: liveStatus(s.turn, st.mtimeMs, now),
+      startedAt: s.startedAt,
+      lastActivityAt: st.mtimeMs,
+      usage: {
+        model: s.model,
+        tokens: s.perMessage.size ? t : null,
+        tokensSource: s.perMessage.size ? "counted" : "unknown",
+        costUSD: s.cost,
+        costSource: s.cost === null ? "unknown" : "estimated",
+        costNote: s.cost === null ? null : "Claude Code's API-price estimate",
+        limits: null,
+        limitsSource: "unknown",
+        plan: null,
+        updatedAt: st.mtimeMs,
+      },
+      source: file,
+    }
   }
 
   private claudeLine(s: ClaudeState, line: string) {
@@ -448,60 +465,66 @@ export class AgentWatcher {
   private scanCodex(root: WatchRoot, full: boolean, now: number): Observed[] {
     const out: Observed[] = []
     for (const file of this.codexFiles(root, full, now)) {
-      let st
-      try {
-        st = statSync(file)
-      } catch {
-        this.codex.delete(file)
-        continue
-      }
-      if (now - st.mtimeMs > this.opts.windowMs) {
-        this.codex.delete(file)
-        continue
-      }
-      let s = this.codex.get(file)
-      if (!s) {
-        s = {
-          size: 0, mtimeMs: 0, offset: 0, partial: "",
-          nativeId: null, cwd: null, originator: null, source: null, turn: "waiting",
-          startedAt: null, model: null, tokens: null, limits: null, plan: null,
-        }
-        this.codex.set(file, s)
-      }
-      if (st.size !== s.size || st.mtimeMs !== s.mtimeMs) {
-        for (const line of readAppended(file, s, st.size)) this.codexLine(s, line)
-        s.size = st.size
-        s.mtimeMs = st.mtimeMs
-      }
-      if (!s.nativeId || !s.cwd) continue
-      out.push({
-        key: `codex:${s.nativeId}`,
-        agent: "codex",
-        accountId: root.accountId,
-        nativeId: s.nativeId,
-        cwd: s.cwd,
-        title: null,
-        branch: null,
-        where: whereFromCodex(s.originator, s.source),
-        status: liveStatus(s.turn, st.mtimeMs, now),
-        startedAt: s.startedAt,
-        lastActivityAt: st.mtimeMs,
-        usage: {
-          model: s.model,
-          tokens: s.tokens,
-          tokensSource: s.tokens ? "reported" : "unknown",
-          costUSD: null,
-          costSource: "unknown",
-          costNote: null,
-          limits: s.limits,
-          limitsSource: s.limits ? "reported" : "unknown",
-          plan: s.plan,
-          updatedAt: st.mtimeMs,
-        },
-        source: file,
-      })
+      const o = this.codexFile(root, file, now)
+      if (o) out.push(o)
     }
     return out
+  }
+
+  private codexFile(root: WatchRoot, file: string, now: number): Observed | null {
+    let st
+    try {
+      st = statSync(file)
+    } catch {
+      this.codex.delete(file)
+      return null
+    }
+    if (now - st.mtimeMs > this.opts.windowMs) {
+      this.codex.delete(file)
+      return null
+    }
+    let s = this.codex.get(file)
+    if (!s) {
+      s = {
+        size: 0, mtimeMs: 0, offset: 0, partial: "",
+        nativeId: null, cwd: null, originator: null, source: null, turn: "waiting",
+        startedAt: null, model: null, tokens: null, limits: null, limitsAt: null, plan: null,
+      }
+      this.codex.set(file, s)
+    }
+    if (st.size !== s.size || st.mtimeMs !== s.mtimeMs) {
+      for (const line of readAppended(file, s, st.size)) this.codexLine(s, line)
+      s.size = st.size
+      s.mtimeMs = st.mtimeMs
+    }
+    if (!s.nativeId || !s.cwd) return null
+    return {
+      key: `codex:${s.nativeId}`,
+      agent: "codex",
+      accountId: root.accountId,
+      nativeId: s.nativeId,
+      cwd: s.cwd,
+      title: null,
+      branch: null,
+      where: whereFromCodex(s.originator, s.source),
+      status: liveStatus(s.turn, st.mtimeMs, now),
+      startedAt: s.startedAt,
+      lastActivityAt: st.mtimeMs,
+      usage: {
+        model: s.model,
+        tokens: s.tokens,
+        tokensSource: s.tokens ? "reported" : "unknown",
+        costUSD: null,
+        costSource: "unknown",
+        costNote: null,
+        limits: s.limits,
+        limitsSource: s.limits ? "reported" : "unknown",
+        limitsAt: s.limits ? (s.limitsAt ?? st.mtimeMs) : null,
+        plan: s.plan,
+        updatedAt: st.mtimeMs,
+      },
+      source: file,
+    }
   }
 
   private codexLine(s: CodexState, line: string) {
@@ -562,7 +585,11 @@ export class AgentWatcher {
               })
             }
           }
-          if (limits.length) s.limits = limits
+          if (limits.length) {
+            s.limits = limits
+            const at = Date.parse(j.timestamp ?? "")
+            s.limitsAt = Number.isFinite(at) ? at : null
+          }
           if (rl.plan_type) s.plan = String(rl.plan_type)
         }
         return

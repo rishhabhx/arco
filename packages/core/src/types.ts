@@ -169,6 +169,8 @@ export interface UsageInfo {
   /** Plan limits as the provider reports them (e.g. Codex's 5h and weekly windows). */
   limits: { name: string; usedPercent: number; windowMinutes: number | null; resetsAt: number | null }[] | null
   limitsSource: Provenance
+  /** When the limits were read, if not at `updatedAt` (a record can be newer than its last reading). */
+  limitsAt?: number | null
   plan: string | null
   updatedAt: number
 }

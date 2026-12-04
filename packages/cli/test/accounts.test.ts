@@ -169,6 +169,8 @@ test.skipIf(!canRun)("a conversation moves to another account and goes on there"
   expect(readFileSync(original, "utf8")).not.toContain("write two.txt")
   const after = await session(s.id)
   expect(after.meta.switches).toEqual([expect.objectContaining({ from: "claude:default", to: "claude:work", model: null })])
+  // The switch noted the conversation's totals so far: what the first account took (one turn).
+  expect(after.meta.switches[0].usage.tokens).toMatchObject({ input: 10, output: 5 })
   expect((await account("claude:work")).running).toBe(1)
 })
 
@@ -213,6 +215,20 @@ test.skipIf(!canRun)("mid-turn, a switch waits to be forced; the model changes t
   expect(readFileSync(recordIn(claudeDir, native)!, "utf8")).toContain("write two.txt")
   expect(carried()).toHaveLength(2)
   await status(s.id, "waiting")
+
+  // Usage per account splits the conversation at each move: default took the first turn, work the
+  // next two (the second a model change, not a move). Records aren't watched in this test, so
+  // default's turns since coming back are unknown and its row is a lower bound.
+  const switches = (await session(s.id)).meta.switches
+  expect(switches.map((w: any) => [w.from, w.to, w.usage?.tokens?.input ?? null])).toEqual([
+    ["claude:default", "claude:work", 10],
+    ["claude:work", "claude:work", null],
+    ["claude:work", "claude:default", 30],
+  ])
+  const { accounts } = await arco("usage")
+  const row = (k: string) => accounts.find((r: any) => r.key === k)
+  expect([row("claude:work").tokens.input, row("claude:work").withTokens, row("claude:work").sessions]).toEqual([20, 1, 1])
+  expect([row("claude:default").tokens.input, row("claude:default").withTokens]).toEqual([10, 0])
 })
 
 test.skipIf(!canRun)("a profile's account applies to new agents unless one is named", async () => {
