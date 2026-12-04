@@ -3,15 +3,31 @@
  * as (asked of the agent itself: `claude auth status`, `codex login status`).
  *
  * Claude Code, Codex and OpenCode take more than one account: each extra one is its own profile
- * folder, signed in with the agent's own login flow (l), which runs here in a terminal. The other
- * agents sign in on their own and run with the user's normal login. d makes an account the one new
- * agents of its provider get; a task type's profile (Settings) or the new-agent form can pick
- * another, and w on the dashboard moves a running conversation to another account.
+ * folder, signed in with the agent's own login flow, which runs here in a terminal. The default
+ * account is the user's normal login. Enter signs in an account that isn't; one that is only says
+ * so, and signing it in again (l) or out (o) asks first, since both touch a login in use (Codex
+ * even signs the old login out as soon as a new sign-in starts). The other agents sign in on their
+ * own and run with the user's normal login. d makes an account the one new agents of its provider
+ * get; a task type's profile (Settings) or the new-agent form can pick another, and w on the
+ * dashboard moves a running conversation to another account.
  */
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
-import { ADAPTERS, formatLimits, paths, PROFILE_PROVIDERS, PROVIDERS, type AccountProvider, type ArcoClient, type SessionInfo, type UsageSummary } from "@arco/core"
+import {
+  ADAPTERS,
+  formatLimits,
+  logoutArgv,
+  paths,
+  PROFILE_PROVIDERS,
+  PROVIDERS,
+  signInAgainNote,
+  type AccountProvider,
+  type AccountStatus,
+  type ArcoClient,
+  type SessionInfo,
+  type UsageSummary,
+} from "@arco/core"
 import { AGENT_COLOR, C, shortPath } from "./theme.ts"
 import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./home.tsx"
 import { Card, CARD_CHROME } from "./card.tsx"
@@ -37,7 +53,9 @@ export function Accounts(props: {
   const [loaded, setLoaded] = createSignal(false)
   const [checking, setChecking] = createSignal(false)
   const [sel, setSel] = createSignal(0)
-  const [confirm, setConfirm] = createSignal<string | null>(null)
+  /** A key that needs pressing again for this account: sign in again, sign out, remove. */
+  const [confirm, setConfirm] = createSignal<{ key: "l" | "o" | "x"; id: string } | null>(null)
+  const armed = (key: "l" | "o" | "x", id: string) => confirm()?.key === key && confirm()?.id === id
   const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
   /** Adding an account: which provider, and the label being typed. */
   const [adding, setAdding] = createSignal<{ provider: AccountProvider; label: string } | null>(null)
@@ -83,14 +101,30 @@ export function Accounts(props: {
   const timer = setInterval(() => void load(), 60_000)
   onCleanup(() => clearInterval(timer))
 
-  const signIn = async (id: string) => {
+  /** Start a sign-in (or open the one in progress) and show its terminal. */
+  const signIn = async (id: string, force = false) => {
     try {
-      const s: SessionInfo = await props.client.request("account.login", { id, cwd: paths.home })
+      const s: SessionInfo = await props.client.request("account.login", { id, cwd: paths.home, force })
       props.onSignIn(s)
     } catch (e) {
       fail("sign in", e)
     }
   }
+
+  const signOut = async (a: AccountRow) => {
+    flash(`Signing ${a.id} out…`)
+    try {
+      const r: { session: SessionInfo | null; status: AccountStatus | null } = await props.client.request("account.logout", { id: a.id, cwd: paths.home })
+      if (r.session) return props.onSignIn(r.session)
+      flash(`Signed ${a.id} out`)
+      void load()
+    } catch (e) {
+      fail("sign out", e)
+    }
+  }
+
+  /** "as you@x.com · team", or nothing when the agent didn't say. */
+  const as = (a: AccountRow) => (a.status?.signedIn ? ` as ${whoIs(a.status).text}` : "")
 
   const add = async () => {
     const a = adding()!
@@ -129,7 +163,8 @@ export function Accounts(props: {
     if (key.ctrl && key.name === "c") return props.onQuit()
     if (tabKey(key, props.tab, props.onTab)) return
     const s = selected()
-    if (key.name !== "x") setConfirm(null)
+    const label = s ? ADAPTERS[s.provider].label : ""
+    if (!(s && confirm()?.id === s.id && confirm()?.key === key.name)) setConfirm(null)
     switch (key.name) {
       case "up":
       case "k":
@@ -141,10 +176,39 @@ export function Accounts(props: {
         const provider = s && PROFILE_PROVIDERS.includes(s.provider) ? s.provider : "claude"
         return setAdding({ provider, label: "" })
       }
-      case "l":
       case "return":
         if (!s) return
+        // A sign-in in progress opens again; a signed-in account is left alone.
+        if (s.signingIn) return void signIn(s.id)
+        if (!s.status) return flash(`Still asking ${label} who ${s.id} is signed in as…`)
+        if (s.status.signedIn) return flash(`${s.id} is signed in${as(s)}. l signs in again, o signs out.`)
         return void signIn(s.id)
+      case "l":
+        if (!s) return
+        if (s.signingIn || !s.status?.signedIn) return void signIn(s.id)
+        if (!armed("l", s.id)) {
+          setConfirm({ key: "l", id: s.id })
+          return flash(`${s.id} is signed in${as(s)}. ${signInAgainNote(s.provider)} Press l again to sign in anew.`)
+        }
+        setConfirm(null)
+        return void signIn(s.id, true)
+      case "o": {
+        if (!s) return
+        const cmd = logoutArgv(s.provider)
+        if (!cmd) return flash(`${label} signs in and out on its own; arco can't sign it out.`, true)
+        if (s.signingIn) return flash(`A sign-in for ${s.id} is still running: ⏎ opens it.`, true)
+        if (s.status?.signedIn === false) return flash(`${s.id} isn't signed in.`)
+        if (!armed("o", s.id)) {
+          setConfirm({ key: "o", id: s.id })
+          return flash(
+            s.profileDir === null
+              ? `Press o again to sign out your normal ${label} login${as(s)}: ${label} outside arco signs out too.`
+              : `Press o again to sign ${s.id} out${as(s)}.`,
+          )
+        }
+        setConfirm(null)
+        return void signOut(s)
+      }
       case "d":
         if (!s) return
         if (s.isDefault) return flash(`${s.id} is already what new ${ADAPTERS[s.provider].label} agents get.`)
@@ -158,8 +222,8 @@ export function Accounts(props: {
       case "x":
         if (!s) return
         if (s.profileDir === null) return flash(`${s.id} is your normal ${ADAPTERS[s.provider].label} login; arco can't remove it.`, true)
-        if (confirm() !== s.id) {
-          setConfirm(s.id)
+        if (!armed("x", s.id)) {
+          setConfirm({ key: "x", id: s.id })
           return flash(`Press x again to remove ${s.id}. Its profile folder stays: ${shortPath(s.profileDir, 50)}`)
         }
         setConfirm(null)
@@ -195,7 +259,9 @@ export function Accounts(props: {
           <span style={{ fg: p.a.isDefault ? C.yellow : C.faint }}>{p.a.isDefault ? "★ " : "  "}</span>
           <span style={{ fg: AGENT_COLOR[p.a.provider] ?? C.text }}>{p.a.label.slice(0, LABEL_W - 1).padEnd(LABEL_W)}</span>
           <span style={{ fg: color() }}>{who().text.slice(0, WHO_W - 1).padEnd(WHO_W)}</span>
-          <span style={{ fg: p.a.running ? C.cyan : C.faint }}>{(p.a.running ? `${p.a.running} running` : "idle").padEnd(11)}</span>
+          <Show when={!p.a.signingIn} fallback={<span style={{ fg: C.accent }}>{"signing in…".padEnd(13)}</span>}>
+            <span style={{ fg: p.a.running ? C.cyan : C.faint }}>{(p.a.running ? `${p.a.running} running` : "idle").padEnd(13)}</span>
+          </Show>
           <span style={{ fg: C.faint }}>{where()}</span>
         </text>
         <Show when={on() && (lim() || p.a.status?.method || p.a.status?.org)}>
@@ -227,10 +293,21 @@ export function Accounts(props: {
     )
   }
 
-  const hints = () =>
-    adding()
-      ? "←→ provider  type a name  ⏎ add and sign in  esc cancel"
-      : `↑↓ choose  a add an account  l sign in  d default for new agents  x remove  r ask again  ${TAB_KEYS}  esc back  q quit`
+  const hints = () => {
+    if (adding()) return "←→ provider  type a name  ⏎ add and sign in  esc cancel"
+    const s = selected()
+    // The sign-in keys that fit the selected account.
+    const signing = !s
+      ? null
+      : s.signingIn
+        ? "⏎ open the sign-in"
+        : !s.status
+          ? null // still asking who it is
+          : s.status.signedIn
+            ? `l sign in again${logoutArgv(s.provider) ? "  o sign out" : ""}`
+            : "⏎ sign in"
+    return ["↑↓ choose", signing, "a add an account", "d default for new agents", "x remove", "r ask again", TAB_KEYS, "esc back", "q quit"].filter(Boolean).join("  ")
+  }
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>

@@ -13,7 +13,12 @@ import { createStore } from "solid-js/store"
 import { ADAPTERS, CARRY_PROVIDERS, EFFORT_AGENTS, listModels, type AccountInfo, type AccountStatus, type AgentKind, type AgentModels, type ArcoClient, type SessionInfo } from "@arco/core"
 import { AGENT_COLOR, C } from "./theme.ts"
 
-export type AccountRow = AccountInfo & { running: number; status?: AccountStatus }
+export type AccountRow = AccountInfo & {
+  running: number
+  status?: AccountStatus
+  /** A sign-in (or sign-out) still running for the account: its session. */
+  signingIn?: string | null
+}
 
 /** "you@x.com · team", or what arco knows instead. */
 export function whoIs(st: AccountStatus | undefined): { text: string; known: boolean } {
