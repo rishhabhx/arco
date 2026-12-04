@@ -1,0 +1,282 @@
+/**
+ * The Accounts tab: every login arco can run agents with, per provider, and who each is signed in
+ * as (asked of the agent itself: `claude auth status`, `codex login status`).
+ *
+ * Claude Code, Codex and OpenCode take more than one account: each extra one is its own profile
+ * folder, signed in with the agent's own login flow (l), which runs here in a terminal. The other
+ * agents sign in on their own and run with the user's normal login. d makes an account the one new
+ * agents of its provider get; a task type's profile (Settings) or the new-agent form can pick
+ * another, and w on the dashboard moves a running conversation to another account.
+ */
+import type { KeyEvent } from "@opentui/core"
+import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { ADAPTERS, formatLimits, paths, PROFILE_PROVIDERS, PROVIDERS, type AccountProvider, type ArcoClient, type SessionInfo, type UsageSummary } from "@arco/core"
+import { AGENT_COLOR, C, shortPath } from "./theme.ts"
+import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./home.tsx"
+import { Card, CARD_CHROME } from "./card.tsx"
+import { fitHints } from "./meters.ts"
+import { whoIs, type AccountRow } from "./switcher.tsx"
+
+const LABEL_W = 14
+const WHO_W = 34
+
+export function Accounts(props: {
+  client: ArcoClient
+  tab: HomeTab
+  onTab: (t: HomeTab) => void
+  /** A sign-in started: open its terminal. */
+  onSignIn: (s: SessionInfo) => void
+  onBack: () => void
+  onQuit: () => void
+}) {
+  const dims = useTerminalDimensions()
+  const width = () => Math.max(60, Math.min(126, dims().width - 4))
+  const [accounts, setAccounts] = createSignal<AccountRow[]>([])
+  const [limits, setLimits] = createSignal<Map<string, string>>(new Map())
+  const [loaded, setLoaded] = createSignal(false)
+  const [checking, setChecking] = createSignal(false)
+  const [sel, setSel] = createSignal(0)
+  const [confirm, setConfirm] = createSignal<string | null>(null)
+  const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
+  /** Adding an account: which provider, and the label being typed. */
+  const [adding, setAdding] = createSignal<{ provider: AccountProvider; label: string } | null>(null)
+
+  const flash = (text: string, error = false) => {
+    setToast({ text, error })
+    setTimeout(() => setToast((x) => (x?.text === text ? null : x)), 5000)
+  }
+  const fail = (what: string, e: any) => flash(`${what}: ${e?.message ?? e}${e?.next ? `  (${e.next})` : ""}`, true)
+
+  /** In order: the providers that take several accounts, each one's default first; then the rest. */
+  const ordered = createMemo(() => {
+    const byProvider = (p: AccountProvider) => {
+      const list = accounts().filter((a) => a.provider === p)
+      return [...list.filter((a) => a.isDefault), ...list.filter((a) => !a.isDefault)]
+    }
+    return PROVIDERS.flatMap(byProvider)
+  })
+  const selected = () => ordered()[Math.min(sel(), Math.max(0, ordered().length - 1))]
+
+  const load = async (refresh = false) => {
+    // The list at once, then who each is signed in as (the agents take a moment to answer).
+    try {
+      const plain: AccountRow[] = await props.client.request("account.list")
+      if (!accounts().length) setAccounts(plain)
+      setLoaded(true)
+      setChecking(true)
+      const [full, usage] = await Promise.all([
+        props.client.request("account.list", { status: true, refresh }) as Promise<AccountRow[]>,
+        props.client.request("usage.summary", {}).catch(() => null) as Promise<UsageSummary | null>,
+      ])
+      setAccounts(full)
+      const m = new Map<string, string>()
+      for (const r of usage?.accounts ?? []) if (r.limits?.length) m.set(r.key, formatLimits(r))
+      setLimits(m)
+    } catch (e) {
+      fail("accounts", e)
+    } finally {
+      setChecking(false)
+    }
+  }
+  onMount(() => void load())
+  const timer = setInterval(() => void load(), 60_000)
+  onCleanup(() => clearInterval(timer))
+
+  const signIn = async (id: string) => {
+    try {
+      const s: SessionInfo = await props.client.request("account.login", { id, cwd: paths.home })
+      props.onSignIn(s)
+    } catch (e) {
+      fail("sign in", e)
+    }
+  }
+
+  const add = async () => {
+    const a = adding()!
+    const label = a.label.trim()
+    if (!label) return flash("Type a name for the account, e.g. work or personal.", true)
+    try {
+      const made: AccountRow = await props.client.request("account.add", { provider: a.provider, label })
+      setAdding(null)
+      await load()
+      const i = ordered().findIndex((x) => x.id === made.id)
+      if (i >= 0) setSel(i)
+      // A new profile has no login yet: sign it in straight away.
+      await signIn(made.id)
+    } catch (e) {
+      fail("add", e)
+    }
+  }
+
+  useKeyboard((key: KeyEvent) => {
+    if (props.tab !== "accounts") return
+    const a = adding()
+    if (a) {
+      if (key.name === "return") void add()
+      else if (key.name === "escape") setAdding(null)
+      else if (key.name === "left" || key.name === "right") {
+        const list = PROFILE_PROVIDERS
+        const i = list.indexOf(a.provider)
+        setAdding({ ...a, provider: list[(i + (key.name === "left" ? -1 : 1) + list.length) % list.length]! })
+      } else return // the label goes to the input
+      key.stopPropagation()
+      key.preventDefault()
+      return
+    }
+    key.stopPropagation()
+    key.preventDefault()
+    if (key.ctrl && key.name === "c") return props.onQuit()
+    if (tabKey(key, props.tab, props.onTab)) return
+    const s = selected()
+    if (key.name !== "x") setConfirm(null)
+    switch (key.name) {
+      case "up":
+      case "k":
+        return setSel((i) => Math.max(0, i - 1))
+      case "down":
+      case "j":
+        return setSel((i) => Math.min(ordered().length - 1, i + 1))
+      case "a": {
+        const provider = s && PROFILE_PROVIDERS.includes(s.provider) ? s.provider : "claude"
+        return setAdding({ provider, label: "" })
+      }
+      case "l":
+      case "return":
+        if (!s) return
+        return void signIn(s.id)
+      case "d":
+        if (!s) return
+        if (s.isDefault) return flash(`${s.id} is already what new ${ADAPTERS[s.provider].label} agents get.`)
+        return void props.client.request("account.default", { id: s.id }).then(
+          () => {
+            flash(`New ${ADAPTERS[s.provider].label} agents get ${s.id}, unless a task type's profile says otherwise`)
+            void load()
+          },
+          (e: any) => fail("default", e),
+        )
+      case "x":
+        if (!s) return
+        if (s.profileDir === null) return flash(`${s.id} is your normal ${ADAPTERS[s.provider].label} login; arco can't remove it.`, true)
+        if (confirm() !== s.id) {
+          setConfirm(s.id)
+          return flash(`Press x again to remove ${s.id}. Its profile folder stays: ${shortPath(s.profileDir, 50)}`)
+        }
+        setConfirm(null)
+        return void props.client.request("account.remove", { id: s.id }).then(
+          () => {
+            flash(`Removed ${s.id}; its folder is still there`)
+            void load()
+          },
+          (e: any) => fail("remove", e),
+        )
+      case "r":
+        flash("Asking each agent who it's signed in as…")
+        return void load(true)
+      case "escape":
+        return props.onBack()
+      case "q":
+        return props.onQuit()
+    }
+  })
+
+  // ---- render
+
+  const Row = (p: { a: AccountRow; i: number }) => {
+    const on = () => sel() === p.i
+    const who = () => whoIs(p.a.status)
+    const color = () => (!p.a.status ? C.faint : p.a.status.signedIn === true ? C.text : p.a.status.signedIn === false ? C.yellow : C.dim)
+    const where = () => (p.a.profileDir ? shortPath(p.a.profileDir, 40) : "your normal login")
+    const lim = () => limits().get(p.a.id)
+    return (
+      <box backgroundColor={on() ? C.selection : undefined} paddingLeft={1} flexDirection="column">
+        <text wrapMode="none">
+          <span style={{ fg: on() ? C.accent : C.faint }}>{on() ? "› " : "  "}</span>
+          <span style={{ fg: p.a.isDefault ? C.yellow : C.faint }}>{p.a.isDefault ? "★ " : "  "}</span>
+          <span style={{ fg: AGENT_COLOR[p.a.provider] ?? C.text }}>{p.a.label.slice(0, LABEL_W - 1).padEnd(LABEL_W)}</span>
+          <span style={{ fg: color() }}>{who().text.slice(0, WHO_W - 1).padEnd(WHO_W)}</span>
+          <span style={{ fg: p.a.running ? C.cyan : C.faint }}>{(p.a.running ? `${p.a.running} running` : "idle").padEnd(11)}</span>
+          <span style={{ fg: C.faint }}>{where()}</span>
+        </text>
+        <Show when={on() && (lim() || p.a.status?.method || p.a.status?.org)}>
+          <text wrapMode="none" fg={C.dim}>
+            {"    " +
+              [p.a.status?.method, p.a.status?.org ? `org ${p.a.status.org}` : null, lim() ? `limits ${lim()}` : null]
+                .filter(Boolean)
+                .join(" · ")
+                .slice(0, width() - CARD_CHROME - 6)}
+          </text>
+        </Show>
+      </box>
+    )
+  }
+
+  const Section = (p: { provider: AccountProvider }) => {
+    const rows = () => ordered().map((a, i) => ({ a, i })).filter((x) => x.a.provider === p.provider)
+    const many = PROFILE_PROVIDERS.includes(p.provider)
+    const hint = () => (many ? `${rows().length} account${rows().length === 1 ? "" : "s"}` : "one login")
+    return (
+      <Show when={rows().length}>
+        <Card title={ADAPTERS[p.provider].label} icon="accounts" hint={hint()} width={width()}>
+          <For each={rows()}>{(x) => <Row a={x.a} i={x.i} />}</For>
+          <Show when={!many}>
+            <text fg={C.faint} wrapMode="none">{`    ${ADAPTERS[p.provider].label} signs in on its own and has no profile setting, so arco runs it with your normal login.`.slice(0, width() - CARD_CHROME)}</text>
+          </Show>
+        </Card>
+      </Show>
+    )
+  }
+
+  const hints = () =>
+    adding()
+      ? "←→ provider  type a name  ⏎ add and sign in  esc cancel"
+      : `↑↓ choose  a add an account  l sign in  d default for new agents  x remove  r ask again  ${TAB_KEYS}  esc back  q quit`
+
+  return (
+    <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
+      <HomeHeader tab="accounts" right={checking() ? "asking who each account is…" : ""} />
+      <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
+        <box flexDirection="column" width={width()}>
+          <Show when={loaded()} fallback={<text fg={C.dim}>Loading accounts…</text>}>
+            <For each={PROVIDERS}>{(p) => <Section provider={p} />}</For>
+          </Show>
+          <text fg={C.faint} wrapMode="none">
+            {" · ★ is what new agents get. A task type can pick another in Settings; w on the dashboard switches a running one.".slice(0, width())}
+          </text>
+          <Show when={adding()}>
+            <Card title="Add an account" icon="add" hint="⏎ add and sign in  esc cancel" width={width()} accent>
+              <text wrapMode="none">
+                <span style={{ fg: C.dim }}>{"provider  "}</span>
+                <span style={{ fg: C.accent }}>◂ </span>
+                <For each={PROFILE_PROVIDERS}>
+                  {(p) => <span style={{ fg: adding()!.provider === p ? C.bg : C.text, bg: adding()!.provider === p ? (AGENT_COLOR[p] ?? C.accent) : undefined }}>{` ${ADAPTERS[p].label} `}</span>}
+                </For>
+                <span style={{ fg: C.accent }}> ▸</span>
+              </text>
+              <box flexDirection="row">
+                <text fg={C.dim}>{"name      "}</text>
+                <input
+                  flexGrow={1}
+                  focused
+                  value={adding()!.label}
+                  placeholder="work, personal… (letters, digits, - and _)"
+                  onInput={(v: string) => setAdding((x) => (x ? { ...x, label: v } : x))}
+                  backgroundColor={C.panel}
+                  textColor={C.text}
+                />
+              </box>
+              <text fg={C.faint} wrapMode="none">
+                {`It gets its own profile folder (your settings are copied in, never your login), then ${adding()!.provider === "claude" ? "claude auth login" : adding()!.provider === "codex" ? "codex login" : "opencode auth login"} runs to sign it in.`.slice(0, width() - CARD_CHROME)}
+              </text>
+            </Card>
+          </Show>
+        </box>
+      </box>
+      <box height={1} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
+        <Show when={toast()} fallback={<text fg={C.dim} wrapMode="none">{fitHints(hints(), dims().width - 2, adding() ? 1 : 2)}</text>}>
+          <text fg={toast()!.error ? C.red : C.green} wrapMode="none">{toast()!.text}</text>
+        </Show>
+      </box>
+    </box>
+  )
+}

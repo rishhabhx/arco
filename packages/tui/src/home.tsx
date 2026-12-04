@@ -1,11 +1,12 @@
 /**
- * The screens after the start screen, as tabs: Projects (choose or add one), Activity (graphs of
- * what the agents did) and Settings (the agent, model and effort each kind of work gets).
- * 1 2 3 or tab switch between them wherever no text is being typed.
+ * The screens after the start screen, as tabs: Projects (choose or add one), Accounts (the logins
+ * agents run with), Activity (graphs of what the agents did) and Settings (the agent, account,
+ * model and effort each kind of work gets). 1 2 3 4 or tab switch between them wherever no text is
+ * being typed.
  */
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, onMount, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import {
   AGENT_KINDS,
@@ -19,6 +20,7 @@ import {
   setDefaultType,
   TASK_TYPES,
   updateProfile,
+  type ArcoClient,
   type AgentKind,
   type AgentModels,
   type ProfileId,
@@ -28,15 +30,20 @@ import { AGENT_COLOR, C, shortPath } from "./theme.ts"
 import { Card, CARD_CHROME } from "./card.tsx"
 import { fileLead, icon, iconStyle, lead, setIconStyle, type IconName } from "./icons.ts"
 import { fitHints } from "./meters.ts"
+import { whoIs, type AccountRow } from "./switcher.tsx"
 
-export type HomeTab = "projects" | "activity" | "settings"
+export type HomeTab = "projects" | "accounts" | "activity" | "settings"
 export const HOME_TABS: { id: HomeTab; label: string; icon: IconName }[] = [
   { id: "projects", label: "Projects", icon: "projects" },
+  { id: "accounts", label: "Accounts", icon: "accounts" },
   { id: "activity", label: "Activity", icon: "activity" },
   { id: "settings", label: "Settings", icon: "settings" },
 ]
 
-/** 1 2 3 jump to a tab, tab and shift+tab cycle. True when the key switched tabs. */
+/** The tab keys, as the footers name them. */
+export const TAB_KEYS = `1-${HOME_TABS.length} tabs`
+
+/** 1 2 3 4 jump to a tab, tab and shift+tab cycle. True when the key switched tabs. */
 export function tabKey(key: KeyEvent, current: HomeTab, go: (t: HomeTab) => void): boolean {
   const i = HOME_TABS.findIndex((t) => t.id === current)
   const n = HOME_TABS.length
@@ -75,15 +82,15 @@ export function HomeHeader(props: { tab: HomeTab; right?: string }) {
 
 // ---------------------------------------------------------------- settings
 
-type Col = "agent" | "model" | "effort"
-const COLS: Col[] = ["agent", "model", "effort"]
+type Col = "agent" | "account" | "model" | "effort"
+const COLS: Col[] = ["agent", "account", "model", "effort"]
 interface Choice {
   value: string | null
   label: string
   hint?: string
 }
 
-export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onBack: () => void; onQuit: () => void }) {
+export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: HomeTab) => void; onBack: () => void; onQuit: () => void }) {
   const dims = useTerminalDimensions()
   // Room for the table and its longest hint inside a card.
   const width = () => Math.max(60, Math.min(126, dims().width - 4))
@@ -95,6 +102,8 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
   const [typing, setTyping] = createSignal<string | null>(null)
   const [models, setModels] = createStore<Partial<Record<AgentKind, AgentModels>>>({})
   const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
+  const [accounts, setAccounts] = createSignal<AccountRow[]>([])
+  onMount(() => void props.client.request("account.list", { status: true }).then(setAccounts, () => {}))
 
   const flash = (text: string, error = false) => {
     setToast({ text, error })
@@ -110,7 +119,7 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
   // The models of every agent in use, so the table and pickers can show what each takes.
   for (const pid of PROFILE_IDS) loadModels(agentOf(pid))
 
-  const save = async (patch: { agent?: string | null; model?: string | null; effort?: string | null }) => {
+  const save = async (patch: { agent?: string | null; account?: string | null; model?: string | null; effort?: string | null }) => {
     try {
       setSettings(await updateProfile(id(), patch))
       loadModels(agentOf())
@@ -138,7 +147,19 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
       const first: Choice = pid === "review" ? { value: "auto", label: "auto", hint: "a different provider than the author" } : { value: null, label: "default", hint: `your default agent (${fallback})` }
       return [first, ...kinds.map((k) => ({ value: k, label: k }))]
     }
-    if (agent === "auto") return "Review picks its agent per review with auto; choose an agent first to set a model or effort."
+    if (agent === "auto") return "Review picks its agent per review with auto; choose an agent first to set an account, model or effort."
+    if (c === "account") {
+      if (agent === "shell") return "A shell has no account."
+      const mine = accounts().filter((a) => a.provider === agent)
+      if (!accounts().length) return "Finding accounts…"
+      const def = mine.find((a) => a.isDefault)
+      return [
+        { value: null, label: "default", hint: `${agent}'s default account${def ? ` (${def.label})` : ""}` },
+        ...mine.map((a) => ({ value: a.label, label: a.label, hint: whoIs(a.status).text })),
+        ...(mine.length > 1 ? [{ value: "auto", label: "auto", hint: "the least busy account when the agent starts" }] : []),
+        { value: "\u0000accounts", label: "add an account…", hint: "in the Accounts tab (2)" },
+      ]
+    }
     if (c === "model") {
       if (agent === "shell") return "A shell has no model."
       const m = models[agent]
@@ -168,6 +189,7 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
     const p = picker()!
     setPicker(null)
     if (c.value === "\u0000type") return setTyping(prof().model ?? "")
+    if (c.value === "\u0000accounts") return props.onTab("accounts")
     void save({ [p.col]: c.value ?? "default" })
   }
 
@@ -238,8 +260,9 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
 
   // ---- render
 
-  const NAME_W = 24
-  const AGENT_W = 14
+  const NAME_W = 22
+  const AGENT_W = 13
+  const ACCOUNT_W = 12
   const MODEL_W = 22
   const EFFORT_W = 10
   const cellText = (pid: ProfileId, c: Col): { text: string; fg: string } => {
@@ -249,7 +272,7 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
       if (p.agent === null) return { text: pid === "review" ? "auto" : `default`, fg: C.dim }
       return { text: p.agent, fg: AGENT_COLOR[p.agent] ?? C.text }
     }
-    if (agent === "auto" || (c === "model" && agent === "shell") || (c === "effort" && effortsFor(pid) === null)) return { text: "–", fg: C.faint }
+    if (agent === "auto" || ((c === "model" || c === "account") && agent === "shell") || (c === "effort" && effortsFor(pid) === null)) return { text: "–", fg: C.faint }
     const v = p[c]
     return v ? { text: v, fg: C.text } : { text: "default", fg: C.dim }
   }
@@ -268,9 +291,10 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
           <span style={{ fg: selected() ? C.accent : C.faint }}>{selected() ? "› " : "  "}</span>
           <span style={{ fg: C.text }}>{label().slice(0, NAME_W).padEnd(NAME_W)}</span>
           {cell("agent", AGENT_W)}
+          {cell("account", ACCOUNT_W)}
           {cell("model", MODEL_W)}
           {cell("effort", EFFORT_W)}
-          <span style={{ fg: C.faint }}>{"  " + hintFor(p.pid).slice(0, Math.max(0, width() - CARD_CHROME - NAME_W - AGENT_W - MODEL_W - EFFORT_W - 8))}</span>
+          <span style={{ fg: C.faint }}>{"  " + hintFor(p.pid).slice(0, Math.max(0, width() - CARD_CHROME - NAME_W - AGENT_W - ACCOUNT_W - MODEL_W - EFFORT_W - 8))}</span>
         </text>
       </box>
     )
@@ -289,17 +313,18 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
       ? "⏎ save  esc cancel"
       : picker()
         ? "↑↓ choose  ⏎ pick  esc cancel"
-        : "↑↓ type  ←→ agent/model/effort  ⏎ change  x default  d new agents start as this type  i icons  1 2 3 tabs  esc back  q quit"
+        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  i icons  ${TAB_KEYS}  esc back  q quit`
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
       <HomeHeader tab="settings" right={shortPath(paths.config, 60)} />
       <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="column" width={width()}>
-          <Card title="Profiles · the agent, model and effort for each type of task" icon="settings" width={width()}>
+          <Card title="Profiles · the agent, account, model and effort for each type of task" icon="settings" width={width()}>
           <text>
             <span style={{ fg: C.faint }}>{" TASK TYPE".padEnd(NAME_W + 3)}</span>
             <span style={{ fg: C.faint }}>{" AGENT".padEnd(AGENT_W)}</span>
+            <span style={{ fg: C.faint }}>{" ACCOUNT".padEnd(ACCOUNT_W)}</span>
             <span style={{ fg: C.faint }}>{" MODEL".padEnd(MODEL_W)}</span>
             <span style={{ fg: C.faint }}>{" EFFORT".padEnd(EFFORT_W)}</span>
           </text>
@@ -314,8 +339,8 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
             )}
           </For>
           </Card>
-          <text fg={C.dim}>{` · New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, model and effort, and each stays changeable.`.slice(0, width())}</text>
-          <text fg={C.faint}>{` · "default" is the agent's own choice. A profile's model and effort only apply to the agent they were set for.`.slice(0, width())}</text>
+          <text fg={C.dim}>{` · New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, account, model and effort, and each stays changeable.`.slice(0, width())}</text>
+          <text fg={C.faint}>{` · "default" is the agent's own choice. A profile's account, model and effort only apply to the agent they were set for.`.slice(0, width())}</text>
 
           <Card title="Display" icon="views" hint="i switches" width={width()}>
             <text wrapMode="none">

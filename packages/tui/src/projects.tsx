@@ -22,7 +22,7 @@ import {
   type SessionInfo,
 } from "@arco/core"
 import { C, sessionCounts, shortPath } from "./theme.ts"
-import { HomeHeader, tabKey, type HomeTab } from "./home.tsx"
+import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./home.tsx"
 import { Card, CARD_CHROME } from "./card.tsx"
 import { lead } from "./icons.ts"
 import { fitHints } from "./meters.ts"
@@ -324,7 +324,7 @@ export function Projects(props: {
         ? "⏎ save and open  esc back"
         : mode() === "rename"
           ? "⏎ save  esc cancel"
-          : "↑↓ choose  ⏎ open  n new from a folder  r rename  x remove  1 2 3 tabs  esc back  q quit"
+          : `↑↓ choose  ⏎ open  n new from a folder  r rename  x remove  ${TAB_KEYS}  esc back  q quit`
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>

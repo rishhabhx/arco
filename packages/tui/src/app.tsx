@@ -27,6 +27,8 @@ import { Activity } from "./activity.tsx"
 import { fit, fitKeys, limitRows, right } from "./meters.ts"
 import { Card, FramedCard, type Seg } from "./card.tsx"
 import { fileLead, icon, lead, loadIconStyle, type IconName } from "./icons.ts"
+import { Switcher, SWITCH_H, SWITCH_W, whoIs, type AccountRow } from "./switcher.tsx"
+import { Accounts } from "./accounts.tsx"
 
 const SIDEBAR_DEFAULT = 38
 const SIDEBAR_MIN = 24
@@ -64,10 +66,18 @@ interface DiffState {
 
 const isDetachKey = (key: KeyEvent) => key.raw === "\x1d" || (key.ctrl && key.name === "]")
 
-function App(props: { client: ArcoClient; project: ProjectView; back: () => void; quit: () => void; renderer: Awaited<ReturnType<typeof createCliRenderer>> }) {
+function App(props: {
+  client: ArcoClient
+  project: ProjectView
+  /** A session to open on, typing into its terminal (a sign-in started from the Accounts tab). */
+  focus?: string | null
+  back: () => void
+  quit: () => void
+  renderer: Awaited<ReturnType<typeof createCliRenderer>>
+}) {
   const { client, renderer } = props
   const dims = useTerminalDimensions()
-  const [state, setState] = createStore<{ sessions: SessionInfo[]; conflicts: ConflictReport[]; accounts: (AccountInfo & { running: number })[] }>({
+  const [state, setState] = createStore<{ sessions: SessionInfo[]; conflicts: ConflictReport[]; accounts: AccountRow[] }>({
     sessions: [],
     conflicts: [],
     accounts: [],
@@ -79,6 +89,8 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
   const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
   const [confirm, setConfirm] = createSignal<string | null>(null)
   const [dialog, setDialog] = createSignal(false)
+  /** The session being switched to another account or model (w). */
+  const [switching, setSwitching] = createSignal<string | null>(null)
   const [diff, setDiff] = createSignal<DiffState | null>(null)
   const [diffIndex, setDiffIndex] = createSignal(0)
   const [events, setEvents] = createSignal<{ ts: number; type: string; data: any }[]>([])
@@ -178,7 +190,13 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
       setState("sessions", snap.sessions)
       setState("conflicts", snap.conflicts)
     })
-    if (!selectedId() && ordered()[0]) setSelectedId(ordered()[0]!.s.id)
+    if (props.focus && state.sessions.some((x) => x.id === props.focus)) {
+      // Opened to sign in: straight into the login's terminal, once it is attached.
+      setSelectedId(props.focus)
+      setView("terminal")
+      const tryEnter = (n: number) => (term && selected()?.id === props.focus ? enterTerminal() : n > 0 && setTimeout(() => tryEnter(n - 1), 200))
+      setTimeout(() => tryEnter(20), 200)
+    } else if (!selectedId() && ordered()[0]) setSelectedId(ordered()[0]!.s.id)
     void refreshAccounts()
     void client.request("conflicts.scan", {}).catch(() => {})
   })
@@ -200,7 +218,8 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
     clearInterval(conflictTimer)
   })
 
-  const refreshAccounts = async () => setState("accounts", await client.request("account.list"))
+  // With who each is signed in as (the daemon asks the agents at most every two minutes).
+  const refreshAccounts = async () => setState("accounts", reconcile(await client.request("account.list", { status: true })))
 
   // ---- embedded terminal: one EmbeddedTerminalRenderable attached to the daemon's PTY for the selected session
 
@@ -419,11 +438,19 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
   /** The type's profile picks agent, model and effort; each stays changeable. */
   const applyType = (type: TaskType, agent?: AgentKind) => {
     const r = resolveTask(type, { agent })
-    setForm({ type, agent: r.agent, model: r.model ?? "default", effort: r.effort ?? "default", account: agent ? form.account : "default" })
+    setForm({ type, agent: r.agent, model: r.model ?? "default", effort: r.effort ?? "default", account: r.account ?? defaultLabel(r.agent) })
     loadModels(r.agent)
   }
   const accountsFor = (agent: AgentKind) => (agent === "shell" ? [] : state.accounts.filter((a) => a.provider === agent))
-  const accountChoices = createMemo(() => ["default", ...accountsFor(form.agent).filter((a) => a.label !== "default").map((a) => a.label), "auto"])
+  const defaultLabel = (agent: AgentKind) => accountsFor(agent).find((a) => a.isDefault)?.label ?? "default"
+  /** The provider's accounts by label, its default first; auto (the least busy) when there are several. */
+  const accountChoices = createMemo(() => {
+    const list = accountsFor(form.agent)
+    const labels = [...list.filter((a) => a.isDefault), ...list.filter((a) => !a.isDefault)].map((a) => a.label)
+    if (form.account && form.account !== "auto" && !labels.includes(form.account)) labels.push(form.account)
+    return list.length > 1 ? [...labels, "auto"] : labels.length ? labels : ["default"]
+  })
+  const formAccount = () => accountsFor(form.agent).find((a) => a.label === form.account)
   const cycle = <T,>(list: T[], cur: T, d: number) => list[(list.indexOf(cur) + d + list.length) % list.length]!
 
   /**
@@ -446,7 +473,7 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
     // else the first repo. Repos come first, so a root that is itself a repo picks the repo.
     const home = selected() ? sessionHome(selected()!) : null
     const i = home ? targets().findIndex((t) => samePath(t.path, home)) : -1
-    setForm({ field: field("prompt"), target: Math.max(0, i), account: "default", worktree: true, title: "", prompt: "" })
+    setForm({ field: field("prompt"), target: Math.max(0, i), worktree: true, title: "", prompt: "" })
     applyType(loadSettings().defaultType)
     setDialog(true)
   }
@@ -459,7 +486,7 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
         effort: form.effort === "default" || !effortChoices().length ? undefined : form.effort,
         title: form.title || undefined,
         prompt: form.prompt || undefined,
-        accountId: form.agent === "shell" ? null : form.account === "default" ? null : form.account === "auto" ? "auto" : `${form.agent}:${form.account}`,
+        accountId: form.agent === "shell" ? null : form.account === "auto" ? "auto" : `${form.agent}:${form.account}`,
         cwd: target().path,
         worktree: target().repo && form.worktree,
         cols: pane().cols,
@@ -483,6 +510,7 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
       return // everything else goes to the agent
     }
 
+    if (switching()) return // the switch dialog reads the keys
     if (dialog()) {
       const f = FIELDS[form.field]
       if (key.name === "escape") setDialog(false)
@@ -491,7 +519,6 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
       else if (f === "type" && (key.name === "left" || key.name === "right")) {
         applyType(cycle(TASK_TYPES.map((t) => t.id), form.type, key.name === "left" ? -1 : 1))
       } else if (f === "agent" && (key.name === "left" || key.name === "right")) {
-        setForm("account", "default")
         applyType(form.type, cycle(AGENTS, form.agent, key.name === "left" ? -1 : 1))
       } else if (f === "model" && (key.name === "left" || key.name === "right")) {
         setForm("model", cycle(modelChoices(), form.model, key.name === "left" ? -1 : 1))
@@ -619,6 +646,11 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
           setSelectedId(next.id)
           flash(`${next.agent} continues ${s.id} as ${next.id}`)
         })
+      case "w":
+        if (s.kind === "external") return flash(`arco didn't start ${s.id}; A adopts it, then w switches it.`, true)
+        if (s.kind === "login" || s.agent === "shell") return flash(`${s.id} has no account or model to switch.`, true)
+        void refreshAccounts()
+        return setSwitching(s.id)
       case "d":
         return void run("done", async () => upsert(await client.request("session.done", { id: s.id, done: !s.done })))
       case "s":
@@ -1032,8 +1064,9 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
   const keys = (): string[] => {
     const scopeKey = scope() === "all" ? `f ${props.project.name} only` : "f all projects"
     if (dialog()) return ["tab next field", "←/→ change", "⏎ start", "esc cancel"]
+    if (switching()) return ["↑↓ field", "←/→ change", "⏎ switch", "esc cancel"]
     if (selected()?.kind === "external") return ["A adopt into arco", "↑↓ choose", "2 diff", "r review", "n new", scopeKey, "esc projects", "q quit"]
-    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "s stop", "R resume", "x remove", scopeKey, "< > sidebar", "esc projects", "q quit"]
+    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "w switch account/model", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "s stop", "R resume", "x remove", scopeKey, "< > sidebar", "esc projects", "q quit"]
   }
   const footer = () => (mode() === "terminal" ? "typing into the agent · Ctrl+] back to the dashboard" : fitKeys(keys(), dims().width - 2, dialog() ? 1 : 2))
 
@@ -1060,6 +1093,25 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
           <text fg={toast()!.error ? C.red : C.green} wrapMode="none">{toast()!.text}</text>
         </Show>
       </box>
+
+      {/* switch a session to another account, model or effort */}
+      <Show when={switching() && state.sessions.find((x) => x.id === switching())}>
+        <Switcher
+          client={client}
+          session={state.sessions.find((x) => x.id === switching())!}
+          accounts={state.accounts}
+          left={Math.max(2, Math.floor((dims().width - SWITCH_W) / 2))}
+          top={Math.max(1, Math.floor((dims().height - SWITCH_H) / 2))}
+          onClose={() => setSwitching(null)}
+          onDone={(next, text) => {
+            setSwitching(null)
+            upsert(next)
+            setSelectedId(next.id)
+            flash(text)
+          }}
+          onError={(text) => flash(text, true)}
+        />
+      </Show>
 
       {/* new session dialog */}
       <Show when={dialog()}>
@@ -1135,6 +1187,9 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
                     <For each={accountChoices()}>
                       {(a) => <span style={{ fg: form.account === a ? C.bg : C.text, bg: form.account === a ? C.accent : undefined }}>{` ${a} `}</span>}
                     </For>
+                    <span style={{ fg: whoIs(formAccount()?.status).known ? C.dim : C.faint }}>
+                      {form.account === "auto" ? "  the least busy" : formAccount() ? `  ${whoIs(formAccount()!.status).text}` : ""}
+                    </span>
                   </Show>
                 </text>
                 <text>
@@ -1197,6 +1252,8 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
   const [screen, setScreen] = createSignal<"start" | "projects" | "dashboard">("start")
   const [tab, setTab] = createSignal<HomeTab>("projects")
   const [project, setProject] = createSignal<ProjectView | null>(null)
+  /** The session the dashboard opens on (a sign-in started from the Accounts tab). */
+  const [focus, setFocus] = createSignal<string | null>(null)
   let failure: unknown = null
 
   onMount(async () => {
@@ -1237,7 +1294,17 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
       }
     >
       <Match when={screen() === "dashboard" && client() && project()}>
-        <App client={client()!} project={project()!} back={() => setScreen("projects")} quit={() => props.quit()} renderer={props.renderer} />
+        <App
+          client={client()!}
+          project={project()!}
+          focus={focus()}
+          back={() => {
+            setFocus(null)
+            setScreen("projects")
+          }}
+          quit={() => props.quit()}
+          renderer={props.renderer}
+        />
       </Match>
       <Match when={screen() === "projects" && client() && tab() === "projects"}>
         <Projects
@@ -1253,11 +1320,26 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
           onQuit={() => props.quit()}
         />
       </Match>
+      <Match when={screen() === "projects" && client() && tab() === "accounts"}>
+        <Accounts
+          client={client()!}
+          tab={tab()}
+          onTab={setTab}
+          onSignIn={(s) => {
+            // Sign-ins run in arco's own folder: a dashboard of that folder shows them.
+            setProject({ id: "", name: "sign in", path: paths.home, createdAt: 0, openedAt: null, exists: true, repos: [] })
+            setFocus(s.id)
+            setScreen("dashboard")
+          }}
+          onBack={() => setScreen("start")}
+          onQuit={() => props.quit()}
+        />
+      </Match>
       <Match when={screen() === "projects" && client() && tab() === "activity"}>
         <Activity client={client()!} tab={tab()} onTab={setTab} onBack={() => setScreen("start")} onQuit={() => props.quit()} />
       </Match>
       <Match when={screen() === "projects" && client() && tab() === "settings"}>
-        <Settings tab={tab()} onTab={setTab} onBack={() => setScreen("start")} onQuit={() => props.quit()} />
+        <Settings client={client()!} tab={tab()} onTab={setTab} onBack={() => setScreen("start")} onQuit={() => props.quit()} />
       </Match>
     </Switch>
   )

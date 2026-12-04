@@ -30,7 +30,7 @@ import {
   type SessionInfo,
 } from "@arco/core"
 import { AGENT_COLOR, C, sessionCounts } from "./theme.ts"
-import { HomeHeader, tabKey, type HomeTab } from "./home.tsx"
+import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./home.tsx"
 import { axisLabels, calendar, compact, dayLabels, fit, HEAT, heatLevels, limitRows, lineChart, modelName, right, runs, shortDate, sparkCells, wrapWords, fitHints, type Cell } from "./meters.ts"
 import { Card } from "./card.tsx"
 import type { IconName } from "./icons.ts"
@@ -762,7 +762,7 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   )
 
   const keys = () =>
-    ["← → views", view() === "accounts" ? "↑↓ provider" : view() === "overview" ? "m metric" : "", "r 7/14/30 days", "g refresh", "1 2 3 tabs", "esc back", "q quit"]
+    ["← → views", view() === "accounts" ? "↑↓ provider" : view() === "overview" ? "m metric" : "", "r 7/14/30 days", "g refresh", TAB_KEYS, "esc back", "q quit"]
       .filter(Boolean)
       .join("  ")
 
