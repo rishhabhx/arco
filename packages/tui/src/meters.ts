@@ -81,6 +81,25 @@ export function runs(cells: Cell[]): Cell[] {
   return out
 }
 
+/**
+ * Key hints for a footer `width` cells wide, two spaces apart: the last `keep` always (back and
+ * quit), the others in order, most useful first, as long as they fit.
+ */
+export function fitKeys(keys: string[], width: number, keep = 2): string {
+  const tail = keys.slice(-keep)
+  let used = tail.join("  ").length
+  const head: string[] = []
+  for (const k of keys.slice(0, -keep)) {
+    if (used + k.length + 2 > width) break
+    head.push(k)
+    used += k.length + 2
+  }
+  return [...head, ...tail].join("  ")
+}
+
+/** fitKeys for hints written as one line, two spaces between keys. */
+export const fitHints = (hints: string, width: number, keep = 2) => fitKeys(hints.split("  ").filter(Boolean), width, keep)
+
 /** Pads or cuts text to exactly `w` cells. */
 export const fit = (s: string, w: number) => (s.length > w ? (w > 1 ? s.slice(0, w - 1) + "…" : s.slice(0, w)) : s.padEnd(w))
 export const right = (s: string, w: number) => (s.length > w ? s.slice(0, w) : s.padStart(w))

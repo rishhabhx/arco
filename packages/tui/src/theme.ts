@@ -1,5 +1,6 @@
 import os from "node:os"
 import { isInside, type SessionInfo } from "@arco/core"
+import { icon } from "./icons.ts"
 
 export const C = {
   bg: "#0d1117",
@@ -43,29 +44,29 @@ export function sessionCounts(list: SessionInfo[]): { working: number; waiting: 
 
 /** Glyph, color and label for a session's state, as precise as the evidence allows. */
 export function statusLook(s: SessionInfo, tick: number): { glyph: string; color: string; label: string } {
-  if (s.done && !["working", "starting"].includes(s.status)) return { glyph: "✓", color: C.green, label: "done" }
+  if (s.done && !["working", "starting"].includes(s.status)) return { glyph: icon("check"), color: C.green, label: "done" }
   switch (s.status) {
     case "starting":
       return { glyph: SPIN[tick % SPIN.length]!, color: C.dim, label: "starting" }
     case "working":
       return { glyph: SPIN[tick % SPIN.length]!, color: C.cyan, label: "working" }
     case "waiting":
-      if (s.attention === "permission") return { glyph: "!", color: C.red, label: "needs approval" }
-      if (s.meta.blocker) return { glyph: "?", color: C.yellow, label: `needs ${String(s.meta.blocker)}` }
-      if (s.attention) return { glyph: "?", color: C.yellow, label: "needs input" }
-      return { glyph: "◐", color: C.yellow, label: s.kind === "shell" ? "ready" : "waiting" }
+      if (s.attention === "permission") return { glyph: icon("alert"), color: C.red, label: "needs approval" }
+      if (s.meta.blocker) return { glyph: icon("question"), color: C.yellow, label: `needs ${String(s.meta.blocker)}` }
+      if (s.attention) return { glyph: icon("question"), color: C.yellow, label: "needs input" }
+      return { glyph: icon("waiting"), color: C.yellow, label: s.kind === "shell" ? "ready" : "waiting" }
     case "exited":
-      return { glyph: "✓", color: C.dim, label: "finished" }
+      return { glyph: icon("check"), color: C.dim, label: "finished" }
     case "failed":
-      return { glyph: "✗", color: C.red, label: `failed${s.exitCode !== null ? ` (${s.exitCode})` : ""}` }
+      return { glyph: icon("cross"), color: C.red, label: `failed${s.exitCode !== null ? ` (${s.exitCode})` : ""}` }
     case "stopped":
-      return { glyph: "■", color: C.dim, label: "stopped" }
+      return { glyph: icon("stopped"), color: C.dim, label: "stopped" }
     case "detached":
-      return { glyph: "○", color: C.faint, label: "detached" }
+      return { glyph: icon("detached"), color: C.faint, label: "detached" }
     case "queued":
-      return { glyph: "…", color: C.dim, label: "queued" }
+      return { glyph: icon("queued"), color: C.dim, label: "queued" }
     case "idle":
-      return { glyph: "◌", color: C.faint, label: "idle" }
+      return { glyph: icon("idle"), color: C.faint, label: "idle" }
   }
 }
 
