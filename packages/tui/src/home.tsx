@@ -32,10 +32,11 @@ import { fileLead, icon, iconStyle, lead, setIconStyle, type IconName } from "./
 import { fitHints } from "./meters.ts"
 import { whoIs, type AccountRow } from "./switcher.tsx"
 
-export type HomeTab = "projects" | "accounts" | "activity" | "settings"
+export type HomeTab = "projects" | "accounts" | "skills" | "activity" | "settings"
 export const HOME_TABS: { id: HomeTab; label: string; icon: IconName }[] = [
   { id: "projects", label: "Projects", icon: "projects" },
   { id: "accounts", label: "Accounts", icon: "accounts" },
+  { id: "skills", label: "Skills", icon: "skills" },
   { id: "activity", label: "Activity", icon: "activity" },
   { id: "settings", label: "Settings", icon: "settings" },
 ]

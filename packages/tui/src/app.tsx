@@ -29,6 +29,7 @@ import { Card, FramedCard, type Seg } from "./card.tsx"
 import { fileLead, icon, lead, loadIconStyle, type IconName } from "./icons.ts"
 import { Switcher, SWITCH_H, SWITCH_W, whoIs, type AccountRow } from "./switcher.tsx"
 import { Accounts } from "./accounts.tsx"
+import { Skills } from "./skills.tsx"
 
 const SIDEBAR_DEFAULT = 38
 const SIDEBAR_MIN = 24
@@ -1334,6 +1335,9 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
           onBack={() => setScreen("start")}
           onQuit={() => props.quit()}
         />
+      </Match>
+      <Match when={screen() === "projects" && client() && tab() === "skills"}>
+        <Skills client={client()!} cwd={props.cwd} tab={tab()} onTab={setTab} onBack={() => setScreen("start")} onQuit={() => props.quit()} />
       </Match>
       <Match when={screen() === "projects" && client() && tab() === "activity"}>
         <Activity client={client()!} tab={tab()} onTab={setTab} onBack={() => setScreen("start")} onQuit={() => props.quit()} />
