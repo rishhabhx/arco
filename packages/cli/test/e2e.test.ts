@@ -84,7 +84,7 @@ afterAll(async () => {
   } catch {}
   await Bun.sleep(500)
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 let s1: any
 let s2: any

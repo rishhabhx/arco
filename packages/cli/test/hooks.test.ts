@@ -50,7 +50,7 @@ afterAll(async () => {
   await run("daemon", "stop")
   await Bun.sleep(400)
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 test("install adds arco's hooks next to the user's own, once", async () => {
   expect((await run("hooks", "status")).out.files[0]).toMatchObject({ account: "claude:default", installed: [], others: 2 })

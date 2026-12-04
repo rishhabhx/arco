@@ -61,7 +61,7 @@ afterAll(async () => {
   } catch {}
   await Bun.sleep(400)
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 test("a parent folder is saved with every repo inside it", async () => {
   const r = await arco("project", "add", product)

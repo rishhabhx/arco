@@ -82,7 +82,7 @@ afterAll(async () => {
   } catch {}
   await Bun.sleep(500)
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 test("sessions run on a terminal the daemon can answer for", () => {
   // On Windows that is Microsoft's ConPTY, which bun install fetches (scripts/fetch-conpty.ts).

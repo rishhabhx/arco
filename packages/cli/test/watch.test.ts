@@ -154,7 +154,7 @@ afterAll(async () => {
   await run(["daemon", "stop"])
   await Bun.sleep(500)
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 const byTitle = (list: any[], t: string) => list.find((s) => s.title === t)
 

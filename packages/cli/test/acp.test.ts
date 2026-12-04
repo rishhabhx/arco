@@ -67,7 +67,7 @@ afterAll(async () => {
   } catch {}
   await Bun.sleep(500)
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 test.skipIf(!canRun)("an ACP session works, asks for permission through arco, and resumes its conversation", async () => {
   const { session } = await arco("new", "write hello.txt", "--agent", "opencode", "--acp", "--model", "big")

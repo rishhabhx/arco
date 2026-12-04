@@ -85,7 +85,7 @@ afterAll(async () => {
   await run("daemon", "stop")
   await Bun.sleep(500)
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 // Each test waits on a daemon, the stand-in agent and its hooks.
 setDefaultTimeout(60_000)

@@ -73,7 +73,7 @@ afterAll(async () => {
   } catch {}
   await Bun.sleep(400)
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 test.skipIf(win && !hasNode)("a second agent on the same account waits for a free slot", async () => {
   const a = (await arco("new", "first task", "--title", "first")).session

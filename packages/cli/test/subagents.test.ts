@@ -111,7 +111,7 @@ afterAll(async () => {
   await run("daemon", "stop")
   await Bun.sleep(500)
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 let parent: any
 let research: any

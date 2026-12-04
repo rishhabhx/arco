@@ -38,7 +38,7 @@ async function arco(...args: string[]) {
 afterAll(async () => {
   await run("daemon", "stop")
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 test("profiles start empty (each agent's own defaults) and need no daemon", async () => {
   const { settings } = await arco("settings")

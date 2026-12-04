@@ -102,7 +102,7 @@ afterAll(async () => {
   await run("daemon", "stop")
   await Bun.sleep(500)
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 test.skipIf(!canRun)("pipelines are listed and checked before anything runs", async () => {
   const { pipelines } = await arco("pipelines")

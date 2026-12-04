@@ -46,7 +46,7 @@ afterAll(async () => {
   } catch {}
   await Bun.sleep(400)
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 test("ignored build state is copied into a new worktree before the agent starts", async () => {
   const { session } = await arco("new", "--agent", "shell", "--worktree", "--title", "warm me")

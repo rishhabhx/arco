@@ -75,7 +75,7 @@ afterAll(async () => {
   await run("daemon", "stop")
   await Bun.sleep(500)
   await removeWhenFree(tmp)
-})
+}, 30000)
 
 // Each test waits on a daemon, the stand-in's turns and the records being read.
 setDefaultTimeout(90_000)
