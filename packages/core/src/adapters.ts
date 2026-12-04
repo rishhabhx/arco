@@ -28,6 +28,7 @@ import { antigravityAutoMode, antigravitySessionSettings, ensureAntigravitySetup
 import { ensureGrokSetup } from "./grok.ts"
 import { codexGatewayArgs, GATEWAYS, opencodeGatewayModel } from "./gateways.ts"
 import { codexHome, codexHookArgs, codexHooksTrust } from "./codexhooks.ts"
+import { linkGlobalSkillsInto } from "./skills.ts"
 
 export interface LaunchContext {
   sessionId: string
@@ -93,6 +94,8 @@ const claude: AgentAdapter = {
     const events = ["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "Notification", "SessionEnd"]
     const hooks: Record<string, unknown> = {}
     for (const e of events) hooks[e] = [{ hooks: [{ type: "command", command: hookCommand(ctx.selfArgv, "claude", e), timeout: 10 }] }]
+    // An account's own profile gets the machine's skills linked, any added since (by any tool).
+    if (ctx.account?.profileDir) linkGlobalSkillsInto(ctx.account.profileDir)
     const settingsPath = path.join(ctx.sessionDir, "claude-settings.json")
     const argv = ["claude", "--settings", settingsPath]
     const files: LaunchSpec["files"] = []

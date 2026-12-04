@@ -40,6 +40,7 @@ import { grokHome } from "./grok.ts"
 import { resolveArgv } from "./adapters.ts"
 import { ArcoError } from "./protocol.ts"
 import type { Store } from "./store.ts"
+import { copyOwnSkills, linkGlobalSkillsInto } from "./skills.ts"
 import { GATEWAY_NAMES, GATEWAY_PROVIDERS, GATEWAYS, gatewayStatus, isGateway, loadGatewayKey } from "./gateways.ts"
 import type { AccountInfo, AccountProvider, AccountStatus, AgentKind, Gateway } from "./types.ts"
 
@@ -172,9 +173,13 @@ export function addAccount(store: Store, provider: AccountProvider, label: strin
     const from = src.from()
     for (const entry of src.entries) {
       const s = path.join(from, entry)
-      if (from && existsSync(s)) cpSync(s, path.join(profileDir, entry), { recursive: true, errorOnExist: false })
+      if (!from || !existsSync(s)) continue
+      // Skills linked from the machine's shared folder are linked again below, not copied.
+      if (entry === "skills") copyOwnSkills(s, path.join(profileDir, entry))
+      else cpSync(s, path.join(profileDir, entry), { recursive: true, errorOnExist: false })
     }
   }
+  if (provider === "claude") linkGlobalSkillsInto(profileDir)
   const account: AccountInfo = { id, provider, label, profileDir, createdAt: Date.now(), isDefault: false, gateway }
   store.insertAccount(account)
   return account

@@ -16,7 +16,7 @@ import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["agent", "account", "gateway", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
+const VALUE_FLAGS = ["agent", "account", "gateway", "skill", "ref", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -90,6 +90,14 @@ Usage
   arco hooks status|install --agent codex [--account a]
                                 Codex's own hooks in arco's Codex sessions (exact status), once the
                                 account trusts them: install opens Codex's review of them
+  arco skills [ls] [-g | --project]
+                                skills (SKILL.md folders) of this project (.agents/skills, shared
+                                through git) and of this machine (-g: ~/.agents/skills), for every agent
+  arco skills add <source> [--skill a,b | --all | --list] [-g] [--ref r] [--force]
+                                from owner/repo, a github.com or skills.sh URL, a git URL or a folder;
+                                checked against skills.sh's security audits first
+  arco skills rm <name...> [-g] | check [name...] | update [name...] [--force] | restore [--force]
+                                restore installs a project's skills as its skills-lock.json pins them
   arco daemon run|start|stop|status
   arco doctor                   check agents, git, terminal, and daemon
 
@@ -574,6 +582,86 @@ async function main(argv: string[]): Promise<number> {
             .join("\n"),
         )
         return 0
+      }
+      case "skills": {
+        const sub = rest[0] ?? "ls"
+        const global = Boolean(flags.global || flags.g)
+        const cwd = process.cwd()
+        const listOf = (v: unknown) => (typeof v === "string" ? v.split(",").map((x) => x.trim()).filter(Boolean) : [])
+        const linksOf = (s: any) => {
+          const ok = s.links.filter((l: any) => l.ok).map((l: any) => (l.account ? `${l.agent}:${l.account}` : l.agent))
+          const bad = s.links.filter((l: any) => !l.ok).map((l: any) => (l.account ? `${l.agent}:${l.account}` : l.agent))
+          return [ok.length ? `linked for ${ok.join(", ")}` : "", bad.length ? `no link for ${bad.join(", ")}` : ""].filter(Boolean).join("; ")
+        }
+        const skillLine = (s: any) => {
+          const from = s.source ? `${s.source}${s.commit ? ` @${String(s.commit).slice(0, 7)}` : ""}` : "not from a source"
+          const state = s.state === "tracked" ? "" : `  [${s.state}]`
+          const desc = s.description ? `\n${"".padEnd(4)}${String(s.description).slice(0, 110)}` : ""
+          return `  ${s.name.padEnd(30)} ${from}${state}${desc}`
+        }
+        const auditWord = (a: any) => (!a ? "" : a.status === "pass" ? "audits pass" : a.status === "warn" ? "audit warnings" : a.status === "fail" ? "FAILED an audit" : "not audited")
+        if (sub === "ls" || sub === "list") {
+          const r = await c.request("skills.list", { cwd })
+          const shown = { global: flags.project ? [] : r.global, project: global ? null : r.project }
+          out(json, shown, () => {
+            const parts: string[] = []
+            if (shown.project) parts.push(`This project (${path.join(shown.project.root, ".agents", "skills")}):\n${shown.project.skills.map(skillLine).join("\n") || "  none yet: arco skills add <owner/repo>"}`)
+            if (!flags.project) parts.push(`This machine (~/.agents/skills):\n${shown.global.map(skillLine).join("\n") || "  none yet: arco skills add <owner/repo> -g"}`)
+            return parts.join("\n\n")
+          })
+          return 0
+        }
+        if (sub === "add") {
+          const spec = rest[1]
+          if (!spec) throw new ArcoError("missing_argument", "Usage: arco skills add <owner/repo | URL | folder> [--skill a,b | --all | --list] [-g]", "arco skills add anthropics/skills --list")
+          if (flags.list) {
+            const l = await c.request("skills.inspect", { spec, cwd, ref: flags.ref ?? null })
+            out(json, l, () =>
+              [`${l.source}${l.commit ? ` @${String(l.commit).slice(0, 7)}` : ""}: ${l.skills.length} skill${l.skills.length === 1 ? "" : "s"}`]
+                .concat(l.skills.map((s: any) => `  ${s.name.padEnd(30)} ${auditWord(s.audit)}${s.internal ? " (internal)" : ""}\n${"".padEnd(4)}${String(s.description).slice(0, 110)}`))
+                .join("\n"),
+            )
+            return 0
+          }
+          const r = await c.request("skills.add", { spec, cwd, global, names: listOf(flags.skill), all: Boolean(flags.all), force: Boolean(flags.force), ref: flags.ref ?? null })
+          if (!r.installed.length && r.skipped.length) {
+            throw new ArcoError("not_installed", r.skipped.map((x: any) => `${x.name}: ${x.reason}`).join("\n"))
+          }
+          out(json, r, () => {
+            const lines = r.installed.map((s: any) => `Installed ${s.name} (${s.scope === "global" ? "this machine" : "this project"}, ${auditWord(r.audits[s.name])})${linksOf(s) ? `: ${linksOf(s)}` : ""}`)
+            for (const x of r.skipped) lines.push(`Skipped ${x.name}: ${x.reason}`)
+            if (r.installed.some((s: any) => s.scope === "project")) lines.push("Commit .agents/skills and skills-lock.json to share them; a clone gets them with: arco skills restore")
+            return lines.join("\n")
+          })
+          return 0
+        }
+        if (sub === "rm" || sub === "remove") {
+          const names = rest.slice(1)
+          if (!names.length) throw new ArcoError("missing_argument", "Usage: arco skills rm <name...> [-g]", "arco skills ls")
+          const r = await c.request("skills.remove", { cwd, global, names })
+          if (!r.removed.length) throw new ArcoError("not_found", `No skill ${r.notFound.join(", ")} ${global ? "on this machine" : "in this project"}.`, global ? "arco skills ls -g" : "arco skills ls")
+          out(json, r, () => [`Removed ${r.removed.join(", ")}`, ...(r.notFound.length ? [`Not found: ${r.notFound.join(", ")}`] : [])].join("\n"))
+          return 0
+        }
+        if (sub === "check") {
+          const u: any[] = await c.request("skills.check", { cwd, global, project: Boolean(flags.project), names: rest.slice(1) })
+          const words: Record<string, string> = { current: "up to date", update: "update available", modified: "changed here", unknown: "can't tell" }
+          out(json, { skills: u }, () => u.map((x) => `  ${x.name.padEnd(30)} ${words[x.status]}${x.note ? ` (${x.note})` : ""}`).join("\n") || "No skills from a source to check.")
+          return 0
+        }
+        if (sub === "update") {
+          const r = await c.request("skills.update", { cwd, global, project: Boolean(flags.project), names: rest.slice(1), force: Boolean(flags.force) })
+          out(json, r, () => [...r.updated.map((s: any) => `Updated ${s.name} to ${String(s.commit ?? "").slice(0, 7) || "its latest"}`), ...r.skipped.map((x: any) => `Skipped ${x.name}: ${x.reason}`)].join("\n") || "All up to date.")
+          return 0
+        }
+        if (sub === "restore") {
+          const r = await c.request("skills.restore", { cwd, force: Boolean(flags.force) })
+          out(json, r, () =>
+            [r.restored.length ? `Installed ${r.restored.join(", ")} as skills-lock.json pins them` : "Every skill in skills-lock.json is here", ...r.problems.map((x: any) => `${x.name}: ${x.reason}`)].join("\n"),
+          )
+          return r.problems.length ? 1 : 0
+        }
+        throw new ArcoError("unknown_command", `Unknown command arco skills ${sub}.`, "arco skills ls")
       }
       case "pipelines": {
         const list: any[] = await c.request("pipeline.list", { cwd: process.cwd() })

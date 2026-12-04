@@ -39,6 +39,8 @@ import {
   watchRoots,
 } from "./accounts.ts"
 import * as G from "./git.ts"
+import { listSkills, removeSkill, type ScopeRef } from "./skills.ts"
+import { addSkills, checkSkills, inspectSource, restoreSkills, updateSkills } from "./skillops.ts"
 import * as M from "./merge.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
 import { antigravityPlanLimits, EFFORT_AGENTS, isTaskType, loadSettings, resolveTask, TASK_TYPES } from "./profiles.ts"
@@ -2790,6 +2792,48 @@ export class Daemon {
     "hooks.status": (_c, p) => this.claudeAccounts(p?.account).map((a) => hookStatus(a, selfCommand())),
     "hooks.install": (_c, p) => this.claudeAccounts(p?.account).map((a) => installHooks(a, selfCommand())),
     "hooks.uninstall": (_c, p) => this.claudeAccounts(p?.account).map((a) => uninstallHooks(a, selfCommand())),
+    // Skills (skills.ts): machine-wide in ~/.agents/skills, or a project's in .agents/skills.
+    "skills.list": async (_c, p) => {
+      const project = await this.skillScope({ cwd: p?.cwd }).catch(() => null)
+      return {
+        global: listSkills(await this.skillScope({ global: true })),
+        project: project ? { root: project.root, skills: listSkills(project) } : null,
+      }
+    },
+    "skills.inspect": (_c, p) => inspectSource(String(p?.spec ?? ""), p?.cwd ?? process.cwd(), { audits: true, ref: p?.ref ?? null }),
+    "skills.add": async (_c, p) => {
+      const ref = await this.skillScope({ global: Boolean(p?.global), cwd: p?.cwd })
+      return addSkills(ref, { spec: String(p?.spec ?? ""), cwd: p?.cwd ?? process.cwd(), names: p?.names ?? [], all: Boolean(p?.all), force: Boolean(p?.force), ref: p?.ref ?? null })
+    },
+    "skills.remove": async (_c, p) => {
+      const ref = await this.skillScope({ global: Boolean(p?.global), cwd: p?.cwd })
+      const removed: string[] = []
+      const notFound: string[] = []
+      for (const n of (p?.names ?? []) as string[]) ((await removeSkill(ref, n)).removed ? removed : notFound).push(n)
+      return { scope: ref.scope, removed, notFound }
+    },
+    "skills.check": async (_c, p) => {
+      const out = []
+      for (const ref of await this.skillScopes(p)) out.push(...(await checkSkills(ref, p?.names ?? [])))
+      return out
+    },
+    "skills.update": async (_c, p) => {
+      const updated = []
+      const skipped = []
+      for (const ref of await this.skillScopes(p)) {
+        const r = await updateSkills(ref, p?.names ?? [], Boolean(p?.force))
+        updated.push(...r.updated)
+        skipped.push(...r.skipped)
+      }
+      return { updated, skipped }
+    },
+    "skills.restore": async (_c, p) => {
+      const project = await this.skillScope({ cwd: p?.cwd })
+      const r = await restoreSkills(project, Boolean(p?.force))
+      // The machine's skills get their links too (an account added since, an agent set up since).
+      const global = await restoreSkills(await this.skillScope({ global: true }), false)
+      return { root: project.root, ...r, globalLinked: global.linked }
+    },
     // Codex: whether each account trusts arco's hooks (read from its config), and their review.
     "codexhooks.status": (_c, p) => this.codexAccounts(p?.account).map((a) => ({ account: a.id, ...codexHooksTrust(codexHome(a.profileDir), selfCommand()) })),
     "codexhooks.review": (_c, p) => this.reviewCodexHooks(p?.account ?? null),
@@ -2818,6 +2862,29 @@ export class Daemon {
       this.onHook(p)
       return { ok: true }
     },
+  }
+
+  /**
+   * Where skills go: the machine's, or the project of the repository `cwd` is in (its checkout's
+   * root, so a worktree's skills are its own).
+   */
+  private async skillScope(p: { global?: boolean; cwd?: string | null }): Promise<ScopeRef> {
+    const claudeProfiles = this.store
+      .listAccounts()
+      .filter((a) => a.provider === "claude" && a.profileDir)
+      .map((a) => ({ account: a.id, dir: a.profileDir! }))
+    if (p.global) return { scope: "global", root: null, claudeProfiles }
+    const root = p.cwd ? await G.worktreeRoot(p.cwd).catch(() => null) : null
+    if (!root) throw new ArcoError("not_in_project", `${p.cwd ?? "Here"} isn't in a git repository, where a project's skills live. --global works with the machine's skills.`, "arco skills ls --global")
+    return { scope: "project", root, claudeProfiles }
+  }
+
+  /** The scopes a check or update covers: --global, --project, or both (the project when in one). */
+  private async skillScopes(p: any): Promise<ScopeRef[]> {
+    if (p?.global) return [await this.skillScope({ global: true })]
+    if (p?.project) return [await this.skillScope({ cwd: p?.cwd })]
+    const project = await this.skillScope({ cwd: p?.cwd }).catch(() => null)
+    return [...(project ? [project] : []), await this.skillScope({ global: true })]
   }
 
   /** Codex accounts: one by id or label, or all of them. */
