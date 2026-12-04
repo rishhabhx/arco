@@ -16,7 +16,7 @@ import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["agent", "account", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
+const VALUE_FLAGS = ["agent", "account", "gateway", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -76,6 +76,10 @@ Usage
               | default <id> | rm <id>
                                 your logins per provider, and who each is signed in as; login on a
                                 signed-in account needs --force (Codex signs it out when it starts)
+  arco account add <claude|codex|opencode> [label] --gateway <vercel|openrouter>
+              | key <id> [--clear]
+                                an account whose agent runs its models through Vercel AI Gateway or
+                                OpenRouter; key reads its API key (piped, or typed unseen)
   arco settings                 task types and review: which agent, model and effort each gets
   arco settings set <profile> [--agent a|default] [--account x|auto|default] [--model m|default] [--effort e|default]
   arco settings default <type>  the task type new agents start as
@@ -127,6 +131,36 @@ function repoName(p: string | null) {
 }
 
 /** "you@x.com · team" / "not signed in" / "unknown": who an account is signed in as. */
+/** A secret: piped in, or typed at a prompt (on stderr) that doesn't show it. */
+async function readSecret(prompt: string): Promise<string> {
+  if (!process.stdin.isTTY) return (await new Response(Bun.stdin.stream()).text()).trim()
+  process.stderr.write(prompt)
+  const stdin = process.stdin
+  return new Promise((resolve, reject) => {
+    let v = ""
+    const done = (err?: Error) => {
+      stdin.off("data", on)
+      stdin.setRawMode(false)
+      stdin.pause()
+      process.stderr.write("\n")
+      if (err) reject(err)
+      else resolve(v.replace(/\x1b\[20[01]~/g, "").trim())
+    }
+    const on = (d: Buffer | string) => {
+      for (const ch of String(d)) {
+        if (ch === "\r" || ch === "\n") return done()
+        if (ch === "\x03") return done(new ArcoError("cancelled", "Cancelled; no key was saved."))
+        if (ch === "\x7f" || ch === "\b") v = v.slice(0, -1)
+        else if (ch >= " ") v += ch
+      }
+    }
+    stdin.setRawMode(true)
+    stdin.setEncoding("utf8")
+    stdin.on("data", on)
+    stdin.resume()
+  })
+}
+
 function signedInAs(st: AccountStatus | undefined): string {
   if (!st || st.signedIn === null) return "unknown"
   if (!st.signedIn) return "not signed in"
@@ -705,10 +739,29 @@ async function main(argv: string[]): Promise<number> {
           return 0
         }
         if (sub === "add") {
-          const [provider, label] = rest.slice(1)
-          if (!provider || !label) throw new ArcoError("missing_argument", "Usage: arco account add <claude|codex|opencode> <label>")
-          const a: AccountInfo = await c.request("account.add", { provider, label, inherit: flags.inherit })
-          out(json, { account: a }, () => `Added ${a.id} (${a.profileDir}). Sign it in: arco account login ${a.id}`)
+          const gateway = typeof flags.gateway === "string" ? flags.gateway : null
+          // A gateway account is named after its gateway unless named otherwise.
+          const [provider, label = gateway ?? undefined] = rest.slice(1)
+          if (!provider || !label) throw new ArcoError("missing_argument", "Usage: arco account add <claude|codex|opencode> <label> [--gateway vercel|openrouter]")
+          const a: AccountInfo = await c.request("account.add", { provider, label, inherit: flags.inherit, gateway })
+          out(json, { account: a }, () =>
+            a.gateway ? `Added ${a.id} (${a.profileDir}). Give it its API key: arco account key ${a.id}` : `Added ${a.id} (${a.profileDir}). Sign it in: arco account login ${a.id}`,
+          )
+          return 0
+        }
+        if (sub === "key") {
+          const id = rest[1]
+          if (!id) throw new ArcoError("missing_argument", "Which account?", "arco account ls")
+          if (flags.clear) {
+            const r: { status: AccountStatus | null } = await c.request("account.logout", { id, cwd: process.cwd() })
+            out(json, r, () => `${id}: key forgotten`)
+            return 0
+          }
+          const key = await readSecret(`API key for ${id} (it won't show): `)
+          if (!key) throw new ArcoError("missing_argument", "No key given; pipe it in or type it at the prompt.")
+          const r: { id: string; store: string; status: AccountStatus } = await c.request("account.setKey", { id, key })
+          const where = r.store === "keychain" ? "in the system's credential store" : "in its profile folder"
+          out(json, r, () => `${r.id}: key kept ${where}; ${signedInAs(r.status)}${r.status.signedIn === null ? ` (${r.status.source})` : ""}`)
           return 0
         }
         if (sub === "login") {

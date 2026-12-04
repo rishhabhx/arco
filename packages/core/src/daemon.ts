@@ -23,6 +23,7 @@ import {
   agentHome,
   CARRY_PROVIDERS,
   carryConversation,
+  codexProviderOf,
   defaultAccountId,
   ensureDefaultAccounts,
   findConversation,
@@ -54,6 +55,7 @@ import { findRepos, samePath, uniqueName } from "./projects.ts"
 import { childState, childView, finalMessage, reportKey, roleOf, SUBAGENT_LIMITS, SUBAGENT_ROLES, subagentPrompt, type SubagentTask } from "./subagents.ts"
 import { antigravityLastText, antigravitySetupStatus, antigravityTranscriptUsage, ensureAntigravitySetup, removeAntigravitySetup } from "./antigravity.ts"
 import { ensureGrokSetup, grokSessionUsage, grokSetupStatus, removeGrokSetup } from "./grok.ts"
+import { cleanKey, forgetGatewayKey, gatewayEnv, GATEWAYS, gatewayStatus, loadGatewayKey, saveGatewayKey } from "./gateways.ts"
 import {
   LIVE_STATUSES,
   type AccountInfo,
@@ -268,6 +270,8 @@ export class Daemon {
   private agyLimits: { limits: UsageInfo["limits"]; at: number; pending: boolean } = { limits: null, at: 0, pending: false }
   /** Who each account is signed in as, asked at most every 2 minutes (or when asked to refresh). */
   private accountStatuses = new Map<string, { at: number; value: Promise<AccountStatus> }>()
+  /** Gateway accounts' keys, read from where they're kept as the daemon starts and kept here after. */
+  private gatewayKeys = new Map<string, string>()
   /** The user's terminal colours, as a dashboard or attached terminal last reported them. */
   private colors: TerminalColors | null = loadColors()
   /** Agents arco did not start, keyed by their arco id. Derived from disk, never persisted. */
@@ -282,6 +286,7 @@ export class Daemon {
     ensureDir(paths.logs)
     if (process.platform !== "win32") mkdirSync(paths.home, { recursive: true, mode: 0o700 })
     ensureDefaultAccounts(this.store)
+    await this.loadGatewayKeys()
     this.restoreSessions()
     this.releaseGrokSetup()
     this.pipelines.load()
@@ -769,6 +774,21 @@ export class Daemon {
     return p
   }
 
+  private async loadGatewayKeys() {
+    for (const a of this.store.listAccounts()) {
+      if (!a.gateway) continue
+      const k = await loadGatewayKey(a)
+      if (k) this.gatewayKeys.set(a.id, k.key)
+    }
+  }
+
+  /** A gateway account runs nothing without its key: say how to give it, before anything starts. */
+  private needKey(a: AccountInfo | null) {
+    if (a?.gateway && !this.gatewayKeys.has(a.id)) {
+      throw new ArcoError("no_key", `${a.id} runs through ${GATEWAYS[a.gateway].label} and has no key yet.`, `arco account key ${a.id}`)
+    }
+  }
+
   private statusOf(a: AccountInfo, refresh: boolean): Promise<AccountStatus> {
     const hit = this.accountStatuses.get(a.id)
     if (hit && !refresh && Date.now() - hit.at < 120_000) return hit.value
@@ -818,6 +838,7 @@ export class Daemon {
     if (wantWorktree && !repoRoot) throw new ArcoError("not_a_repo", `${cwd} is not inside a git repository, so arco can't create a worktree.`, "git init")
 
     const account = resolveAccount(this.store, agent, task.account ?? null, this.busyByAccount())
+    if (p.kind !== "login") this.needKey(account)
     let id = shortId()
     while (this.runtimes.has(id)) id = shortId()
     const title = (p.title || p.prompt?.split("\n")[0] || `${adapter.label} session`).slice(0, 80)
@@ -962,8 +983,22 @@ export class Daemon {
     rt.resumed = resume
     rt.heardFromAgent = false
     rt.spawnedAt = Date.now()
+    let viaGateway: Record<string, string> = {}
+    if (account?.gateway && !rt.argvOverride) {
+      const key = this.gatewayKeys.get(account.id)
+      if (!key) {
+        const error = `${account.id} runs through ${GATEWAYS[account.gateway].label} and has no key: arco account key ${account.id}`
+        this.patch(rt, { status: "failed", meta: { ...info.meta, error } }, "spawn_failed")
+        return
+      }
+      if (acp && account.provider === "codex") {
+        this.patch(rt, { status: "failed", meta: { ...info.meta, error: "A Codex gateway account runs in Codex's terminal UI, not over ACP." } }, "spawn_failed")
+        return
+      }
+      viaGateway = gatewayEnv(account, key)
+    }
     for (const n of notes) rt.mirror.write(`\x1b[2m[arco] ${n}\x1b[0m\r\n`)
-    const ok = this.startPty(rt, argv, { ...accountEnv(account), ...env })
+    const ok = this.startPty(rt, argv, { ...accountEnv(account), ...viaGateway, ...env })
     if (ok) {
       const p: Partial<SessionInfo> = { status: "starting", attention: null, exitCode: null, meta: { ...info.meta, phase: null } }
       if (assignId) p.agentSessionId = assignId
@@ -1543,6 +1578,7 @@ export class Daemon {
       }
       if (asked === "auto") throw new ArcoError("invalid_arguments", "Name the account to switch to.", "arco account ls")
       target = resolveAccount(this.store, a.agent, asked)
+      this.needKey(target)
     }
     const pick = (v: string | null | undefined, cur: unknown) => (v === undefined ? (typeof cur === "string" ? cur : null) : v === null || v.trim() === "" || v.trim() === "default" ? null : v.trim())
     const model = pick(p.model, a.meta.model)
@@ -1627,7 +1663,7 @@ export class Daemon {
       // Copied after the agent stopped, so the copy has every last line.
       const source = findConversation(provider, fromHome!, a.agentSessionId)!
       before = AgentWatcher.readRecord({ provider, accountId: current!.id, dir: fromHome! }, source)?.usage ?? null
-      const carried = carryConversation({ provider, source, fromHome: fromHome!, toHome: toHome! })
+      const carried = carryConversation({ provider, source, fromHome: fromHome!, toHome: toHome!, codexProvider: provider === "codex" ? codexProviderOf(target!) : null })
       recordCarried(carried, { sessionId: a.id, fromAccount: current!.id, toAccount: target!.id })
       meta.transcriptPath = carried.file
     }
@@ -1670,6 +1706,7 @@ export class Daemon {
     }
     // Staying with the same provider only helps on another login: limits are per account.
     const account = resolveAccount(this.store, agent, p.accountId ?? "auto", this.busyByAccount(), agent === a.agent && a.accountId ? [a.accountId] : [])
+    this.needKey(account)
     if (a.kind !== "task") throw new ArcoError("invalid_state", `Only task sessions can be handed off; ${a.id} is a ${a.kind} session.`)
     if (a.meta.handedOffTo) throw new ArcoError("invalid_state", `${a.id} was already handed off to ${String(a.meta.handedOffTo)}.`, `arco handoff ${String(a.meta.handedOffTo)}`)
     const step = a.meta.pipeline as { run: string } | undefined
@@ -1759,6 +1796,7 @@ export class Daemon {
     const model = p.model ?? (profAgent === agent ? prof.model : null)
     const effort = profAgent === agent ? prof.effort : null
     const account = resolveAccount(this.store, agent, p.accountId ?? (profAgent === agent && prof.account ? prof.account : "auto"), this.busyByAccount(), a.accountId ? [a.accountId] : [])
+    this.needKey(account)
     const round = ((a.meta.reviewRounds as number) ?? 0) + 1
 
     const id = shortId()
@@ -2543,11 +2581,29 @@ export class Daemon {
       const statuses = await Promise.all(accounts.map((a) => this.statusOf(a, Boolean(p.refresh))))
       return accounts.map((a, i) => ({ ...row(a), status: statuses[i] }))
     },
-    "account.add": (_c, p) => addAccount(this.store, p.provider, p.label, { inherit: p.inherit }),
-    "account.remove": (_c, p) => {
+    "account.add": (_c, p) => addAccount(this.store, p.provider, p.label, { inherit: p.inherit, gateway: p.gateway ?? null }),
+    // A gateway account's API key: kept where gateways.ts says, never sent back.
+    "account.setKey": async (_c, p) => {
+      const a = this.store.getAccount(p.id)
+      if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
+      if (!a.gateway) throw new ArcoError("invalid_arguments", `${a.id} signs in with ${adapterFor(a.provider).label}'s own login, not a key.`, `arco account login ${a.id}`)
+      const key = cleanKey(p.key)
+      // Asked of the gateway first: a key it refuses isn't kept. One it can't be asked about is.
+      const check = await gatewayStatus(a, { key, store: "file" })
+      if (check.signedIn === false) throw new ArcoError("key_refused", `${GATEWAYS[a.gateway].label} refused that key; nothing was saved.`, `arco account key ${a.id}`)
+      const store = await saveGatewayKey(a, key)
+      this.gatewayKeys.set(a.id, key)
+      this.accountStatuses.delete(a.id)
+      return { id: a.id, gateway: a.gateway, store, status: await this.statusOf(a, true) }
+    },
+    "account.remove": async (_c, p) => {
       const a = this.store.getAccount(p.id)
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
       if (a.profileDir === null) throw new ArcoError("invalid_arguments", "The default account is your normal login; arco can't remove it.")
+      if (a.gateway) {
+        await forgetGatewayKey(a)
+        this.gatewayKeys.delete(a.id)
+      }
       this.store.deleteAccount(a.id)
       if (p.deleteProfile && a.profileDir) rmSync(a.profileDir, { recursive: true, force: true })
       return { ok: true }
@@ -2561,6 +2617,7 @@ export class Daemon {
     "account.login": async (_c, p) => {
       const a = this.store.getAccount(p.id) ?? this.store.getAccount(defaultAccountId(p.id as AccountProvider))
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
+      if (a.gateway) throw new ArcoError("uses_key", `${a.id} runs through ${GATEWAYS[a.gateway].label}: it takes an API key, not a sign-in.`, `arco account key ${a.id}`)
       // One sign-in at a time per account: asking again opens the one in progress.
       const pending = this.signingIn().get(a.id)
       if (pending) return this.view(this.rt(pending))
@@ -2582,6 +2639,13 @@ export class Daemon {
     "account.logout": async (_c, p) => {
       const a = this.store.getAccount(p.id) ?? this.store.getAccount(defaultAccountId(p.id as AccountProvider))
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
+      if (a.gateway) {
+        // Signing a gateway account out forgets its key; the key itself stays valid at the gateway.
+        await forgetGatewayKey(a)
+        this.gatewayKeys.delete(a.id)
+        this.accountStatuses.delete(a.id)
+        return { session: null, status: await this.statusOf(a, true) }
+      }
       const cmd = logoutArgv(a.provider)
       if (!cmd) throw new ArcoError("unsupported", `${adapterFor(a.provider).label} signs in and out on its own; arco can't sign it out.`)
       if (this.signingIn().get(a.id)) throw new ArcoError("busy", `A sign-in for ${a.id} is still running; finish or stop it first.`, `arco stop ${this.signingIn().get(a.id)}`)

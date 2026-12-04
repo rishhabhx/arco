@@ -26,6 +26,7 @@ import type { AccountInfo, AgentKind, SessionInfo } from "./types.ts"
 import type { SubagentRole } from "./subagents.ts"
 import { antigravityAutoMode, antigravitySessionSettings, ensureAntigravitySetup } from "./antigravity.ts"
 import { ensureGrokSetup } from "./grok.ts"
+import { codexGatewayArgs, GATEWAYS, opencodeGatewayModel } from "./gateways.ts"
 
 export interface LaunchContext {
   sessionId: string
@@ -133,6 +134,8 @@ const codex: AgentAdapter = {
     // Background sessions have nobody to answer an update prompt, and Enter on it runs a global
     // npm install; users update Codex from their own terminal.
     const argv = ["codex", "-c", `notify=${notify}`, "-c", "check_for_update_on_startup=false"]
+    // A gateway account's models come from the gateway, with the key from the variable arco sets.
+    if (ctx.account?.gateway) argv.push(...codexGatewayArgs(ctx.account.gateway))
     // A worktree of a repository the user already trusts gets the same trust, instead of a prompt
     // for every new worktree path. So does a sub-agent: its parent already works in that checkout.
     const trusted = ctx.repoPath && !samePathLoose(ctx.repoPath, ctx.cwd) && codexTrusts(ctx.account?.profileDir ?? null, ctx.repoPath)
@@ -191,11 +194,17 @@ const opencode: AgentAdapter = {
     if (!ctx.resumeId && ctx.prompt) argv.push("--prompt", ctx.prompt)
     const env: Record<string, string> = {}
     const config: Record<string, unknown> = {}
-    if (ctx.model) config.model = ctx.model
+    const gw = ctx.account?.gateway ?? null
+    const notes: string[] = []
+    if (ctx.model) config.model = gw ? opencodeGatewayModel(gw, ctx.model) : ctx.model
+    else if (gw && !ctx.resumeId) {
+      // Which of the gateway's models to use is the user's call: OpenCode picks its own default.
+      notes.push(`No model given: OpenCode picks its default. Give one as ${GATEWAYS[gw].opencodeProvider}/<model> to use ${GATEWAYS[gw].label}.`)
+    }
     if (ctx.mcp) config.mcp = { arco: { type: "local", command: ctx.mcp.argv, environment: ctx.mcp.env, enabled: true } }
     if (ctx.role === "research") config.permission = { edit: "deny" }
     if (Object.keys(config).length) env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config)
-    return { argv, env, files: [] }
+    return { argv, env, files: [], notes }
   },
   canResume: (s) => Boolean(s.agentSessionId),
 }

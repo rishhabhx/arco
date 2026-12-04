@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite"
 import { ensureDir, paths } from "./paths.ts"
 import path from "node:path"
-import type { AccountInfo, AccountProvider, ProjectInfo, SessionInfo } from "./types.ts"
+import type { AccountInfo, AccountProvider, Gateway, ProjectInfo, SessionInfo } from "./types.ts"
 
 const MIGRATIONS: string[] = [
   `
@@ -57,6 +57,9 @@ const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL,
     opened_at INTEGER
   );
+  `,
+  `
+  ALTER TABLE accounts ADD COLUMN gateway TEXT;
   `,
 ]
 
@@ -232,6 +235,7 @@ export class Store {
       profileDir: r.profile_dir,
       createdAt: r.created_at,
       isDefault: r.is_default === 1,
+      gateway: (r.gateway ?? null) as Gateway | null,
     }))
   }
 
@@ -241,8 +245,8 @@ export class Store {
 
   insertAccount(a: AccountInfo) {
     this.db
-      .query("INSERT INTO accounts (id, provider, label, profile_dir, is_default, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(a.id, a.provider, a.label, a.profileDir, a.isDefault ? 1 : 0, a.createdAt)
+      .query("INSERT INTO accounts (id, provider, label, profile_dir, is_default, created_at, gateway) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(a.id, a.provider, a.label, a.profileDir, a.isDefault ? 1 : 0, a.createdAt, a.gateway ?? null)
   }
 
   setDefaultAccount(provider: AccountProvider, id: string) {

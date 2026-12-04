@@ -63,6 +63,9 @@ export interface SessionInfo {
 
 export type AccountProvider = "claude" | "codex" | "opencode" | "antigravity" | "grok" | "fx"
 
+/** A service that serves many providers' models behind one API key. */
+export type Gateway = "vercel" | "openrouter"
+
 export interface AccountInfo {
   id: string
   provider: AccountProvider
@@ -71,6 +74,8 @@ export interface AccountInfo {
   profileDir: string | null
   createdAt: number
   isDefault: boolean
+  /** Runs its agent's models through this gateway, with an API key arco keeps (gateways.ts); null: the agent's own sign-in. */
+  gateway: Gateway | null
 }
 
 /** Who an account is signed in as, as its agent reports it. Whatever the agent doesn't say is null. */

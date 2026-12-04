@@ -12,6 +12,10 @@
  *   Grok Build   none yet: only the user's normal login.
  *   fx           none yet: only the user's normal login (Vercel AI Gateway or a plan it signs in to).
  *
+ * A gateway account (Claude Code, Codex or OpenCode through Vercel AI Gateway or OpenRouter) is a
+ * profile like the others whose agent uses the gateway with an API key instead of signing in: the
+ * one secret arco keeps (gateways.ts).
+ *
  * Login runs the agent's own login flow inside an arco session, so the user signs in exactly as
  * they normally would. Each provider also has an implicit "default" account (profileDir = null)
  * that uses whatever the user is already logged in with.
@@ -21,19 +25,23 @@
  *
  * Switching a conversation to another account of the same provider copies the conversation's
  * record (Claude Code's transcript, Codex's rollout: one file each) into the other account's
- * profile, where the agent resumes it by id. The copied bytes are remembered in carried.jsonl, so
+ * profile, where the agent resumes it by id. Codex won't resume a thread under another model
+ * provider than the one it was recorded with, so a rollout moving between a gateway account and
+ * another one is copied as if recorded with the new account's provider. The copied bytes are remembered in carried.jsonl, so
  * activity counts each turn once, for the account that did it.
  */
 import os from "node:os"
 import path from "node:path"
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { parse as parseToml } from "smol-toml"
 import { ensureDir, paths } from "./paths.ts"
 import { antigravityHome } from "./antigravity.ts"
 import { grokHome } from "./grok.ts"
 import { resolveArgv } from "./adapters.ts"
 import { ArcoError } from "./protocol.ts"
 import type { Store } from "./store.ts"
-import type { AccountInfo, AccountProvider, AccountStatus, AgentKind } from "./types.ts"
+import { GATEWAY_NAMES, GATEWAY_PROVIDERS, GATEWAYS, gatewayStatus, isGateway, loadGatewayKey } from "./gateways.ts"
+import type { AccountInfo, AccountProvider, AccountStatus, AgentKind, Gateway } from "./types.ts"
 
 export const PROVIDERS: AccountProvider[] = ["claude", "codex", "opencode", "antigravity", "grok", "fx"]
 
@@ -49,7 +57,7 @@ export function ensureDefaultAccounts(store: Store) {
   for (const provider of PROVIDERS) {
     const id = defaultAccountId(provider)
     if (!existing.has(id)) {
-      store.insertAccount({ id, provider, label: "default", profileDir: null, createdAt: Date.now(), isDefault: true })
+      store.insertAccount({ id, provider, label: "default", profileDir: null, createdAt: Date.now(), isDefault: true, gateway: null })
     }
   }
 }
@@ -140,8 +148,16 @@ const INHERIT: Record<AccountProvider, { from: () => string; entries: string[] }
   fx: { from: () => "", entries: [] },
 }
 
-export function addAccount(store: Store, provider: AccountProvider, label: string, opts: { inherit?: boolean } = {}): AccountInfo {
+export function addAccount(store: Store, provider: AccountProvider, label: string, opts: { inherit?: boolean; gateway?: string | null } = {}): AccountInfo {
   if (!PROVIDERS.includes(provider)) throw new ArcoError("invalid_arguments", `Unknown provider ${provider}. Use one of: ${PROVIDERS.join(", ")}.`)
+  let gateway: Gateway | null = null
+  if (opts.gateway) {
+    if (!isGateway(opts.gateway)) throw new ArcoError("invalid_arguments", `Unknown gateway ${opts.gateway}. Use one of: ${GATEWAY_NAMES.join(", ")}.`)
+    if (!GATEWAY_PROVIDERS.includes(provider)) {
+      throw new ArcoError("unsupported", `${provider} can't run through a gateway; ${GATEWAY_PROVIDERS.join(", ")} can.`)
+    }
+    gateway = opts.gateway
+  }
   if (!/^[A-Za-z0-9_-]{1,32}$/.test(label)) throw new ArcoError("invalid_arguments", "Account labels use letters, digits, - and _ (at most 32).")
   if (label === "default") throw new ArcoError("invalid_arguments", `"default" is reserved for your normal ${provider} login.`)
   if (!PROFILE_PROVIDERS.includes(provider)) {
@@ -159,7 +175,7 @@ export function addAccount(store: Store, provider: AccountProvider, label: strin
       if (from && existsSync(s)) cpSync(s, path.join(profileDir, entry), { recursive: true, errorOnExist: false })
     }
   }
-  const account: AccountInfo = { id, provider, label, profileDir, createdAt: Date.now(), isDefault: false }
+  const account: AccountInfo = { id, provider, label, profileDir, createdAt: Date.now(), isDefault: false, gateway }
   store.insertAccount(account)
   return account
 }
@@ -188,8 +204,9 @@ export function resolveAccount(
     return exact
   }
   if (requested === "auto") {
+    // A gateway account bills per token: auto picks it only when it is the default.
     const ranked = accounts
-      .filter((a) => !avoid.includes(a.id))
+      .filter((a) => !avoid.includes(a.id) && (!a.gateway || a.isDefault))
       .sort((a, b) => (busy.get(a.id) ?? 0) - (busy.get(b.id) ?? 0) || Number(b.isDefault) - Number(a.isDefault))
     if (ranked[0]) return ranked[0]
   }
@@ -260,6 +277,8 @@ const unknownStatus = (source: string): AccountStatus => ({ signedIn: null, meth
  * profile. Anything the agent doesn't say stays null; an agent that doesn't answer gives unknown.
  */
 export async function accountStatus(acc: AccountInfo): Promise<AccountStatus> {
+  // A gateway account has no sign-in: its key, asked of the gateway.
+  if (acc.gateway) return gatewayStatus(acc, await loadGatewayKey(acc))
   const env = accountEnv(acc)
   if (acc.provider === "claude") {
     const r = await capture(["claude", "auth", "status", "--json"], env, 15_000)
@@ -379,6 +398,43 @@ export function findConversation(provider: AccountProvider, home: string, native
   return null
 }
 
+/**
+ * The model provider an account's Codex runs with: its gateway's, else what its config.toml says,
+ * else Codex's own default (openai).
+ */
+export function codexProviderOf(acc: AccountInfo): string {
+  if (acc.gateway) return GATEWAYS[acc.gateway].codexProvider
+  try {
+    const cfg = parseToml(readFileSync(path.join(agentHome(acc)!, "config.toml"), "utf8")) as { model_provider?: unknown }
+    if (typeof cfg.model_provider === "string" && cfg.model_provider) return cfg.model_provider
+  } catch {}
+  return "openai"
+}
+
+/**
+ * A Codex rollout as if recorded with another model provider: the provider it names as the session
+ * starts (session_meta) and each time its settings are applied (thread_settings_applied).
+ */
+function setCodexProvider(file: string, provider: string) {
+  const lines = readFileSync(file, "utf8").split("\n")
+  let changed = false
+  const out = lines.map((line) => {
+    if (!line.includes("model_provider")) return line
+    let j: any
+    try {
+      j = JSON.parse(line)
+    } catch {
+      return line
+    }
+    if (j?.type === "session_meta" && j.payload && j.payload.model_provider !== provider) j.payload.model_provider = provider
+    else if (j?.payload?.thread_settings?.model_provider_id && j.payload.thread_settings.model_provider_id !== provider) j.payload.thread_settings.model_provider_id = provider
+    else return line
+    changed = true
+    return JSON.stringify(j)
+  })
+  if (changed) writeFileSync(file, out.join("\n"))
+}
+
 /** Bytes of a record file that were copied in from another account: activity skips them. */
 export interface Carried {
   file: string
@@ -391,7 +447,7 @@ export interface Carried {
  * agent there resumes it. A copy already there (the conversation was on this account before) is
  * replaced; only the part it didn't have counts as carried.
  */
-export function carryConversation(p: { provider: AccountProvider; source: string; fromHome: string; toHome: string }): Carried {
+export function carryConversation(p: { provider: AccountProvider; source: string; fromHome: string; toHome: string; codexProvider?: string | null }): Carried {
   const rel = path.relative(p.fromHome, p.source)
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new ArcoError("invalid_state", `${p.source} is not inside ${p.fromHome}.`)
   const target = path.join(p.toHome, rel)
@@ -399,6 +455,7 @@ export function carryConversation(p: { provider: AccountProvider; source: string
   const before = existsSync(target) ? statSync(target).size : 0
   mkdirSync(path.dirname(target), { recursive: true })
   copyFileSync(p.source, target)
+  if (p.provider === "codex" && p.codexProvider) setCodexProvider(target, p.codexProvider)
   // Claude Code keeps a conversation's sub-agent transcripts and large tool results beside it.
   if (p.provider === "claude") {
     const side = p.source.replace(/\.jsonl$/, "")

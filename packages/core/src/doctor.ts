@@ -8,6 +8,7 @@ import path from "node:path"
 import { accessSync, constants, existsSync } from "node:fs"
 import { ADAPTERS, codexTrusts, detectAgents, resolveArgv } from "./adapters.ts"
 import { watchRoots } from "./accounts.ts"
+import { GATEWAYS, loadGatewayKey } from "./gateways.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
 import * as G from "./git.ts"
 import { hookStatus } from "./hooks.ts"
@@ -181,6 +182,19 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
   // Accounts with their own profile folders.
   for (const a of opts.accounts.filter((x) => x.profileDir)) {
     const ok = existsSync(a.profileDir!)
+    if (ok && a.gateway) {
+      // Whether it has a key, not whether the gateway takes it (account ls --refresh asks that).
+      const key = await loadGatewayKey(a)
+      const via = GATEWAYS[a.gateway].label
+      add({
+        id: `account:${a.id}`,
+        label: `account ${a.id}`,
+        status: key ? "ok" : "warn",
+        detail: key ? `runs through ${via}; its key is in ${key.store === "keychain" ? "the system's credential store" : "its profile folder"}` : `runs through ${via} but has no key yet`,
+        fix: key ? null : `arco account key ${a.id}`,
+      })
+      continue
+    }
     add({
       id: `account:${a.id}`,
       label: `account ${a.id}`,
