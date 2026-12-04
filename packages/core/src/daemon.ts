@@ -110,8 +110,11 @@ interface Runtime {
   spawnedAt: number
   probeTimer: ReturnType<typeof setTimeout> | null
   lastProbeAt: number
-  /** A permission prompt seen on screen mid-turn (agents whose hooks don't report them). */
-  turnPrompt: boolean
+  /**
+   * A permission prompt mid-turn: reported by the agent's hook and not yet drawn, or shown on
+   * screen. Once one that was shown is gone, it has been answered.
+   */
+  turnPrompt: "reported" | "shown" | null
   /** How to start it once its account has a free slot (set while queued). */
   pendingLaunch: Launch | null
   /** Set while the agent is stopped to start again at once (a switch): its exit ends nothing. */
@@ -144,10 +147,14 @@ const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = [
 ]
 
 /**
- * Permission prompts in the middle of a turn, for agents whose hooks don't report them: while such
- * an agent works, the screen is watched, so a session waiting on one shows it instead of looking busy.
+ * Permission prompts in the middle of a turn. For agents whose hooks don't report them, the screen
+ * is watched while they work, so a session waiting on one shows it instead of looking busy. For
+ * those whose hooks do (`reported`) but say nothing once it is answered, the screen says when it's gone.
  */
-const TURN_PROMPTS: { agent: AgentKind; re: RegExp }[] = [{ agent: "antigravity", re: /Requesting permission for:[\s\S]*?(No, cancel|Yes, )/ }]
+const TURN_PROMPTS: { agent: AgentKind; re: RegExp; reported?: true }[] = [
+  { agent: "antigravity", re: /Requesting permission for:[\s\S]*?(No, cancel|Yes, )/ },
+  { agent: "grok", re: /No, reject \(type to add feedback\)|Yes, and don['’]t ask again for anything/, reported: true },
+]
 
 /** The agents whose hooks and MCP servers arco sets in their own config files. */
 function globalSetup(agent: unknown) {
@@ -329,7 +336,7 @@ export class Daemon {
       spawnedAt: 0,
       probeTimer: null,
       lastProbeAt: 0,
-      turnPrompt: false,
+      turnPrompt: null,
       pendingLaunch: null,
       restart: null,
     }
@@ -1009,7 +1016,7 @@ export class Daemon {
 
   private scheduleProbe(rt: Runtime) {
     if (rt.probeTimer || rt.phase !== "agent") return
-    const turn = rt.turnPrompt || (rt.info.status === "working" && TURN_PROMPTS.some((p) => p.agent === rt.info.agent))
+    const turn = rt.turnPrompt || (rt.info.status === "working" && TURN_PROMPTS.some((p) => p.agent === rt.info.agent && !p.reported))
     if (rt.heardFromAgent && !rt.info.meta.blocker && !turn) return
     if (Date.now() - rt.spawnedAt > 180_000 && !rt.info.meta.blocker && !turn) return
     const wait = Math.max(400, 900 - (Date.now() - rt.lastProbeAt))
@@ -1036,11 +1043,12 @@ export class Daemon {
     const turn = TURN_PROMPTS.find((p) => p.agent === rt.info.agent)
     if (!turn || !rt.heardFromAgent) return
     const asking = turn.re.test(text)
-    if (asking && !rt.turnPrompt && rt.info.status === "working") {
-      rt.turnPrompt = true
+    if (asking && rt.turnPrompt === "reported") rt.turnPrompt = "shown"
+    else if (asking && !rt.turnPrompt && rt.info.status === "working") {
+      rt.turnPrompt = "shown"
       this.patch(rt, { status: "waiting", attention: "permission" }, "permission")
-    } else if (!asking && rt.turnPrompt) {
-      rt.turnPrompt = false
+    } else if (!asking && rt.turnPrompt === "shown") {
+      rt.turnPrompt = null
       if (rt.info.attention === "permission") this.patch(rt, { status: "working", attention: null }, "answered")
     }
   }
@@ -1244,7 +1252,7 @@ export class Daemon {
    */
   private onAntigravityHook(rt: Runtime, event: string, pl: any) {
     // The agent moved on: whatever prompt was up has been answered.
-    rt.turnPrompt = false
+    rt.turnPrompt = null
     const conv = typeof pl.conversationId === "string" && pl.conversationId ? pl.conversationId : null
     // agy's own sub-agents work in conversations of their own under the same root: only the root
     // speaks for the session.
@@ -1331,6 +1339,8 @@ export class Daemon {
       return
     }
     if (sid && known && sid !== known) return
+    // The agent moved on: whatever prompt was up has been answered.
+    if (event !== "Notification") rt.turnPrompt = null
     switch (event) {
       case "UserPromptSubmit":
         this.patch(rt, { status: "working", attention: null })
@@ -1357,7 +1367,13 @@ export class Daemon {
       }
       case "Notification": {
         const msg = String(pl.message ?? "")
-        this.patch(rt, { status: "waiting", attention: notificationAttention({ notification_type: pl.notificationType ?? pl.notification_type, message: msg }), meta: { ...rt.info.meta, lastNotification: msg } })
+        const attention = notificationAttention({ notification_type: pl.notificationType ?? pl.notification_type, message: msg })
+        this.patch(rt, { status: "waiting", attention, meta: { ...rt.info.meta, lastNotification: msg } })
+        // Nothing reports the answer: the screen shows when the prompt is gone.
+        if (attention === "permission") {
+          rt.turnPrompt = "reported"
+          this.scheduleProbe(rt)
+        }
         break
       }
     }

@@ -295,6 +295,20 @@ test.skipIf(!canRun)("a Grok Build research sub-agent runs in a read-only sandbo
   expect(launch.folderTrust).toBe("0")
 }, 60000)
 
+test.skipIf(!canRun)("a Grok Build permission prompt shows until it is answered, though no hook says it was", async () => {
+  if (!grokFirst) throw new Error("needs the grok session")
+  const id = grokFirst.id
+  await arco("send", id, "wait for them [ask]")
+  await until("the permission prompt", async () => (await session(id)).attention === "permission")
+  // A number key picks the answer (no Enter); the prompt goes and the turn carries on.
+  await arco("send", id, "--keys", "3")
+  await until("the answer to be seen", async () => {
+    const s = await session(id)
+    return s.status === "working" && s.attention === null
+  })
+  await until("the turn to end", async () => (await session(id)).meta.lastMessage === "Report: looked around, changed nothing")
+}, 60000)
+
 test.skipIf(!canRun)("a Grok Build turn cut short still ends; one that fails on the plan's usage limit makes it limited", async () => {
   if (!grokFirst) throw new Error("needs the grok session")
   // An interrupt ends the turn with StopCancelled, not Stop.

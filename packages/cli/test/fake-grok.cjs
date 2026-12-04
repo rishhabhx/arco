@@ -3,7 +3,8 @@
 // is one program started directly, no shell; camelCase payloads with Claude's snake_case aliases on
 // stdin), and "works" on each prompt by writing every file named like "write <name>.txt" (not in a
 // read-only sandbox). Stop carries the turn's last message. A prompt with [interrupt] ends with
-// StopCancelled instead; one with [limit] with StopFailure on the plan's usage limit.
+// StopCancelled instead; one with [limit] with StopFailure on the plan's usage limit; one with [ask]
+// first waits on a permission prompt until a key is typed.
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
@@ -62,8 +63,23 @@ function hook(event, extra = {}) {
   }
 }
 
+// The answer to a permission prompt that is up: the next key typed.
+let asking = null
+
 function work(prompt) {
   hook("UserPromptSubmit", { prompt })
+  if (!prompt.includes("[ask]")) return finish(prompt)
+  // As for a tool its auto-review can't judge: the prompt is drawn and Notification says so; nothing
+  // reports the answer, the prompt just goes, and the turn goes on a while before it ends.
+  process.stdout.write("\x1b[2J\x1b[H  >  Allow (Arco) Wait?\r\n  3 (•) Yes\r\n  4 (○) No, reject (type to add feedback)\r\n")
+  hook("Notification", { message: "Grok needs your permission", notificationType: "permission_prompt", notification_type: "permission_prompt" })
+  asking = () => {
+    process.stdout.write("\x1b[2J\x1b[H  running it\r\n")
+    setTimeout(() => finish(prompt), 3000)
+  }
+}
+
+function finish(prompt) {
   const written = []
   for (const m of opt("--sandbox") === "read-only" ? [] : prompt.matchAll(/write ([\w.-]+\.txt)/g)) {
     fs.writeFileSync(m[1], `${m[1]}\n`)
@@ -86,8 +102,15 @@ if (positional.length) setTimeout(() => work(positional.join(" ")), 200)
 
 let buf = ""
 let timer = null
+// Keys as they are typed, as grok reads them (a line-buffered terminal would hold a lone key).
+if (process.stdin.isTTY) process.stdin.setRawMode(true)
 process.stdin.setEncoding("utf8")
 process.stdin.on("data", (d) => {
+  if (asking) {
+    const answer = asking
+    asking = null
+    return answer()
+  }
   buf += d
   clearTimeout(timer)
   timer = setTimeout(() => {
