@@ -20,6 +20,7 @@ import { conptyStatus } from "./conpty.ts"
 import type { AccountInfo, AgentKind } from "./types.ts"
 import { antigravitySetupStatus } from "./antigravity.ts"
 import { grokSetupStatus } from "./grok.ts"
+import { codexHome, codexHooksTrust } from "./codexhooks.ts"
 
 export type CheckStatus = "ok" | "warn" | "fail" | "info"
 
@@ -227,6 +228,24 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
       status: h.error ? "warn" : h.installed.length && !h.stale.length ? "ok" : "info",
       detail: h.error ?? (h.installed.length ? (h.stale.length ? "installed, but they run a different arco" : "installed") : "not installed: outside sessions' status comes from their records only"),
       fix: h.error ? null : !h.installed.length || h.stale.length ? "arco hooks install" : null,
+    })
+  }
+
+  // Codex's own hooks in arco's Codex sessions: given only where the account trusts them.
+  for (const a of opts.accounts.filter((x) => x.provider === "codex" && agents.codex.installed)) {
+    const t = codexHooksTrust(codexHome(a.profileDir), selfCommand())
+    const words = {
+      trusted: "trusted: arco's Codex sessions report exact status",
+      untrusted: "not trusted yet: arco follows Codex's turn ends and records",
+      changed: "trusted as they were before (another arco or path): review them again",
+      disabled: "turned off in Codex's /hooks: arco follows Codex's turn ends and records",
+    }
+    add({
+      id: `codexhooks:${a.id}`,
+      label: `hooks ${a.id}`,
+      status: t.error ? "warn" : t.state === "trusted" ? "ok" : "info",
+      detail: t.error ?? words[t.state],
+      fix: t.error || t.state === "trusted" || t.state === "disabled" ? null : `arco hooks install --agent codex${a.id === "codex:default" ? "" : ` --account ${a.id}`}`,
     })
   }
 

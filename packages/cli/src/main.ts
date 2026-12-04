@@ -87,6 +87,9 @@ Usage
   arco hooks status|install|uninstall [--account a | --agent antigravity|grok]
                                 Claude Code hooks for agents started outside arco (exact status);
                                 with --agent, arco's entries in agy's or grok's own config files
+  arco hooks status|install --agent codex [--account a]
+                                Codex's own hooks in arco's Codex sessions (exact status), once the
+                                account trusts them: install opens Codex's review of them
   arco daemon run|start|stop|status
   arco doctor                   check agents, git, terminal, and daemon
 
@@ -514,6 +517,39 @@ async function main(argv: string[]): Promise<number> {
       case "hooks": {
         const sub = rest[0] ?? "status"
         if (!["status", "install", "uninstall"].includes(sub)) throw new ArcoError("unknown_command", `Unknown command arco hooks ${sub}.`, "arco hooks status")
+        if (flags.agent === "codex") {
+          // Codex: arco gives its hooks to its own sessions, once the account trusts them in Codex.
+          if (sub === "uninstall") {
+            throw new ArcoError("invalid_arguments", "arco doesn't change what Codex trusts. Turn arco's hooks off in Codex's /hooks; arco then follows Codex as before.")
+          }
+          const words: Record<string, string> = {
+            trusted: "✓ trusts arco's hooks: exact status",
+            untrusted: "not reviewed yet",
+            changed: "trusts an earlier form of arco's hooks: review them again",
+            disabled: "arco's hooks are turned off in /hooks",
+          }
+          const line = (f: any) => `${f.account.padEnd(18)} ${f.error ? `✗ ${f.error}` : words[f.state] ?? f.state}\n${"".padEnd(19)}${f.file}`
+          if (sub === "status") {
+            const accounts: any[] = await c.request("codexhooks.status", { account: flags.account ?? null })
+            const hint = accounts.some((f) => f.state !== "trusted") ? `\n\nTrust them once per account: arco hooks install --agent codex${flags.account ? ` --account ${flags.account}` : ""}` : ""
+            out(json, { agent: "codex", accounts }, () => accounts.map(line).join("\n") + hint)
+            return 0
+          }
+          const r = await c.request("codexhooks.review", { account: flags.account ?? null })
+          if (!r.session) {
+            out(json, r, () => `${r.account} already trusts arco's hooks.`)
+            return 0
+          }
+          if (process.stdout.isTTY && !json) {
+            process.stderr.write(`Codex opens on its review of arco's hooks: trust them (Trust all and continue), and it closes.\n`)
+            await attach(r.session.id)
+            const [after] = await c.request("codexhooks.status", { account: r.account })
+            process.stdout.write(`${line(after)}\n`)
+            return after.state === "trusted" ? 0 : 1
+          }
+          out(json, r, () => `Codex's review of arco's hooks is open in session ${r.session.id}: arco attach ${r.session.id}`)
+          return 0
+        }
         if (flags.agent !== undefined) {
           // agy and grok: arco's entries in their own config files (sessions add them as they start).
           const files: { file: string; state: string; changed: boolean; error?: string | null }[] = await c.request(`agentconfig.${sub}`, { agent: flags.agent })

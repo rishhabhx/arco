@@ -429,7 +429,7 @@ test.skipIf(!canRun)("arco hooks uninstall --agent takes arco's entries out and 
 
   const status = await arco("hooks", "status", "--agent", "grok")
   expect(status.files.map((f: any) => f.state)).toEqual(["missing", "missing"])
-  const bad = await run(["hooks", "status", "--agent", "codex", "--json"])
+  const bad = await run(["hooks", "status", "--agent", "opencode", "--json"])
   expect(bad.code).toBe(2)
   expect(JSON.parse(bad.err.trim().split("\n").pop()!).reason).toBe("invalid_arguments")
 })

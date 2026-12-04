@@ -16,6 +16,7 @@ import { VERSION } from "./version.ts"
 import { answersQueries, Mirror, ptyBackend, PtyProcess } from "./pty.ts"
 import { mergeColors, parseColors, ReplyGate, type TerminalColors } from "./replies.ts"
 import { adapterFor, detectAgents, newAgentSessionId, resolveArgv, type LaunchContext } from "./adapters.ts"
+import { codexHome, codexHooksTrust, codexReviewArgv, type CodexHooksTrust } from "./codexhooks.ts"
 import {
   accountEnv,
   accountStatus,
@@ -122,6 +123,10 @@ interface Runtime {
    * screen. Once one that was shown is gone, it has been answered.
    */
   turnPrompt: "reported" | "shown" | null
+  /** Codex's own hooks report for this run: they say when turns start and end. */
+  codexHooks: boolean
+  /** Codex turns already counted as ended: hooks run in the background, so one can come late. */
+  codexEndedTurns: string[]
   /** How to start it once its account has a free slot (set while queued). */
   pendingLaunch: Launch | null
   /** Set while the agent is stopped to start again at once (a switch): its exit ends nothing. */
@@ -150,6 +155,9 @@ const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = [
   // A profile Claude Code hasn't run in yet (a new account) starts with its theme, then its security notes.
   { agent: "claude", what: "first-run setup", re: /Choose the text style that looks best with your terminal|Security notes:[\s\S]*Press Enter to continue/i },
   { agent: "codex", what: "folder trust", re: /Trust this folder\?|Do you trust the contents of this directory/i },
+  // Hooks it hasn't been told to trust (arco gives its own only where they are, but for their review):
+  // the question as it starts, or the list of hooks /hooks opens.
+  { agent: "codex", what: "hooks review", re: /hooks? needs? review|\d+ hooks? (is|are) new or changed/i },
   { agent: "antigravity", what: "folder trust", re: /Do you trust the contents of this project\?|Antigravity CLI requires permission to read, edit, and execute files here/i },
   { agent: "grok", what: "folder trust", re: /Do you trust the contents of this directory\?|Grok Build may run or modify contents in this directory/i },
   { agent: "*", what: "update prompt", re: /Update available!|Update now \(|Skip until next version/i },
@@ -166,13 +174,19 @@ const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = [
 const TURN_PROMPTS: { agent: AgentKind; re: RegExp; reported?: true }[] = [
   { agent: "antigravity", re: /Requesting permission for:[\s\S]*?(No, cancel|Yes, )/ },
   { agent: "grok", re: /No, reject \(type to add feedback\)|Yes, and don['’]t ask again for anything/, reported: true },
+  // A command, edits, permissions or input to a terminal, with its answers. Its hooks report one (once
+  // trusted); without them the screen is all there is.
+  {
+    agent: "codex",
+    re: /Would you like to (run the following command|make the following edits|grant these permissions|send input to)[\s\S]*?(Yes, proceed|Yes, and don['’]t ask again|No, and tell Codex what to do differently)/,
+  },
 ]
 
 /** The agents whose hooks and MCP servers arco sets in their own config files. */
 function globalSetup(agent: unknown) {
   if (agent === "antigravity") return { ensure: ensureAntigravitySetup, remove: removeAntigravitySetup, status: antigravitySetupStatus }
   if (agent === "grok") return { ensure: ensureGrokSetup, remove: removeGrokSetup, status: grokSetupStatus }
-  throw new ArcoError("invalid_arguments", "--agent takes antigravity or grok here; Claude Code's hooks are per account (no --agent).")
+  throw new ArcoError("invalid_arguments", "--agent takes antigravity, grok or codex here; Claude Code's hooks are per account (no --agent).")
 }
 
 /** Claude's notifications: a permission prompt or a question needs the user; the idle reminder doesn't. */
@@ -357,6 +371,8 @@ export class Daemon {
       probeTimer: null,
       lastProbeAt: 0,
       turnPrompt: null,
+      codexHooks: false,
+      codexEndedTurns: [],
       pendingLaunch: null,
       restart: null,
     }
@@ -448,6 +464,13 @@ export class Daemon {
       // screen made it look idle first (then status alone shows no change).
       const counted = Math.max(Number(rt.info.meta.turnEndedAt ?? 0), Number(rt.info.meta.askedAt ?? 0))
       const ended = o.status === "waiting" && typeof o.turnEndedAt === "number" && o.turnEndedAt > counted
+      // Codex's hooks say when turns start and end and when it asks; a turn that failed ends with no
+      // hook, and only the records say so.
+      if (rt.codexHooks && !(ended && o.turnError)) {
+        if (Object.keys(meta).length) p.meta = { ...rt.info.meta, ...meta }
+        if (Object.keys(p).length) this.patch(rt, p)
+        return
+      }
       if (ended && o.turnError?.limit) {
         // It ended on the plan's usage limit: the records say so, whatever the screen shows now.
         rt.heardFromAgent = true
@@ -993,6 +1016,7 @@ export class Daemon {
     rt.stopRequested = false
     rt.resumed = resume
     rt.heardFromAgent = false
+    rt.codexHooks = false
     rt.spawnedAt = Date.now()
     let viaGateway: Record<string, string> = {}
     if (account?.gateway && !rt.argvOverride) {
@@ -1116,7 +1140,9 @@ export class Daemon {
       this.patch(rt, { status, attention: null, meta: { ...rt.info.meta, blocker: null } }, "unblocked")
     }
     const turn = TURN_PROMPTS.find((p) => p.agent === rt.info.agent)
-    if (!turn || !rt.heardFromAgent) return
+    // Mid-turn: the agent has reported in, or it's working on the prompt it started with (Codex
+    // with neither hooks nor records says nothing until its first turn ends).
+    if (!turn || (!rt.heardFromAgent && rt.info.status !== "working")) return
     const asking = turn.re.test(text)
     if (asking && rt.turnPrompt === "reported") rt.turnPrompt = "shown"
     else if (asking && !rt.turnPrompt && rt.info.status === "working") {
@@ -1239,26 +1265,30 @@ export class Daemon {
     if (rt.info.meta.blocker && (!rt.info.meta.blockerFrom || p.event === "UserPromptSubmit")) this.setMeta(rt, { blocker: null, blockerFrom: null, lastError: null })
     if (p.event === "SessionStart") this.rescanSoon()
     if (p.agent === "codex" && p.event !== "notify") {
-      if (!rt.recordsStatus) {
-        rt.recordsStatus = true
-        this.setMeta(rt, { statusSource: "hooks" })
-      }
+      rt.codexHooks = true
+      rt.recordsStatus = true
+      if (rt.info.meta.statusSource !== "hooks") this.setMeta(rt, { statusSource: "hooks" })
+      const turn = typeof pl.turn_id === "string" && pl.turn_id ? pl.turn_id : null
+      // News of a turn already over (they run in the background and can arrive late).
+      if (turn && rt.codexEndedTurns.includes(turn)) return
       switch (p.event) {
         case "SessionStart":
           if (pl.session_id) this.patch(rt, { agentSessionId: pl.session_id, meta: { ...rt.info.meta, transcriptPath: pl.transcript_path ?? null } })
           break
         case "UserPromptSubmit":
+          rt.turnPrompt = null
           this.patch(rt, { status: "working", attention: null })
           break
         case "PermissionRequest":
           this.patch(rt, { status: "waiting", attention: "permission" })
+          // Nothing reports the answer: the screen says when the prompt is gone.
+          rt.turnPrompt = "reported"
+          this.scheduleProbe(rt)
           break
-        case "PostToolUse":
-          if (rt.info.attention) this.patch(rt, { status: "working", attention: null })
-          break
+        // A turn ends: done (Stop), or cut short with Esc (Interrupt).
         case "Stop":
-          this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastMessage: pl.last_assistant_message ?? null, lastMessageAt: Date.now(), lastTurnAt: Date.now() } })
-          this.afterTurn(rt)
+        case "Interrupt":
+          this.endCodexTurn(rt, turn, typeof pl.last_assistant_message === "string" && pl.last_assistant_message ? pl.last_assistant_message : null)
           break
       }
       return
@@ -1298,7 +1328,10 @@ export class Daemon {
     } else if (p.agent === "codex") {
       const type = String(pl.type ?? "")
       const threadId: string | null = pl["thread-id"] ?? pl.thread_id ?? null
+      const turnId: string | null = typeof pl["turn-id"] === "string" ? pl["turn-id"] : null
       const known = rt.info.agentSessionId
+      // Its hooks say when turns end, with the same turn ids.
+      if (rt.codexHooks || (turnId && rt.codexEndedTurns.includes(turnId))) return
       // Codex's TUI also runs short helper threads (no rollout) whose turn ends arrive here too;
       // only the session's own thread counts.
       if (threadId && known && threadId !== known) return
@@ -1307,6 +1340,8 @@ export class Daemon {
         return
       }
       const finish = () => {
+        if (rt.codexHooks || (turnId && rt.codexEndedTurns.includes(turnId))) return
+        if (turnId) rt.codexEndedTurns = [...rt.codexEndedTurns.slice(-19), turnId]
         this.patch(rt, {
           status: "waiting",
           attention: null,
@@ -1328,6 +1363,45 @@ export class Daemon {
       }
       finish()
     }
+  }
+
+  /** A Codex turn its hooks say ended, counted once. */
+  private endCodexTurn(rt: Runtime, turn: string | null, last: string | null) {
+    if (turn) rt.codexEndedTurns = [...rt.codexEndedTurns.slice(-19), turn]
+    rt.turnPrompt = null
+    const now = Date.now()
+    this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) } })
+    this.afterTurn(rt)
+  }
+
+  /**
+   * Codex opened with arco's hooks and nothing to do, on its review of them, for the user to trust
+   * them (once per account; arco never writes that trust). The session ends once Codex trusts them,
+   * or once its review is answered without.
+   */
+  private async reviewCodexHooks(id: string | null): Promise<{ account: string; trust: CodexHooksTrust; session: SessionInfo | null }> {
+    const a = this.codexAccounts(id ?? defaultAccountId("codex"))[0]!
+    const home = codexHome(a.profileDir)
+    const trust = codexHooksTrust(home, selfCommand())
+    if (trust.state === "trusted") return { account: a.id, trust, session: null }
+    const open = this.signingIn().get(a.id)
+    if (open) throw new ArcoError("invalid_state", `${a.id} has a sign-in or review open in ${open}.`, `arco attach ${open}`)
+    const s = await this.createSession(
+      { agent: "codex", cwd: paths.home, worktree: false, title: `review hooks ${a.id}`, accountId: a.id, kind: "login" },
+      { argv: codexReviewArgv(selfCommand(), paths.home, a.gateway) },
+    )
+    const rt = this.rt(s.id)
+    let asked = false
+    const timer = setInterval(() => {
+      if (!rt.pty || rt.pty.exited) return clearInterval(timer)
+      if (rt.info.meta.blocker === "hooks review") asked = true
+      const trusted = codexHooksTrust(home, selfCommand()).state === "trusted"
+      if (!trusted && !(asked && !rt.info.meta.blocker)) return
+      clearInterval(timer)
+      rt.stopRequested = true
+      rt.pty.kill()
+    }, 1000)
+    return { account: a.id, trust, session: s }
   }
 
   /**
@@ -2708,6 +2782,9 @@ export class Daemon {
     "hooks.status": (_c, p) => this.claudeAccounts(p?.account).map((a) => hookStatus(a, selfCommand())),
     "hooks.install": (_c, p) => this.claudeAccounts(p?.account).map((a) => installHooks(a, selfCommand())),
     "hooks.uninstall": (_c, p) => this.claudeAccounts(p?.account).map((a) => uninstallHooks(a, selfCommand())),
+    // Codex: whether each account trusts arco's hooks (read from its config), and their review.
+    "codexhooks.status": (_c, p) => this.codexAccounts(p?.account).map((a) => ({ account: a.id, ...codexHooksTrust(codexHome(a.profileDir), selfCommand()) })),
+    "codexhooks.review": (_c, p) => this.reviewCodexHooks(p?.account ?? null),
     // arco's entries in the config files of agents that only read hooks and MCP servers from there.
     "agentconfig.status": (_c, p) => globalSetup(p?.agent).status(selfCommand()).map((f) => ({ ...f, changed: false })),
     "agentconfig.install": (_c, p) => {
@@ -2733,6 +2810,15 @@ export class Daemon {
       this.onHook(p)
       return { ok: true }
     },
+  }
+
+  /** Codex accounts: one by id or label, or all of them. */
+  private codexAccounts(id?: string | null) {
+    const all = this.store.listAccounts().filter((a) => a.provider === "codex")
+    if (!id) return all
+    const a = all.find((x) => x.id === id || x.label === id)
+    if (!a) throw new ArcoError("not_found", `No Codex account ${id}.`, "arco account ls")
+    return [a]
   }
 
   /** Claude accounts whose settings get global hooks: one by id, or all of them. */

@@ -6,7 +6,8 @@
  *
  *   Claude Code  --settings <file> adds hooks (SessionStart, UserPromptSubmit, Stop, Notification)
  *                that call `arco hook claude <event>`. --session-id pre-assigns the id we resume.
- *   Codex        -c notify=[arco, hook, codex] reports agent-turn-complete with the thread id.
+ *   Codex        -c notify=[arco, hook, codex] reports agent-turn-complete with the thread id; once
+ *                the account trusts them, -c hooks.* add Codex's own hooks (codexhooks.ts).
  *   OpenCode     --session <id> pre-assigns the id (it creates the session if it doesn't exist);
  *                status comes from OpenCode's own database (busy/idle times), read by the watcher.
  *   Antigravity  hooks from arco's entry in agy's global hooks file (antigravity.ts): the first
@@ -18,7 +19,6 @@
  *   shell        a plain terminal in the session's worktree.
  */
 import path from "node:path"
-import os from "node:os"
 import { existsSync, readFileSync } from "node:fs"
 import { parse as parseToml } from "smol-toml"
 import { portablePath, shellQuote } from "./paths.ts"
@@ -27,6 +27,7 @@ import type { SubagentRole } from "./subagents.ts"
 import { antigravityAutoMode, antigravitySessionSettings, ensureAntigravitySetup } from "./antigravity.ts"
 import { ensureGrokSetup } from "./grok.ts"
 import { codexGatewayArgs, GATEWAYS, opencodeGatewayModel } from "./gateways.ts"
+import { codexHome, codexHookArgs, codexHooksTrust } from "./codexhooks.ts"
 
 export interface LaunchContext {
   sessionId: string
@@ -136,6 +137,8 @@ const codex: AgentAdapter = {
     const argv = ["codex", "-c", `notify=${notify}`, "-c", "check_for_update_on_startup=false"]
     // A gateway account's models come from the gateway, with the key from the variable arco sets.
     if (ctx.account?.gateway) argv.push(...codexGatewayArgs(ctx.account.gateway))
+    // Codex's hooks, only where they're trusted: untrusted, Codex would stop on its review first.
+    if (codexHooksTrust(codexHome(ctx.account?.profileDir ?? null), ctx.selfArgv).state === "trusted") argv.push(...codexHookArgs(ctx.selfArgv))
     // A worktree of a repository the user already trusts gets the same trust, instead of a prompt
     // for every new worktree path. So does a sub-agent: its parent already works in that checkout.
     const trusted = ctx.repoPath && !samePathLoose(ctx.repoPath, ctx.cwd) && codexTrusts(ctx.account?.profileDir ?? null, ctx.repoPath)
@@ -169,8 +172,7 @@ function tomlLiteral(s: string) {
 }
 
 export function codexTrusts(profileDir: string | null, repoPath: string): boolean {
-  const home = profileDir ?? process.env.CODEX_HOME ?? path.join(os.homedir(), ".codex")
-  const file = path.join(home, "config.toml")
+  const file = path.join(codexHome(profileDir), "config.toml")
   if (!existsSync(file)) return false
   try {
     const cfg = parseToml(readFileSync(file, "utf8")) as any
