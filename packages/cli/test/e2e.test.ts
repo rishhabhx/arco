@@ -37,14 +37,20 @@ async function git(...args: string[]) {
   await p.exited
 }
 
+/** Poll until fn gives something. A throw counts as "not yet" (on Windows a file being written is locked). */
 async function waitFor<T>(fn: () => Promise<T | undefined | false>, ms = 15000): Promise<T> {
   const end = Date.now() + ms
+  let last: unknown = null
   while (Date.now() < end) {
-    const v = await fn()
-    if (v) return v
+    try {
+      const v = await fn()
+      if (v) return v
+    } catch (e) {
+      last = e
+    }
     await Bun.sleep(150)
   }
-  throw new Error("timed out")
+  throw new Error(`timed out${last ? `; last error: ${(last as Error).message ?? last}` : ""}`)
 }
 
 /** Run `arco attach` inside a PTY, like a user in a terminal would. */

@@ -27,11 +27,22 @@ if (args[0] === "auth") {
     process.exit(login ? 0 : 1)
   }
   if (args[1] === "login" && loginFile) {
-    fs.mkdirSync(configDir, { recursive: true })
-    fs.writeFileSync(loginFile, JSON.stringify({ email: `${path.basename(configDir)}@example.com` }))
-    process.stdout.write("Login successful.\r\n")
-    setTimeout(() => process.exit(0), 300)
+    // Like the real one, it waits for the code from the browser.
+    process.stdout.write("Paste code here if prompted > ")
+    process.stdin.setEncoding("utf8")
+    process.stdin.on("data", (d) => {
+      if (!/[\r\n]/.test(d)) return
+      fs.mkdirSync(configDir, { recursive: true })
+      fs.writeFileSync(loginFile, JSON.stringify({ email: `${path.basename(configDir)}@example.com` }))
+      process.stdout.write("\r\nLogin successful.\r\n")
+      setTimeout(() => process.exit(0), 300)
+    })
     return
+  }
+  if (args[1] === "logout" && loginFile) {
+    fs.rmSync(loginFile, { force: true })
+    process.stdout.write("Successfully logged out from your Anthropic account.\n")
+    process.exit(0)
   }
   process.exit(1)
 }

@@ -206,6 +206,15 @@ try {
   while (!(screenText().includes("Claude Code") && screenText().includes("your normal login")) && Date.now() - listing < 20000) await Bun.sleep(100)
   await show("accounts tab")
   check("2 shows each provider's logins, the default starred", ["Claude Code", "Codex", "★ default", "your normal login"].every((t) => screenText().includes(t)))
+  // Once the agents answer, the keys offered fit the account: sign in, or sign in again / out.
+  const asking = Date.now()
+  while (screenText().includes("checking…") && Date.now() - asking < 30000) await Bun.sleep(200)
+  await show("accounts: who each is signed in as")
+  check(
+    "the sign-in keys follow whether the account is signed in",
+    !screenText().includes("checking…") && /⏎ sign in|l sign in again {2}o sign out/.test(screenText()),
+    screenText().includes("checking…") ? "still checking" : "",
+  )
   await key("a", 500)
   await show("adding an account")
   check("a offers a new account with its own profile folder", screenText().includes("Add an account") && screenText().includes("own profile folder"))

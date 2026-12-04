@@ -7,7 +7,7 @@
  * effort switch the same way, a profile's account applies to new agents, and what can't switch
  * says what can.
  */
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
@@ -87,6 +87,9 @@ afterAll(async () => {
   await removeWhenFree(tmp)
 })
 
+// Each test waits on a daemon, the stand-in agent and its hooks.
+setDefaultTimeout(60_000)
+
 let work: any
 
 test.skipIf(!canRun)("an account is added, signed in, and named by the agent's own status", async () => {
@@ -99,9 +102,18 @@ test.skipIf(!canRun)("an account is added, signed in, and named by the agent's o
   expect(before.status).toMatchObject({ signedIn: false, email: null, source: "claude auth status" })
   expect((await account("claude:default")).status.signedIn).toBe(false)
 
-  // Signing in runs the agent's own login in a session; its end makes arco ask again.
+  // Signing in runs the agent's own login in a session. While it waits for the code it isn't an
+  // agent at work, asking again opens the same sign-in, and nothing signs the account out meanwhile.
   const { session: login } = await arco("account", "login", "claude:work")
   expect(login.kind).toBe("login")
+  expect(await account("claude:work")).toMatchObject({ running: 0, signingIn: login.id })
+  expect((await arco("account", "login", "claude:work")).session.id).toBe(login.id)
+  const early = await run("account", "logout", "claude:work")
+  expect(early.code).toBe(1)
+  expect(early.err).toMatchObject({ reason: "busy", next: `arco stop ${login.id}` })
+
+  // Its end makes arco ask again.
+  await arco("send", login.id, "the-code")
   const after = await waitFor("work signed in", async () => {
     const a = await account("claude:work")
     return a.status.signedIn ? a : null
@@ -115,6 +127,12 @@ test.skipIf(!canRun)("an account is added, signed in, and named by the agent's o
   expect((await account("claude:default")).status.signedIn).toBe(false)
   const fresh = (await arco("account", "ls", "--refresh")).accounts.find((a: any) => a.id === "claude:default")
   expect(fresh.status).toMatchObject({ signedIn: true, email: "me@example.com" })
+
+  // A signed-in account isn't signed in again by accident: that replaces a login in use.
+  const again = await run("account", "login", "claude:work")
+  expect(again.code).toBe(1)
+  expect(again.err).toMatchObject({ reason: "already_signed_in", next: "arco account login claude:work --force" })
+  expect((await account("claude:work")).signingIn).toBeNull()
 })
 
 let s: any
@@ -213,4 +231,15 @@ test.skipIf(!canRun)("a profile's account applies to new agents unless one is na
   expect(cleared.profiles.ui.account).toBeNull()
   await arco("stop", fromProfile.id)
   await arco("stop", named.id)
+})
+
+test.skipIf(!canRun)("signing out asks the agent to, and says so after", async () => {
+  const { status } = await arco("account", "logout", "claude:work")
+  expect(status).toMatchObject({ signedIn: false, email: null })
+  expect(existsSync(path.join(work.profileDir, "fake-login.json"))).toBe(false)
+  expect((await account("claude:work")).status.signedIn).toBe(false)
+  // The other accounts keep their logins.
+  expect((await account("claude:default")).status.signedIn).toBe(true)
+  const none = await run("account", "logout", "grok:default")
+  expect(none.err?.reason).toBe("unsupported")
 })
