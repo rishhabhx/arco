@@ -222,8 +222,8 @@ try {
   check("a new project is named after its folder by default", screenText().includes("─ New project ─") && /name\s+demo\s+│/.test(screenText()))
   await key("\r", 0)
   const saving = Date.now()
-  while (!screenText().includes("SESSIONS") && Date.now() - saving < 10000) await Bun.sleep(100)
-  check("saving it opens its dashboard", screenText().includes("SESSIONS") && Boolean(find("arco  demo")))
+  while (!screenText().includes("─ Sessions · ") && Date.now() - saving < 10000) await Bun.sleep(100)
+  check("saving it opens its dashboard", screenText().includes("─ Sessions · ") && Boolean(find("arco  demo")))
   await Bun.sleep(1500) // let the embedded terminal attach and draw
   await show("dashboard")
   await key("\r", 1200) // focus the embedded terminal of the selected session
@@ -267,15 +267,19 @@ try {
   )
   await key("\x1d") // Ctrl+] back to the dashboard
 
-  // Resizing the sidebar: keys, then dragging its edge; the main pane follows and the width is kept.
-  const tabX = () => find("1 terminal")?.x ?? -1
+  // Resizing the sidebar: keys, then dragging its edge; the main card follows and the width is kept.
+  // The main card starts at the second card corner on the row under the header.
+  const tabX = () => {
+    const buf = screen.buffer.active
+    return (buf.getLine(buf.viewportY + 1)?.translateToString(true) ?? "").indexOf("╭", 1)
+  }
   const x0 = tabX()
   await key(">", 300)
   await key(">", 900)
   check("> widens the sidebar", tabX() === x0 + 8, `pane starts at column ${x0} → ${tabX()}`)
   await key("<", 900)
   check("< narrows it", tabX() === x0 + 4, `→ ${tabX()}`)
-  const handle = tabX() - 2
+  const handle = tabX() - 1
   mouse("down", handle, 10)
   await Bun.sleep(150)
   mouse("drag", handle + 6, 10)
@@ -284,7 +288,7 @@ try {
   await Bun.sleep(150)
   mouse("up", 70, 10)
   await Bun.sleep(1200)
-  check("dragging the edge resizes it", tabX() === 72, `handle dragged to column 70, pane starts at ${tabX()}`)
+  check("dragging the edge resizes it", tabX() === 71, `edge dragged to column 70, main card starts at ${tabX()}`)
   await show("sidebar dragged wider")
   const saved = path.join(tmp, "home", "ui.json")
   check("the width is remembered", existsSync(saved) && JSON.parse(readFileSync(saved, "utf8")).sidebarWidth === 70, existsSync(saved) ? readFileSync(saved, "utf8").trim() : "no ui.json")

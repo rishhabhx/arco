@@ -1,9 +1,11 @@
 /**
- * The arco dashboard.
+ * The arco dashboard for a project, in cards like the other screens.
  *
- * Left: every session (status, agent@account, branch, changes, views) and cross-session conflicts.
- * Right: the selected session as a live terminal (an embedded terminal emulator attached to the
- * daemon's PTY), its diff, or its activity log.
+ * Header: the project and its views (1 terminal, 2 diff, 3 activity), what its agents are doing.
+ * Left: a card of every session (status, agent@account, changes, views), and one of the files
+ * agents share when they do. Right: the selected session in a card whose top edge says which it
+ * is: its live terminal (an embedded terminal emulator attached to the daemon's PTY), its diff, or
+ * its details, usage, plan limits and events.
  *
  * Sessions live in the daemon, so quitting the dashboard never stops an agent.
  */
@@ -16,13 +18,15 @@ import { createStore, reconcile } from "solid-js/store"
 import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, openInTerminal, samePath, sessionHome, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
 import { formatCount, paths, ReplyFilter, summarizeUsage } from "@arco/core"
 import { EFFORT_AGENTS, listModels, loadSettings, resolveTask, TASK_TYPES, type AgentModels, type TaskType } from "@arco/core"
-import { AGENT_COLOR, ago, C, filetypeOf, sessionCounts, splitPatch, statusLook } from "./theme.ts"
+import { AGENT_COLOR, ago, C, filetypeOf, sessionCounts, shortPath, splitPatch, statusLook } from "./theme.ts"
 import { paletteSequences } from "./palette.ts"
 import { sessionsLine, Splash, type Step } from "./splash.tsx"
 import { Projects } from "./projects.tsx"
 import { Settings, type HomeTab } from "./home.tsx"
 import { Activity } from "./activity.tsx"
-import { limitRows } from "./meters.ts"
+import { fit, fitKeys, limitRows, right } from "./meters.ts"
+import { Card, FramedCard, type Seg } from "./card.tsx"
+import { fileLead, icon, lead, loadIconStyle, type IconName } from "./icons.ts"
 
 const SIDEBAR_DEFAULT = 38
 const SIDEBAR_MIN = 24
@@ -41,6 +45,13 @@ function loadUiState(): { sidebarWidth?: number } {
 }
 const AGENTS: AgentKind[] = ["claude", "codex", "opencode", "antigravity", "grok", "fx", "shell"]
 type View = "terminal" | "diff" | "activity"
+const VIEWS: { id: View; label: string; icon: IconName }[] = [
+  { id: "terminal", label: "Terminal", icon: "terminal" },
+  { id: "diff", label: "Diff", icon: "diff" },
+  { id: "activity", label: "Activity", icon: "events" },
+]
+/** The diff view's file list. */
+const FILES_W = 34
 
 interface DiffState {
   sessionId: string
@@ -116,6 +127,10 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
   })
   const ordered = createMemo(() => grouped().flatMap((g) => g.rows))
   const selected = createMemo(() => state.sessions.find((s) => s.id === selectedId()))
+  // Sessions that arrive after the dashboard opens (agents found in their records): the first is selected.
+  createEffect(() => {
+    if (!selected() && ordered()[0]) setSelectedId(ordered()[0]!.s.id)
+  })
   const live = (s?: SessionInfo) => Boolean(s && ["starting", "working", "waiting"].includes(s.status))
   // The sidebar is resized by dragging its edge or with < and >; it always leaves the pane PANE_MIN
   // columns, and the width is remembered. One column between them is the drag handle.
@@ -134,7 +149,10 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
       } catch {}
     }, 400)
   }
-  const pane = createMemo(() => ({ cols: Math.max(20, dims().width - side() - 1), rows: Math.max(5, dims().height - 3) }))
+  /** The main card, right of the sidebar and its edge. */
+  const mainW = createMemo(() => Math.max(24, dims().width - side() - 1))
+  /** The embedded terminal: the main card less its border and a column of room each side; the rows the header, the footer and the card's edges leave. */
+  const pane = createMemo(() => ({ cols: Math.max(20, mainW() - 4), rows: Math.max(5, dims().height - 4) }))
 
   const flash = (text: string, error = false) => {
     setToast({ text, error })
@@ -630,25 +648,27 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
   // ---- render
 
   const counts = createMemo(() => sessionCounts(visibleSessions()))
+  /** Text columns of a session row: the sidebar less its border and the row's padding. */
+  const rowW = () => side() - 4
 
   const SessionRow = (p: { s: SessionInfo; depth: number }) => {
     const look = () => statusLook(p.s, tick())
     const isSel = () => p.s.id === selectedId()
     const changed = () => p.s.meta.changed as { files: number; plus: number; minus: number } | undefined
-    const acct = () =>
-      (p.s.accountId && !p.s.accountId.endsWith(":default") ? `@${p.s.accountId.split(":")[1]}` : "") +
-      (p.s.kind === "external" ? ` ⇱${String(p.s.meta.where ?? "outside")}` : "")
-    const flag = () => (conflictsFor(p.s.id).length ? "✗" : overlapsFor(p.s.id).length ? "!" : "")
-    const width = side() - 4 - p.depth * 2
+    const acct = () => (p.s.accountId && !p.s.accountId.endsWith(":default") ? `@${p.s.accountId.split(":")[1]}` : "")
+    const flag = (): IconName | null => (conflictsFor(p.s.id).length ? "cross" : overlapsFor(p.s.id).length ? "alert" : null)
     return (
-      <box flexDirection="column" backgroundColor={isSel() ? C.selection : undefined} paddingLeft={1 + p.depth * 2} paddingRight={1}>
+      <box flexDirection="column" flexShrink={0} backgroundColor={isSel() ? C.selection : undefined} paddingLeft={1 + p.depth * 2} paddingRight={1}>
         {/* One line each: what doesn't fit is cut at the edge, never wrapped under the row. */}
         <text wrapMode="none">
-          <span style={{ fg: look().color }}>{look().glyph} </span>
-          <span style={{ fg: isSel() ? C.text : C.text }}>{(p.depth ? "↳ " : "") + p.s.title.slice(0, width - (p.depth ? 4 : 2))}</span>
+          <span style={{ fg: look().color }}>{look().glyph + " "}</span>
+          <span style={{ fg: C.text }}>{((p.depth ? "↳ " : "") + p.s.title).slice(0, Math.max(1, rowW() - p.depth * 2 - 2))}</span>
         </text>
         <text wrapMode="none">
           <span style={{ fg: AGENT_COLOR[p.s.agent] }}>{"  " + p.s.agent + acct()}</span>
+          <Show when={p.s.kind === "external"}>
+            <span style={{ fg: C.dim }}>{` ${lead("external")}${String(p.s.meta.where ?? "outside")}`}</span>
+          </Show>
           <Show when={p.s.meta.role}>
             <span style={{ fg: C.purple }}>{` ${p.s.meta.role === "build" ? "build" : "research"}`}</span>
           </Show>
@@ -658,357 +678,386 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
             <span style={{ fg: C.red }}>{` -${changed()!.minus}`}</span>
           </Show>
           <Show when={p.s.attached > 0}>
-            <span style={{ fg: C.purple }}>{` ⧉${p.s.attached}`}</span>
+            <span style={{ fg: C.purple }}>{` ${icon("views")}${p.s.attached}`}</span>
           </Show>
           <Show when={flag()}>
-            <span style={{ fg: flag() === "✗" ? C.red : C.yellow }}>{` ${flag()}`}</span>
+            <span style={{ fg: flag() === "cross" ? C.red : C.yellow }}>{` ${icon(flag()!)}`}</span>
           </Show>
           <Show when={p.s.meta.reviewReadyId || p.s.meta.reviewReady}>
-            <span style={{ fg: C.accent }}>{` review:${(p.s.meta.reviewVerdict ?? p.s.meta.verdict ?? "ready") as string}`}</span>
+            <span style={{ fg: C.accent }}>{` ${lead("review")}review:${(p.s.meta.reviewVerdict ?? p.s.meta.verdict ?? "ready") as string}`}</span>
           </Show>
         </text>
       </box>
     )
   }
 
-  const Tab = (p: { id: View; label: string; key: string }) => (
-    <text>
-      <span style={{ fg: view() === p.id ? C.bg : C.dim, bg: view() === p.id ? C.accent : undefined }}>{` ${p.key} ${p.label} `}</span>
-      <span> </span>
-    </text>
+  // ---- header: arco, the project, its views; the project's folder and what its agents are doing
+
+  const viewTab = (v: (typeof VIEWS)[number], i: number) => ` ${i + 1} ${lead(v.icon)}${v.label} `
+  const countSegs = (): Seg[] => {
+    const c = counts()
+    const n = conflictCount()
+    return [
+      { text: `${c.working} working  `, fg: C.cyan },
+      { text: `${c.waiting} waiting  `, fg: C.yellow },
+      ...(c.attention ? [{ text: `${c.attention} need you  `, fg: C.red }] : []),
+      { text: `${c.done} done`, fg: C.green },
+      ...(n ? [{ text: `  ${lead("cross")}${n} conflict${n > 1 ? "s" : ""}`, fg: C.red }] : []),
+    ]
+  }
+  /** The project's folder, shortened to the room the header leaves; left out when there's too little. */
+  const headerPath = () => {
+    const left = 4 + 2 + props.project.name.length + 3 + VIEWS.reduce((n, v, i) => n + viewTab(v, i).length, 0)
+    const room = dims().width - 2 - left - countSegs().reduce((n, s) => n + s.text.length, 0) - 4
+    return room >= 12 ? shortPath(props.project.path, room) : ""
+  }
+  const Header = () => (
+    <box flexDirection="row" height={1} flexShrink={0} backgroundColor={C.panelAlt} paddingLeft={1} paddingRight={1}>
+      <text wrapMode="none">
+        <b>
+          <span style={{ fg: C.accent }}>arco</span>
+        </b>
+        <span style={{ fg: C.text }}>{`  ${props.project.name}`}</span>
+        <span>{"   "}</span>
+        <For each={VIEWS}>{(v, i) => <span style={{ fg: view() === v.id ? C.bg : C.dim, bg: view() === v.id ? C.accent : undefined }}>{viewTab(v, i())}</span>}</For>
+      </text>
+      <box flexGrow={1} />
+      <text wrapMode="none">
+        <span style={{ fg: C.faint }}>{headerPath() ? headerPath() + "  " : ""}</span>
+        <For each={countSegs()}>{(s) => <span style={{ fg: s.fg }}>{s.text}</span>}</For>
+      </text>
+    </box>
   )
 
-  const hints = () =>
-    mode() === "terminal"
-      ? "typing into the agent · Ctrl+] back to the dashboard"
-      : dialog()
-        ? "tab next field · ←/→ change · enter start · esc cancel"
-        : selected()?.kind === "external"
-          ? "A adopt into arco  2 diff  r review  f project/all  n new  esc projects  q quit"
-          : "n new  ⏎ type  o open  r review  a apply  m merge  M sync  h hand off  < > sidebar  d done  s stop  R resume  x remove  f project/all  tab view  esc projects  q quit"
+  // ---- sidebar: the sessions card, and the overlaps card when agents share files
+
+  const overlapItems = createMemo(() => {
+    const w = side() - 4
+    const items: { glyph: string; color: string; text: string; note: string }[] = []
+    for (const sh of state.conflicts.flatMap((r) => r.shared ?? []).slice(0, 3)) {
+      items.push({ glyph: icon("alert"), color: C.red, text: `${sh.sessions.length} agents, one checkout`, note: ` ${repoLabel(sh.path)}` })
+    }
+    for (const o of state.conflicts.flatMap((r) => r.overlaps).slice(0, 6)) {
+      const hard = state.conflicts.some((r) => r.conflicts.some((c) => c.files.includes(o.path)))
+      const note = ` ${o.sessions.join(",")}`
+      const room = Math.max(4, w - 2 - note.length)
+      items.push({ glyph: icon(hard ? "cross" : "alert"), color: hard ? C.red : C.yellow, text: o.path.length > room ? "…" + o.path.slice(-(room - 1)) : o.path, note })
+    }
+    for (const b of state.conflicts.flatMap((r) => r.baseConflicts).slice(0, 3)) {
+      items.push({ glyph: icon("cross"), color: C.red, text: `${b.session} vs ${b.baseRef}`, note: `: ${b.files.length} file(s)` })
+    }
+    return items
+  })
+  const Sidebar = () => (
+    <box width={side()} flexShrink={0} flexDirection="column">
+      <Card title={`Sessions · ${ordered().length}${scope() === "all" ? " · every project" : ""}`} icon="sessions" hint="n new" width={side()} grow pad={0}>
+        <scrollbox flexGrow={1}>
+          <Show when={ordered().length === 0}>
+            <box paddingLeft={1} paddingRight={1} flexDirection="column" flexShrink={0}>
+              <text fg={C.dim}>{`No agents in ${props.project.name} yet.`}</text>
+              <text fg={C.dim}>{"Press n to start one in"}</text>
+              <text fg={C.dim}>{props.project.repos.length > 1 ? "any of its repos." : "its own worktree."}</text>
+            </box>
+          </Show>
+          <For each={grouped()}>
+            {(g) => (
+              <box flexDirection="column" flexShrink={0}>
+                <text wrapMode="none">
+                  <span style={{ fg: inProject(g.path) ? C.accent : C.purple }}>{" " + fit(lead("group") + repoLabel(g.path), rowW() - 3)}</span>
+                  <span style={{ fg: C.faint }}>{right(String(g.rows.length), 3) + " "}</span>
+                </text>
+                <For each={g.rows}>{(row) => <SessionRow s={row.s} depth={row.depth} />}</For>
+              </box>
+            )}
+          </For>
+        </scrollbox>
+      </Card>
+      <Show when={overlapItems().length}>
+        <Card title={`Overlaps · ${overlapItems().length}`} icon="alert" width={side()}>
+          <For each={overlapItems().slice(0, 8)}>
+            {(o) => (
+              <text wrapMode="none">
+                <span style={{ fg: o.color }}>{o.glyph + " "}</span>
+                <span style={{ fg: C.text }}>{o.text}</span>
+                <span style={{ fg: C.dim }}>{o.note}</span>
+              </text>
+            )}
+          </For>
+        </Card>
+      </Show>
+    </box>
+  )
+
+  // ---- main: the selected session in a card, its top edge saying which it is
+
+  const identity = (): Seg[] => {
+    const s = selected()
+    if (!s) return [{ text: ordered().length ? "no session selected" : `no agents in ${props.project.name} yet`, fg: C.dim }]
+    const extra = [s.meta.role && `${s.meta.role} sub-agent of ${s.parentId}`, s.meta.taskType, s.meta.model, s.meta.effort].filter(Boolean).join(" · ")
+    const where = s.branch ? `${lead("branch")}${s.branch}` : s.kind === "review" ? "review snapshot" : ""
+    return [
+      { text: s.title, fg: C.text },
+      { text: `  ${ADAPTERS[s.agent].label}`, fg: AGENT_COLOR[s.agent] ?? C.text },
+      ...(extra ? [{ text: ` · ${extra}`, fg: C.faint }] : []),
+      ...(where ? [{ text: `  ${where}`, fg: C.dim }] : []),
+      { text: `  ${s.id}`, fg: C.faint },
+    ]
+  }
+  const badge = (): Seg[] => (mode() === "terminal" ? [{ text: " TYPING ", fg: C.bg, bg: C.green }] : [])
+  const mainHint = () => {
+    const s = selected()
+    if (view() === "diff") return "[ ] file  g refresh"
+    if (view() === "activity") return "g refresh"
+    if (mode() === "terminal") return "Ctrl+] back to the dashboard"
+    if (!s) return "n new"
+    if (s.kind === "external") return "A adopt into arco"
+    return live(s) ? "⏎ type into it" : "R resume"
+  }
+  /** A section inside the main card: its title, a note, and a rule to the card's edge. */
+  const Section = (p: { icon: IconName; title: string; note?: string }) => {
+    const text = () => `${lead(p.icon)}${p.title}`
+    const rule = () => Math.max(2, mainW() - 4 - text().length - (p.note ? p.note.length + 2 : 0) - 1)
+    return (
+      <text flexShrink={0} wrapMode="none">
+        <span style={{ fg: C.text }}>{text()}</span>
+        <span style={{ fg: C.faint }}>{p.note ? `  ${p.note}` : ""}</span>
+        <span style={{ fg: C.border }}>{" " + "─".repeat(rule())}</span>
+      </text>
+    )
+  }
+
+  const Main = () => (
+    <FramedCard width={mainW()} title={identity()} right={badge()} hint={mainHint()} accent={mode() === "terminal"} grow pad={0}>
+      <Show when={view() === "terminal"}>
+        <Show when={selected()?.kind === "external"}>
+          <box flexDirection="column" paddingLeft={1} paddingRight={1} flexShrink={0}>
+            <text fg={C.text}>{`${ADAPTERS[selected()!.agent].label} is running ${selected()!.meta.where ? `in ${selected()!.meta.where}` : "outside arco"}.`}</text>
+            <text fg={C.dim}>{`folder   ${String(selected()!.meta.cwd ?? selected()!.worktreePath)}`}</text>
+            <text fg={C.dim}>{`status   ${statusLook(selected()!, 0).label}, last activity ${ago(selected()!.lastActivityAt)} ago (from its session records)`}</text>
+            <text fg={C.dim}>{" "}</text>
+            <text fg={C.dim}>arco didn't start this agent, so its terminal stays in that window.</text>
+            <text fg={C.dim}>Its changes (2 diff) and conflicts with other agents are tracked here.</text>
+            <text fg={C.dim}>{" "}</text>
+            <text fg={C.accent}>{"A  adopt: continue this conversation in an arco terminal (close it there first)"}</text>
+          </box>
+        </Show>
+        <Show when={!selected()}>
+          <box flexDirection="column" paddingLeft={1} flexShrink={0}>
+            <text fg={C.dim}>{ordered().length ? "Choose a session on the left (↑↓)." : "Press n to start an agent."}</text>
+          </box>
+        </Show>
+        <box ref={(r: BoxRenderable) => (host = r)} flexGrow={1} overflow="hidden" backgroundColor={C.bg} paddingLeft={1} paddingRight={1} />
+      </Show>
+
+      <Show when={view() === "diff"}>
+        <box flexDirection="row" flexGrow={1}>
+          <box width={FILES_W} flexShrink={0} flexDirection="column" border={["right"]} borderColor={C.border} paddingLeft={1}>
+            <Show when={diff()?.loading}>
+              <text fg={C.dim}>Loading diff…</text>
+            </Show>
+            <Show when={diff()?.error}>
+              <text fg={C.red}>{diff()!.error!}</text>
+            </Show>
+            <Show when={diff() && !diff()!.loading && !diff()!.error && diff()!.files.length === 0}>
+              <text fg={C.dim}>No changes yet.</text>
+            </Show>
+            <For each={diff()?.files ?? []}>
+              {(f) => {
+                const idx = () => (diff()?.patches ?? []).findIndex((p) => p.path === f.path)
+                const stat = ` +${f.additions ?? "?"} -${f.deletions ?? "?"}`
+                const name = () => {
+                  const room = Math.max(4, FILES_W - 2 - 4 - fileLead(f.path).length - stat.length)
+                  return f.path.length > room ? "…" + f.path.slice(-(room - 1)) : f.path
+                }
+                return (
+                  <text wrapMode="none">
+                    <span style={{ fg: idx() === diffIndex() ? C.accent : C.dim }}>{idx() === diffIndex() ? "▸ " : "  "}</span>
+                    <span style={{ fg: f.status === "A" ? C.green : f.status === "D" ? C.red : C.yellow }}>{f.status + " "}</span>
+                    <span style={{ fg: C.dim }}>{fileLead(f.path)}</span>
+                    <span style={{ fg: C.text }}>{name()}</span>
+                    <span style={{ fg: C.green }}>{` +${f.additions ?? "?"}`}</span>
+                    <span style={{ fg: C.red }}>{` -${f.deletions ?? "?"}`}</span>
+                  </text>
+                )
+              }}
+            </For>
+            <Show when={diff()?.truncated}>
+              <text fg={C.yellow}>patch truncated at 512 KiB</text>
+            </Show>
+          </box>
+          <box flexGrow={1} overflow="hidden">
+            <Show when={diff()?.patches[diffIndex()]}>
+              <diff
+                diff={diff()!.patches[diffIndex()]!.patch}
+                view="unified"
+                filetype={filetypeOf(diff()!.patches[diffIndex()]!.path)}
+                syntaxStyle={syntax}
+                showLineNumbers={true}
+                addedBg="#12261e"
+                removedBg="#2d1517"
+                addedSignColor={C.green}
+                removedSignColor={C.red}
+                lineNumberFg={C.faint}
+                width="100%"
+                height="100%"
+              />
+            </Show>
+          </box>
+        </box>
+      </Show>
+
+      <Show when={view() === "activity"}>
+        <scrollbox flexGrow={1}>
+          <box flexDirection="column" paddingLeft={1} paddingRight={1} flexShrink={0}>
+            <Show when={selected()} fallback={<text fg={C.dim}>No session selected.</text>}>
+              {(() => {
+                const s = selected()!
+                const rows: [string, string][] = [
+                  ["status", `${statusLook(s, 0).label}  (status source: ${String(s.meta.statusSource ?? "?")})`],
+                  ["agent", `${ADAPTERS[s.agent].label}${s.accountId ? `  account ${s.accountId}` : ""}`],
+                  ["worktree", s.worktreePath],
+                  ["branch", `${s.branch ?? "-"}  (base ${s.baseRef ?? "-"})`],
+                  ["agent session", s.agentSessionId ?? "unknown"],
+                  ["process", s.pid ? `pid ${s.pid}` : s.exitCode !== null ? `exited ${s.exitCode}` : "-"],
+                  ["views attached", String(s.attached)],
+                  ["last activity", s.lastActivityAt ? `${ago(s.lastActivityAt)} ago` : "-"],
+                ]
+                const u = summarizeUsage([s]).sessions[0]
+                // Usage in columns: labels on the left, numbers right-aligned in one column, a
+                // meter per plan-limit window.
+                const NUM = 9
+                const tokenRows: [string, number][] = u?.tokens
+                  ? ([
+                      ["input", u.tokens.input],
+                      ["output", u.tokens.output],
+                      ["cache read", u.tokens.cacheRead],
+                      ["cache write", u.tokens.cacheWrite],
+                      ["reasoning", u.tokens.reasoning],
+                    ] as [string, number][]).filter(([k, n]) => n > 0 || k === "input" || k === "output")
+                  : []
+                const lower = u && u.withTokens < u.sessions ? "≥" : ""
+                const cost = u?.costUSD === null || !u ? "unknown" : `${u.costSource === "estimated" ? "~" : ""}$${u.costUSD.toFixed(2)}`
+                const costNote = !u || u.costUSD === null ? `${ADAPTERS[s.agent].label} doesn't record it` : u.costSource === "estimated" ? "estimated at API prices" : u.costSource
+                const limitsHead = u?.limits ? [u.limitsSource, u.limitsAt ? `${ago(u.limitsAt)} ago` : "", u.plan ? `${u.plan} plan` : ""].filter(Boolean).join(" · ") : ""
+                const meterW = Math.max(10, Math.min(24, pane().cols - 16 - NUM - 24))
+                return (
+                  // Never squeezed by the events below (shrunk one-line rows round to zero height).
+                  <box flexDirection="column" flexShrink={0}>
+                    <Section icon="sessions" title="Session" />
+                    <For each={rows}>
+                      {([k, v]) => (
+                        <text flexShrink={0} wrapMode="none">
+                          <span style={{ fg: C.dim }}>{k.padEnd(16)}</span>
+                          <span style={{ fg: C.text }}>{v}</span>
+                        </text>
+                      )}
+                    </For>
+                    <Show when={s.prompt}>
+                      <text fg={C.dim} wrapMode="none">{`prompt          ${s.prompt!.split("\n")[0]!.slice(0, pane().cols - 20)}`}</text>
+                    </Show>
+                    <Show when={u}>
+                      <text flexShrink={0}> </text>
+                      <Section icon="activity" title="Usage" note={u!.tokens ? u!.tokensSource : ""} />
+                      <text flexShrink={0} wrapMode="none">
+                        <span style={{ fg: C.dim }}>{"model".padEnd(16)}</span>
+                        <span style={{ fg: C.text }}>{u!.models.join(", ") || String(s.meta.model ?? "unknown")}</span>
+                      </text>
+                      <Show
+                        when={tokenRows.length}
+                        fallback={
+                          <text flexShrink={0} wrapMode="none">
+                            <span style={{ fg: C.dim }}>{"tokens".padEnd(16)}</span>
+                            <span style={{ fg: C.faint }}>{"unknown (no usage records yet)"}</span>
+                          </text>
+                        }
+                      >
+                        <For each={tokenRows}>
+                          {([k, n]) => (
+                            <text flexShrink={0} wrapMode="none">
+                              <span style={{ fg: C.dim }}>{k.padEnd(16)}</span>
+                              <span style={{ fg: C.text }}>{(lower + formatCount(n)).padStart(NUM)}</span>
+                            </text>
+                          )}
+                        </For>
+                      </Show>
+                      <text flexShrink={0} wrapMode="none">
+                        <span style={{ fg: C.dim }}>{"cost".padEnd(16)}</span>
+                        <span style={{ fg: u!.costUSD === null ? C.faint : C.text }}>{cost.padStart(NUM)}</span>
+                        <span style={{ fg: C.faint }}>{`   ${costNote}`}</span>
+                      </text>
+                      <text flexShrink={0}> </text>
+                      <Section icon="limits" title="Plan limits" note={limitsHead} />
+                      <Show
+                        when={u!.limits?.length}
+                        fallback={<text flexShrink={0} fg={C.faint} wrapMode="none">{`not reported by ${ADAPTERS[s.agent].label}`}</text>}
+                      >
+                        <For each={limitRows(u!.limits, meterW)}>
+                          {(l) => (
+                            <text flexShrink={0} wrapMode="none">
+                              <span style={{ fg: C.dim }}>{l.name.padEnd(16)}</span>
+                              <Show when={l.bar} fallback={<span style={{ fg: C.border }}>{"░".repeat(meterW)}</span>}>
+                                <span style={{ fg: l.bar!.color }}>{l.bar!.fill}</span>
+                                <span style={{ fg: C.border }}>{l.bar!.track}</span>
+                              </Show>
+                              <span style={{ fg: l.bar ? C.text : C.faint }}>{`  ${l.used.padStart(NUM)}`}</span>
+                              <span style={{ fg: C.faint }}>{`   ${l.reset}`}</span>
+                            </text>
+                          )}
+                        </For>
+                      </Show>
+                    </Show>
+                  </box>
+                )
+              })()}
+            </Show>
+            <text flexShrink={0}> </text>
+            <Section icon="events" title="Events" note={events().length ? String(events().length) : "none yet"} />
+            <For each={events()}>
+              {(e) => (
+                <text flexShrink={0} wrapMode="none">
+                  <span style={{ fg: C.faint }}>{new Date(e.ts).toLocaleTimeString() + "  "}</span>
+                  <span style={{ fg: C.text }}>{e.type}</span>
+                  <span style={{ fg: C.dim }}>{"  " + JSON.stringify(e.data).slice(0, Math.max(0, pane().cols - 30))}</span>
+                </text>
+              )}
+            </For>
+          </box>
+        </scrollbox>
+      </Show>
+    </FramedCard>
+  )
+
+  // ---- footer: the keys that fit, most useful first, back and quit always
+
+  const keys = (): string[] => {
+    const scopeKey = scope() === "all" ? `f ${props.project.name} only` : "f all projects"
+    if (dialog()) return ["tab next field", "←/→ change", "⏎ start", "esc cancel"]
+    if (selected()?.kind === "external") return ["A adopt into arco", "↑↓ choose", "2 diff", "r review", "n new", scopeKey, "esc projects", "q quit"]
+    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "s stop", "R resume", "x remove", scopeKey, "< > sidebar", "esc projects", "q quit"]
+  }
+  const footer = () => (mode() === "terminal" ? "typing into the agent · Ctrl+] back to the dashboard" : fitKeys(keys(), dims().width - 2, dialog() ? 1 : 2))
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
-      {/* header */}
-      <box flexDirection="row" height={1} backgroundColor={C.panelAlt} paddingLeft={1} paddingRight={1}>
-        <text>
-          <b>
-            <span style={{ fg: C.accent }}>arco</span>
-          </b>
-          <span style={{ fg: C.text }}>{`  ${props.project.name}`}</span>
-          <span style={{ fg: C.dim }}>{`  ${props.project.path}${scope() === "all" ? "  (showing every project)" : ""}`}</span>
-        </text>
-        <box flexGrow={1} />
-        <text>
-          <span style={{ fg: C.cyan }}>{`${counts().working} working  `}</span>
-          <span style={{ fg: C.yellow }}>{`${counts().waiting} waiting  `}</span>
-          <Show when={counts().attention}>
-            <span style={{ fg: C.red }}>{`${counts().attention} need you  `}</span>
-          </Show>
-          <span style={{ fg: C.green }}>{`${counts().done} done`}</span>
-          <Show when={conflictCount()}>
-            <span style={{ fg: C.red }}>{`  ✗ ${conflictCount()} conflict${conflictCount() > 1 ? "s" : ""}`}</span>
-          </Show>
-        </text>
-      </box>
-
+      <Header />
       <box flexDirection="row" flexGrow={1}>
-        {/* sidebar */}
-        <box width={side()} flexShrink={0} flexDirection="column" backgroundColor={C.panel}>
-          <text flexShrink={0}>
-            <span style={{ fg: C.faint }}> SESSIONS</span>
-          </text>
-          <scrollbox flexGrow={1}>
-            <Show when={ordered().length === 0}>
-              <box paddingLeft={1} paddingTop={1} flexDirection="column" flexShrink={0}>
-                <text fg={C.dim}>{`No agents in ${props.project.name} yet.`}</text>
-                <text fg={C.dim}>{"Press n to start one in"}</text>
-                <text fg={C.dim}>{props.project.repos.length > 1 ? "any of its repos." : "its own worktree."}</text>
-              </box>
-            </Show>
-            <For each={grouped()}>
-              {(g) => (
-                <box flexDirection="column">
-                  <text>
-                    <span style={{ fg: inProject(g.path) ? C.accent : C.purple }}>{` ▾ ${repoLabel(g.path)}`}</span>
-                    <span style={{ fg: C.faint }}>{` ${g.rows.length}`}</span>
-                  </text>
-                  <For each={g.rows}>{(row) => <SessionRow s={row.s} depth={row.depth} />}</For>
-                </box>
-              )}
-            </For>
-          </scrollbox>
-          <Show when={state.conflicts.some((r) => r.overlaps.length || r.baseConflicts.length || r.shared?.length)}>
-            <box flexDirection="column" paddingLeft={1} paddingBottom={1}>
-              <text fg={C.faint}>OVERLAPS</text>
-              <For each={state.conflicts.flatMap((r) => r.shared ?? []).slice(0, 3)}>
-                {(sh) => (
-                  <text>
-                    <span style={{ fg: C.red }}>⚠ </span>
-                    <span style={{ fg: C.text }}>{`${sh.sessions.length} agents, one checkout `}</span>
-                    <span style={{ fg: C.dim }}>{repoLabel(sh.path)}</span>
-                  </text>
-                )}
-              </For>
-              <For each={state.conflicts.flatMap((r) => r.overlaps).slice(0, 6)}>
-                {(o) => {
-                  const hard = () => state.conflicts.some((r) => r.conflicts.some((c) => c.files.includes(o.path)))
-                  return (
-                    <text>
-                      <span style={{ fg: hard() ? C.red : C.yellow }}>{hard() ? "✗ " : "! "}</span>
-                      <span style={{ fg: C.text }}>{o.path.slice(-(side() - 14))}</span>
-                      <span style={{ fg: C.dim }}>{` ${o.sessions.join(",")}`}</span>
-                    </text>
-                  )
-                }}
-              </For>
-              <For each={state.conflicts.flatMap((r) => r.baseConflicts).slice(0, 3)}>
-                {(b) => (
-                  <text>
-                    <span style={{ fg: C.red }}>✗ </span>
-                    <span style={{ fg: C.dim }}>{`${b.session} vs ${b.baseRef}: ${b.files.length} file(s)`}</span>
-                  </text>
-                )}
-              </For>
-            </box>
-          </Show>
-        </box>
-
-        {/* drag handle: resizes the sidebar */}
+        <Sidebar />
+        {/* The column between the cards is the sidebar's edge: drag it to resize. */}
         <box
           width={1}
           flexShrink={0}
-          backgroundColor={dragging() ? C.accent : C.panelAlt}
+          backgroundColor={dragging() ? C.accent : C.bg}
           onMouseDown={() => setDragging(true)}
           onMouseDrag={(e) => resizeSidebar(e.x)}
           onMouseDragEnd={() => setDragging(false)}
           onMouseUp={() => setDragging(false)}
         />
-
-        {/* main */}
-        <box flexDirection="column" flexGrow={1}>
-          <box flexDirection="row" height={1} backgroundColor={C.panelAlt}>
-            <Tab id="terminal" label="terminal" key="1" />
-            <Tab id="diff" label="diff" key="2" />
-            <Tab id="activity" label="activity" key="3" />
-            <box flexGrow={1} />
-            <Show when={selected()}>
-              <text>
-                <span style={{ fg: AGENT_COLOR[selected()!.agent] }}>{ADAPTERS[selected()!.agent].label}</span>
-                <span style={{ fg: C.faint }}>
-                  {[selected()!.meta.role && `${selected()!.meta.role} sub-agent of ${selected()!.parentId}`, selected()!.meta.taskType, selected()!.meta.model, selected()!.meta.effort]
-                    .filter(Boolean)
-                    .map((v) => ` · ${v}`)
-                    .join("")}
-                </span>
-                <span style={{ fg: C.dim }}>{`  ${selected()!.branch ?? (selected()!.kind === "review" ? "review snapshot" : "")}  ${selected()!.id} `}</span>
-                <Show when={mode() === "terminal"}>
-                  <span style={{ fg: C.bg, bg: C.green }}> TYPING </span>
-                </Show>
-              </text>
-            </Show>
-          </box>
-
-          <Show when={view() === "terminal"}>
-            <Show when={selected()?.kind === "external"}>
-              <box flexDirection="column" paddingLeft={2} paddingTop={1} backgroundColor={C.bg}>
-                <text fg={C.text}>{`${ADAPTERS[selected()!.agent].label} is running ${selected()!.meta.where ? `in ${selected()!.meta.where}` : "outside arco"}.`}</text>
-                <text fg={C.dim}>{`folder   ${String(selected()!.meta.cwd ?? selected()!.worktreePath)}`}</text>
-                <text fg={C.dim}>{`status   ${statusLook(selected()!, 0).label}, last activity ${ago(selected()!.lastActivityAt)} ago (from its session records)`}</text>
-                <text fg={C.dim}>{" "}</text>
-                <text fg={C.dim}>arco didn't start this agent, so its terminal stays in that window.</text>
-                <text fg={C.dim}>Its changes (2 diff) and conflicts with other agents are tracked here.</text>
-                <text fg={C.dim}>{" "}</text>
-                <text fg={C.accent}>{"A  adopt: continue this conversation in an arco terminal (close it there first)"}</text>
-              </box>
-            </Show>
-            <box ref={(r: BoxRenderable) => (host = r)} flexGrow={1} overflow="hidden" backgroundColor={C.bg} />
-          </Show>
-
-          <Show when={view() === "diff"}>
-            <box flexDirection="row" flexGrow={1}>
-              <box width={32} flexDirection="column" backgroundColor={C.panel} paddingLeft={1}>
-                <Show when={diff()?.loading}>
-                  <text fg={C.dim}>Loading diff…</text>
-                </Show>
-                <Show when={diff()?.error}>
-                  <text fg={C.red}>{diff()!.error!}</text>
-                </Show>
-                <Show when={diff() && !diff()!.loading && !diff()!.error && diff()!.files.length === 0}>
-                  <text fg={C.dim}>No changes yet.</text>
-                </Show>
-                <For each={diff()?.files ?? []}>
-                  {(f) => {
-                    const idx = () => (diff()?.patches ?? []).findIndex((p) => p.path === f.path)
-                    return (
-                      <text>
-                        <span style={{ fg: idx() === diffIndex() ? C.accent : C.dim }}>{idx() === diffIndex() ? "▸ " : "  "}</span>
-                        <span style={{ fg: f.status === "A" ? C.green : f.status === "D" ? C.red : C.yellow }}>{f.status} </span>
-                        <span style={{ fg: C.text }}>{f.path.slice(-20)}</span>
-                        <span style={{ fg: C.green }}>{` +${f.additions ?? "?"}`}</span>
-                        <span style={{ fg: C.red }}>{` -${f.deletions ?? "?"}`}</span>
-                      </text>
-                    )
-                  }}
-                </For>
-                <Show when={diff()?.truncated}>
-                  <text fg={C.yellow}>patch truncated at 512 KiB</text>
-                </Show>
-                <box flexGrow={1} />
-                <text fg={C.faint}>{"[ ] file  g refresh"}</text>
-              </box>
-              <box flexGrow={1} overflow="hidden">
-                <Show when={diff()?.patches[diffIndex()]}>
-                  <diff
-                    diff={diff()!.patches[diffIndex()]!.patch}
-                    view="unified"
-                    filetype={filetypeOf(diff()!.patches[diffIndex()]!.path)}
-                    syntaxStyle={syntax}
-                    showLineNumbers={true}
-                    addedBg="#12261e"
-                    removedBg="#2d1517"
-                    addedSignColor={C.green}
-                    removedSignColor={C.red}
-                    lineNumberFg={C.faint}
-                    width="100%"
-                    height="100%"
-                  />
-                </Show>
-              </box>
-            </box>
-          </Show>
-
-          <Show when={view() === "activity"}>
-            <box flexDirection="column" flexGrow={1} paddingLeft={1} paddingTop={1}>
-              <Show when={selected()}>
-                {(() => {
-                  const s = selected()!
-                  const rows: [string, string][] = [
-                    ["status", `${statusLook(s, 0).label}  (status source: ${String(s.meta.statusSource ?? "?")})`],
-                    ["agent", `${ADAPTERS[s.agent].label}${s.accountId ? `  account ${s.accountId}` : ""}`],
-                    ["worktree", s.worktreePath],
-                    ["branch", `${s.branch ?? "-"}  (base ${s.baseRef ?? "-"})`],
-                    ["agent session", s.agentSessionId ?? "unknown"],
-                    ["process", s.pid ? `pid ${s.pid}` : s.exitCode !== null ? `exited ${s.exitCode}` : "-"],
-                    ["views attached", String(s.attached)],
-                    ["last activity", s.lastActivityAt ? `${ago(s.lastActivityAt)} ago` : "-"],
-                  ]
-                  const u = summarizeUsage([s]).sessions[0]
-                  // Usage in columns, the way the agents' own usage screens show it: labels on the
-                  // left, numbers right-aligned in one column, a meter per plan-limit window.
-                  const NUM = 9
-                  const tokenRows: [string, number][] = u?.tokens
-                    ? ([
-                        ["input", u.tokens.input],
-                        ["output", u.tokens.output],
-                        ["cache read", u.tokens.cacheRead],
-                        ["cache write", u.tokens.cacheWrite],
-                        ["reasoning", u.tokens.reasoning],
-                      ] as [string, number][]).filter(([k, n]) => n > 0 || k === "input" || k === "output")
-                    : []
-                  const lower = u && u.withTokens < u.sessions ? "≥" : ""
-                  const cost = u?.costUSD === null || !u ? "unknown" : `${u.costSource === "estimated" ? "~" : ""}$${u.costUSD.toFixed(2)}`
-                  const costNote = !u || u.costUSD === null ? `${ADAPTERS[s.agent].label} doesn't record it` : u.costSource === "estimated" ? "estimated at API prices" : u.costSource
-                  const limitsHead = u?.limits
-                    ? [u.limitsSource, u.limitsAt ? `${ago(u.limitsAt)} ago` : "", u.plan ? `${u.plan} plan` : ""].filter(Boolean).join(" · ")
-                    : ""
-                  const meterW = Math.max(10, Math.min(24, pane().cols - 16 - NUM - 24))
-                  return (
-                    // Never squeezed by the events list below (shrunk one-line rows round to zero height).
-                    <box flexDirection="column" flexShrink={0}>
-                      <For each={rows}>
-                        {([k, v]) => (
-                          <text flexShrink={0} wrapMode="none">
-                            <span style={{ fg: C.dim }}>{k.padEnd(16)}</span>
-                            <span style={{ fg: C.text }}>{v}</span>
-                          </text>
-                        )}
-                      </For>
-                      <Show when={s.prompt}>
-                        <text fg={C.dim} wrapMode="none">{`prompt          ${s.prompt!.split("\n")[0]!.slice(0, pane().cols - 20)}`}</text>
-                      </Show>
-                      <Show when={u}>
-                        <text flexShrink={0}> </text>
-                        <text flexShrink={0} wrapMode="none">
-                          <span style={{ fg: C.faint }}>{"USAGE".padEnd(16)}</span>
-                          <span style={{ fg: C.faint }}>{u!.tokens ? `${u!.tokensSource}` : ""}</span>
-                        </text>
-                        <text flexShrink={0} wrapMode="none">
-                          <span style={{ fg: C.dim }}>{"model".padEnd(16)}</span>
-                          <span style={{ fg: C.text }}>{u!.models.join(", ") || String(s.meta.model ?? "unknown")}</span>
-                        </text>
-                        <Show
-                          when={tokenRows.length}
-                          fallback={
-                            <text flexShrink={0} wrapMode="none">
-                              <span style={{ fg: C.dim }}>{"tokens".padEnd(16)}</span>
-                              <span style={{ fg: C.faint }}>{"unknown (no usage records yet)"}</span>
-                            </text>
-                          }
-                        >
-                          <For each={tokenRows}>
-                            {([k, n]) => (
-                              <text flexShrink={0} wrapMode="none">
-                                <span style={{ fg: C.dim }}>{k.padEnd(16)}</span>
-                                <span style={{ fg: C.text }}>{(lower + formatCount(n)).padStart(NUM)}</span>
-                              </text>
-                            )}
-                          </For>
-                        </Show>
-                        <text flexShrink={0} wrapMode="none">
-                          <span style={{ fg: C.dim }}>{"cost".padEnd(16)}</span>
-                          <span style={{ fg: u!.costUSD === null ? C.faint : C.text }}>{cost.padStart(NUM)}</span>
-                          <span style={{ fg: C.faint }}>{`   ${costNote}`}</span>
-                        </text>
-                        <text flexShrink={0}> </text>
-                        <text flexShrink={0} wrapMode="none">
-                          <span style={{ fg: C.faint }}>{"PLAN LIMITS".padEnd(16)}</span>
-                          <span style={{ fg: C.faint }}>{limitsHead}</span>
-                        </text>
-                        <Show
-                          when={u!.limits?.length}
-                          fallback={<text flexShrink={0} fg={C.faint} wrapMode="none">{`${"".padEnd(16)}not reported by ${ADAPTERS[s.agent].label}`}</text>}
-                        >
-                          <For each={limitRows(u!.limits, meterW)}>
-                            {(l) => (
-                              <text flexShrink={0} wrapMode="none">
-                                <span style={{ fg: C.dim }}>{l.name.padEnd(16)}</span>
-                                <Show when={l.bar} fallback={<span style={{ fg: C.border }}>{"░".repeat(meterW)}</span>}>
-                                  <span style={{ fg: l.bar!.color }}>{l.bar!.fill}</span>
-                                  <span style={{ fg: C.border }}>{l.bar!.track}</span>
-                                </Show>
-                                <span style={{ fg: l.bar ? C.text : C.faint }}>{`  ${l.used.padStart(NUM)}`}</span>
-                                <span style={{ fg: C.faint }}>{`   ${l.reset}`}</span>
-                              </text>
-                            )}
-                          </For>
-                        </Show>
-                      </Show>
-                    </box>
-                  )
-                })()}
-              </Show>
-              <text fg={C.faint}>{"\nEVENTS"}</text>
-              <scrollbox flexGrow={1}>
-                <For each={events()}>
-                  {(e) => (
-                    <text>
-                      <span style={{ fg: C.faint }}>{new Date(e.ts).toLocaleTimeString() + "  "}</span>
-                      <span style={{ fg: C.text }}>{e.type}</span>
-                      <span style={{ fg: C.dim }}>{"  " + JSON.stringify(e.data).slice(0, pane().cols - 30)}</span>
-                    </text>
-                  )}
-                </For>
-              </scrollbox>
-            </box>
-          </Show>
-        </box>
+        <Main />
       </box>
 
-      {/* footer */}
-      <box height={1} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
-        <Show when={toast()} fallback={<text fg={C.dim}>{hints()}</text>}>
-          <text fg={toast()!.error ? C.red : C.green}>{toast()!.text}</text>
+      <box height={1} flexShrink={0} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
+        <Show when={toast()} fallback={<text fg={C.dim} wrapMode="none">{footer()}</text>}>
+          <text fg={toast()!.error ? C.red : C.green} wrapMode="none">{toast()!.text}</text>
         </Show>
       </box>
 
@@ -1023,7 +1072,7 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
           border
           borderStyle="rounded"
           borderColor={C.accent}
-          title=" new agent session "
+          title=" New agent session "
           backgroundColor={C.panelAlt}
           flexDirection="column"
           paddingLeft={1}
@@ -1215,6 +1264,7 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
 }
 
 export async function startApp(opts: { cwd: string }): Promise<void> {
+  loadIconStyle()
   const renderer = await createCliRenderer({ exitOnCtrlC: false, targetFps: 30 })
   let client: ArcoClient | null = null
   let finished = false
