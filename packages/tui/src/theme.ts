@@ -29,7 +29,8 @@ export const AGENT_COLOR: Record<string, string> = {
   shell: "#7d8590",
 }
 
-export const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+/** A pulsing dot, in characters the default terminal fonts all have (Consolas has no braille). */
+export const SPIN = ["·", "∙", "•", "●", "•", "∙"]
 
 /** Sessions by what they need from the user, as the header and the start screen show them. */
 export function sessionCounts(list: SessionInfo[]): { working: number; waiting: number; attention: number; done: number } {

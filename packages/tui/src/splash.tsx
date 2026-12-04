@@ -9,6 +9,7 @@ import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { LOCKUP, lockupRows, REST, swingAt, SWING_MS } from "./art.ts"
 import { C, SPIN } from "./theme.ts"
+import { icon } from "./icons.ts"
 
 /** The wordmark for terminals too small for the full art. */
 export const WORDMARK = ["▄▀█ █▀█ █▀▀ █▀█", "█▀█ █▀▄ █▄▄ █▄█"]
@@ -74,9 +75,9 @@ export function Splash(props: { version: string; steps: Step[]; ready: boolean; 
 
   const glyph = (s: Step) =>
     s.state === "done"
-      ? { text: "✓", color: C.green }
+      ? { text: icon("check"), color: C.green }
       : s.state === "failed"
-        ? { text: "✗", color: C.red }
+        ? { text: icon("cross"), color: C.red }
         : { text: SPIN[tick() % SPIN.length]!, color: C.cyan }
   // A slow pulse on the prompt: bright most of the time, briefly dim.
   const promptColor = () => (tick() % 16 < 11 ? C.text : C.dim)
@@ -141,7 +142,7 @@ export function Splash(props: { version: string; steps: Step[]; ready: boolean; 
               }
             >
               <text>
-                <span style={{ fg: C.accent }}>⏎</span>
+                <span style={{ fg: C.accent }}>→</span>
                 <span style={{ fg: promptColor() }}>{"  enter to start"}</span>
                 <span style={{ fg: C.faint }}>{"    q quit"}</span>
               </text>

@@ -24,7 +24,7 @@ import {
 import { C, sessionCounts, shortPath } from "./theme.ts"
 import { HomeHeader, tabKey, type HomeTab } from "./home.tsx"
 import { Card, CARD_CHROME } from "./card.tsx"
-import { lead } from "./icons.ts"
+import { icon, lead } from "./icons.ts"
 import { fitHints } from "./meters.ts"
 
 export { shortPath }
@@ -319,12 +319,12 @@ export function Projects(props: {
 
   const hints = () =>
     mode() === "browse"
-      ? "↑↓ choose  ⏎ open  ← up  tab pick this folder  type to filter  esc cancel"
+      ? "↑↓ choose  enter open  ← up  tab pick this folder  type to filter  esc cancel"
       : mode() === "name"
-        ? "⏎ save and open  esc back"
+        ? "enter save and open  esc back"
         : mode() === "rename"
-          ? "⏎ save  esc cancel"
-          : "↑↓ choose  ⏎ open  n new from a folder  r rename  x remove  1 2 3 tabs  esc back  q quit"
+          ? "enter save  esc cancel"
+          : "↑↓ choose  enter open  n new from a folder  r rename  x remove  1 2 3 tabs  esc back  q quit"
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
@@ -345,7 +345,7 @@ export function Projects(props: {
             <For each={items()}>{(it, i) => <Row item={it} selected={i() === sel()} />}</For>
             </Card>
             <Show when={mode() === "rename"}>
-              <Card title={`Rename ${current()?.kind === "project" ? (current() as { p: ProjectView }).p.name : ""}`} hint="⏎ save  esc cancel" width={width()} accent>
+              <Card title={`Rename ${current()?.kind === "project" ? (current() as { p: ProjectView }).p.name : ""}`} hint="enter save  esc cancel" width={width()} accent>
                 <input focused value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
               </Card>
             </Show>
@@ -367,7 +367,7 @@ export function Projects(props: {
                 <box backgroundColor={i === fsel() ? C.selection : undefined} paddingLeft={1}>
                   <text>
                     <span style={{ fg: i === fsel() ? C.accent : C.faint }}>{i === fsel() ? "› " : "  "}</span>
-                    <span style={{ fg: r.kind === "use" ? C.green : r.kind === "up" ? C.dim : C.text }}>{(r.kind === "use" ? "✓ " : "") + r.name}</span>
+                    <span style={{ fg: r.kind === "use" ? C.green : r.kind === "up" ? C.dim : C.text }}>{(r.kind === "use" ? icon("check") + " " : "") + r.name}</span>
                     <Show when={r.repo}>
                       <span style={{ fg: C.purple }}>{"  git"}</span>
                     </Show>
