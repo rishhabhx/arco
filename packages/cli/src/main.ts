@@ -8,7 +8,7 @@
  * failed and give one exact next command when there is one.
  */
 import path from "node:path"
-import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths, sessionHome, stopDaemon, VERSION, type AccountInfo, type ProjectInfo, type ProjectView, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
+import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths, sessionHome, stopDaemon, VERSION, type AccountInfo, type AccountStatus, type ProjectInfo, type ProjectView, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
 import { formatPull, formatReport, formatStarted, formatWait, serveMcp, type ChildReport, type PullResult, type WaitResult } from "@arco/core"
@@ -57,6 +57,9 @@ Usage
   arco review apply <review-id> send a finished review back to the author
   arco handoff <id> [--agent a|auto] [--account x] [--model m] [--acp] [--message note]
                                 stop the agent and continue its task with another one in the same worktree
+  arco switch <id> [--account x] [--model m|default] [--effort e|default] [--force]
+                                go on with the same conversation on another account of the same provider
+                                (Claude Code, Codex), or with another model or effort; between turns
   arco spawn "<task>" [--build] [--type t] [--agent a] [--model m] [--effort e] [--title t] [--parent id]
                                 start a sub-agent under this session (from inside an arco session, or --parent):
                                 research (default) reads your checkout and reports; --build works in its own worktree
@@ -69,9 +72,10 @@ Usage
   arco runs [id] | runs stop <id>   pipeline runs and their steps
   arco project ls | add [folder] [--name n] | rename <project> <name> | rm <project> | show <project>
                                 saved project folders: one repo, or a parent of several
-  arco account ls | add <provider> <label> [--no-inherit] | login <id> | default <id> | rm <id>
+  arco account ls [--refresh] | add <provider> <label> [--no-inherit] | login <id> | default <id> | rm <id>
+                                your logins per provider, and who each is signed in as
   arco settings                 task types and review: which agent, model and effort each gets
-  arco settings set <profile> [--agent a|default] [--model m|default] [--effort e|default]
+  arco settings set <profile> [--agent a|default] [--account x|auto|default] [--model m|default] [--effort e|default]
   arco settings default <type>  the task type new agents start as
   arco settings models <agent>  models and effort levels arco found for an agent
   arco hooks status|install|uninstall [--account a | --agent antigravity|grok]
@@ -118,6 +122,13 @@ function decodeKeys(s: string) {
 
 function repoName(p: string | null) {
   return p ? p.split(/[\\/]/).filter(Boolean).pop()! : "-"
+}
+
+/** "you@x.com · team" / "not signed in" / "unknown": who an account is signed in as. */
+function signedInAs(st: AccountStatus | undefined): string {
+  if (!st || st.signedIn === null) return "unknown"
+  if (!st.signedIn) return "not signed in"
+  return [st.email ?? st.method ?? "signed in", st.plan].filter(Boolean).join(" · ")
 }
 
 /** The agent, with its account when it isn't the default one: claude@work. */
@@ -641,6 +652,23 @@ async function main(argv: string[]): Promise<number> {
         out(json, { session: s }, () => `${s.id}  ${s.agent} reviewing ${rest[0]}  (arco attach ${s.id})`)
         return 0
       }
+      case "switch": {
+        if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        if (flags.account === undefined && flags.model === undefined && flags.m === undefined && flags.effort === undefined) {
+          throw new ArcoError("missing_argument", "Switch to what? Pass --account, --model and/or --effort.", `arco switch ${rest[0]} --account <id>`)
+        }
+        const str = (v: unknown) => (v === undefined ? undefined : String(v))
+        const s: SessionInfo = await c.request("session.switch", {
+          id: rest[0],
+          accountId: str(flags.account),
+          model: str(flags.model ?? flags.m),
+          effort: str(flags.effort),
+          force: Boolean(flags.force),
+        })
+        const model = typeof s.meta.model === "string" ? s.meta.model : "its default model"
+        out(json, { session: s }, () => `${s.id}  ${agentLabel(s)} on ${s.accountId ?? "its account"}, ${model}: the conversation goes on\n  attach: arco attach ${s.id}`)
+        return 0
+      }
       case "handoff": {
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
         const s: SessionInfo = await c.request("session.handoff", {
@@ -659,11 +687,11 @@ async function main(argv: string[]): Promise<number> {
       case "accounts": {
         const sub = rest[0] ?? "ls"
         if (sub === "ls" || sub === "list") {
-          const accounts: (AccountInfo & { running: number })[] = await c.request("account.list")
+          const accounts: (AccountInfo & { running: number; status: AccountStatus })[] = await c.request("account.list", { status: true, refresh: Boolean(flags.refresh) })
           out(json, { accounts }, () =>
             table(
-              accounts.map((a) => [a.id, a.isDefault ? "default" : "", a.profileDir ?? "(your normal login)", String(a.running)]),
-              ["ACCOUNT", "", "PROFILE", "RUNNING"],
+              accounts.map((a) => [a.id, a.isDefault ? "default" : "", signedInAs(a.status), a.profileDir ?? "(your normal login)", String(a.running)]),
+              ["ACCOUNT", "", "SIGNED IN", "PROFILE", "RUNNING"],
             ),
           )
           return 0

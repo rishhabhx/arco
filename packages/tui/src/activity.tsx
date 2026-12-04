@@ -18,6 +18,7 @@ import {
   buildActivity,
   buildHistory,
   lastDays,
+  loadCarried,
   watchRoots,
   type AccountInfo,
   type ActivityEvent,
@@ -209,7 +210,8 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
         props.client.request("activity.events", { since }).catch(() => []),
       ])) as [SessionInfo[], ProjectView[], AccountInfo[], ActivityEvent[]]
       // A year of records for the calendar; the range's graphs take their days from the same read.
-      const records = await scanner.scan(watchRoots({ listAccounts: () => accounts }), Math.max(n, HISTORY_DAYS))
+      // Turns carried to another account by a switch count once, for the account that did them.
+      const records = await scanner.scan(watchRoots({ listAccounts: () => accounts }), Math.max(n, HISTORY_DAYS), Date.now(), loadCarried())
       // A newer load (the range changed meanwhile) wins.
       if (mine !== loads) return
       setReport(buildActivity({ days: n, records, sessions, events, projects, accounts }))

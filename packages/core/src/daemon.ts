@@ -16,11 +16,27 @@ import { VERSION } from "./version.ts"
 import { answersQueries, Mirror, ptyBackend, PtyProcess } from "./pty.ts"
 import { mergeColors, parseColors, type TerminalColors } from "./replies.ts"
 import { adapterFor, detectAgents, newAgentSessionId, resolveArgv, type LaunchContext } from "./adapters.ts"
-import { accountEnv, addAccount, defaultAccountId, ensureDefaultAccounts, loginArgv, PROVIDERS, resolveAccount, watchRoots } from "./accounts.ts"
+import {
+  accountEnv,
+  accountStatus,
+  addAccount,
+  agentHome,
+  CARRY_PROVIDERS,
+  carryConversation,
+  defaultAccountId,
+  ensureDefaultAccounts,
+  findConversation,
+  loginArgv,
+  PROVIDERS,
+  providerForAgent,
+  recordCarried,
+  resolveAccount,
+  watchRoots,
+} from "./accounts.ts"
 import * as G from "./git.ts"
 import * as M from "./merge.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
-import { antigravityPlanLimits, isTaskType, loadSettings, resolveTask, TASK_TYPES } from "./profiles.ts"
+import { antigravityPlanLimits, EFFORT_AGENTS, isTaskType, loadSettings, resolveTask, TASK_TYPES } from "./profiles.ts"
 import type { ActivityEvent } from "./activity.ts"
 import { summarizeUsage } from "./usage.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
@@ -37,7 +53,9 @@ import { antigravityLastText, antigravitySetupStatus, antigravityTranscriptUsage
 import { ensureGrokSetup, grokSetupStatus, removeGrokSetup } from "./grok.ts"
 import {
   LIVE_STATUSES,
+  type AccountInfo,
   type AccountProvider,
+  type AccountStatus,
   type AgentKind,
   type ConflictReport,
   type CreateSessionParams,
@@ -91,6 +109,8 @@ interface Runtime {
   turnPrompt: boolean
   /** How to start it once its account has a free slot (set while queued). */
   pendingLaunch: Launch | null
+  /** Set while the agent is stopped to start again at once (a switch): its exit ends nothing. */
+  restart: (() => void) | null
 }
 
 /** Statuses that hold one of an account's slots. */
@@ -221,6 +241,8 @@ export class Daemon {
   private stopping = false
   /** Antigravity's plan limits as `agy usage` last reported them (one account: agy signs in once). */
   private agyLimits: { limits: UsageInfo["limits"]; at: number; pending: boolean } = { limits: null, at: 0, pending: false }
+  /** Who each account is signed in as, asked at most every 2 minutes (or when asked to refresh). */
+  private accountStatuses = new Map<string, { at: number; value: Promise<AccountStatus> }>()
   /** The user's terminal colours, as a dashboard or attached terminal last reported them. */
   private colors: TerminalColors | null = loadColors()
   /** Agents arco did not start, keyed by their arco id. Derived from disk, never persisted. */
@@ -302,6 +324,7 @@ export class Daemon {
       lastProbeAt: 0,
       turnPrompt: false,
       pendingLaunch: null,
+      restart: null,
     }
   }
 
@@ -311,9 +334,18 @@ export class Daemon {
     if (this.watching || !this.watcher || this.stopping) return
     this.watching = true
     try {
-      const observed = this.watcher.scan(watchRoots(this.store))
       const byNative = new Map<string, Runtime>()
       for (const rt of this.runtimes.values()) if (rt.info.agentSessionId) byNative.set(`${rt.info.agent}:${rt.info.agentSessionId}`, rt)
+      // A conversation switched to another account has a record under both; the one it lives on now
+      // (else the latest) is the conversation, the other a copy left behind.
+      const latest = new Map<string, Observed>()
+      for (const o of this.watcher.scan(watchRoots(this.store))) {
+        const prev = latest.get(o.key)
+        const owner = byNative.get(o.key)?.info.accountId
+        const better = !prev || (owner ? (o.accountId === owner) > (prev.accountId === owner) || ((o.accountId === owner) === (prev.accountId === owner) && o.lastActivityAt > prev.lastActivityAt) : o.lastActivityAt > prev.lastActivityAt)
+        if (better) latest.set(o.key, o)
+      }
+      const observed = [...latest.values()]
       const seen = new Set<string>()
       for (const o of observed) {
         // agy's records hold no plan limits: the latest `agy usage` reading goes with them, read
@@ -662,6 +694,14 @@ export class Daemon {
     return p
   }
 
+  private statusOf(a: AccountInfo, refresh: boolean): Promise<AccountStatus> {
+    const hit = this.accountStatuses.get(a.id)
+    if (hit && !refresh && Date.now() - hit.at < 120_000) return hit.value
+    const value = accountStatus(a)
+    this.accountStatuses.set(a.id, { at: Date.now(), value })
+    return value
+  }
+
   private busyByAccount(): Map<string, number> {
     const m = new Map<string, number>()
     for (const rt of this.runtimes.values()) {
@@ -953,6 +993,16 @@ export class Daemon {
     if (rt.probeTimer) clearTimeout(rt.probeTimer)
     rt.probeTimer = null
     if (rt.idleTimer) clearTimeout(rt.idleTimer)
+    if (rt.restart) {
+      // Stopped to start again (a switch): attached views stay, and nothing has ended.
+      const again = rt.restart
+      rt.restart = null
+      this.patch(rt, { pid: null })
+      log(`session ${rt.info.id}: exited ${code} to restart`)
+      again()
+      return
+    }
+    if (rt.info.kind === "login" && rt.info.accountId) this.accountStatuses.delete(rt.info.accountId)
     if (rt.phase === "setup") {
       if (code === 0 && !rt.stopRequested) {
         rt.mirror.write(`\x1b[2m[arco] setup finished\x1b[0m\r\n`)
@@ -1261,6 +1311,129 @@ export class Daemon {
   }
 
   // ---------------------------------------------------------------- review + coordination
+
+  /**
+   * Go on with the same conversation on another account of the same provider, or with another model
+   * or effort: between turns the agent is stopped and resumed by its conversation id. For another
+   * account, the conversation's record is copied into that account's profile first. Another provider
+   * can't take over a conversation; that is a hand-off.
+   */
+  private async switchSession(p: { id: string; accountId?: string | null; model?: string | null; effort?: string | null; force?: boolean }): Promise<SessionInfo> {
+    const rt = this.rt(p.id)
+    const a = rt.info
+    const label = adapterFor(a.agent).label
+    if (a.kind === "external") throw new ArcoError("invalid_state", `arco didn't start ${a.id}; adopt it to continue it in arco, then switch it.`, `arco adopt ${a.id}`)
+    if (a.kind === "login" || a.agent === "shell") throw new ArcoError("invalid_state", `${a.id} is a ${a.kind === "login" ? "sign-in" : "shell"} session; it has no account or model to switch.`)
+    if (a.meta.handedOffTo) throw new ArcoError("invalid_state", `${a.id} was handed off to ${String(a.meta.handedOffTo)}; switch that one.`, `arco switch ${String(a.meta.handedOffTo)}`)
+    const provider = providerForAgent(a.agent)!
+    const current = (a.accountId ? this.store.getAccount(a.accountId) : null) ?? this.store.getAccount(defaultAccountId(provider)) ?? null
+    let target = current
+    const asked = typeof p.accountId === "string" && p.accountId.trim() ? p.accountId.trim() : null
+    if (asked) {
+      const named = asked.includes(":") ? asked.split(":")[0]! : null
+      if (named && named !== provider) {
+        throw new ArcoError(
+          "invalid_arguments",
+          `${asked} is a ${named} account and ${a.id} runs ${a.agent}. Another agent can't take over a conversation; a hand-off starts it fresh with a summary.`,
+          `arco handoff ${a.id} --agent ${named} --account ${asked}`,
+        )
+      }
+      if (asked === "auto") throw new ArcoError("invalid_arguments", "Name the account to switch to.", "arco account ls")
+      target = resolveAccount(this.store, a.agent, asked)
+    }
+    const pick = (v: string | null | undefined, cur: unknown) => (v === undefined ? (typeof cur === "string" ? cur : null) : v === null || v.trim() === "" || v.trim() === "default" ? null : v.trim())
+    const model = pick(p.model, a.meta.model)
+    const effort = pick(p.effort, a.meta.effort)
+    const accountChanged = Boolean(target && current && target.id !== current.id)
+    if (!accountChanged && model === ((a.meta.model as string | undefined) ?? null) && effort === ((a.meta.effort as string | undefined) ?? null)) {
+      throw new ArcoError("invalid_arguments", `${a.id} already runs ${[current?.id, model ?? "its default model", effort ? `effort ${effort}` : null].filter(Boolean).join(", ")}; pass --account, --model or --effort.`)
+    }
+    if (effort && p.effort !== undefined && !EFFORT_AGENTS.includes(a.agent)) {
+      throw new ArcoError("invalid_arguments", `arco can't set effort for ${a.agent}${a.agent === "opencode" ? "; put it in the model as provider/model#variant" : ""}.`)
+    }
+    const again = [
+      `arco switch ${a.id}`,
+      asked ? ` --account ${target!.id}` : "",
+      p.model !== undefined ? ` --model ${model ?? "default"}` : "",
+      p.effort !== undefined ? ` --effort ${effort ?? "default"}` : "",
+    ].join("")
+    if (accountChanged && !CARRY_PROVIDERS.includes(provider)) {
+      throw new ArcoError(
+        "unsupported",
+        `${label} keeps its conversations where arco can't move them, so this one can't change account. A hand-off continues the task on ${target!.id}, told what happened.`,
+        `arco handoff ${a.id} --agent ${a.agent} --account ${target!.id}`,
+      )
+    }
+    if (!a.agentSessionId || !adapterFor(a.agent).canResume(a)) {
+      throw new ArcoError("not_resumable", `arco never learned ${label}'s conversation id for ${a.id}, so it can't continue the conversation.`)
+    }
+    if (!existsSync(a.worktreePath)) throw new ArcoError("not_found", `Worktree ${a.worktreePath} no longer exists.`)
+    const step = a.meta.pipeline as { run: string } | undefined
+    if (step) {
+      let running = false
+      try {
+        running = this.pipelines.get(step.run).status === "running"
+      } catch {}
+      if (running) throw new ArcoError("invalid_state", `${a.id} is a step of pipeline run ${step.run}; stop the run first.`, `arco runs stop ${step.run}`)
+    }
+    const alive = () => Boolean(rt.pty && !rt.pty.exited)
+    if (alive() && a.status === "working" && !p.force) {
+      throw new ArcoError("busy", `${a.id} is in the middle of a turn; switching now stops that turn where it is.`, `${again} --force`)
+    }
+    // Find the record before anything stops, so a conversation that can't move keeps running.
+    let fromHome: string | null = null
+    let toHome: string | null = null
+    if (accountChanged) {
+      fromHome = agentHome(current!)
+      toHome = agentHome(target!)
+      if (!fromHome || !toHome) throw new ArcoError("unsupported", `arco doesn't know where ${label} keeps its conversations.`)
+      if (samePath(fromHome, toHome)) throw new ArcoError("invalid_state", `${current!.id} and ${target!.id} use the same folder (${fromHome}); there is nothing to switch.`)
+      if (!findConversation(provider, fromHome, a.agentSessionId)) {
+        throw new ArcoError("not_found", `${label}'s record of conversation ${a.agentSessionId} isn't under ${fromHome}, so arco can't carry it to ${target!.id}.`)
+      }
+    }
+
+    if (alive()) {
+      await new Promise<void>((resolve, reject) => {
+        const timers: ReturnType<typeof setTimeout>[] = []
+        const done = () => {
+          for (const t of timers) clearTimeout(t)
+          resolve()
+        }
+        rt.restart = done
+        rt.pty!.kill(false)
+        timers.push(setTimeout(() => rt.restart === done && rt.pty?.kill(true), 5000))
+        timers.push(
+          setTimeout(() => {
+            if (rt.restart !== done) return
+            rt.restart = null
+            reject(new ArcoError("still_running", `${a.id} didn't stop, so arco left it running on ${current?.id ?? "its account"}.`, `arco stop ${a.id} --force`))
+          }, 9000),
+        )
+      })
+    }
+
+    const meta: Record<string, unknown> = { ...rt.info.meta, blocker: null, phase: null }
+    if (model) meta.model = model
+    else delete meta.model
+    if (effort) meta.effort = effort
+    else delete meta.effort
+    if (accountChanged) {
+      // Copied after the agent stopped, so the copy has every last line.
+      const source = findConversation(provider, fromHome!, a.agentSessionId)!
+      const carried = carryConversation({ provider, source, fromHome: fromHome!, toHome: toHome! })
+      recordCarried(carried, { sessionId: a.id, fromAccount: current!.id, toAccount: target!.id })
+      meta.transcriptPath = carried.file
+    }
+    const switched = { at: Date.now(), from: current?.id ?? null, to: target?.id ?? null, model, effort }
+    meta.switches = [...((rt.info.meta.switches as unknown[]) ?? []), switched]
+    this.store.addEvent(a.id, "switched", switched)
+    this.patch(rt, { accountId: target?.id ?? a.accountId, attention: null, meta })
+    const what = [accountChanged ? target!.id : null, p.model !== undefined ? (model ?? "default model") : null, p.effort !== undefined ? `effort ${effort ?? "default"}` : null].filter(Boolean).join(", ")
+    rt.mirror.write(`\r\n\x1b[2m[arco] switched to ${what}; resuming the conversation…\x1b[0m\r\n`)
+    this.spawnAgent(rt, true)
+    return this.view(rt)
+  }
 
   /**
    * Continue a task with another agent (or account) in the same worktree and branch, e.g. when one
@@ -2092,6 +2265,7 @@ export class Daemon {
     },
     "session.review": (_c, p) => this.startReview(p),
     "session.handoff": (_c, p) => this.handoff(p),
+    "session.switch": (_c, p) => this.switchSession(p),
     "review.apply": (_c, p) => this.applyReview(p.id),
     "conflicts.scan": async (_c, p) => {
       const repos = p.repoPath ? [path.resolve(p.repoPath)] : [...new Set(this.allSessions().map((s) => s.repoPath).filter(Boolean) as string[])]
@@ -2147,9 +2321,13 @@ export class Daemon {
       this.store.updateProject(project.id, { openedAt })
       return this.projectView({ ...project, openedAt })
     },
-    "account.list": () => {
+    "account.list": async (_c, p) => {
       const busy = this.busyByAccount()
-      return this.store.listAccounts().map((a) => ({ ...a, running: busy.get(a.id) ?? 0 }))
+      const accounts = this.store.listAccounts()
+      if (!p?.status) return accounts.map((a) => ({ ...a, running: busy.get(a.id) ?? 0 }))
+      // Who each is signed in as, asked of every agent at once.
+      const statuses = await Promise.all(accounts.map((a) => this.statusOf(a, Boolean(p.refresh))))
+      return accounts.map((a, i) => ({ ...a, running: busy.get(a.id) ?? 0, status: statuses[i] }))
     },
     "account.add": (_c, p) => addAccount(this.store, p.provider, p.label, { inherit: p.inherit }),
     "account.remove": (_c, p) => {
