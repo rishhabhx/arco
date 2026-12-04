@@ -254,8 +254,10 @@ test.skipIf(!canRun)("a Grok Build session reports through arco's own hooks file
   grokFirst = done
   const launch = logged(grokLog).find((l) => l.session === s1.id)
   expect(done.agentSessionId).toMatch(/^[0-9a-f-]{36}$/)
-  expect(launch.args).toEqual(["--model", "grok-5-mini", "--session-id", done.agentSessionId, "write k.txt"])
+  // arco's own tools are allowed up front: grok's auto-review can't judge MCP tools and would ask.
+  expect(launch.args).toEqual(["--model", "grok-5-mini", "--allow", "MCPTool(arco__*)", "--session-id", done.agentSessionId, "write k.txt"])
   expect(launch.arcoTools).toBe("1")
+  expect(launch.folderTrust).toBeNull()
   expect(existsSync(path.join(done.worktreePath, "k.txt"))).toBe(true)
 
   // Each entry is arco itself with its arguments, which grok starts directly (no shell to quote for).
@@ -276,11 +278,11 @@ test.skipIf(!canRun)("a Grok Build session reports through arco's own hooks file
   await until("the session to stop", async () => ["stopped", "exited", "failed"].includes((await session(s1.id))?.status))
   await arco("resume", s1.id)
   const again = await until("the resumed launch", async () => logged(grokLog).filter((l) => l.session === s1.id)[1])
-  expect(again.args).toEqual(["--model", "grok-5-mini", "--resume", done.agentSessionId])
+  expect(again.args).toEqual(["--model", "grok-5-mini", "--allow", "MCPTool(arco__*)", "--resume", done.agentSessionId])
   expect(readFileSync(path.join(grokDir, "config.toml"), "utf8")).toBe(toml)
 }, 60000)
 
-test.skipIf(!canRun)("a Grok Build research sub-agent runs in a read-only sandbox and its answer comes from its Stop hook", async () => {
+test.skipIf(!canRun)("a Grok Build research sub-agent runs in a read-only sandbox, without a folder-trust prompt, and its answer comes from its Stop hook", async () => {
   if (!grokFirst) throw new Error("needs the grok session")
   const child = (await arco("spawn", "--parent", grokFirst.id, "--agent", "grok", "look at a.txt")).sessions[0]
   const w = await arco("wait", "--parent", grokFirst.id, child.id, "--timeout", "60")
@@ -289,6 +291,8 @@ test.skipIf(!canRun)("a Grok Build research sub-agent runs in a read-only sandbo
   expect(report.message).toEqual({ text: "Report: looked around, changed nothing", source: "hook" })
   const launch = logged(grokLog).find((l) => l.session === child.id)
   expect(launch.args.slice(0, 2)).toEqual(["--sandbox", "read-only"])
+  // It works where its parent does: grok's folder trust is skipped for this run only.
+  expect(launch.folderTrust).toBe("0")
 }, 60000)
 
 test.skipIf(!canRun)("a Grok Build turn cut short still ends; one that fails on the plan's usage limit makes it limited", async () => {

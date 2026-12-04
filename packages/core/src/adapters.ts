@@ -246,12 +246,19 @@ const grok: AgentAdapter = {
     if (ctx.model) argv.push("--model", ctx.model)
     if (ctx.effort) argv.push("--effort", ctx.effort)
     if (ctx.role === "research") argv.push("--sandbox", "read-only")
+    // Its auto-review can't judge MCP tools and asks about each call; arco's own are allowed.
+    if (ctx.mcp) argv.push("--allow", "MCPTool(arco__*)")
     if (ctx.resumeId) argv.push("--resume", ctx.resumeId)
     else {
       if (ctx.newAgentSessionId) argv.push("--session-id", ctx.newAgentSessionId)
       if (ctx.prompt) argv.push(ctx.prompt)
     }
-    return { argv, env: { ARCO_TOOLS: ctx.mcp ? "1" : "0" }, files: [], notes }
+    // grok asks for folder trust per repository (a worktree counts as its main checkout, so one
+    // grant covers arco's worktrees). A sub-agent works where its parent already does: it skips the
+    // question for this run only, instead of a prompt nobody may be watching.
+    const env: Record<string, string> = { ARCO_TOOLS: ctx.mcp ? "1" : "0" }
+    if (ctx.role) env.GROK_FOLDER_TRUST = "0"
+    return { argv, env, files: [], notes }
   },
   canResume: (s) => Boolean(s.agentSessionId),
 }

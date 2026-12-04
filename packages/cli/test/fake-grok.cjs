@@ -33,7 +33,10 @@ const opt = (name) => {
 const positional = args.filter((a, i) => !a.startsWith("-") && !valued.has(args[i - 1]))
 const sessionId = opt("--session-id") || opt("--resume") || "11111111-2222-4333-8444-" + String(process.pid).padStart(12, "0")
 const grokHome = process.env.GROK_HOME || path.join(os.homedir(), ".grok")
-if (process.env.FAKE_GROK_LOG) fs.appendFileSync(process.env.FAKE_GROK_LOG, JSON.stringify({ args, cwd: process.cwd(), arcoTools: process.env.ARCO_TOOLS ?? null, session: process.env.ARCO_SESSION_ID ?? null }) + "\n")
+if (process.env.FAKE_GROK_LOG) {
+  const line = { args, cwd: process.cwd(), arcoTools: process.env.ARCO_TOOLS ?? null, folderTrust: process.env.GROK_FOLDER_TRUST ?? null, session: process.env.ARCO_SESSION_ID ?? null }
+  fs.appendFileSync(process.env.FAKE_GROK_LOG, JSON.stringify(line) + "\n")
+}
 const bash = process.platform === "win32" ? "bash" : "/bin/sh"
 
 function hook(event, extra = {}) {
