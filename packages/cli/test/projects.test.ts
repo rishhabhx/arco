@@ -53,7 +53,8 @@ beforeAll(() => {
   repo(path.join(product, "backend.arco", "some-task"))
   repo(solo)
   repo(path.join(tmp, "elsewhere", "product"))
-})
+  // Nine repos: a busy machine takes longer than the default 5 seconds.
+}, 60000)
 
 afterAll(async () => {
   try {
