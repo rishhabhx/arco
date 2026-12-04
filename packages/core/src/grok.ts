@@ -1,11 +1,15 @@
 /**
  * Grok Build's CLI (`grok`, formerly Cursor's agent CLI).
  *
- * grok loads hooks from every file in ~/.grok/hooks/ and MCP servers from ~/.grok/config.toml;
- * neither can be given per run. arco keeps a hooks file of its own (~/.grok/hooks/arco.json) and one
- * table in config.toml, [mcp_servers.arco] (agentconfig.ts):
+ * grok loads hooks from every file in ~/.grok/hooks/ (all of them, merged, once the folder is
+ * trusted) and MCP servers from ~/.grok/config.toml; neither can be given per run. arco keeps a hooks
+ * file of its own (~/.grok/hooks/arco.json) and one table in config.toml, [mcp_servers.arco]
+ * (agentconfig.ts):
  *
- *  - hooks: `arco hook grok <event>`, which exits at once outside an arco session.
+ *  - hooks: `arco hook grok <event>`, which exits at once outside an arco session. Each entry gives
+ *    the program and its `args`, so grok starts it directly: no shell (on Windows pwsh, Windows
+ *    PowerShell or Git Bash, whichever it finds) and no quoting. Stop carries the turn's last
+ *    message; an interrupted turn ends with StopCancelled instead.
  *  - MCP: `arco mcp`, with the session's variables passed by name (${VAR}), so outside an arco
  *    session it offers no tools.
  */
@@ -13,9 +17,7 @@ import os from "node:os"
 import path from "node:path"
 import { existsSync, readFileSync } from "node:fs"
 import { setOwnFile, setTomlTable, tomlTableState, tryEntry, type EntryResult, type EntryState } from "./agentconfig.ts"
-import { portablePath, shellQuote } from "./paths.ts"
-
-export const GROK_HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Notification"] as const
+export const GROK_HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "StopCancelled", "Notification"] as const
 
 export function grokHome(): string {
   return process.env.GROK_HOME || path.join(os.homedir(), ".grok")
@@ -25,13 +27,15 @@ export function grokFiles() {
   return { hooks: path.join(grokHome(), "hooks", "arco.json"), config: path.join(grokHome(), "config.toml") }
 }
 
-export function grokHookCommand(selfArgv: string[], event: string) {
-  return [...selfArgv.map((a) => shellQuote(portablePath(a))), "hook", "grok", event].join(" ")
+/** A hook entry that runs `arco hook grok <event>`: the program, and its arguments in `args`. */
+export function grokHookEntry(selfArgv: string[], event: string) {
+  const [command, ...rest] = selfArgv
+  return { type: "command", command: command!, args: [...rest, "hook", "grok", event], timeout: 10 }
 }
 
 function hooksFile(selfArgv: string[]) {
   const hooks: Record<string, unknown> = {}
-  for (const e of GROK_HOOK_EVENTS) hooks[e] = [{ hooks: [{ type: "command", command: grokHookCommand(selfArgv, e), timeout: 10 }] }]
+  for (const e of GROK_HOOK_EVENTS) hooks[e] = [{ hooks: [grokHookEntry(selfArgv, e)] }]
   return JSON.stringify({ hooks }, null, 2) + "\n"
 }
 

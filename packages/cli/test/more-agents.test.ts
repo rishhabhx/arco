@@ -258,9 +258,11 @@ test.skipIf(!canRun)("a Grok Build session reports through arco's own hooks file
   expect(launch.arcoTools).toBe("1")
   expect(existsSync(path.join(done.worktreePath, "k.txt"))).toBe(true)
 
+  // Each entry is arco itself with its arguments, which grok starts directly (no shell to quote for).
   const hooks = json(grokDir, "hooks", "arco.json")
-  expect(Object.keys(hooks.hooks)).toEqual(["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Notification"])
-  expect(hooks.hooks.Stop[0].hooks[0].command).toEndWith("hook grok Stop")
+  expect(Object.keys(hooks.hooks)).toEqual(["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "StopCancelled", "Notification"])
+  expect(hooks.hooks.Stop[0].hooks[0]).toEqual({ type: "command", command: process.execPath, args: [MAIN, "hook", "grok", "Stop"], timeout: 10 })
+  expect(done.meta.lastMessage).toBe("Report: wrote k.txt")
 
   // The user's config keeps its comments, settings and server; arco's table is added once.
   const toml = readFileSync(path.join(grokDir, "config.toml"), "utf8")
@@ -278,17 +280,36 @@ test.skipIf(!canRun)("a Grok Build session reports through arco's own hooks file
   expect(readFileSync(path.join(grokDir, "config.toml"), "utf8")).toBe(toml)
 }, 60000)
 
-test.skipIf(!canRun)("a Grok Build research sub-agent runs in a read-only sandbox and its answer comes back from the screen", async () => {
+test.skipIf(!canRun)("a Grok Build research sub-agent runs in a read-only sandbox and its answer comes from its Stop hook", async () => {
   if (!grokFirst) throw new Error("needs the grok session")
   const child = (await arco("spawn", "--parent", grokFirst.id, "--agent", "grok", "look at a.txt")).sessions[0]
   const w = await arco("wait", "--parent", grokFirst.id, child.id, "--timeout", "60")
   const report = w.agents.find((r: any) => r.id === child.id)
   expect(report.state).toBe("finished")
-  // grok's Stop hook carries no message, so the answer is read off the screen, and says so.
-  expect(report.message.source).toBe("screen")
-  expect(report.message.text).toContain("Report: looked around, changed nothing")
+  expect(report.message).toEqual({ text: "Report: looked around, changed nothing", source: "hook" })
   const launch = logged(grokLog).find((l) => l.session === child.id)
   expect(launch.args.slice(0, 2)).toEqual(["--sandbox", "read-only"])
+}, 60000)
+
+test.skipIf(!canRun)("a Grok Build turn cut short still ends; one that fails on the plan's usage limit makes it limited", async () => {
+  if (!grokFirst) throw new Error("needs the grok session")
+  // An interrupt ends the turn with StopCancelled, not Stop.
+  const before = Number((await session(grokFirst.id)).meta.turnEndedAt)
+  await arco("send", grokFirst.id, "take a look [interrupt]")
+  await until("the cut-short turn to end", async () => {
+    const s = await session(grokFirst.id)
+    return s.status === "waiting" && Number(s.meta.turnEndedAt) > before
+  })
+
+  const child = (await arco("spawn", "--parent", grokFirst.id, "--agent", "grok", "look around [limit]")).sessions[0]
+  const w = await arco("wait", "--parent", grokFirst.id, child.id, "--timeout", "60")
+  expect(w.agents.find((r: any) => r.id === child.id).state).toBe("limited")
+  const s = await session(child.id)
+  expect(s.meta).toMatchObject({ blocker: "usage limit", blockerFrom: "hook" })
+  expect(s.meta.lastError).toContain("usage limit")
+  // Asked again, it takes the prompt, and the limit is lifted until it says so again.
+  await arco("send", child.id, "look again")
+  await until("the limit to lift", async () => (await session(child.id)).meta.blocker === null)
 }, 60000)
 
 test("arco's TOML table is replaced in place, comments and other tables kept, and removed cleanly", () => {

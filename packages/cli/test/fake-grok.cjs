@@ -1,7 +1,9 @@
 // A stand-in for Grok Build's CLI (`grok`) in tests: no model, no tokens. It takes the same
-// arguments, runs the hooks of every file in ~/.grok/hooks/ (camelCase payloads on stdin), and
-// "works" on each prompt by writing every file named like "write <name>.txt" (not in a read-only
-// sandbox). Its Stop hook carries no message: the docs don't promise one.
+// arguments, runs the hooks of every file in ~/.grok/hooks/ as grok 1.0 does (an entry with `args`
+// is one program started directly, no shell; camelCase payloads with Claude's snake_case aliases on
+// stdin), and "works" on each prompt by writing every file named like "write <name>.txt" (not in a
+// read-only sandbox). Stop carries the turn's last message. A prompt with [interrupt] ends with
+// StopCancelled instead; one with [limit] with StopFailure on the plan's usage limit.
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
@@ -40,8 +42,10 @@ function hook(event, extra = {}) {
     }
     for (const group of cfg.hooks?.[event] ?? []) {
       for (const h of group.hooks ?? []) {
+        const how = { input: payload, stdio: ["pipe", "ignore", "ignore"], windowsHide: true, timeout: 15000 }
         try {
-          execFileSync(bash, ["-c", h.command], { input: payload, stdio: ["pipe", "ignore", "ignore"], windowsHide: true, timeout: 15000 })
+          if (Array.isArray(h.args)) execFileSync(h.command, h.args, how)
+          else execFileSync(bash, ["-c", h.command], how)
         } catch {}
       }
     }
@@ -55,8 +59,15 @@ function work(prompt) {
     fs.writeFileSync(m[1], `${m[1]}\n`)
     written.push(m[1])
   }
-  process.stdout.write(`${written.length ? `Report: wrote ${written.join(", ")}` : "Report: looked around, changed nothing"}\r\n`)
-  setTimeout(() => hook("Stop", { stopReason: "end_turn" }), 300)
+  const report = written.length ? `Report: wrote ${written.join(", ")}` : "Report: looked around, changed nothing"
+  process.stdout.write(`${report}\r\n`)
+  const said = (text) => ({ lastAssistantMessage: text, last_assistant_message: text })
+  if (prompt.includes("[interrupt]")) return setTimeout(() => hook("StopCancelled", { reason: "user_interrupt", ...said("") }), 300)
+  if (prompt.includes("[limit]")) {
+    const details = "You've reached your usage limit for this plan. It resets in 3 hours."
+    return setTimeout(() => hook("StopFailure", { error: "rate_limit", errorDetails: details, error_details: details, ...said(details) }), 300)
+  }
+  setTimeout(() => hook("Stop", { stopHookActive: false, stop_hook_active: false, ...said(report) }), 300)
 }
 
 process.stdout.write("fake grok ready\r\n")

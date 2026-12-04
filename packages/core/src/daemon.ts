@@ -49,7 +49,7 @@ import { DEFAULT_ACP_COMMANDS } from "./acp.ts"
 import { handoffPrompt } from "./handoff.ts"
 import { BUILTIN_PIPELINES, PipelineEngine, resolvePipeline } from "./pipeline.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
-import { AgentWatcher, type Observed } from "./watch.ts"
+import { AgentWatcher, isLimitError, type Observed } from "./watch.ts"
 import { findRepos, samePath, uniqueName } from "./projects.ts"
 import { childState, childView, finalMessage, reportKey, roleOf, SUBAGENT_LIMITS, SUBAGENT_ROLES, subagentPrompt, type SubagentTask } from "./subagents.ts"
 import { antigravityLastText, antigravitySetupStatus, antigravityTranscriptUsage, ensureAntigravitySetup, removeAntigravitySetup } from "./antigravity.ts"
@@ -1027,8 +1027,8 @@ export class Daemon {
     const current = rt.info.meta.blocker as string | null | undefined
     if (hit && current !== hit.what) {
       this.patch(rt, { status: "waiting", attention: "input", meta: { ...rt.info.meta, blocker: hit.what } }, "blocked")
-    } else if (!hit && current && rt.info.meta.blockerFrom !== "records") {
-      // A blocker the records reported stays until they show the agent working again.
+    } else if (!hit && current && !rt.info.meta.blockerFrom) {
+      // A blocker the agent's records or hooks reported isn't the screen's to lift.
       const status = rt.heardFromAgent ? rt.info.status : rt.info.prompt && !rt.resumed ? "working" : "waiting"
       this.patch(rt, { status, attention: null, meta: { ...rt.info.meta, blocker: null } }, "unblocked")
     }
@@ -1148,7 +1148,9 @@ export class Daemon {
     const pl = p.payload ?? {}
     this.store.addEvent(rt.info.id, `hook:${p.agent}:${p.event}`, summarizePayload(pl))
     rt.heardFromAgent = true
-    if (rt.info.meta.blocker) this.setMeta(rt, { blocker: null, blockerFrom: null })
+    // Hearing from the agent means a dialog the screen showed is gone; a limit the agent itself
+    // reported holds until it takes a new prompt.
+    if (rt.info.meta.blocker && (!rt.info.meta.blockerFrom || p.event === "UserPromptSubmit")) this.setMeta(rt, { blocker: null, blockerFrom: null, lastError: null })
     if (p.event === "SessionStart") this.rescanSoon()
     if (p.agent === "codex" && p.event !== "notify") {
       if (!rt.recordsStatus) {
@@ -1332,12 +1334,23 @@ export class Daemon {
       case "UserPromptSubmit":
         this.patch(rt, { status: "working", attention: null })
         break
+      // A turn ends: done (Stop), on an API error (StopFailure), or cut short (StopCancelled: an
+      // interrupt, a declined permission, the turn limit).
       case "Stop":
-      case "StopFailure": {
+      case "StopFailure":
+      case "StopCancelled": {
         const said = pl.lastAssistantMessage ?? pl.last_assistant_message
         const last = typeof said === "string" && said.trim() ? said : null
         const now = Date.now()
-        this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) } })
+        // An error that says the plan's usage limit is spent (a passing rate limit doesn't).
+        const details = String(pl.errorDetails ?? pl.error_details ?? last ?? "")
+        const limit = event === "StopFailure" && isLimitError(String(pl.error ?? ""), details)
+        const blocked = limit ? { blocker: "usage limit", blockerFrom: "hook", lastError: details.slice(0, 500) } : {}
+        this.patch(
+          rt,
+          { status: "waiting", attention: limit ? "input" : null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}), ...blocked } },
+          limit ? "blocked" : undefined,
+        )
         this.afterTurn(rt)
         break
       }
