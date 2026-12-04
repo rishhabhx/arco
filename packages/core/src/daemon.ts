@@ -145,6 +145,8 @@ interface Launch {
  */
 const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = [
   { agent: "claude", what: "folder trust", re: /Is this a project you created or one you trust|Do you trust the files in this folder/i },
+  // A profile Claude Code hasn't run in yet (a new account) starts with its theme, then its security notes.
+  { agent: "claude", what: "first-run setup", re: /Choose the text style that looks best with your terminal|Security notes:[\s\S]*Press Enter to continue/i },
   { agent: "codex", what: "folder trust", re: /Trust this folder\?|Do you trust the contents of this directory/i },
   { agent: "antigravity", what: "folder trust", re: /Do you trust the contents of this project\?|Antigravity CLI requires permission to read, edit, and execute files here/i },
   { agent: "grok", what: "folder trust", re: /Do you trust the contents of this directory\?|Grok Build may run or modify contents in this directory/i },

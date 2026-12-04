@@ -249,6 +249,28 @@ test.skipIf(!canRun)("a profile's account applies to new agents unless one is na
   await arco("stop", named.id)
 })
 
+test.skipIf(!canRun)("a new profile's first-run setup shows as waiting on you, and the task goes on after it", async () => {
+  const fresh = (await arco("account", "add", "claude", "fresh")).account
+  writeFileSync(path.join(fresh.profileDir, "fake-first-run"), "")
+  const s = (await arco("new", "--agent", "claude", "--account", "claude:fresh", "--title", "fresh", "write fresh.txt")).session
+  const blocked = await waitFor("the first-run setup", async () => {
+    const x = await session(s.id)
+    return x?.meta.blocker === "first-run setup" ? x : null
+  })
+  expect(blocked).toMatchObject({ status: "waiting", attention: "input" })
+  // The theme, then the security notes: Enter on each.
+  await arco("send", s.id, "--keys", "\\r")
+  await Bun.sleep(1200)
+  await arco("send", s.id, "--keys", "\\r")
+  const done = await waitFor("the task after the setup", async () => {
+    const x = await session(s.id)
+    return x?.meta.turnEndedAt ? x : null
+  })
+  expect(done.meta.blocker ?? null).toBeNull()
+  expect(existsSync(path.join(done.worktreePath, "fresh.txt"))).toBe(true)
+  await arco("stop", s.id)
+})
+
 test.skipIf(!canRun)("signing out asks the agent to, and says so after", async () => {
   const { status } = await arco("account", "logout", "claude:work")
   expect(status).toMatchObject({ signedIn: false, email: null })

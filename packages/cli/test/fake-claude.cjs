@@ -6,7 +6,9 @@
 //   - any other prompt writes every file named like "write <name>.txt"
 // With CLAUDE_CONFIG_DIR set it also keeps the conversation's record there, as
 // projects/<folder>/<id>.jsonl, and `auth status` / `auth login` read and write a login in it.
-// FAKE_CLAUDE_STRICT_RESUME=1 makes --resume fail when that folder has no record of the id.
+// FAKE_CLAUDE_STRICT_RESUME=1 makes --resume fail when that folder has no record of the id. A
+// config folder holding fake-first-run gets Claude Code's first-run setup (its theme, then its
+// security notes, each until Enter) before the session starts.
 const fs = require("node:fs")
 const path = require("node:path")
 const { execFileSync } = require("node:child_process")
@@ -132,15 +134,33 @@ function work(prompt) {
 }
 let written = []
 
-process.stdout.write("fake agent ready\r\n")
-hook("SessionStart", { source: opt("--resume") ? "resume" : "startup", transcript_path: null })
-if (positional.length) setTimeout(() => work(positional.join(" ")), 200)
+function begin() {
+  process.stdout.write("fake agent ready\r\n")
+  hook("SessionStart", { source: opt("--resume") ? "resume" : "startup", transcript_path: null })
+  if (positional.length) setTimeout(() => work(positional.join(" ")), 200)
+}
+const firstRunFile = configDir && path.join(configDir, "fake-first-run")
+const SETUP = {
+  theme: " Let's get started.\r\n\r\n Choose the text style that looks best with your terminal\r\n ❯ ✔ Dark mode\r\n     Light mode\r\n",
+  notes: " Security notes:\r\n 1. Claude can make mistakes.\r\n\r\n Press Enter to continue\r\n",
+}
+const setup = firstRunFile && fs.existsSync(firstRunFile) ? ["theme", "notes"] : []
+if (setup.length) process.stdout.write("\x1b[2J\x1b[H" + SETUP[setup[0]])
+else begin()
 
 // Typed prompts: collect until input goes quiet (pastes arrive in pieces), then work on them.
 let buf = ""
 let timer = null
 process.stdin.setEncoding("utf8")
 process.stdin.on("data", (d) => {
+  if (setup.length) {
+    if (!/[\r\n]/.test(d)) return
+    setup.shift()
+    if (setup.length) return process.stdout.write("\x1b[2J\x1b[H" + SETUP[setup[0]])
+    fs.rmSync(firstRunFile, { force: true })
+    process.stdout.write("\x1b[2J\x1b[H")
+    return begin()
+  }
   buf += d
   clearTimeout(timer)
   timer = setTimeout(() => {
