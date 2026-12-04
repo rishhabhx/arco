@@ -1,11 +1,11 @@
 /**
  * Configuration.
- *   ~/.arco/config.toml   personal preferences (terminal, default agents)
+ *   ~/.arco/config.toml   personal preferences (terminal, default agents, display)
  *   <repo>/arco.toml      project settings a team can commit (worktree setup, review guidelines)
  */
 import path from "node:path"
-import { existsSync, readFileSync } from "node:fs"
-import { parse } from "smol-toml"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { parse, stringify } from "smol-toml"
 import { paths } from "./paths.ts"
 import type { AgentKind } from "./types.ts"
 import type { StepDef } from "./pipeline.ts"
@@ -71,6 +71,10 @@ export interface UserConfig {
     /** Give every agent arco starts the arco tools (arco mcp), so it can start sub-agents. */
     enabled: boolean
   }
+  display: {
+    /** "nerd": Nerd Font icons, for a terminal set in a font that has them; "plain": symbols every font has. */
+    icons: "plain" | "nerd"
+  }
 }
 
 const REPO_DEFAULTS: RepoConfig = {
@@ -88,6 +92,7 @@ const USER_DEFAULTS: UserConfig = {
   acp: { commands: {} },
   keys: { detach: "ctrl+]" },
   subagents: { enabled: true },
+  display: { icons: "plain" },
 }
 
 function readToml(file: string): Record<string, any> {
@@ -115,4 +120,22 @@ export function loadRepoConfig(repoRoot: string | null): RepoConfig {
 
 export function loadUserConfig(): UserConfig {
   return merge(USER_DEFAULTS, readToml(paths.config))
+}
+
+/**
+ * Write the [display] table into ~/.arco/config.toml. Only that table is rewritten; everything
+ * else in the file, comments included, stays as it was.
+ */
+export function saveDisplay(display: UserConfig["display"], file = paths.config) {
+  const text = existsSync(file) ? readFileSync(file, "utf8") : ""
+  const kept: string[] = []
+  let skipping = false
+  for (const line of text.split(/\r?\n/)) {
+    const header = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$/.exec(line)
+    if (header) skipping = header[1]!.replace(/["']/g, "") === "display"
+    if (!skipping) kept.push(line)
+  }
+  while (kept.length && !kept[kept.length - 1]!.trim()) kept.pop()
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, [...kept, ...(kept.length ? [""] : []), stringify({ display }).trim(), ""].join("\n"))
 }

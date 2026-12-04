@@ -1,7 +1,8 @@
 /**
  * Task types and profiles: which agent, model and effort each kind of work (and review) gets,
  * saved in config.toml without disturbing the rest of the file, checked against what each agent
- * accepts (a refused choice is a usage error, exit 2), and applied when a session starts.
+ * accepts (a refused choice is a usage error, exit 2), and applied when a session starts. The
+ * display setting (plain or Nerd Font icons) has its own table in the same file.
  */
 import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
@@ -9,6 +10,7 @@ import os from "node:os"
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "./cleanup.ts"
 import { adapterFor } from "../../core/src/adapters.ts"
+import { saveDisplay } from "../../core/src/config.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-settings-")))
@@ -116,4 +118,15 @@ test("effort reaches each agent's command line", () => {
   expect(adapterFor("codex").launch(ctx).argv.join(" ")).toContain('-m gpt-6-luna -c model_reasoning_effort="high"')
   expect(adapterFor("claude").launch({ ...ctx, model: "opus" }).argv.join(" ")).toContain("--model opus --effort high")
   expect(adapterFor("codex").launch({ ...ctx, effort: null }).argv.join(" ")).not.toContain("model_reasoning_effort")
+})
+
+test("the display setting is written into its own table; the rest of config.toml stays as it was", () => {
+  const file = path.join(tmp, "display", "config.toml")
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, '# mine\n[terminal]\nwindowsTarget = "window"\n\n[display]\nicons = "plain"\n\n[agents]\ndefault = "codex"\n')
+  saveDisplay({ icons: "nerd" }, file)
+  expect(readFileSync(file, "utf8")).toBe('# mine\n[terminal]\nwindowsTarget = "window"\n\n[agents]\ndefault = "codex"\n\n[display]\nicons = "nerd"\n')
+  const fresh = path.join(tmp, "display", "new", "config.toml")
+  saveDisplay({ icons: "plain" }, fresh)
+  expect(readFileSync(fresh, "utf8")).toBe('[display]\nicons = "plain"\n')
 })
