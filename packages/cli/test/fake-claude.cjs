@@ -4,6 +4,9 @@
 //     reviewed task contains [approve], otherwise "changes_requested"
 //   - a reviewer's findings write fixed.txt
 //   - any other prompt writes every file named like "write <name>.txt"
+// With CLAUDE_CONFIG_DIR set it also keeps the conversation's record there, as
+// projects/<folder>/<id>.jsonl, and `auth status` / `auth login` read and write a login in it.
+// FAKE_CLAUDE_STRICT_RESUME=1 makes --resume fail when that folder has no record of the id.
 const fs = require("node:fs")
 const path = require("node:path")
 const { execFileSync } = require("node:child_process")
@@ -13,12 +16,60 @@ if (args.includes("--version")) {
   process.stdout.write("0.0.0 (stand-in)\n")
   process.exit(0)
 }
+const configDir = process.env.CLAUDE_CONFIG_DIR || null
+const loginFile = configDir && path.join(configDir, "fake-login.json")
+if (args[0] === "auth") {
+  if (args[1] === "status") {
+    const login = loginFile && fs.existsSync(loginFile) ? JSON.parse(fs.readFileSync(loginFile, "utf8")) : null
+    process.stdout.write(
+      JSON.stringify(login ? { loggedIn: true, authMethod: "claude.ai", email: login.email, orgName: null, subscriptionType: "max", configDirectory: configDir } : { loggedIn: false }) + "\n",
+    )
+    process.exit(login ? 0 : 1)
+  }
+  if (args[1] === "login" && loginFile) {
+    fs.mkdirSync(configDir, { recursive: true })
+    fs.writeFileSync(loginFile, JSON.stringify({ email: `${path.basename(configDir)}@example.com` }))
+    process.stdout.write("Login successful.\r\n")
+    setTimeout(() => process.exit(0), 300)
+    return
+  }
+  process.exit(1)
+}
 const opt = (name) => {
   const i = args.indexOf(name)
   return i >= 0 ? args[i + 1] : null
 }
 const settings = JSON.parse(fs.readFileSync(opt("--settings"), "utf8"))
 const sessionId = opt("--session-id") || opt("--resume") || "fake-session"
+
+// The conversation's record: found by id in any project folder, as Claude Code finds it.
+function findRecord() {
+  if (!configDir) return null
+  const projects = path.join(configDir, "projects")
+  let dirs = []
+  try {
+    dirs = fs.readdirSync(projects)
+  } catch {}
+  for (const d of dirs) {
+    const f = path.join(projects, d, `${sessionId}.jsonl`)
+    if (fs.existsSync(f)) return f
+  }
+  return null
+}
+let record = findRecord()
+if (opt("--resume") && !record && process.env.FAKE_CLAUDE_STRICT_RESUME === "1") {
+  process.stdout.write(`No conversation found with session ID: ${sessionId}\r\n`)
+  setTimeout(() => process.exit(1), 300)
+  return
+}
+let turn = 0
+function remember(lines) {
+  if (!configDir) return
+  if (!record) record = path.join(configDir, "projects", process.cwd().replace(/[^A-Za-z0-9]/g, "-"), `${sessionId}.jsonl`)
+  fs.mkdirSync(path.dirname(record), { recursive: true })
+  const at = new Date().toISOString()
+  fs.appendFileSync(record, lines.map((l) => JSON.stringify({ sessionId, cwd: process.cwd(), timestamp: at, ...l }) + "\n").join(""))
+}
 const valued = new Set(["--settings", "--session-id", "--resume", "--model", "--effort", "--mcp-config", "--permission-mode"])
 const positional = args.filter((a, i) => !a.startsWith("--") && !valued.has(args[i - 1]))
 const bash = process.platform === "win32" ? "bash" : "/bin/sh"
@@ -45,11 +96,18 @@ function work(prompt) {
       written.push(m[1])
     }
   }
+  const id = `${sessionId}-${process.pid}-${++turn}`
+  remember([
+    { type: "user", message: { content: prompt } },
+    { type: "assistant", message: { id, model: "claude-stand-in", usage: { input_tokens: 10, output_tokens: 5 } } },
+    { type: "system", subtype: "turn_duration" },
+  ])
   process.stdout.write(`done: ${prompt.split(/\r?\n/)[0].slice(0, 60)}\r\n`)
   // Claude Code's Stop hook carries the turn's last message.
   const report = written.length ? `Report: wrote ${written.join(", ")}` : "Report: looked around, changed nothing"
   written = []
-  setTimeout(() => hook("Stop", { stop_hook_active: false, last_assistant_message: report }), 300)
+  // "take your time" keeps the turn going for a while, to catch it mid-turn.
+  setTimeout(() => hook("Stop", { stop_hook_active: false, last_assistant_message: report }), prompt.includes("take your time") ? 8000 : 300)
 }
 let written = []
 

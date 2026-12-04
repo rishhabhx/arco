@@ -4,7 +4,8 @@
  * amounts), tokens per model by kind, read incrementally (again when the window widens), mapped to projects (worktrees beside a repo count as the repo),
  * a year's history (active days, streaks, conversations),
  * plus reviews, verdicts and merges from arco's events. Antigravity's conversations are placed by the
- * folder in their store. OpenCode's days are unknown, not zero.
+ * folder in their store. OpenCode's days are unknown, not zero. A conversation carried to another
+ * account counts each turn once, for the account that took it.
  */
 import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
@@ -12,6 +13,7 @@ import os from "node:os"
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { ActivityScanner, buildActivity, buildHistory, dayKey, lastDays, type RecordActivity } from "../../core/src/activity.ts"
 import type { SessionInfo } from "../../core/src/types.ts"
+import { recordKey } from "../../core/src/accounts.ts"
 import { agyAsk, agyReply, writeAgyConversation } from "./agy-records.ts"
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-activity-"))
@@ -171,6 +173,56 @@ test("a wider window reads the records again for the days it adds", async () => 
   expect(today.find((r) => r.agent === "claude")?.days.get(dayKey(yesterday))).toBeUndefined()
   const wider = await fresh.scan(roots, 14, now)
   expect(wider.find((r) => r.agent === "claude")!.days.get(dayKey(yesterday))).toEqual({ prompts: 2, turns: 1, tokens: 190 })
+})
+
+test("a conversation carried to another account counts each turn once, for the account that took it", async () => {
+  const at = (account: string, ...rel: string[]) => path.join(tmp, "carry", account, ...rel)
+  const put = (file: string, text: string) => {
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, text)
+  }
+  const jsonl = (lines: object[]) => lines.map((l) => JSON.stringify(l) + "\n").join("")
+  const turn = (n: number, ts: number) =>
+    jsonl([
+      { type: "user", sessionId: "c-2", cwd: product, timestamp: iso(ts), message: { content: `prompt ${n}` } },
+      { type: "assistant", timestamp: iso(ts + 1000), message: { id: `m-${n}`, model: "claude-opus-5-5", usage: { input_tokens: 10 * n, output_tokens: n } } },
+      { type: "system", subtype: "turn_duration", timestamp: iso(ts + 2000) },
+    ])
+  // Turn 1 on account a; the record carried to b, where turn 2 is taken.
+  const claudeRel = ["projects", "p", "c-2.jsonl"]
+  put(at("a", "claude", ...claudeRel), turn(1, yesterday))
+  put(at("b", "claude", ...claudeRel), turn(1, yesterday) + turn(2, yesterday + 10_000))
+  // Codex keeps running totals: the carried total is where b's own turns start counting from.
+  const codexRel = path.relative(codexDir, rollout).split(path.sep)
+  const codexFirst = jsonl(codexLines)
+  put(at("a", "codex", ...codexRel), codexFirst)
+  const codexSecond = jsonl([
+    { type: "event_msg", timestamp: iso(yesterday + 20_000), payload: { type: "task_started" } },
+    tokenCount(yesterday + 21_000, 1500, 400, 150), // 500 + 50 more, none cached
+    { type: "event_msg", timestamp: iso(yesterday + 22_000), payload: { type: "task_complete" } },
+  ])
+  put(at("b", "codex", ...codexRel), codexFirst + codexSecond)
+
+  const carried = new Map<string, [number, number][]>([
+    [recordKey(at("b", "claude", ...claudeRel)), [[0, Buffer.byteLength(turn(1, yesterday))]]],
+    [recordKey(at("b", "codex", ...codexRel)), [[0, Buffer.byteLength(codexFirst)]]],
+  ])
+  const records = await new ActivityScanner().scan(
+    [
+      { provider: "claude", accountId: "claude:a", dir: at("a", "claude") },
+      { provider: "claude", accountId: "claude:b", dir: at("b", "claude") },
+      { provider: "codex", accountId: "codex:a", dir: at("a", "codex") },
+      { provider: "codex", accountId: "codex:b", dir: at("b", "codex") },
+    ],
+    14,
+    now,
+    carried,
+  )
+  const day = (account: string) => records.find((r) => r.accountId === account)!.days.get(dayKey(yesterday))
+  expect(day("claude:a")).toEqual({ prompts: 1, turns: 1, tokens: 11 })
+  expect(day("claude:b")).toEqual({ prompts: 1, turns: 1, tokens: 22 })
+  expect(day("codex:a")).toEqual({ prompts: 1, turns: 1, tokens: 700 })
+  expect(day("codex:b")).toEqual({ prompts: 1, turns: 1, tokens: 550 })
 })
 
 test("Antigravity: prompts, finished turns and tokens per day, placed by the folder in its store", async () => {
