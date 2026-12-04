@@ -63,6 +63,21 @@ export interface AccountInfo {
   isDefault: boolean
 }
 
+/** Who an account is signed in as, as its agent reports it. Whatever the agent doesn't say is null. */
+export interface AccountStatus {
+  /** null: arco can't tell (the agent didn't answer, or keeps its sign-in where arco doesn't look). */
+  signedIn: boolean | null
+  /** How it signs in: "Claude subscription", "Anthropic Console", "ChatGPT", "API key"… */
+  method: string | null
+  email: string | null
+  /** The plan as the agent names it (team, max, pro, plus…). */
+  plan: string | null
+  org: string | null
+  /** Where this came from ("claude auth status"), or why it's unknown. */
+  source: string
+  checkedAt: number
+}
+
 /** A folder the user works in, saved under a name: one repo, or a parent of several. */
 export interface ProjectInfo {
   id: string

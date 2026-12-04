@@ -15,15 +15,24 @@
  * Login runs the agent's own login flow inside an arco session, so the user signs in exactly as
  * they normally would. Each provider also has an implicit "default" account (profileDir = null)
  * that uses whatever the user is already logged in with.
+ *
+ * Who an account is signed in as comes from the agent's own status command, run with that
+ * account's profile (never from a guess): `claude auth status`, `codex login status`.
+ *
+ * Switching a conversation to another account of the same provider copies the conversation's
+ * record (Claude Code's transcript, Codex's rollout: one file each) into the other account's
+ * profile, where the agent resumes it by id. The copied bytes are remembered in carried.jsonl, so
+ * activity counts each turn once, for the account that did it.
  */
 import os from "node:os"
 import path from "node:path"
-import { cpSync, existsSync } from "node:fs"
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { ensureDir, paths } from "./paths.ts"
 import { antigravityHome } from "./antigravity.ts"
+import { resolveArgv } from "./adapters.ts"
 import { ArcoError } from "./protocol.ts"
 import type { Store } from "./store.ts"
-import type { AccountInfo, AccountProvider, AgentKind } from "./types.ts"
+import type { AccountInfo, AccountProvider, AccountStatus, AgentKind } from "./types.ts"
 
 export const PROVIDERS: AccountProvider[] = ["claude", "codex", "opencode", "antigravity", "grok", "fx"]
 
@@ -65,7 +74,7 @@ export function accountEnv(account: AccountInfo | null): Record<string, string> 
 export function loginArgv(provider: AccountProvider): string[] {
   switch (provider) {
     case "claude":
-      return ["claude", "/login"]
+      return ["claude", "auth", "login"]
     case "codex":
       return ["codex", "login"]
     case "opencode":
@@ -152,18 +161,231 @@ export function resolveAccount(
   return accounts.find((a) => a.isDefault) ?? accounts[0] ?? null
 }
 
+/**
+ * The folder where an account's agent keeps its own files: Claude Code's config folder, Codex's
+ * home, OpenCode's data folder, agy's home. null for agents arco doesn't read.
+ */
+export function agentHome(acc: AccountInfo): string | null {
+  const home = os.homedir()
+  const p = acc.profileDir
+  switch (acc.provider) {
+    case "claude":
+      return p ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(home, ".claude")
+    case "codex":
+      return p ?? process.env.CODEX_HOME ?? path.join(home, ".codex")
+    case "opencode":
+      return path.join(p ? path.join(p, "data") : (process.env.XDG_DATA_HOME ?? path.join(home, ".local", "share")), "opencode")
+    case "antigravity":
+      return antigravityHome()
+    case "grok":
+    case "fx":
+      return null
+  }
+}
+
 /** The directories where each account's agent keeps its session records (for the watcher). */
 export function watchRoots(store: { listAccounts(): AccountInfo[] }): { provider: AccountProvider; accountId: string; dir: string }[] {
-  const home = os.homedir()
   const roots: { provider: AccountProvider; accountId: string; dir: string }[] = []
   for (const acc of store.listAccounts()) {
-    const p = acc.profileDir
-    if (acc.provider === "claude") roots.push({ provider: "claude", accountId: acc.id, dir: p ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(home, ".claude") })
-    else if (acc.provider === "codex") roots.push({ provider: "codex", accountId: acc.id, dir: p ?? process.env.CODEX_HOME ?? path.join(home, ".codex") })
-    else if (acc.provider === "opencode") {
-      const data = p ? path.join(p, "data") : (process.env.XDG_DATA_HOME ?? path.join(home, ".local", "share"))
-      roots.push({ provider: "opencode", accountId: acc.id, dir: path.join(data, "opencode") })
-    } else if (acc.provider === "antigravity") roots.push({ provider: "antigravity", accountId: acc.id, dir: antigravityHome() })
+    const dir = agentHome(acc)
+    if (dir && acc.provider !== "grok" && acc.provider !== "fx") roots.push({ provider: acc.provider, accountId: acc.id, dir })
   }
   return roots
+}
+
+// ---------------------------------------------------------------- who an account is signed in as
+
+/** Run a status command with an account's profile: its exit code and both streams, or null. */
+async function capture(argv: string[], env: Record<string, string>, timeoutMs: number): Promise<{ code: number; out: string } | null> {
+  try {
+    const p = Bun.spawn(resolveArgv(argv), { env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true })
+    const timer = setTimeout(() => p.kill(), timeoutMs)
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
+    clearTimeout(timer)
+    return { code, out: `${out}\n${err}` }
+  } catch {
+    return null
+  }
+}
+
+/** The claims of a JSON web token, unverified: only to name the account it was issued to. */
+function jwtClaims(token: unknown): Record<string, any> | null {
+  if (typeof token !== "string") return null
+  try {
+    return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"))
+  } catch {
+    return null
+  }
+}
+
+const unknownStatus = (source: string): AccountStatus => ({ signedIn: null, method: null, email: null, plan: null, org: null, source, checkedAt: Date.now() })
+
+/**
+ * Who an account is signed in as, from the agent's own status command run with the account's
+ * profile. Anything the agent doesn't say stays null; an agent that doesn't answer gives unknown.
+ */
+export async function accountStatus(acc: AccountInfo): Promise<AccountStatus> {
+  const env = accountEnv(acc)
+  if (acc.provider === "claude") {
+    const r = await capture(["claude", "auth", "status", "--json"], env, 15_000)
+    const text = r?.out ?? ""
+    const start = text.indexOf("{")
+    const end = text.lastIndexOf("}")
+    if (!r || start < 0 || end < start) return unknownStatus(r ? "claude auth status gave no answer arco understands" : "claude didn't answer (is it installed?)")
+    let j: any
+    try {
+      j = JSON.parse(text.slice(start, end + 1))
+    } catch {
+      return unknownStatus("claude auth status gave no answer arco understands")
+    }
+    const method =
+      j.authMethod === "claude.ai" ? "Claude subscription" : j.authMethod === "console" ? "Anthropic Console" : j.apiKeySource ? "API key" : typeof j.authMethod === "string" ? j.authMethod : null
+    const str = (v: unknown) => (typeof v === "string" && v ? v : null)
+    return {
+      signedIn: typeof j.loggedIn === "boolean" ? j.loggedIn : null,
+      method: j.loggedIn ? method : null,
+      email: j.loggedIn ? str(j.email) : null,
+      plan: j.loggedIn ? str(j.subscriptionType) : null,
+      org: j.loggedIn ? str(j.orgName) : null,
+      source: "claude auth status",
+      checkedAt: Date.now(),
+    }
+  }
+  if (acc.provider === "codex") {
+    const r = await capture(["codex", "login", "status"], env, 15_000)
+    if (!r) return unknownStatus("codex didn't answer (is it installed?)")
+    const out = r.out
+    const signedIn = /not logged in/i.test(out) ? false : /logged in/i.test(out) ? true : null
+    // The key itself is never kept, only how the account signs in.
+    const method = !signedIn ? null : /chatgpt/i.test(out) ? "ChatGPT" : /api key/i.test(out) ? "API key" : /access token/i.test(out) ? "access token" : null
+    let email: string | null = null
+    let plan: string | null = null
+    if (signedIn) {
+      // A ChatGPT sign-in names its account and plan in the token Codex keeps (when it keeps it in a file).
+      try {
+        const auth = JSON.parse(readFileSync(path.join(agentHome(acc)!, "auth.json"), "utf8"))
+        const claims = jwtClaims(auth?.tokens?.id_token)
+        if (typeof claims?.email === "string") email = claims.email
+        const p = claims?.["https://api.openai.com/auth"]?.chatgpt_plan_type
+        if (typeof p === "string" && p) plan = p
+      } catch {}
+    }
+    return { signedIn, method, email, plan, org: null, source: "codex login status", checkedAt: Date.now() }
+  }
+  if (acc.provider === "opencode") {
+    // OpenCode keeps its sign-ins per provider in auth.json; without the file arco can't tell.
+    try {
+      const auth = JSON.parse(readFileSync(path.join(agentHome(acc)!, "auth.json"), "utf8"))
+      const names = Object.keys(auth ?? {})
+      return { signedIn: names.length > 0, method: names.length ? names.join(", ") : null, email: null, plan: null, org: null, source: "opencode auth.json", checkedAt: Date.now() }
+    } catch {
+      return unknownStatus("opencode keeps its sign-ins where arco doesn't look")
+    }
+  }
+  return unknownStatus(`${acc.provider} signs in on its own; arco runs it with your normal login`)
+}
+
+// ---------------------------------------------------------------- carrying a conversation to another account
+
+/** Providers whose conversations arco can move to another account: one record file each. */
+export const CARRY_PROVIDERS: AccountProvider[] = ["claude", "codex"]
+
+/** A conversation's record file under an agent's home, or null. */
+export function findConversation(provider: AccountProvider, home: string, nativeId: string): string | null {
+  const dirs = (dir: string) => {
+    try {
+      return readdirSync(dir, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .map((d) => d.name)
+    } catch {
+      return []
+    }
+  }
+  if (provider === "claude") {
+    for (const slug of dirs(path.join(home, "projects"))) {
+      const f = path.join(home, "projects", slug, `${nativeId}.jsonl`)
+      if (existsSync(f)) return f
+    }
+    return null
+  }
+  if (provider === "codex") {
+    // sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl, newest first.
+    const want = `-${nativeId}.jsonl`
+    const desc = (xs: string[]) => xs.sort().reverse()
+    const root = path.join(home, "sessions")
+    for (const y of desc(dirs(root)))
+      for (const m of desc(dirs(path.join(root, y))))
+        for (const d of desc(dirs(path.join(root, y, m)))) {
+          const day = path.join(root, y, m, d)
+          try {
+            const f = readdirSync(day).find((n) => n.endsWith(want))
+            if (f) return path.join(day, f)
+          } catch {}
+        }
+    return null
+  }
+  return null
+}
+
+/** Bytes of a record file that were copied in from another account: activity skips them. */
+export interface Carried {
+  file: string
+  from: number
+  to: number
+}
+
+/**
+ * Copy a conversation's record from one account's home into another's, at the same place, so the
+ * agent there resumes it. A copy already there (the conversation was on this account before) is
+ * replaced; only the part it didn't have counts as carried.
+ */
+export function carryConversation(p: { provider: AccountProvider; source: string; fromHome: string; toHome: string }): Carried {
+  const rel = path.relative(p.fromHome, p.source)
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new ArcoError("invalid_state", `${p.source} is not inside ${p.fromHome}.`)
+  const target = path.join(p.toHome, rel)
+  if (path.resolve(target) === path.resolve(p.source)) throw new ArcoError("invalid_state", "Both accounts keep their conversations in the same folder.")
+  const before = existsSync(target) ? statSync(target).size : 0
+  mkdirSync(path.dirname(target), { recursive: true })
+  copyFileSync(p.source, target)
+  // Claude Code keeps a conversation's sub-agent transcripts and large tool results beside it.
+  if (p.provider === "claude") {
+    const side = p.source.replace(/\.jsonl$/, "")
+    if (existsSync(side) && statSync(side).isDirectory()) cpSync(side, target.replace(/\.jsonl$/, ""), { recursive: true, force: true })
+  }
+  const size = statSync(target).size
+  return { file: target, from: before <= size ? before : 0, to: size }
+}
+
+const carriedFile = () => path.join(paths.home, "carried.jsonl")
+
+export function recordCarried(c: Carried, about: { sessionId: string; fromAccount: string; toAccount: string }) {
+  ensureDir(paths.home)
+  appendFileSync(carriedFile(), JSON.stringify({ ...c, ...about, at: Date.now() }) + "\n")
+}
+
+/** Every carried range, by record file (resolved; without case on Windows). */
+export function loadCarried(): Map<string, [number, number][]> {
+  const m = new Map<string, [number, number][]>()
+  let text = ""
+  try {
+    text = readFileSync(carriedFile(), "utf8")
+  } catch {
+    return m
+  }
+  for (const line of text.split("\n")) {
+    try {
+      const c = JSON.parse(line) as Carried
+      if (typeof c.file !== "string" || !(c.to > c.from)) continue
+      const k = recordKey(c.file)
+      const list = m.get(k) ?? []
+      list.push([c.from, c.to])
+      m.set(k, list)
+    } catch {}
+  }
+  return m
+}
+
+export function recordKey(file: string) {
+  const r = path.resolve(file)
+  return process.platform === "win32" ? r.toLowerCase() : r
 }

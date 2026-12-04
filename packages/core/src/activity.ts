@@ -9,12 +9,17 @@
  *
  * The scan runs in the process that shows the graphs (dashboard or CLI), never in the daemon, so
  * reading a few hundred megabytes of transcripts never holds up an agent's terminal.
+ *
+ * A conversation switched to another account has its record copied there; the copied bytes
+ * ("carried", see accounts.ts) are read for their running totals but counted only once, for the
+ * account that did the work.
  */
 import path from "node:path"
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs"
 import { isInside, sessionHome } from "./projects.ts"
 import type { AccountProvider, AgentKind, ProjectInfo, SessionInfo } from "./types.ts"
 import { antigravityConversationCwd, antigravityTranscript, parseAgyStep } from "./antigravity.ts"
+import { recordKey } from "./accounts.ts"
 
 export interface DayCounts {
   prompts: number
@@ -146,6 +151,10 @@ interface FileState {
   /** Codex: the last running totals, to turn totals into per-day amounts, and the model in use. */
   last: TokenParts
   model: string | null
+  /** Where `partial` starts in the file, to tell carried lines (copied from another account) apart. */
+  lineStart: number
+  /** Claude: message ids first seen in carried lines, counted for the account they came from. */
+  carriedMessages: Set<string>
 }
 
 const noTokens = (): TokenParts => ({ total: 0, input: 0, output: 0, cacheRead: null, cacheWrite: null })
@@ -169,7 +178,8 @@ function addModel(rec: RecordActivity, model: string, day: string, p: TokenParts
 export class ActivityScanner {
   private files = new Map<string, FileState>()
 
-  async scan(roots: { provider: AccountProvider; accountId: string; dir: string }[], days: number, now = Date.now()): Promise<RecordActivity[]> {
+  /** `carried`: byte ranges per record file (by recordKey) copied in from another account. */
+  async scan(roots: { provider: AccountProvider; accountId: string; dir: string }[], days: number, now = Date.now(), carried?: Map<string, [number, number][]>): Promise<RecordActivity[]> {
     const since = new Date(lastDays(days, now)[0]! + "T00:00:00").getTime()
     const seen = new Set<string>()
     for (const root of roots) {
@@ -194,6 +204,8 @@ export class ActivityScanner {
             messages: new Map(),
             last: noTokens(),
             model: null,
+            lineStart: 0,
+            carriedMessages: new Set(),
           }
           this.files.set(file, s)
         }
@@ -202,14 +214,14 @@ export class ActivityScanner {
           s.rec.nativeId = path.basename(path.dirname(path.dirname(path.dirname(file))))
           s.rec.cwd = antigravityConversationCwd(root.dir, s.rec.nativeId)
         }
-        await this.read(s, st.size, since)
+        await this.read(s, st.size, since, carried?.get(recordKey(file)) ?? null)
       }
     }
     for (const f of this.files.keys()) if (!seen.has(f)) this.files.delete(f)
     return [...this.files.values()].map((s) => s.rec)
   }
 
-  private async read(s: FileState, size: number, since: number) {
+  private async read(s: FileState, size: number, since: number, carried: [number, number][] | null) {
     while (s.offset < size) {
       const len = Math.min(CHUNK, size - s.offset)
       const buf = Buffer.alloc(len)
@@ -223,17 +235,25 @@ export class ActivityScanner {
       const lines = (s.partial + buf.toString("utf8")).split("\n")
       s.partial = lines.pop() ?? ""
       for (const line of lines) {
-        if (s.rec.agent === "claude") claudeLine(s, line, since)
-        else if (s.rec.agent === "codex") codexLine(s, line, since)
+        let count = true
+        if (carried) {
+          const at = s.lineStart
+          s.lineStart += Buffer.byteLength(line) + 1
+          count = !carried.some(([from, to]) => at >= from && at < to)
+        }
+        if (s.rec.agent === "claude") claudeLine(s, line, since, count)
+        else if (s.rec.agent === "codex") codexLine(s, line, since, count)
         else agyLine(s, line, since)
       }
+      if (!carried) s.lineStart = s.offset - Buffer.byteLength(s.partial)
       await yieldNow()
     }
     if (s.rec.agent === "claude") {
       // Tokens per day and per model from the final size of each message.
       for (const d of s.rec.days.values()) d.tokens = 0
       s.rec.models = new Map()
-      for (const m of s.messages.values()) {
+      for (const [id, m] of s.messages) {
+        if (s.carriedMessages.has(id)) continue
         bump(s.rec, m.day).tokens += m.parts.total
         addModel(s.rec, m.model, m.day, m.parts)
       }
@@ -247,7 +267,7 @@ function bump(rec: RecordActivity, day: string): DayCounts {
   return d
 }
 
-function claudeLine(s: FileState, line: string, since: number) {
+function claudeLine(s: FileState, line: string, since: number, count = true) {
   if (!line) return
   // Tool results are most of a transcript's bytes and never a typed prompt or a turn's end.
   if (line.includes('"tool_use_id"') && !line.includes('"type":"assistant"')) return
@@ -259,8 +279,9 @@ function claudeLine(s: FileState, line: string, since: number) {
   }
   if (j.sessionId && !s.rec.nativeId) s.rec.nativeId = j.sessionId
   if (j.cwd && !s.rec.cwd) s.rec.cwd = j.cwd
+  if (!count && j.type === "assistant" && j.message?.id) s.carriedMessages.add(j.message.id)
   const ts = j.timestamp ? Date.parse(j.timestamp) : NaN
-  if (!Number.isFinite(ts) || ts < since) return
+  if (!count || !Number.isFinite(ts) || ts < since) return
   const day = dayKey(ts)
   if (j.type === "user" && !j.isSidechain && !j.isMeta && textOfUserMessage(j.message)) bump(s.rec, day).prompts++
   else if (j.type === "system" && j.subtype === "turn_duration" && !j.isSidechain) bump(s.rec, day).turns++
@@ -274,7 +295,7 @@ function claudeLine(s: FileState, line: string, since: number) {
   }
 }
 
-function codexLine(s: FileState, line: string, since: number) {
+function codexLine(s: FileState, line: string, since: number, count = true) {
   if (!line) return
   let j: any
   try {
@@ -295,7 +316,8 @@ function codexLine(s: FileState, line: string, since: number) {
   }
   if (j.type !== "event_msg") return
   const ts = Date.parse(j.timestamp ?? "")
-  const inWindow = Number.isFinite(ts) && ts >= since
+  // Carried lines move the running totals on without counting them here.
+  const inWindow = count && Number.isFinite(ts) && ts >= since
   const day = inWindow ? dayKey(ts) : null
   // Every prompt starts a task (current Codex writes no user_message event).
   if (p.type === "task_started" && day) bump(s.rec, day).prompts++
