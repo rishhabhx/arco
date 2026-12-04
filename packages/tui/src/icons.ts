@@ -74,8 +74,8 @@ const PLAIN: Record<IconName, string> = {
   detached: "○",
   queued: "…",
   idle: "◌",
-  views: "⧉",
-  external: "⇱",
+  views: "▣",
+  external: "↗",
 }
 
 /** File icons by extension (Nerd set only); others get the plain file icon. */
