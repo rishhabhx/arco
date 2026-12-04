@@ -1,5 +1,5 @@
 /**
- * Task types and profiles: which agent, model and effort a kind of work gets.
+ * Task types and profiles: which agent, account, model and effort a kind of work gets.
  *
  * The user picks a task type for every new agent (never guessed). Each type, and review, has a
  * profile in ~/.arco/config.toml:
@@ -8,11 +8,13 @@
  *   default = "general"
  *   [profiles.ui]
  *   agent = "claude"
+ *   account = "work"
  *   model = "opus"
  *   effort = "high"
  *
- * Missing values mean the agent's own default. Explicit choices (a flag, the new-agent form) win
- * over the profile, and a profile's model and effort only apply to the agent they were set for.
+ * Missing values mean the agent's own default (for the account: the provider's default account).
+ * Explicit choices (a flag, the new-agent form) win over the profile, and a profile's account, model
+ * and effort only apply to the agent they were set for.
  */
 import path from "node:path"
 import os from "node:os"
@@ -46,6 +48,8 @@ export const PROFILE_LABELS: Record<ProfileId, string> = {
 export interface Profile {
   /** null: the default agent (review: "auto", a different provider than the author). */
   agent: AgentKind | "auto" | null
+  /** An account label of the agent's provider, or "auto" (the least busy); null: the provider's default. */
+  account: string | null
   /** null: the agent's own default model. */
   model: string | null
   /** null: the agent's own default effort. */
@@ -74,6 +78,7 @@ export function loadSettings(): Settings {
     const agent = str(raw.agent)
     profiles[id] = {
       agent: agent === "auto" ? (id === "review" ? "auto" : null) : AGENT_KINDS.includes(agent as AgentKind) ? (agent as AgentKind) : null,
+      account: str(raw.account),
       model: str(raw.model),
       effort: str(raw.effort),
     }
@@ -83,16 +88,18 @@ export function loadSettings(): Settings {
 }
 
 /** What a new agent of this type runs with, after explicit choices. */
-export function resolveTask(type: TaskType | null, explicit: { agent?: AgentKind | null; model?: string | null; effort?: string | null }) {
+export function resolveTask(type: TaskType | null, explicit: { agent?: AgentKind | null; account?: string | null; model?: string | null; effort?: string | null }) {
   const settings = loadSettings()
   const prof = type ? settings.profiles[type] : null
   const fallback = loadUserConfig().agents.default
   const profAgent = prof?.agent && prof.agent !== "auto" ? prof.agent : fallback
   const agent: AgentKind = explicit.agent ?? profAgent
-  // A profile's model and effort were chosen for its agent; another agent keeps its own defaults.
+  // A profile's account, model and effort were chosen for its agent; another agent keeps its own defaults.
   const fits = prof !== null && profAgent === agent
   return {
     agent,
+    /** undefined: nothing chosen (the provider's default account). */
+    account: explicit.account !== undefined ? explicit.account : fits && prof!.account ? prof!.account : undefined,
     model: explicit.model ?? (fits ? prof!.model : null),
     effort: explicit.effort ?? (fits ? prof!.effort : null),
   }
@@ -125,6 +132,7 @@ export function saveSettings(next: Settings, file = paths.config) {
     const p = next.profiles[id]
     const t: Record<string, string> = {}
     if (p?.agent) t.agent = p.agent
+    if (p?.account) t.account = p.account
     if (p?.model) t.model = p.model
     if (p?.effort) t.effort = p.effort
     if (Object.keys(t).length) tables[id] = t
@@ -294,7 +302,7 @@ export const EFFORT_AGENTS: AgentKind[] = ["claude", "codex", "antigravity", "gr
  * Change a profile, checking it against what the agent accepts. Switching the agent clears a model
  * and effort chosen for the previous one unless new ones are given. "default" (or null) clears.
  */
-export async function updateProfile(id: ProfileId, patch: { agent?: string | null; model?: string | null; effort?: string | null }): Promise<Settings> {
+export async function updateProfile(id: ProfileId, patch: { agent?: string | null; account?: string | null; model?: string | null; effort?: string | null }): Promise<Settings> {
   if (!isProfileId(id)) throw new ArcoError("invalid_arguments", `Unknown profile ${id}; one of ${PROFILE_IDS.join(", ")}.`)
   const clear = (v: string | null | undefined) => (v === undefined ? undefined : v === null || v === "" || v === "default" ? null : v.trim())
   const settings = loadSettings()
@@ -304,15 +312,28 @@ export async function updateProfile(id: ProfileId, patch: { agent?: string | nul
   if (agent !== undefined) {
     const ok = agent === null || AGENT_KINDS.includes(agent as AgentKind) || (agent === "auto" && id === "review")
     if (!ok) throw new ArcoError("invalid_arguments", `Unknown agent ${agent}; one of ${[...AGENT_KINDS, ...(id === "review" ? ["auto"] : []), "default"].join(", ")}.`)
-    if (agent !== cur.agent) Object.assign(next, { agent, model: null, effort: null })
+    if (agent !== cur.agent) Object.assign(next, { agent, account: null, model: null, effort: null })
+  }
+  const account = clear(patch.account)
+  if (account !== undefined) {
+    // Account ids (claude:work) name the provider too; the profile keeps the label.
+    const label = account?.includes(":") ? account.split(":").slice(1).join(":") : account
+    if (label !== null && label !== "auto" && !/^[A-Za-z0-9_-]{1,32}$/.test(label)) {
+      throw new ArcoError("invalid_arguments", `${account} isn't an account label; labels use letters, digits, - and _.`, "arco account ls")
+    }
+    next.account = label
   }
   const model = clear(patch.model)
   if (model !== undefined) next.model = model
   const effort = clear(patch.effort)
   if (effort !== undefined) next.effort = effort
   const effective: AgentKind | "auto" = next.agent ?? (id === "review" ? "auto" : loadUserConfig().agents.default)
-  if (effective === "auto" && (next.model || next.effort)) {
-    throw new ArcoError("invalid_arguments", "With agent auto the reviewer's provider isn't known yet, so a model or effort can't be set; pick an agent first.")
+  if (effective === "auto" && (next.model || next.effort || next.account)) {
+    throw new ArcoError("invalid_arguments", "With agent auto the reviewer's provider isn't known yet, so an account, model or effort can't be set; pick an agent first.")
+  }
+  if (next.account && effective === "shell") throw new ArcoError("invalid_arguments", "A shell has no account.")
+  if (account !== undefined && account?.includes(":") && account.split(":")[0] !== effective) {
+    throw new ArcoError("invalid_arguments", `${account} is a ${account.split(":")[0]} account, but this profile runs ${effective}.`)
   }
   if (next.effort && effective !== "auto") {
     if (!EFFORT_AGENTS.includes(effective)) {

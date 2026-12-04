@@ -131,6 +131,7 @@ export interface CreateSessionParams {
   taskType?: TaskType
   title?: string
   prompt?: string
+  /** Omitted: the task type's profile, else the provider's default. null: the provider's default. */
   accountId?: string | null
   /** Repo to work in (any path inside it). */
   cwd: string

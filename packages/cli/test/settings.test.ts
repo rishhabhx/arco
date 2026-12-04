@@ -43,7 +43,7 @@ afterAll(async () => {
 test("profiles start empty (each agent's own defaults) and need no daemon", async () => {
   const { settings } = await arco("settings")
   expect(settings.defaultType).toBe("general")
-  expect(settings.profiles.ui).toEqual({ agent: null, model: null, effort: null })
+  expect(settings.profiles.ui).toEqual({ agent: null, account: null, model: null, effort: null })
   expect(settings.profiles.review.agent).toBe(null)
   const status = await arco("daemon", "status")
   expect(status.running).toBe(false)
@@ -53,7 +53,7 @@ test("a profile is saved in config.toml and the rest of the file is kept", async
   mkdirSync(home, { recursive: true })
   writeFileSync(path.join(home, "config.toml"), '# my settings\n[watch]\nwindowHours = 6 # a day is too much\n\n[profiles.ui]\nagent = "codex"\n')
   const { settings } = await arco("settings", "set", "ui", "--agent", "claude", "--model", "opus", "--effort", "high")
-  expect(settings.profiles.ui).toEqual({ agent: "claude", model: "opus", effort: "high" })
+  expect(settings.profiles.ui).toEqual({ agent: "claude", account: null, model: "opus", effort: "high" })
   await arco("settings", "set", "review", "--agent", "codex", "--effort", "xhigh")
   await arco("settings", "default", "bugfix")
   const text = readFileSync(path.join(home, "config.toml"), "utf8")
@@ -62,8 +62,8 @@ test("a profile is saved in config.toml and the rest of the file is kept", async
   expect(text.match(/written by arco/g)?.length).toBe(1) // three saves, one note
   const again = (await arco("settings")).settings
   expect(again.defaultType).toBe("bugfix")
-  expect(again.profiles.ui).toEqual({ agent: "claude", model: "opus", effort: "high" })
-  expect(again.profiles.review).toEqual({ agent: "codex", model: null, effort: "xhigh" })
+  expect(again.profiles.ui).toEqual({ agent: "claude", account: null, model: "opus", effort: "high" })
+  expect(again.profiles.review).toEqual({ agent: "codex", account: null, model: null, effort: "xhigh" })
 })
 
 test("choices an agent can't take are refused with the reason", async () => {
@@ -79,7 +79,7 @@ test("choices an agent can't take are refused with the reason", async () => {
   expect((await run("settings", "set", "nope", "--agent", "claude")).code).toBe(2)
   // Switching the agent drops the model and effort chosen for the previous one.
   const { settings } = await arco("settings", "set", "ui", "--agent", "codex")
-  expect(settings.profiles.ui).toEqual({ agent: "codex", model: null, effort: null })
+  expect(settings.profiles.ui).toEqual({ agent: "codex", account: null, model: null, effort: null })
   // "default" clears a value.
   await arco("settings", "set", "ui", "--agent", "claude", "--model", "opus")
   expect((await arco("settings", "set", "ui", "--model", "default")).settings.profiles.ui.model).toBe(null)

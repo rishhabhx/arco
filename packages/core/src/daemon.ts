@@ -717,7 +717,7 @@ export class Daemon {
       throw new ArcoError("invalid_arguments", `Unknown task type ${p.taskType}; one of ${TASK_TYPES.map((t) => t.id).join(", ")}.`)
     }
     // The task type's profile fills in what wasn't chosen explicitly.
-    const task = resolveTask(p.taskType ?? null, { agent: p.agent, model: p.model, effort: p.effort })
+    const task = resolveTask(p.taskType ?? null, { agent: p.agent, account: p.accountId, model: p.model, effort: p.effort })
     const agent = task.agent
     const adapter = adapterFor(agent)
     const cwd = path.resolve(p.cwd)
@@ -726,7 +726,7 @@ export class Daemon {
     const wantWorktree = p.worktree ?? (repoRoot !== null && agent !== "shell")
     if (wantWorktree && !repoRoot) throw new ArcoError("not_a_repo", `${cwd} is not inside a git repository, so arco can't create a worktree.`, "git init")
 
-    const account = resolveAccount(this.store, agent, p.accountId, this.busyByAccount())
+    const account = resolveAccount(this.store, agent, task.account ?? null, this.busyByAccount())
     let id = shortId()
     while (this.runtimes.has(id)) id = shortId()
     const title = (p.title || p.prompt?.split("\n")[0] || `${adapter.label} session`).slice(0, 80)
@@ -1552,7 +1552,7 @@ export class Daemon {
     // The profile's model and effort were chosen for its agent.
     const model = p.model ?? (profAgent === agent ? prof.model : null)
     const effort = profAgent === agent ? prof.effort : null
-    const account = resolveAccount(this.store, agent, p.accountId ?? "auto", this.busyByAccount(), a.accountId ? [a.accountId] : [])
+    const account = resolveAccount(this.store, agent, p.accountId ?? (profAgent === agent && prof.account ? prof.account : "auto"), this.busyByAccount(), a.accountId ? [a.accountId] : [])
     const round = ((a.meta.reviewRounds as number) ?? 0) + 1
 
     const id = shortId()

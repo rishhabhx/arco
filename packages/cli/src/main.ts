@@ -26,7 +26,7 @@ Usage
       --type general|ui|backend|fullstack|tough|bugfix|research
                       the kind of work; its profile picks agent, model and effort (arco settings)
       --agent claude|codex|opencode|shell   (default: the type's profile, else claude)
-      --account <id|label|auto>             which login to use
+      --account <id|label|auto>             which login to use (default: the type's profile)
       --model <m>     model for this session (e.g. haiku, gpt-6-luna)
       --effort <e>    effort for this session (e.g. high; Claude and Codex)
       --title <text>  --base <ref>  --no-worktree  --open  --review
@@ -319,9 +319,9 @@ async function main(argv: string[]): Promise<number> {
         const rows = PROFILE_IDS.map((id) => {
           const p = st.profiles[id]
           const agent = p.agent ?? (id === "review" ? "auto" : "default")
-          return [`${PROFILE_LABELS[id]}${id === st.defaultType ? " (default)" : ""}`, id, agent, p.model ?? "default", p.effort ?? "default"]
+          return [`${PROFILE_LABELS[id]}${id === st.defaultType ? " (default)" : ""}`, id, agent, p.account ?? "default", p.model ?? "default", p.effort ?? "default"]
         })
-        return `${boxTable(rows, ["TYPE", "ID", "AGENT", "MODEL", "EFFORT"])}\n"default" is the agent's own; review "auto" picks a different provider than the author. Saved in ${paths.config}`
+        return `${boxTable(rows, ["TYPE", "ID", "AGENT", "ACCOUNT", "MODEL", "EFFORT"])}\n"default" is the agent's own (the account: the provider's default one); review "auto" picks a different provider than the author. Saved in ${paths.config}`
       })
     if (sub === "show") {
       showSettings(loadSettings())
@@ -330,11 +330,11 @@ async function main(argv: string[]): Promise<number> {
     if (sub === "set") {
       const id = rest[1]
       if (!id || !isProfileId(id)) throw new ArcoError("invalid_arguments", `Which profile? One of: ${PROFILE_IDS.join(", ")}.`, "arco settings")
-      if (flags.agent === undefined && flags.model === undefined && flags.effort === undefined) {
-        throw new ArcoError("missing_argument", "Nothing to set: pass --agent, --model and/or --effort.", `arco settings set ${id} --agent codex --effort high`)
+      if (flags.agent === undefined && flags.account === undefined && flags.model === undefined && flags.effort === undefined) {
+        throw new ArcoError("missing_argument", "Nothing to set: pass --agent, --account, --model and/or --effort.", `arco settings set ${id} --agent codex --effort high`)
       }
       const str = (v: unknown) => (v === undefined ? undefined : String(v))
-      showSettings(await updateProfile(id, { agent: str(flags.agent), model: str(flags.model), effort: str(flags.effort) }))
+      showSettings(await updateProfile(id, { agent: str(flags.agent), account: str(flags.account), model: str(flags.model), effort: str(flags.effort) }))
       return 0
     }
     if (sub === "default") {
@@ -383,7 +383,7 @@ async function main(argv: string[]): Promise<number> {
           effort: flags.effort,
           prompt,
           title: flags.title ?? flags.t,
-          accountId: flags.account ?? null,
+          accountId: flags.account === undefined ? undefined : String(flags.account),
           cwd: process.cwd(),
           worktree: flags.worktree === undefined ? undefined : Boolean(flags.worktree),
           baseRef: flags.base,
