@@ -14,7 +14,7 @@ import { ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
 import { ArcoError, encodeData, encodeJson, FRAME_DATA, FrameDecoder, type Message, type Request } from "./protocol.ts"
 import { VERSION } from "./version.ts"
 import { answersQueries, Mirror, ptyBackend, PtyProcess } from "./pty.ts"
-import { mergeColors, parseColors, type TerminalColors } from "./replies.ts"
+import { mergeColors, parseColors, ReplyGate, type TerminalColors } from "./replies.ts"
 import { adapterFor, detectAgents, newAgentSessionId, resolveArgv, type LaunchContext } from "./adapters.ts"
 import {
   accountEnv,
@@ -94,6 +94,8 @@ interface Runtime {
   mirror: Mirror
   pty: PtyProcess | null
   channels: Set<Channel>
+  /** Whose answers to terminal queries reach the agent, when the daemon can't give them itself. */
+  replyGate: ReplyGate
   stopRequested: boolean
   phase: "setup" | "agent" | null
   resumed: boolean
@@ -314,6 +316,7 @@ export class Daemon {
       mirror,
       pty: null,
       channels: new Set(),
+      replyGate: new ReplyGate(),
       stopRequested: false,
       phase: null,
       resumed: false,
@@ -553,8 +556,16 @@ export class Daemon {
     if (!ch || !ch.interactive) return
     const rt = ch.rt
     if (!rt.pty || rt.pty.exited) return
-    this.claim(ch)
-    rt.pty.write(data)
+    if (!rt.pty.answersQueries) {
+      const r = rt.replyGate.input(ch.id, data, this.owner(rt)?.id ?? null)
+      if (r.typed) this.claim(ch)
+      if (r.data.length) rt.pty.write(r.data)
+      if (!r.typed) return
+      data = r.data
+    } else {
+      this.claim(ch)
+      rt.pty.write(data)
+    }
     // A submitted line means the agent is about to work (prompt sent, permission answered).
     if (data.includes(13) && rt.info.status === "waiting" && adapterFor(rt.info.agent).statusSource !== "none") {
       this.patch(rt, { status: "working", attention: null })
@@ -938,6 +949,7 @@ export class Daemon {
   }
 
   private onOutput(rt: Runtime, data: Uint8Array) {
+    if (rt.pty && !rt.pty.answersQueries) rt.replyGate.noteOutput(data)
     for (const ch of rt.channels) {
       if (ch.pending) ch.pending.push(data)
       else if (!ch.conn.socket.destroyed) ch.conn.socket.write(encodeData(ch.id, data))
@@ -1070,6 +1082,7 @@ export class Daemon {
     const rt = ch.rt
     const wasOwner = this.owner(rt) === ch
     rt.channels.delete(ch)
+    rt.replyGate.drop(ch.id)
     if (wasOwner) this.applySize(rt)
     this.emit("session.updated", this.view(rt))
   }
@@ -2036,6 +2049,7 @@ export class Daemon {
       }
       conn.channels.set(ch.id, ch)
       rt.channels.add(ch)
+      rt.replyGate.add(ch.id)
       if (ch.interactive && (p.claim !== false || !this.owner(rt))) ch.claimedAt = Date.now()
       this.applySize(rt)
       const snap = await rt.mirror.snapshot()

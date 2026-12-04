@@ -1,10 +1,10 @@
 /**
  * The daemon as the session's terminal: colour queries answered with the user's colours, the
- * replies clients leave out, and (on Windows) how ConPTY processes get their command line and
- * environment.
+ * replies clients leave out, whose replies go through when the daemon can't answer (only the
+ * owning terminal's), and (on Windows) how ConPTY processes get their command line and environment.
  */
 import { expect, test } from "bun:test"
-import { ColorQueries, mergeColors, normalizeColor, parseColors, ReplyFilter, type TerminalColors } from "../../core/src/replies.ts"
+import { ColorQueries, mergeColors, normalizeColor, parseColors, ReplyFilter, ReplyGate, type TerminalColors } from "../../core/src/replies.ts"
 import { environmentBlock, quoteArg } from "../../core/src/conpty.ts"
 import { cleanInheritedEnv } from "../../core/src/paths.ts"
 
@@ -91,6 +91,29 @@ test("a cursor position report is a reply only after the session asked for one",
   f.noteOutput("\x1b[6n")
   expect(dec(f.filter(enc("\x1b[12;40R")).data)).toBe("")
   expect(dec(f.filter(enc("\x1b[1;2R")).data)).toBe("\x1b[1;2R")
+})
+
+test("when the daemon can't answer, only the owning terminal's answers reach the agent", () => {
+  const gate = new ReplyGate()
+  gate.add(1)
+  gate.add(2)
+  const da = "\x1b[?61;4c"
+  // Both terminals answer the agent's device-attributes query: only the owner's goes through.
+  expect(gate.input(1, enc(da), 1)).toEqual({ data: enc(da), typed: false })
+  const other = gate.input(2, enc(da), 1)
+  expect([dec(other.data), other.typed]).toEqual(["", false])
+  // With no owner yet, a terminal's answers go through.
+  expect(dec(gate.input(2, enc(da), null).data)).toBe(da)
+  // Typing from the other terminal goes through without its answers, and counts as typing.
+  const mixed = gate.input(2, enc("ls" + da + "\r"), 1)
+  expect([dec(mixed.data), mixed.typed]).toEqual(["ls\r", true])
+  // A cursor position report is an answer only after the session asked; before that it is a key.
+  const cpr = "\x1b[12;40R"
+  expect(gate.input(2, enc(cpr), 1)).toEqual({ data: enc(cpr), typed: true })
+  gate.noteOutput("\x1b[6n")
+  expect(gate.input(2, enc(cpr), 1)).toEqual({ data: enc(""), typed: false })
+  expect(gate.input(1, enc(cpr), 1)).toEqual({ data: enc(cpr), typed: false })
+  gate.drop(2)
 })
 
 test("ConPTY command lines quote arguments the way the C runtime reads them back", () => {

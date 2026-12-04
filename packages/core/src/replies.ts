@@ -152,3 +152,37 @@ export class ReplyFilter {
     return { data: Buffer.from(text, "latin1"), colors }
   }
 }
+
+/**
+ * For sessions whose terminal queries the daemon can't answer (Bun's Windows console), every
+ * attached terminal answers them itself. Only the answers of the terminal that owns the session go
+ * through; another's would reach the agent as a second reply, read as typing. Input that is only
+ * answers is not typing, so it doesn't make a terminal the owner.
+ */
+export class ReplyGate {
+  private filters = new Map<number, ReplyFilter>()
+
+  /** A terminal attached: it starts watching for cursor position requests from now on. */
+  add(channel: number) {
+    if (!this.filters.has(channel)) this.filters.set(channel, new ReplyFilter())
+  }
+
+  drop(channel: number) {
+    this.filters.delete(channel)
+  }
+
+  noteOutput(data: Uint8Array | string) {
+    for (const f of this.filters.values()) f.noteOutput(data)
+  }
+
+  /**
+   * What of a terminal's input goes to the agent, and whether any of it was typing. `owner` is the
+   * terminal that owns the session (null: none does, so this one answers).
+   */
+  input(channel: number, data: Uint8Array, owner: number | null): { data: Uint8Array; typed: boolean } {
+    this.add(channel)
+    const typed = this.filters.get(channel)!.filter(data).data
+    const answers = owner === null || owner === channel
+    return { data: answers ? data : typed, typed: typed.length > 0 }
+  }
+}
