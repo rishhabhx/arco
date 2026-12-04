@@ -216,7 +216,7 @@ async function main(argv: string[]): Promise<number> {
     if (flags.external && sessionId) return 0
     // agy's and grok's hooks are global (arco's entries in their config): only arco's sessions report.
     if ((agent === "antigravity" || agent === "grok") && !sessionId) return 0
-    try {
+    const report = async () => {
       const raw = agent === "codex" && event === "notify" ? (arg ?? "") : await readStdin()
       let payload: unknown = {}
       try {
@@ -229,9 +229,15 @@ async function main(argv: string[]): Promise<number> {
         if (where) (payload as Record<string, unknown>).__where = where
       }
       const c = await ArcoClient.connect({ autostart: false, client: "hook", timeoutMs: 1500 })
-      await c.request("hook", { sessionId: sessionId ?? null, agent, event, payload })
-      c.close()
-    } catch {}
+      try {
+        await c.request("hook", { sessionId: sessionId ?? null, agent, event, payload })
+      } finally {
+        c.close()
+      }
+    }
+    // A daemon that takes the connection but never answers, or input that never ends, must not hold
+    // the agent up: past a few seconds the report is dropped (well inside the agents' hook timeouts).
+    await Promise.race([report().catch(() => {}), Bun.sleep(5000)])
     return 0
   }
 
