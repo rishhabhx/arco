@@ -89,6 +89,38 @@ export function loginArgv(provider: AccountProvider): string[] {
   }
 }
 
+/**
+ * The command that signs an account out, and whether it asks anything (then it runs in a session,
+ * like a sign-in). null: arco can't sign this provider out.
+ */
+export function logoutArgv(provider: AccountProvider): { argv: string[]; interactive: boolean } | null {
+  switch (provider) {
+    case "claude":
+      return { argv: ["claude", "auth", "logout"], interactive: false }
+    case "codex":
+      return { argv: ["codex", "logout"], interactive: false }
+    case "opencode":
+      // Without arguments it asks which saved sign-in to remove.
+      return { argv: ["opencode", "auth", "logout"], interactive: true }
+    default:
+      return null
+  }
+}
+
+/** What signing in again does to the login an account already has. */
+export function signInAgainNote(provider: AccountProvider): string {
+  return provider === "codex"
+    ? "Codex signs the current login out as soon as its sign-in starts, even if you don't finish it."
+    : "The current login stays until the new sign-in finishes."
+}
+
+/** Run a provider's non-interactive sign-out with the account's profile: its output, or null when it didn't run. */
+export async function signOut(acc: AccountInfo): Promise<{ code: number; out: string } | null> {
+  const cmd = logoutArgv(acc.provider)
+  if (!cmd || cmd.interactive) return null
+  return capture(cmd.argv, accountEnv(acc), 30_000)
+}
+
 /** Settings worth carrying into a new profile. Credentials are never copied. */
 const INHERIT: Record<AccountProvider, { from: () => string; entries: string[] }> = {
   claude: {

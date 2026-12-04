@@ -27,10 +27,13 @@ import {
   ensureDefaultAccounts,
   findConversation,
   loginArgv,
+  logoutArgv,
   PROVIDERS,
   providerForAgent,
   recordCarried,
   resolveAccount,
+  signInAgainNote,
+  signOut,
   watchRoots,
 } from "./accounts.ts"
 import * as G from "./git.ts"
@@ -702,12 +705,28 @@ export class Daemon {
     return value
   }
 
+  /** Agents running on each account; a sign-in in progress isn't one. */
   private busyByAccount(): Map<string, number> {
     const m = new Map<string, number>()
     for (const rt of this.runtimes.values()) {
+      if (rt.info.kind === "login") continue
       if (rt.info.accountId && LIVE_STATUSES.includes(rt.info.status)) m.set(rt.info.accountId, (m.get(rt.info.accountId) ?? 0) + 1)
     }
     return m
+  }
+
+  /** A sign-in or sign-out still running for each account: its session id. */
+  private signingIn(): Map<string, string> {
+    const m = new Map<string, string>()
+    for (const rt of this.runtimes.values()) {
+      if (rt.info.kind === "login" && rt.info.accountId && rt.pty && !rt.pty.exited) m.set(rt.info.accountId, rt.info.id)
+    }
+    return m
+  }
+
+  /** Who an account is signed in as, said in a few words for messages. */
+  private static who(st: AccountStatus): string {
+    return st.email ? ` as ${st.email}` : st.method ? ` (${st.method})` : ""
   }
 
   // ---------------------------------------------------------------- sessions: processes
@@ -2323,11 +2342,13 @@ export class Daemon {
     },
     "account.list": async (_c, p) => {
       const busy = this.busyByAccount()
+      const pending = this.signingIn()
       const accounts = this.store.listAccounts()
-      if (!p?.status) return accounts.map((a) => ({ ...a, running: busy.get(a.id) ?? 0 }))
+      const row = (a: AccountInfo) => ({ ...a, running: busy.get(a.id) ?? 0, signingIn: pending.get(a.id) ?? null })
+      if (!p?.status) return accounts.map(row)
       // Who each is signed in as, asked of every agent at once.
       const statuses = await Promise.all(accounts.map((a) => this.statusOf(a, Boolean(p.refresh))))
-      return accounts.map((a, i) => ({ ...a, running: busy.get(a.id) ?? 0, status: statuses[i] }))
+      return accounts.map((a, i) => ({ ...row(a), status: statuses[i] }))
     },
     "account.add": (_c, p) => addAccount(this.store, p.provider, p.label, { inherit: p.inherit }),
     "account.remove": (_c, p) => {
@@ -2347,10 +2368,44 @@ export class Daemon {
     "account.login": async (_c, p) => {
       const a = this.store.getAccount(p.id) ?? this.store.getAccount(defaultAccountId(p.id as AccountProvider))
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
+      // One sign-in at a time per account: asking again opens the one in progress.
+      const pending = this.signingIn().get(a.id)
+      if (pending) return this.view(this.rt(pending))
+      if (!p.force) {
+        const st = await this.statusOf(a, true)
+        if (st.signedIn) {
+          throw new ArcoError(
+            "already_signed_in",
+            `${a.id} is already signed in${Daemon.who(st)}. Signing in again replaces that login. ${signInAgainNote(a.provider)}`,
+            `arco account login ${a.id} --force`,
+          )
+        }
+      }
       return this.createSession(
         { agent: a.provider, cwd: p.cwd ?? paths.home, worktree: false, title: `login ${a.id}`, accountId: a.id, kind: "login" },
         { argv: loginArgv(a.provider) },
       )
+    },
+    "account.logout": async (_c, p) => {
+      const a = this.store.getAccount(p.id) ?? this.store.getAccount(defaultAccountId(p.id as AccountProvider))
+      if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
+      const cmd = logoutArgv(a.provider)
+      if (!cmd) throw new ArcoError("unsupported", `${adapterFor(a.provider).label} signs in and out on its own; arco can't sign it out.`)
+      if (this.signingIn().get(a.id)) throw new ArcoError("busy", `A sign-in for ${a.id} is still running; finish or stop it first.`, `arco stop ${this.signingIn().get(a.id)}`)
+      if (cmd.interactive) {
+        // It asks which sign-in to remove: a session, like a sign-in.
+        const session = await this.createSession(
+          { agent: a.provider, cwd: p.cwd ?? paths.home, worktree: false, title: `logout ${a.id}`, accountId: a.id, kind: "login" },
+          { argv: cmd.argv },
+        )
+        return { session, status: null }
+      }
+      const r = await signOut(a)
+      this.accountStatuses.delete(a.id)
+      if (!r) throw new ArcoError("not_found", `${cmd.argv.join(" ")} didn't run (is ${a.provider} installed?).`)
+      const status = await this.statusOf(a, true)
+      if (status.signedIn) throw new ArcoError("failed", `${cmd.argv.join(" ")} ran, but ${a.id} is still signed in${Daemon.who(status)}: ${r.out.trim().split(/\r?\n/).pop() ?? ""}`)
+      return { session: null, status }
     },
     "agents.detect": () => detectAgents(),
     doctor: (_c, p) => runDoctor({ cwd: path.resolve(String(p?.cwd ?? ".")), accounts: this.store.listAccounts(), colorsKnown: Boolean(this.colors) }),

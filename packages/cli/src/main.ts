@@ -72,8 +72,10 @@ Usage
   arco runs [id] | runs stop <id>   pipeline runs and their steps
   arco project ls | add [folder] [--name n] | rename <project> <name> | rm <project> | show <project>
                                 saved project folders: one repo, or a parent of several
-  arco account ls [--refresh] | add <provider> <label> [--no-inherit] | login <id> | default <id> | rm <id>
-                                your logins per provider, and who each is signed in as
+  arco account ls [--refresh] | add <provider> <label> [--no-inherit] | login <id> [--force] | logout <id>
+              | default <id> | rm <id>
+                                your logins per provider, and who each is signed in as; login on a
+                                signed-in account needs --force (Codex signs it out when it starts)
   arco settings                 task types and review: which agent, model and effort each gets
   arco settings set <profile> [--agent a|default] [--account x|auto|default] [--model m|default] [--effort e|default]
   arco settings default <type>  the task type new agents start as
@@ -705,9 +707,16 @@ async function main(argv: string[]): Promise<number> {
         }
         if (sub === "login") {
           if (!rest[1]) throw new ArcoError("missing_argument", "Which account?", "arco account ls")
-          const s: SessionInfo = await c.request("account.login", { id: rest[1], cwd: process.cwd() })
+          const s: SessionInfo = await c.request("account.login", { id: rest[1], cwd: process.cwd(), force: Boolean(flags.force) })
           if (process.stdout.isTTY && !json) return attach(s.id)
           out(json, { session: s }, () => `Login running in session ${s.id}: arco attach ${s.id}`)
+          return 0
+        }
+        if (sub === "logout") {
+          if (!rest[1]) throw new ArcoError("missing_argument", "Which account?", "arco account ls")
+          const r: { session: SessionInfo | null; status: AccountStatus | null } = await c.request("account.logout", { id: rest[1], cwd: process.cwd() })
+          if (r.session && process.stdout.isTTY && !json) return attach(r.session.id)
+          out(json, r, () => (r.session ? `Sign-out running in session ${r.session.id}: arco attach ${r.session.id}` : `${rest[1]}: ${signedInAs(r.status ?? undefined)}`))
           return 0
         }
         if (sub === "default" || sub === "rm" || sub === "remove") {
