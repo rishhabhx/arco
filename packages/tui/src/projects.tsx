@@ -24,6 +24,8 @@ import {
 import { C, sessionCounts, shortPath } from "./theme.ts"
 import { HomeHeader, tabKey, type HomeTab } from "./home.tsx"
 import { Card, CARD_CHROME } from "./card.tsx"
+import { lead } from "./icons.ts"
+import { fitHints } from "./meters.ts"
 
 export { shortPath }
 
@@ -304,7 +306,7 @@ export function Projects(props: {
         <text>
           <span style={{ fg: p.selected ? C.accent : C.faint }}>{p.selected ? "› " : "  "}</span>
           <span style={{ fg: it.kind === "project" ? C.text : C.accent }}>
-            {it.kind === "project" ? name.slice(0, nameW()).padEnd(nameW()) : ("+ " + name).slice(0, nameW()).padEnd(nameW())}
+            {((it.kind === "project" ? lead("repo") : lead("add")) + name).slice(0, nameW()).padEnd(nameW())}
           </span>
           <span>{"  "}</span>
           <For each={segs()}>{(s) => <span style={{ fg: s.fg }}>{s.text}</span>}</For>
@@ -331,7 +333,7 @@ export function Projects(props: {
       <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="column" width={width()}>
           <Show when={mode() === "list" || mode() === "rename"}>
-            <Card title="Projects" width={width()}>
+            <Card title="Projects" icon="projects" width={width()}>
             <Show when={outdated()}>
               <text fg={C.red}> The running arco daemon is from an older arco, which can't save or list projects.</text>
               <text fg={C.dim}> To switch: q, then arco daemon stop (the agents it runs stop too), then arco.</text>
@@ -377,7 +379,7 @@ export function Projects(props: {
           </Show>
 
           <Show when={mode() === "name" && chosen()}>
-            <Card title="New project" width={width()} accent>
+            <Card title="New project" icon="add" width={width()} accent>
             <text wrapMode="none">
               <span style={{ fg: C.dim }}>{"folder  "}</span>
               <span style={{ fg: C.text }}>{shortPath(chosen()!.path, width() - CARD_CHROME - 8)}</span>
@@ -403,7 +405,7 @@ export function Projects(props: {
       </box>
 
       <box height={1} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
-        <Show when={toast()} fallback={<text fg={C.dim}>{hints()}</text>}>
+        <Show when={toast()} fallback={<text fg={C.dim} wrapMode="none">{fitHints(hints(), dims().width - 2, mode() === "list" ? 2 : 1)}</text>}>
           <text fg={toast()!.error ? C.red : C.green}>{toast()!.text}</text>
         </Show>
       </box>

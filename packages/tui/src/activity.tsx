@@ -30,8 +30,9 @@ import {
 } from "@arco/core"
 import { AGENT_COLOR, C, sessionCounts } from "./theme.ts"
 import { HomeHeader, tabKey, type HomeTab } from "./home.tsx"
-import { axisLabels, calendar, compact, dayLabels, fit, HEAT, heatLevels, limitRows, lineChart, modelName, right, runs, shortDate, sparkCells, wrapWords, type Cell } from "./meters.ts"
+import { axisLabels, calendar, compact, dayLabels, fit, HEAT, heatLevels, limitRows, lineChart, modelName, right, runs, shortDate, sparkCells, wrapWords, fitHints, type Cell } from "./meters.ts"
 import { Card } from "./card.tsx"
+import type { IconName } from "./icons.ts"
 
 type Metric = "prompts" | "turns" | "tokens"
 const METRICS: Metric[] = ["prompts", "turns", "tokens"]
@@ -140,7 +141,7 @@ function legendLayout(series: LineSeries[], plotW: number) {
 const lineCardChrome = (cardW: number, series: LineSeries[]) => 3 + legendLayout(series, plotWidth(cardW)).lines.length
 
 /** A line chart in a card: values up the left, dates under it, a legend of every series. */
-function LineCard(p: { title: string; hint?: string; width: number; height: number; days: string[]; series: LineSeries[]; empty: string }) {
+function LineCard(p: { title: string; icon?: IconName; hint?: string; width: number; height: number; days: string[]; series: LineSeries[]; empty: string }) {
   const drawn = () => p.series.filter((s) => known(s.values))
   const plotW = () => plotWidth(p.width)
   const step = () => Math.max(1, Math.floor(plotW() / Math.max(1, p.days.length)))
@@ -148,7 +149,7 @@ function LineCard(p: { title: string; hint?: string; width: number; height: numb
   const labels = createMemo(() => axisLabels(chart().max, p.height))
   const legend = createMemo(() => legendLayout(p.series, plotW()))
   return (
-    <Card title={p.title} hint={p.hint} width={p.width}>
+    <Card title={p.title} icon={p.icon} hint={p.hint} width={p.width}>
       <Show when={drawn().length} fallback={<text fg={C.dim}>{p.empty}</text>}>
         <For each={chart().rows}>
           {(row, i) => (
@@ -407,7 +408,7 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       return `Activity · ${metric()} per day · ${since}`
     }
     return (
-      <Card title={title()} width={width()}>
+      <Card title={title()} icon="calendar" width={width()}>
         <Show when={heat()} fallback={<text fg={C.dim}>No agent records in the last year.</text>}>
           <box flexDirection={heat()!.beside ? "row" : "column"}>
             <box flexDirection="column" flexShrink={0}>
@@ -447,6 +448,7 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     return (
       <LineCard
         title={`Work over time · ${metric()} per day`}
+        icon="activity"
         hint="m prompts / turns / tokens"
         width={width()}
         height={overviewChartH()}
@@ -471,7 +473,7 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     // The count ends at the card's edge.
     const gap = () => " ".repeat(Math.max(0, inner(width()) - REVIEW_LABEL_W - days() - TOK_W - 2))
     return (
-      <Card title="Reviews and merges · per day" width={width()}>
+      <Card title="Reviews and merges · per day" icon="review" width={width()}>
         <For each={rows()}>
           {(row) => (
             <text wrapMode="none">
@@ -558,7 +560,7 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     const gap = () => " ".repeat(Math.max(0, inner(width()) - nameW() - days() - TOK_W - COST_W - 3))
     const costText = (a: { costUSD: number | null; costSource: string }) => (a.costUSD === null ? "unknown" : `${a.costSource === "estimated" ? "~" : ""}${money(a.costUSD)}`)
     return (
-      <Card title="Accounts · tokens, cost and plan limits" width={width()}>
+      <Card title="Accounts · tokens, cost and plan limits" icon="accounts" width={width()}>
         <Show when={accounts().length} fallback={<text fg={C.dim}>{`No ${chosen() === "all" ? "agent" : chosen()} records in the last ${days()} days.`}</text>}>
           <text wrapMode="none" fg={C.faint}>
             {`${fit("account", nameW())} ${fit("per day", days())}${gap()} ${right("tokens", TOK_W)} ${right("cost", COST_W)}`}
@@ -636,7 +638,7 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       return `cache ${read} · ${write}`
     }
     return (
-      <Card title="Models · tokens by kind" width={width()}>
+      <Card title="Models · tokens by kind" icon="models" width={width()}>
         <Show when={models().length} fallback={<text fg={C.dim}>{`No model recorded in the last ${days()} days.`}</text>}>
           <For each={grid()}>
             {(row, r) => (
@@ -682,7 +684,7 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     const LIVE_W = 22
     const barW = () => Math.max(6, Math.min(40, inner(width()) - nameW() - 1 - days() - 2 - (NUM_W + 1) * 2 - 2 - LIVE_W))
     return (
-      <Card title={`Projects · last ${days()} days`} width={width()}>
+      <Card title={`Projects · last ${days()} days`} icon="repo" width={width()}>
         <Show when={list().length} fallback={<text fg={C.dim}>No saved projects yet: add one on the Projects tab (n).</text>}>
           <text wrapMode="none" fg={C.faint}>
             {`${fit("project", nameW())} ${fit("per day", days())}  ${fit("share of prompts", barW())} ${right("prompts", NUM_W)} ${right("tokens", NUM_W)}  now`}
@@ -740,6 +742,7 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
         <Accounts />
         <LineCard
           title={`Tokens per day by model${chosen() === "all" ? "" : ` · ${chosen()}`}`}
+          icon="activity"
           width={width()}
           height={modelsChartH()}
           days={report()!.days}
@@ -804,7 +807,7 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
         </box>
       </scrollbox>
       <box height={1} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
-        <text fg={C.dim}>{keys()}</text>
+        <text fg={C.dim} wrapMode="none">{fitHints(keys(), dims().width - 2)}</text>
       </box>
     </box>
   )

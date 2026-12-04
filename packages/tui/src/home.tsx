@@ -26,12 +26,14 @@ import {
 } from "@arco/core"
 import { AGENT_COLOR, C, shortPath } from "./theme.ts"
 import { Card, CARD_CHROME } from "./card.tsx"
+import { fileLead, icon, iconStyle, lead, setIconStyle, type IconName } from "./icons.ts"
+import { fitHints } from "./meters.ts"
 
 export type HomeTab = "projects" | "activity" | "settings"
-export const HOME_TABS: { id: HomeTab; label: string }[] = [
-  { id: "projects", label: "Projects" },
-  { id: "activity", label: "Activity" },
-  { id: "settings", label: "Settings" },
+export const HOME_TABS: { id: HomeTab; label: string; icon: IconName }[] = [
+  { id: "projects", label: "Projects", icon: "projects" },
+  { id: "activity", label: "Activity", icon: "activity" },
+  { id: "settings", label: "Settings", icon: "settings" },
 ]
 
 /** 1 2 3 jump to a tab, tab and shift+tab cycle. True when the key switched tabs. */
@@ -61,7 +63,7 @@ export function HomeHeader(props: { tab: HomeTab; right?: string }) {
         <span>{"  "}</span>
         <For each={HOME_TABS}>
           {(t, i) => (
-            <span style={{ fg: t.id === props.tab ? C.bg : C.dim, bg: t.id === props.tab ? C.accent : undefined }}>{` ${i() + 1} ${t.label} `}</span>
+            <span style={{ fg: t.id === props.tab ? C.bg : C.dim, bg: t.id === props.tab ? C.accent : undefined }}>{` ${i() + 1} ${lead(t.icon)}${t.label} `}</span>
           )}
         </For>
       </text>
@@ -218,6 +220,15 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
         if (id() === "review") return flash("Review isn't a task type; d sets the type new agents start as.")
         setSettings(setDefaultType(id() as Exclude<ProfileId, "review">))
         return flash(`New agents start as ${PROFILE_LABELS[id()]}`)
+      case "i": {
+        const next = iconStyle() === "nerd" ? "plain" : "nerd"
+        try {
+          setIconStyle(next)
+        } catch (e: any) {
+          return flash(`icons: ${e?.message ?? e}`, true)
+        }
+        return flash(next === "nerd" ? "Nerd Font icons: if you see boxes, your terminal's font has none; i switches back" : "Plain symbols")
+      }
       case "escape":
         return props.onBack()
       case "q":
@@ -278,14 +289,14 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
       ? "⏎ save  esc cancel"
       : picker()
         ? "↑↓ choose  ⏎ pick  esc cancel"
-        : "↑↓ type  ←→ agent/model/effort  ⏎ change  x default  d new agents start as this type  1 2 3 tabs  esc back  q quit"
+        : "↑↓ type  ←→ agent/model/effort  ⏎ change  x default  d new agents start as this type  i icons  1 2 3 tabs  esc back  q quit"
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
       <HomeHeader tab="settings" right={shortPath(paths.config, 60)} />
       <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="column" width={width()}>
-          <Card title="Profiles · the agent, model and effort for each type of task" width={width()}>
+          <Card title="Profiles · the agent, model and effort for each type of task" icon="settings" width={width()}>
           <text>
             <span style={{ fg: C.faint }}>{" TASK TYPE".padEnd(NAME_W + 3)}</span>
             <span style={{ fg: C.faint }}>{" AGENT".padEnd(AGENT_W)}</span>
@@ -305,6 +316,24 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
           </Card>
           <text fg={C.dim}>{` · New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, model and effort, and each stays changeable.`.slice(0, width())}</text>
           <text fg={C.faint}>{` · "default" is the agent's own choice. A profile's model and effort only apply to the agent they were set for.`.slice(0, width())}</text>
+
+          <Card title="Display" icon="views" hint="i switches" width={width()}>
+            <text wrapMode="none">
+              <span style={{ fg: C.dim }}>{"icons".padEnd(NAME_W + 2)}</span>
+              <For each={["plain", "nerd"] as const}>
+                {(o) => <span style={{ fg: iconStyle() === o ? C.bg : C.text, bg: iconStyle() === o ? C.accent : undefined }}>{o === "plain" ? " plain symbols " : " Nerd Font icons "}</span>}
+              </For>
+              <span style={{ fg: C.faint }}>{"  Nerd Font icons need a Nerd Font as the terminal's font"}</span>
+            </text>
+            <text wrapMode="none">
+              <span style={{ fg: C.dim }}>{"looks like".padEnd(NAME_W + 2)}</span>
+              <span style={{ fg: C.green }}>{icon("check") + " "}</span>
+              <span style={{ fg: C.red }}>{icon("cross") + " "}</span>
+              <span style={{ fg: C.yellow }}>{icon("alert") + " " + icon("waiting") + " "}</span>
+              <span style={{ fg: C.accent }}>{` ${lead("group")}demo  ${lead("branch")}arco/fix-login  ${fileLead("app.ts")}app.ts`}</span>
+              <span style={{ fg: C.purple }}>{`  ${icon("views")}2  ${lead("external")}VS Code`}</span>
+            </text>
+          </Card>
 
           <Show when={picker()}>
             <Card title={`${PROFILE_LABELS[id()]} · ${picker()!.col}`} hint="↑↓ choose  ⏎ pick  esc cancel" width={width()} accent>
@@ -330,7 +359,7 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
         </box>
       </box>
       <box height={1} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
-        <Show when={toast()} fallback={<text fg={C.dim}>{hints()}</text>}>
+        <Show when={toast()} fallback={<text fg={C.dim} wrapMode="none">{fitHints(hints(), dims().width - 2, typing() !== null || picker() ? 1 : 2)}</text>}>
           <text fg={toast()!.error ? C.red : C.green}>{toast()!.text}</text>
         </Show>
       </box>
