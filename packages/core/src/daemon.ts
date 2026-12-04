@@ -207,6 +207,8 @@ function shortId(): string {
 }
 
 const colorsFile = () => path.join(paths.home, "colors.json")
+/** Present once the user installed arco's grok entries themselves: then they stay. */
+const grokKeepFile = () => path.join(paths.home, "grok-setup-kept")
 
 function loadColors(): TerminalColors | null {
   try {
@@ -279,6 +281,7 @@ export class Daemon {
     if (process.platform !== "win32") mkdirSync(paths.home, { recursive: true, mode: 0o700 })
     ensureDefaultAccounts(this.store)
     this.restoreSessions()
+    this.releaseGrokSetup()
     this.pipelines.load()
     const watchCfg = loadUserConfig().watch
     if (watchCfg.enabled && process.env.ARCO_WATCH !== "0") {
@@ -1093,6 +1096,7 @@ export class Daemon {
       return
     }
     if (rt.info.kind === "login" && rt.info.accountId) this.accountStatuses.delete(rt.info.accountId)
+    if (rt.info.agent === "grok") this.releaseGrokSetup()
     if (rt.phase === "setup") {
       if (code === 0 && !rt.stopRequested) {
         rt.mirror.write(`\x1b[2m[arco] setup finished\x1b[0m\r\n`)
@@ -1413,6 +1417,18 @@ export class Daemon {
     if (!this.watcher) return
     this.watcher.requestFull()
     setTimeout(() => void this.watchTick(), 700)
+  }
+
+  /**
+   * arco's grok hooks and MCP table are there only while arco runs grok (a session adds them as it
+   * starts), unless the user installed them to stay: while any hook of the user's exists, grok asks
+   * for folder trust in nearly every folder, arco's sessions or not.
+   */
+  private releaseGrokSetup(all = false) {
+    if (existsSync(grokKeepFile())) return
+    if (!all && [...this.runtimes.values()].some((r) => r.info.agent === "grok" && r.pty && !r.pty.exited)) return
+    const r = removeGrokSetup()
+    if (r.hooks.changed || r.mcp.changed) log("grok: no arco session runs grok; arco's hooks file and MCP entry removed")
   }
 
   /**
@@ -2603,10 +2619,13 @@ export class Daemon {
     "agentconfig.status": (_c, p) => globalSetup(p?.agent).status(selfCommand()).map((f) => ({ ...f, changed: false })),
     "agentconfig.install": (_c, p) => {
       const r = globalSetup(p?.agent).ensure(selfCommand())
+      // Installed on purpose: it stays when no session runs.
+      if (p?.agent === "grok") writeFileSync(grokKeepFile(), "")
       return [r.hooks, r.mcp].map((f) => ({ file: f.file, state: f.ok ? "installed" : "invalid", changed: f.changed, error: f.error }))
     },
     "agentconfig.uninstall": (_c, p) => {
       const r = globalSetup(p?.agent).remove()
+      if (p?.agent === "grok") rmSync(grokKeepFile(), { force: true })
       return [r.hooks, r.mcp].map((f) => ({ file: f.file, state: f.ok ? "missing" : "invalid", changed: f.changed, error: f.error }))
     },
     "run.get": (_c, p) => this.pipelines.get(String(p.id)),
@@ -2650,6 +2669,7 @@ export class Daemon {
       }
     }
     this.persistActivity()
+    this.releaseGrokSetup(true)
     if (this.persistTimer) clearInterval(this.persistTimer)
     this.server?.close()
     rmSync(paths.pidFile, { force: true })

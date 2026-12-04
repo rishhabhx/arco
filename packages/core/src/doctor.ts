@@ -164,7 +164,9 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
   for (const g of globalSetups) {
     if (!agents[g.kind].installed) continue
     const label = ADAPTERS[g.kind].label
-    const words = { installed: "arco's entry is in place", stale: `arco's entry runs another arco; the next ${label} session updates it`, missing: `no arco entry yet; the first ${label} session adds it` }
+    // grok's are there only while arco runs it: with a hook of the user's, grok asks for folder trust nearly everywhere.
+    const missing = g.kind === "grok" ? `none now; each ${label} session arco starts adds it, and the last one to end removes it` : `no arco entry yet; the first ${label} session adds it`
+    const words = { installed: "arco's entry is in place", stale: `arco's entry runs another arco; the next ${label} session updates it`, missing }
     for (const f of g.status(selfCommand())) {
       add({
         id: `${g.kind}:${path.basename(f.file)}`,

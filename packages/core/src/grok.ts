@@ -4,7 +4,9 @@
  * grok loads hooks from every file in ~/.grok/hooks/ (all of them, merged, once the folder is
  * trusted) and MCP servers from ~/.grok/config.toml; neither can be given per run. arco keeps a hooks
  * file of its own (~/.grok/hooks/arco.json) and one table in config.toml, [mcp_servers.arco]
- * (agentconfig.ts):
+ * (agentconfig.ts). They are there only while arco runs grok (the daemon removes them when the last
+ * session ends, unless the user installed them to stay): while any hook of the user's exists, grok
+ * asks for folder trust in nearly every folder, arco's sessions or not.
  *
  *  - hooks: `arco hook grok <event>`, which exits at once outside an arco session. Each entry gives
  *    the program and its `args`, so grok starts it directly: no shell (on Windows pwsh, Windows

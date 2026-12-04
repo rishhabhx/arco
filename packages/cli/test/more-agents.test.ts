@@ -367,6 +367,36 @@ test("arco's TOML table is replaced in place, comments and other tables kept, an
   expect(readFileSync(file, "utf8")).toBe("[a\nbroken")
 })
 
+test.skipIf(!canRun)("arco's grok entries are there only while it runs grok, unless installed to stay", async () => {
+  const hooksFile = path.join(grokDir, "hooks", "arco.json")
+  const stopAll = async () => {
+    const live = (await arco("ls")).sessions.filter((s: any) => s.agent === "grok" && s.pid)
+    for (const s of live) await arco("stop", s.id)
+    await until("grok sessions to stop", async () => !(await arco("ls")).sessions.some((s: any) => s.agent === "grok" && s.pid))
+  }
+  // With a hook of the user's, grok asks for folder trust nearly everywhere: once the last session
+  // arco runs is gone, so are arco's entries, and the user's config is as it was.
+  expect(existsSync(hooksFile)).toBe(true)
+  await stopAll()
+  await until("arco's grok entries to go", async () => !existsSync(hooksFile))
+  expect(readFileSync(path.join(grokDir, "config.toml"), "utf8")).toBe(GROK_CONFIG)
+
+  // A new session adds them again for as long as it runs.
+  const s = (await arco("new", "--agent", "grok", "--title", "again", "look around")).session
+  await idle(s.id)
+  expect(existsSync(hooksFile)).toBe(true)
+  await stopAll()
+  await until("arco's grok entries to go", async () => !existsSync(hooksFile))
+
+  // Installed on purpose, they stay.
+  await arco("hooks", "install", "--agent", "grok")
+  const kept = (await arco("new", "--agent", "grok", "--title", "kept", "look around")).session
+  await idle(kept.id)
+  await stopAll()
+  await Bun.sleep(500)
+  expect(existsSync(hooksFile)).toBe(true)
+}, 90000)
+
 test.skipIf(!canRun)("arco hooks uninstall --agent takes arco's entries out and leaves the user's files as they were", async () => {
   const agy = await arco("hooks", "uninstall", "--agent", "antigravity")
   expect(agy.files.every((f: any) => f.state === "missing")).toBe(true)
