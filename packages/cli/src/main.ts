@@ -98,10 +98,23 @@ Usage
                                 checked against skills.sh's security audits first
   arco skills rm <name...> [-g] | check [name...] | update [name...] [--force] | restore [--force]
                                 restore installs a project's skills as its skills-lock.json pins them
+  arco skills search <words> | suggest | news | refresh [--force]
+                                find skills in the catalogs (official collections, your own) and on
+                                skills.sh; suggest: what fits this project's stack; news: what's new
+  arco skills catalogs [add|rm <owner/repo>]
+  arco skills scout [--agent a] [--model m]
+                                a read-only research agent looks for skills and plugins for this project
   arco daemon run|start|stop|status
   arco doctor                   check agents, git, terminal, and daemon
 
 Global options: --json  --help`
+
+/** 1234567 → 1.2M, as install counts are usually read. */
+function formatCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}k`
+  return String(n)
+}
 
 function out(json: boolean, value: unknown, human: () => string) {
   process.stdout.write(json ? JSON.stringify(value, null, process.stdout.isTTY ? 2 : 0) + "\n" : human() + (human().endsWith("\n") ? "" : "\n"))
@@ -660,6 +673,68 @@ async function main(argv: string[]): Promise<number> {
             [r.restored.length ? `Installed ${r.restored.join(", ")} as skills-lock.json pins them` : "Every skill in skills-lock.json is here", ...r.problems.map((x: any) => `${x.name}: ${x.reason}`)].join("\n"),
           )
           return r.problems.length ? 1 : 0
+        }
+        const hitLine = (h: any) => {
+          const tags = [h.official ? "official" : "", h.installs != null ? `${formatCount(h.installs)} installs` : ""].filter(Boolean).join(", ")
+          return `  ${h.id.padEnd(48)} ${tags}${h.description ? `\n${"".padEnd(4)}${String(h.description).slice(0, 110)}` : ""}`
+        }
+        if (sub === "search") {
+          const query = rest.slice(1).join(" ").trim()
+          if (!query) throw new ArcoError("missing_argument", "Usage: arco skills search <words>", "arco skills search react")
+          const r = await c.request("skills.search", { query, online: flags.online !== false })
+          out(json, r, () => [r.hits.map(hitLine).join("\n") || `No skills match "${query}".`, ...r.notes.map((n: string) => `(${n})`), r.hits.length ? `\nAdd one: arco skills add <owner/repo/name>` : ""].filter(Boolean).join("\n"))
+          return 0
+        }
+        if (sub === "suggest") {
+          const r = await c.request("skills.suggest", { cwd, online: flags.online !== false })
+          out(json, r, () =>
+            [
+              `Built with: ${r.signals.map((x: any) => x.topic).join(", ") || "nothing arco recognised"}`,
+              "",
+              r.suggestions.map((h: any) => `${hitLine(h)}\n${"".padEnd(4)}because ${h.reasons.join("; ")}`).join("\n") || "Nothing to suggest that isn't here already.",
+              ...r.notes.map((n: string) => `(${n})`),
+              r.suggestions.length ? "\nAdd one: arco skills add <owner/repo/name>" : "",
+            ]
+              .filter((x) => x !== "")
+              .join("\n"),
+          )
+          return 0
+        }
+        if (sub === "news") {
+          const r = await c.request("skills.news", { cwd, markSeen: true })
+          out(json, r, () => {
+            const lines: string[] = []
+            if (r.updates.length) lines.push("Updates for installed skills (arco skills update):", ...r.updates.map((u: any) => `  ${u.name} (${u.scope === "global" ? "this machine" : "this project"}) from ${u.source}`))
+            if (r.skills.length) lines.push(`${lines.length ? "\n" : ""}New in the catalogs:`, ...r.skills.slice(0, 40).map((x: any) => `  ${`${x.source}/${x.name}`.padEnd(48)} ${String(x.description).slice(0, 70)}`))
+            return lines.join("\n") || "Nothing new since you last looked."
+          })
+          return 0
+        }
+        if (sub === "refresh") {
+          const r = await c.request("skills.refresh", { force: Boolean(flags.force) })
+          const failed = r.catalogs.filter((x: any) => x.error)
+          out(json, r, () => [`Read ${r.catalogs.length - failed.length} catalogs: ${r.skills} skills.`, ...failed.map((x: any) => `  ${x.source}: ${x.error}`)].join("\n"))
+          return 0
+        }
+        if (sub === "catalogs") {
+          const op = rest[1]
+          if (op === "add" || op === "rm" || op === "remove") {
+            const source = rest[2]
+            if (!source) throw new ArcoError("missing_argument", `Usage: arco skills catalogs ${op} <owner/repo | git URL>`, "arco skills catalogs")
+            const r = await c.request(op === "add" ? "skills.catalogs.add" : "skills.catalogs.remove", { source })
+            out(json, r, () => (op === "add" ? `Added ${source}${r.error ? ` (couldn't read it: ${r.error})` : `: ${r.count} skills`}` : `Removed ${source} from the catalogs`))
+            return 0
+          }
+          const r = await c.request("skills.catalogs", {})
+          out(json, r, () =>
+            r.catalogs.map((x: any) => `  ${x.source.padEnd(36)} ${x.official ? (x.owner ?? "official") : "yours"}  ${x.error ? `✗ ${x.error}` : x.indexedAt ? `${x.count} skills` : "not read yet"}`).join("\n"),
+          )
+          return 0
+        }
+        if (sub === "scout") {
+          const s = await c.request("skills.scout", { cwd, agent: flags.agent, model: flags.model })
+          out(json, { session: s }, () => `Scouting in ${s.id} (${s.agent}${s.meta.model ? `, ${s.meta.model}` : ""}, read-only). Its findings: arco result ${s.id}   watch it: arco attach ${s.id}`)
+          return 0
         }
         throw new ArcoError("unknown_command", `Unknown command arco skills ${sub}.`, "arco skills ls")
       }

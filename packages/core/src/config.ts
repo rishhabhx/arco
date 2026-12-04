@@ -75,6 +75,16 @@ export interface UserConfig {
     /** "nerd": Nerd Font icons, for a terminal set in a font that has them; "plain": symbols every font has. */
     icons: "plain" | "nerd"
   }
+  skills: {
+    /** Read the skill catalogs again about once a day, to say what's new and what has updates. */
+    refresh: boolean
+    /** Catalogs of your own (owner/repo or git URLs), searched alongside the built-in ones. */
+    catalogs: string[]
+    /** Built-in catalogs to leave out (owner/repo). */
+    hide: string[]
+    /** "weekly": a research agent looks for new skills and plugins for each saved project once a week (spends tokens). */
+    scout: "off" | "weekly"
+  }
 }
 
 const REPO_DEFAULTS: RepoConfig = {
@@ -93,6 +103,7 @@ const USER_DEFAULTS: UserConfig = {
   keys: { detach: "ctrl+]" },
   subagents: { enabled: true },
   display: { icons: "plain" },
+  skills: { refresh: true, catalogs: [], hide: [], scout: "off" },
 }
 
 function readToml(file: string): Record<string, any> {
@@ -127,15 +138,24 @@ export function loadUserConfig(): UserConfig {
  * else in the file, comments included, stays as it was.
  */
 export function saveDisplay(display: UserConfig["display"], file = paths.config) {
+  saveTable("display", display, file)
+}
+
+/** Write the [skills] table into ~/.arco/config.toml, the rest of the file as it was. */
+export function saveSkills(skills: UserConfig["skills"], file = paths.config) {
+  saveTable("skills", skills, file)
+}
+
+function saveTable(name: string, value: object, file: string) {
   const text = existsSync(file) ? readFileSync(file, "utf8") : ""
   const kept: string[] = []
   let skipping = false
   for (const line of text.split(/\r?\n/)) {
     const header = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$/.exec(line)
-    if (header) skipping = header[1]!.replace(/["']/g, "") === "display"
+    if (header) skipping = header[1]!.replace(/["']/g, "") === name
     if (!skipping) kept.push(line)
   }
   while (kept.length && !kept[kept.length - 1]!.trim()) kept.pop()
   mkdirSync(path.dirname(file), { recursive: true })
-  writeFileSync(file, [...kept, ...(kept.length ? [""] : []), stringify({ display }).trim(), ""].join("\n"))
+  writeFileSync(file, [...kept, ...(kept.length ? [""] : []), stringify({ [name]: value }).trim(), ""].join("\n"))
 }

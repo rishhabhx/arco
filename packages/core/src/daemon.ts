@@ -41,6 +41,10 @@ import {
 import * as G from "./git.ts"
 import { listSkills, removeSkill, type ScopeRef } from "./skills.ts"
 import { addSkills, checkSkills, inspectSource, restoreSkills, updateSkills } from "./skillops.ts"
+import { catalogList, catalogNews, catalogsExist, readIndex, refreshCatalogs, searchSkills, suggestSkills, writeIndex } from "./catalog.ts"
+import { detectStack } from "./stack.ts"
+import { parseSkillSource } from "./skillsource.ts"
+import { saveSkills } from "./config.ts"
 import * as M from "./merge.ts"
 import { loadRepoConfig, loadUserConfig } from "./config.ts"
 import { antigravityPlanLimits, EFFORT_AGENTS, isTaskType, loadSettings, resolveTask, TASK_TYPES } from "./profiles.ts"
@@ -296,6 +300,9 @@ export class Daemon {
   private external = new Map<string, SessionInfo>()
   private watcher: AgentWatcher | null = null
   private watchTimer: ReturnType<typeof setInterval> | null = null
+  /** About hourly: reads the skill catalogs again once a day (and scouts, when the user asked for it). */
+  private skillsTimer: ReturnType<typeof setInterval> | null = null
+  private refreshing: Promise<unknown> | null = null
   private watching = false
   private watchExternal = true
   private repoCache = new Map<string, { at: number; repoPath: string | null; root: string | null; branch: string | null; baseRef: string | null }>()
@@ -325,6 +332,8 @@ export class Daemon {
     })
     writeFileSync(paths.pidFile, String(process.pid))
     this.persistTimer = setInterval(() => this.persistActivity(), 2000)
+    this.skillsTimer = setInterval(() => void this.skillsTick(), 3_600_000)
+    setTimeout(() => void this.skillsTick(), 90_000)
     log(`arcod ${VERSION} listening on ${sock} (pid ${process.pid})`)
   }
 
@@ -2834,6 +2843,59 @@ export class Daemon {
       const global = await restoreSkills(await this.skillScope({ global: true }), false)
       return { root: project.root, ...r, globalLinked: global.linked }
     },
+    // Catalogs and discovery (catalog.ts): search, what fits a project, what's new, the scout.
+    "skills.search": async (_c, p) => {
+      await this.catalogsRead()
+      return searchSkills(String(p?.query ?? ""), { limit: p?.limit ?? 25, online: p?.online !== false })
+    },
+    "skills.suggest": async (_c, p) => {
+      const project = await this.skillScope({ cwd: p?.cwd })
+      await this.catalogsRead()
+      const signals = detectStack(project.root!)
+      const installed = new Set([...listSkills(project), ...listSkills(await this.skillScope({ global: true }))].map((s) => s.name))
+      const r = await suggestSkills(signals, installed, { limit: p?.limit ?? 12, online: p?.online !== false })
+      return { root: project.root, signals, ...r }
+    },
+    "skills.catalogs": () => {
+      const index = readIndex()
+      return { refreshedAt: index.refreshedAt, catalogs: catalogList().map((c) => ({ ...c, ...(index.catalogs[c.source] ?? { commit: null, indexedAt: null, count: 0, error: null }) })) }
+    },
+    "skills.catalogs.add": async (_c, p) => {
+      const source = String(p?.source ?? "").trim()
+      parseSkillSource(source, paths.home)
+      const cfg = loadUserConfig().skills
+      const hidden = cfg.hide.filter((h) => h.toLowerCase() !== source.toLowerCase())
+      const official = catalogList().some((c) => c.official && c.source.toLowerCase() === source.toLowerCase())
+      const catalogs = official || cfg.catalogs.some((c) => c.toLowerCase() === source.toLowerCase()) ? cfg.catalogs : [...cfg.catalogs, source]
+      saveSkills({ ...cfg, catalogs, hide: hidden })
+      const index = await refreshCatalogs({ only: [source] })
+      return { source, ...index.catalogs[source] }
+    },
+    "skills.catalogs.remove": (_c, p) => {
+      const source = String(p?.source ?? "").trim()
+      const cfg = loadUserConfig().skills
+      const own = cfg.catalogs.filter((c) => c.toLowerCase() !== source.toLowerCase())
+      const official = catalogList().some((c) => c.official && c.source.toLowerCase() === source.toLowerCase())
+      if (own.length === cfg.catalogs.length && !official) throw new ArcoError("not_found", `${source} isn't one of the catalogs.`, "arco skills catalogs")
+      // A built-in catalog is hidden; one of the user's own is dropped.
+      saveSkills({ ...cfg, catalogs: own, hide: official ? [...cfg.hide, source] : cfg.hide })
+      const index = readIndex()
+      delete index.catalogs[source]
+      index.skills = index.skills.filter((s) => s.source !== source)
+      writeIndex(index)
+      return { source, removed: true }
+    },
+    "skills.refresh": async (_c, p) => {
+      const index = await this.refreshSkills(Boolean(p?.force))
+      return { refreshedAt: index.refreshedAt, catalogs: Object.values(index.catalogs), skills: index.skills.length }
+    },
+    "skills.news": async (_c, p) => {
+      const news = catalogNews(p?.markSeen !== false)
+      const updates = []
+      for (const ref of await this.skillScopes({ cwd: p?.cwd })) updates.push(...(await checkSkills(ref).catch(() => [])))
+      return { since: news.since, skills: news.skills, updates: updates.filter((u) => u.status === "update") }
+    },
+    "skills.scout": (_c, p) => this.scoutSkills(String(p?.cwd ?? process.cwd()), { agent: p?.agent, model: p?.model }),
     // Codex: whether each account trusts arco's hooks (read from its config), and their review.
     "codexhooks.status": (_c, p) => this.codexAccounts(p?.account).map((a) => ({ account: a.id, ...codexHooksTrust(codexHome(a.profileDir), selfCommand()) })),
     "codexhooks.review": (_c, p) => this.reviewCodexHooks(p?.account ?? null),
@@ -2877,6 +2939,76 @@ export class Daemon {
     const root = p.cwd ? await G.worktreeRoot(p.cwd).catch(() => null) : null
     if (!root) throw new ArcoError("not_in_project", `${p.cwd ?? "Here"} isn't in a git repository, where a project's skills live. --global works with the machine's skills.`, "arco skills ls --global")
     return { scope: "project", root, claudeProfiles }
+  }
+
+  /** Reads the catalogs if they never were (a first search), and waits for a reading under way. */
+  private async catalogsRead() {
+    if (this.refreshing) await this.refreshing.catch(() => {})
+    if (!readIndex().refreshedAt) await this.refreshSkills(false)
+  }
+
+  private refreshSkills(force: boolean) {
+    const run = refreshCatalogs({ force }).finally(() => {
+      if (this.refreshing === run) this.refreshing = null
+    })
+    this.refreshing = run
+    return run
+  }
+
+  /**
+   * Once a day, the catalogs are read again (only once the user has used them: nobody else's daemon
+   * fetches anything). With [skills] scout = "weekly", each saved project gets a scout a week.
+   */
+  private async skillsTick() {
+    if (this.stopping) return
+    const cfg = loadUserConfig().skills
+    const index = readIndex()
+    if (cfg.refresh && catalogsExist() && (!index.refreshedAt || Date.now() - index.refreshedAt > 23 * 3_600_000) && !this.refreshing) {
+      await this.refreshSkills(false).catch((e) => log("skills refresh failed", String(e)))
+    }
+    if (cfg.scout === "weekly") {
+      const last = (readIndex() as any).scouts ?? {}
+      for (const pr of this.store.listProjects()) {
+        if (Date.now() - Number(last[pr.path] ?? 0) < 7 * 24 * 3_600_000) continue
+        await this.scoutSkills(pr.path, {}).catch((e) => log(`scout for ${pr.path} not started`, String((e as Error).message)))
+      }
+    }
+  }
+
+  /**
+   * A read-only research agent that looks for skills and plugins for a project: what it's built
+   * with, what it has, and what to recommend (with the command to add each), as its final message.
+   * Its agent and model come from the research profile; Claude without a model there runs on haiku.
+   */
+  private async scoutSkills(cwd: string, opts: { agent?: AgentKind; model?: string }): Promise<SessionInfo> {
+    const project = await this.skillScope({ cwd })
+    const root = project.root!
+    const signals = detectStack(root)
+    const mine = listSkills(project).map((s) => s.name)
+    const machine = listSkills(await this.skillScope({ global: true })).map((s) => s.name)
+    const task = resolveTask("research", { agent: opts.agent, model: opts.model })
+    const model = opts.model ?? task.model ?? (task.agent === "claude" ? "haiku" : undefined)
+    const prompt = [
+      `Find agent skills and plugins that would make coding agents better at this project (${path.basename(root)}).`,
+      "",
+      `What it's built with: ${signals.map((s) => `${s.topic} (${s.why})`).join(", ") || "nothing arco recognised; look at its files"}.`,
+      `Skills it already has: ${mine.join(", ") || "none"}. On this machine: ${machine.join(", ") || "none"}.`,
+      `Catalogs arco already reads: ${catalogList().map((c) => c.source).join(", ")}.`,
+      "",
+      "1. Search the web (skills.sh, GitHub, the vendors' docs) for Agent Skills (SKILL.md folders) and agent plugins (Claude Code, Codex, Antigravity, Grok) that fit this stack. Prefer official ones from the companies behind each technology, then widely used ones.",
+      "2. Check that each one exists (its repository and SKILL.md or plugin manifest) and isn't one it already has.",
+      "3. Don't install or change anything.",
+      "",
+      "End with at most 10 recommendations, best first, one per line: the skill or plugin, why it fits this project, and the command to add it (arco skills add <owner/repo> --skill <name>, or the agent's plugin install command).",
+    ].join("\n")
+    const s = await this.createSession(
+      { agent: opts.agent, taskType: "research", model, cwd: root, worktree: false, title: `scout skills for ${path.basename(root)}`, prompt },
+      { meta: { role: "research", scout: true, askedAt: Date.now() } },
+    )
+    const index = readIndex() as any
+    index.scouts = { ...(index.scouts ?? {}), [root]: Date.now() }
+    writeIndex(index)
+    return s
   }
 
   /** The scopes a check or update covers: --global, --project, or both (the project when in one). */
@@ -2925,6 +3057,7 @@ export class Daemon {
     this.persistActivity()
     this.releaseGrokSetup(true)
     if (this.persistTimer) clearInterval(this.persistTimer)
+    if (this.skillsTimer) clearInterval(this.skillsTimer)
     this.server?.close()
     rmSync(paths.pidFile, { force: true })
     setTimeout(() => process.exit(0), 300)
