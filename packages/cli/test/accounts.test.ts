@@ -256,6 +256,6 @@ test.skipIf(!canRun)("signing out asks the agent to, and says so after", async (
   expect((await account("claude:work")).status.signedIn).toBe(false)
   // The other accounts keep their logins.
   expect((await account("claude:default")).status.signedIn).toBe(true)
-  const none = await run("account", "logout", "grok:default")
+  const none = await run("account", "logout", "antigravity:default")
   expect(none.err?.reason).toBe("unsupported")
 })

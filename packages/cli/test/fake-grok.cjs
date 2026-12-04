@@ -14,11 +14,18 @@ if (args.includes("--version")) {
   process.stdout.write("0.0.0 (stand-in)\n")
   process.exit(0)
 }
+// A login is <GROK_HOME>/auth.json, keyed by issuer and client as grok keeps it.
+const authFile = path.join(process.env.GROK_HOME || path.join(os.homedir(), ".grok"), "auth.json")
 if (args[0] === "models") {
-  process.stdout.write("grok-5-code\ngrok-5-mini\n")
+  const login = fs.existsSync(authFile) ? "You are logged in with grok.com." : "You are not authenticated."
+  process.stdout.write(`${login}\n\nDefault model: grok-5-code\n\nAvailable models:\n  * grok-5-code (default)\n  - grok-5-mini\n`)
   process.exit(0)
 }
-const valued = new Set(["--session-id", "-s", "--resume", "-r", "--model", "-m", "--effort", "--sandbox", "--cwd"])
+if (args[0] === "logout") {
+  fs.rmSync(authFile, { force: true })
+  process.exit(0)
+}
+const valued = new Set(["--session-id", "-s", "--resume", "-r", "--model", "-m", "--effort", "--sandbox", "--cwd", "--allow", "--deny"])
 const opt = (name) => {
   const i = args.indexOf(name)
   return i >= 0 ? args[i + 1] : null

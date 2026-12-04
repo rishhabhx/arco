@@ -312,6 +312,18 @@ test.skipIf(!canRun)("a Grok Build turn cut short still ends; one that fails on 
   await until("the limit to lift", async () => (await session(child.id)).meta.blocker === null)
 }, 60000)
 
+test.skipIf(!canRun)("Grok's sign-in and model list come from `grok models`; its account from the login it keeps", async () => {
+  const grok = async () => (await arco("account", "ls", "--refresh")).accounts.find((a: any) => a.id === "grok:default")
+  expect((await grok()).status).toMatchObject({ signedIn: false, email: null, source: "grok models" })
+  writeFileSync(path.join(grokDir, "auth.json"), JSON.stringify({ "https://auth.x.ai::client": { email: "me@example.com", auth_mode: "oidc" } }))
+  expect((await grok()).status).toMatchObject({ signedIn: true, method: "grok.com", email: "me@example.com" })
+  // Its listing: a login line and the default first, then one model per line.
+  expect((await arco("settings", "models", "grok")).models.models.map((m: any) => m.id)).toEqual(["grok-5-code", "grok-5-mini"])
+  const out = await arco("account", "logout", "grok:default")
+  expect([out.session, out.status.signedIn]).toEqual([null, false])
+  expect(existsSync(path.join(grokDir, "auth.json"))).toBe(false)
+})
+
 test("arco's TOML table is replaced in place, comments and other tables kept, and removed cleanly", () => {
   const file = path.join(tmp, "t.toml")
   const before = '# top\r\n[a]\r\nx = 1 # note\r\n\r\n[mcp_servers.arco]\r\ncommand = "old"\r\n\r\n[mcp_servers.arco.env]\r\nK = "v"\r\n\r\n[b]\r\ny = 2\r\n'

@@ -263,15 +263,22 @@ export async function antigravityPlanLimits(): Promise<UsageInfo["limits"]> {
   return out === null ? null : parseAntigravityUsage(out)
 }
 
-/** `grok models`: one model id per line (the first word). Its effort levels aren't documented. */
+/**
+ * `grok models`: a login line, the default, then one model per line ("  * grok-4.7 (default)",
+ * "  - grok-4.5"); older versions gave bare ids. Its effort levels aren't documented.
+ */
+export function parseGrokModels(out: string): string[] {
+  const ids = out
+    .split(/\r?\n/)
+    .map((l) => /^\s*(?:[*-]\s+)?([a-z][\w.-]*\d[\w.-]*)(?:\s|$)/i.exec(l)?.[1] ?? "")
+    .filter(Boolean)
+  return [...new Set(ids)]
+}
+
 async function grokModels(): Promise<AgentModels> {
   const out = await output(["grok", "models"], 20_000)
   if (out === null) return { agent: "grok", models: [], efforts: [], source: "grok didn't list its models; type a model name" }
-  const ids = out
-    .split(/\r?\n/)
-    .map((l) => l.trim().split(/\s+/)[0] ?? "")
-    .filter((w) => /^[a-z][\w.-]*\d[\w.-]*$/i.test(w))
-  return { agent: "grok", models: [...new Set(ids)].map((id) => ({ id, label: id, efforts: null })), efforts: [], source: "grok models" }
+  return { agent: "grok", models: parseGrokModels(out).map((id) => ({ id, label: id, efforts: null })), efforts: [], source: "grok models" }
 }
 
 const modelCache = new Map<AgentKind, { at: number; value: Promise<AgentModels> }>()

@@ -29,6 +29,7 @@ import path from "node:path"
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { ensureDir, paths } from "./paths.ts"
 import { antigravityHome } from "./antigravity.ts"
+import { grokHome } from "./grok.ts"
 import { resolveArgv } from "./adapters.ts"
 import { ArcoError } from "./protocol.ts"
 import type { Store } from "./store.ts"
@@ -102,6 +103,8 @@ export function logoutArgv(provider: AccountProvider): { argv: string[]; interac
     case "opencode":
       // Without arguments it asks which saved sign-in to remove.
       return { argv: ["opencode", "auth", "logout"], interactive: true }
+    case "grok":
+      return { argv: ["grok", "logout"], interactive: false }
     default:
       return null
   }
@@ -313,6 +316,23 @@ export async function accountStatus(acc: AccountInfo): Promise<AccountStatus> {
     } catch {
       return unknownStatus("opencode keeps its sign-ins where arco doesn't look")
     }
+  }
+  if (acc.provider === "grok") {
+    // grok has no status command; `grok models` says whether you are logged in, and with what.
+    const r = await capture(["grok", "models"], env, 20_000)
+    if (!r) return unknownStatus("grok didn't answer (is it installed?)")
+    const how = /logged in with (\S+?)\.?\s*$/im.exec(r.out)
+    const signedIn = /not authenticated|not logged in/i.test(r.out) ? false : how ? true : null
+    let email: string | null = null
+    if (signedIn) {
+      // Its sign-in, keyed by issuer and client, names the account.
+      try {
+        const auth = JSON.parse(readFileSync(path.join(grokHome(), "auth.json"), "utf8"))
+        const first = Object.values(auth ?? {}).find((v: any) => typeof v?.email === "string") as { email: string } | undefined
+        email = first?.email ?? null
+      } catch {}
+    }
+    return { signedIn, method: signedIn ? (how?.[1] ?? null) : null, email, plan: null, org: null, source: "grok models", checkedAt: Date.now() }
   }
   return unknownStatus(`${acc.provider} signs in on its own; arco runs it with your normal login`)
 }
