@@ -40,6 +40,15 @@ export interface Observed {
   lastActivityAt: number
   usage: UsageInfo | null
   source: string
+  /** When the last turn ended, where the records say so exactly (OpenCode). */
+  turnEndedAt?: number | null
+  /** That turn ended on an error, as the records give it; `limit` when it was a plan's usage limit. */
+  turnError?: { limit: boolean; message: string } | null
+}
+
+/** An agent's own error for running out of its plan (not a passing rate limit it retries). */
+export function isLimitError(type: string, message: string): boolean {
+  return /(free|usage|quota|plan)[-_. ]?limit/i.test(type) || /usage limit|free usage|today['’]s free messages|quota (exceeded|reached)/i.test(message)
 }
 
 const EMPTY_TOKENS = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 })
@@ -156,6 +165,7 @@ export class AgentWatcher {
   private codex = new Map<string, CodexState>()
   private agy = new Map<string, AgyState>()
   private dbs = new Map<string, Database>()
+  private columns = new Map<string, Set<string>>()
   private lastFull = 0
 
   /** Make the next scan list directories again (new files appear only on a full pass). */
@@ -187,6 +197,7 @@ export class AgentWatcher {
   close() {
     for (const db of this.dbs.values()) db.close()
     this.dbs.clear()
+    this.columns.clear()
   }
 
   /** One Claude or Codex record read whole, as it stands now (other agents' records aren't files). */
@@ -608,22 +619,48 @@ export class AgentWatcher {
     return db
   }
 
+  /** Whether OpenCode's session table has a column (older versions lack some). */
+  private hasColumn(db: Database, file: string, column: string): boolean {
+    let cols = this.columns.get(file)
+    if (!cols) {
+      cols = new Set((db.query("pragma table_info(session_v2)").all() as { name: string }[]).map((c) => c.name))
+      // No table yet (a database being created): ask again next time.
+      if (cols.size) this.columns.set(file, cols)
+    }
+    return cols.has(column)
+  }
+
+  /** Why an OpenCode session's last turn failed, from its last idle record. */
+  private opencodeError(db: Database, id: string): { limit: boolean; message: string } | null {
+    try {
+      const row = db.query("select data from session_message where session_id = ? and type = 'idle' order by seq desc limit 1").get(id) as { data: string } | null
+      const e = row ? JSON.parse(row.data)?.error : null
+      if (!e) return null
+      const message = String(e.message ?? e.type ?? "failed")
+      return { limit: isLimitError(String(e.type ?? ""), message), message }
+    } catch {
+      return null
+    }
+  }
+
   private scanOpencode(root: WatchRoot, now: number): Observed[] {
     const file = path.join(root.dir, "opencode.db")
     const db = this.db(file)
     if (!db) return []
     let rows: any[]
     try {
+      const outcome = this.hasColumn(db, file, "idle_outcome") ? "idle_outcome" : "null as idle_outcome"
       rows = db
         .query(
           `select id, directory, title, model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read,
-                  tokens_cache_write, time_created, time_updated, time_busy, time_idle
+                  tokens_cache_write, time_created, time_updated, time_busy, time_idle, ${outcome}
            from session_v2 where parent_id is null and time_archived is null and time_updated > ?`,
         )
         .all(now - this.opts.windowMs) as any[]
     } catch {
       this.dbs.get(file)?.close()
       this.dbs.delete(file)
+      this.columns.delete(file)
       return []
     }
     return rows.map((r) => {
@@ -638,6 +675,8 @@ export class AgentWatcher {
         reasoning: r.tokens_reasoning ?? 0,
       }
       const hasTokens = tokens.input + tokens.output > 0
+      // A turn ended: it went busy, then idle (a new session is idle before its first turn).
+      const ended = busy > 0 && idle >= busy ? idle : null
       return {
         key: `opencode:${r.id}`,
         agent: "opencode" as const,
@@ -663,6 +702,8 @@ export class AgentWatcher {
           updatedAt: last,
         },
         source: file,
+        turnEndedAt: ended,
+        turnError: ended && r.idle_outcome === "failed" ? (this.opencodeError(db, String(r.id)) ?? { limit: false, message: "failed" }) : null,
       } satisfies Observed
     })
   }

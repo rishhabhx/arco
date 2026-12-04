@@ -410,22 +410,46 @@ export class Daemon {
     // Claude's hooks are already exact; Codex's notify only reports turn ends; OpenCode has no hooks.
     const live = rt.pty && !rt.pty.exited && rt.phase === "agent"
     // Hooks (Claude's, agy's) and ACP turns are exact; the records only fill in what they don't say.
+    let turnEnded = false
     if (live && adapterFor(rt.info.agent).statusSource !== "hooks" && rt.info.meta.transport !== "acp" && o.status !== "idle") {
       if (!rt.recordsStatus) {
         rt.recordsStatus = true
         meta.statusSource = rt.info.agent === "codex" ? "notify+records" : "records"
       }
-      if (rt.info.meta.blocker) return
+      // A turn the records say ended since arco last counted one or gave the agent work, even if the
+      // screen made it look idle first (then status alone shows no change).
+      const counted = Math.max(Number(rt.info.meta.turnEndedAt ?? 0), Number(rt.info.meta.askedAt ?? 0))
+      const ended = o.status === "waiting" && typeof o.turnEndedAt === "number" && o.turnEndedAt > counted
+      if (ended && o.turnError?.limit) {
+        // It ended on the plan's usage limit: the records say so, whatever the screen shows now.
+        rt.heardFromAgent = true
+        const blocked = { ...rt.info.meta, ...meta, blocker: "usage limit", blockerFrom: "records", lastError: o.turnError.message }
+        this.patch(rt, { ...p, status: "waiting", attention: "input", meta: blocked }, rt.info.meta.blocker === "usage limit" ? undefined : "blocked")
+        this.afterTurn(rt)
+        return
+      }
+      if (rt.info.meta.blockerFrom === "records" && (o.status === "working" || ended)) {
+        // Working again, or another turn ended without it (another model, or the limit reset): the
+        // limit no longer holds.
+        Object.assign(meta, { blocker: null, blockerFrom: null, lastError: null })
+        p.attention = null
+      } else if (rt.info.meta.blocker) {
+        if (Object.keys(meta).length) this.patch(rt, { ...p, meta: { ...rt.info.meta, ...meta } })
+        return
+      }
       rt.heardFromAgent = true
       const status = o.status
-      if (status !== rt.info.status && rt.info.status !== "starting" && !(rt.info.attention && status === "waiting")) {
+      if (status !== rt.info.status && (rt.info.status !== "starting" || ended) && !(rt.info.attention && status === "waiting")) {
         p.status = status
         if (status === "working") p.attention = null
       }
-      if (status === "waiting" && rt.info.status === "working") this.afterTurn(rt)
+      // Records that say when turns end are exact (a session that hasn't taken a turn yet also reads
+      // as waiting); otherwise a turn ended when the records stop showing it working.
+      turnEnded = status === "waiting" && (o.turnEndedAt !== undefined ? ended : rt.info.status === "working")
     }
     if (Object.keys(meta).length) p.meta = { ...rt.info.meta, ...meta }
     if (Object.keys(p).length) this.patch(rt, p)
+    if (turnEnded) this.afterTurn(rt)
   }
 
   private async repoInfo(cwd: string) {
@@ -1003,7 +1027,8 @@ export class Daemon {
     const current = rt.info.meta.blocker as string | null | undefined
     if (hit && current !== hit.what) {
       this.patch(rt, { status: "waiting", attention: "input", meta: { ...rt.info.meta, blocker: hit.what } }, "blocked")
-    } else if (!hit && current) {
+    } else if (!hit && current && rt.info.meta.blockerFrom !== "records") {
+      // A blocker the records reported stays until they show the agent working again.
       const status = rt.heardFromAgent ? rt.info.status : rt.info.prompt && !rt.resumed ? "working" : "waiting"
       this.patch(rt, { status, attention: null, meta: { ...rt.info.meta, blocker: null } }, "unblocked")
     }
@@ -1123,7 +1148,7 @@ export class Daemon {
     const pl = p.payload ?? {}
     this.store.addEvent(rt.info.id, `hook:${p.agent}:${p.event}`, summarizePayload(pl))
     rt.heardFromAgent = true
-    if (rt.info.meta.blocker) this.setMeta(rt, { blocker: null })
+    if (rt.info.meta.blocker) this.setMeta(rt, { blocker: null, blockerFrom: null })
     if (p.event === "SessionStart") this.rescanSoon()
     if (p.agent === "codex" && p.event !== "notify") {
       if (!rt.recordsStatus) {
@@ -1445,7 +1470,7 @@ export class Daemon {
       })
     }
 
-    const meta: Record<string, unknown> = { ...rt.info.meta, blocker: null, phase: null }
+    const meta: Record<string, unknown> = { ...rt.info.meta, blocker: null, blockerFrom: null, phase: null }
     if (model) meta.model = model
     else delete meta.model
     if (effort) meta.effort = effort
@@ -1829,7 +1854,10 @@ export class Daemon {
       await Bun.sleep(1500)
     }
     await this.inject(rt, text, true)
-    this.patch(rt, { done: false, meta: { ...rt.info.meta, askedAt: Date.now() } }, "subagent_message")
+    // A limit its records reported is for the records to lift: asked again, it is at work until they
+    // say how this turn went.
+    const lift = rt.info.meta.blockerFrom === "records" ? { blocker: null, blockerFrom: null, lastError: null } : {}
+    this.patch(rt, { done: false, ...(rt.info.meta.blockerFrom === "records" ? { status: "working" as const, attention: null } : {}), meta: { ...rt.info.meta, ...lift, askedAt: Date.now() } }, "subagent_message")
     return childView(rt.info)
   }
 
