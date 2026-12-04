@@ -1,5 +1,5 @@
 import os from "node:os"
-import { isInside, type SessionInfo } from "@arco/core"
+import { isInside, type SessionInfo, type TurnFailure } from "@arco/core"
 import { icon } from "./icons.ts"
 
 export const C = {
@@ -53,6 +53,11 @@ export function statusLook(s: SessionInfo, tick: number): { glyph: string; color
     case "waiting":
       if (s.attention === "permission") return { glyph: icon("alert"), color: C.red, label: "needs approval" }
       if (s.meta.blocker) return { glyph: icon("question"), color: C.yellow, label: `needs ${String(s.meta.blocker)}` }
+      if (s.meta.turnFailed) {
+        const f = s.meta.turnFailed as TurnFailure
+        if (f.retryAt) return { glyph: icon("waiting"), color: C.yellow, label: `turn failed, retrying in ${Math.max(0, Math.ceil((f.retryAt - Date.now()) / 1000))}s` }
+        return { glyph: icon("cross"), color: C.red, label: "turn failed" }
+      }
       if (s.attention) return { glyph: icon("question"), color: C.yellow, label: "needs input" }
       return { glyph: icon("waiting"), color: C.yellow, label: s.kind === "shell" ? "ready" : "waiting" }
     case "exited":

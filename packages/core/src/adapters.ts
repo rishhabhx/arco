@@ -86,7 +86,9 @@ const claude: AgentAdapter = {
   statusSource: "hooks",
   preassignsId: true,
   launch(ctx) {
-    const events = ["SessionStart", "UserPromptSubmit", "Stop", "Notification", "SessionEnd"]
+    // StopFailure (instead of Stop, on an API error) and Interrupt (a turn cut short) are newer; a
+    // Claude Code that doesn't know an event ignores its entry.
+    const events = ["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "Notification", "SessionEnd"]
     const hooks: Record<string, unknown> = {}
     for (const e of events) hooks[e] = [{ hooks: [{ type: "command", command: hookCommand(ctx.selfArgv, "claude", e), timeout: 10 }] }]
     const settingsPath = path.join(ctx.sessionDir, "claude-settings.json")

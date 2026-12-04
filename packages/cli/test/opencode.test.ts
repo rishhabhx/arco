@@ -127,3 +127,12 @@ test.skipIf(!canRun)("a turn that ends on the plan's usage limit makes it limite
   const after = await session(child.id)
   expect([after.meta.blocker, after.meta.blockerFrom, after.attention]).toEqual([null, null, null])
 })
+
+test.skipIf(!canRun)("a turn its records say failed on another error reads as failed, with the error", async () => {
+  const child = (await arco("spawn", "--parent", parent.id, "--agent", "opencode", "look around [autherror]")).sessions[0]
+  const w = await arco("wait", "--parent", parent.id, child.id, "--timeout", "60")
+  expect(w.agents[0]).toMatchObject({ state: "failed", error: "Invalid API key for provider opencode" })
+  const s = await session(child.id)
+  expect(s.meta.turnFailed).toMatchObject({ error: "provider.auth", retryAt: null })
+  expect([s.attention, s.meta.blocker ?? null]).toEqual(["error", null])
+})

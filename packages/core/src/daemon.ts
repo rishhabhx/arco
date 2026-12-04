@@ -49,7 +49,7 @@ import { DEFAULT_ACP_COMMANDS } from "./acp.ts"
 import { handoffPrompt } from "./handoff.ts"
 import { BUILTIN_PIPELINES, PipelineEngine, resolvePipeline } from "./pipeline.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
-import { AgentWatcher, isLimitError, type Observed } from "./watch.ts"
+import { AgentWatcher, isLimitError, isTransientError, retryDelayMs, type Observed } from "./watch.ts"
 import { findRepos, samePath, uniqueName } from "./projects.ts"
 import { childState, childView, finalMessage, reportKey, roleOf, SUBAGENT_LIMITS, SUBAGENT_ROLES, subagentPrompt, type SubagentTask } from "./subagents.ts"
 import { antigravityLastText, antigravitySetupStatus, antigravityTranscriptUsage, ensureAntigravitySetup, removeAntigravitySetup } from "./antigravity.ts"
@@ -66,6 +66,7 @@ import {
   type ProjectRepo,
   type ProjectView,
   type SessionInfo,
+  type TurnFailure,
   type UsageInfo,
 } from "./types.ts"
 
@@ -102,6 +103,10 @@ interface Runtime {
   /** Command to run instead of the adapter's (login flows). */
   argvOverride: string[] | null
   idleTimer: ReturnType<typeof setTimeout> | null
+  /** Asks the agent to go on after a turn failed on a passing error (meta.turnFailed.retryAt). */
+  retryTimer: ReturnType<typeof setTimeout> | null
+  /** Times arco asked it to go on since a turn last went through: once is enough. */
+  autoRetries: number
   activityDirty: boolean
   /** The agent's own records drive status (replaces the PTY-activity guess once seen). */
   recordsStatus: boolean
@@ -124,6 +129,9 @@ interface Runtime {
 /** Statuses that hold one of an account's slots. */
 const ACTIVE: SessionInfo["status"][] = ["starting", "working"]
 
+/** What arco types when it asks an agent to go on after a turn failed on a passing error. */
+const RETRY_PROMPT = "Your last turn was cut off by a temporary API error. Please continue where you left off."
+
 interface Launch {
   resume: boolean
   setup: string | null
@@ -142,7 +150,7 @@ const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = [
   { agent: "grok", what: "folder trust", re: /Do you trust the contents of this directory\?|Grok Build may run or modify contents in this directory/i },
   { agent: "*", what: "update prompt", re: /Update available!|Update now \(|Skip until next version/i },
   // Only the agents' own limit notices, so an agent writing about rate limiting doesn't trip it.
-  { agent: "*", what: "usage limit", re: /You['’]ve hit your (usage )?limit|usage limit (reached|exceeded)|Free limit reached|used today['’]s free messages/i },
+  { agent: "*", what: "usage limit", re: /You['’]ve hit your ([\w-]+ )?limit|usage limit (reached|exceeded)|Free limit reached|used today['’]s free messages/i },
   { agent: "*", what: "sign in", re: /Select login method|Please (log|sign) in|run \/login|Not logged in/i },
 ]
 
@@ -330,6 +338,8 @@ export class Daemon {
       resumed: false,
       argvOverride: null,
       idleTimer: null,
+      retryTimer: null,
+      autoRetries: 0,
       activityDirty: false,
       recordsStatus: false,
       heardFromAgent: false,
@@ -457,6 +467,7 @@ export class Daemon {
     }
     if (Object.keys(meta).length) p.meta = { ...rt.info.meta, ...meta }
     if (Object.keys(p).length) this.patch(rt, p)
+    if (turnEnded && o.turnError && !o.turnError.limit) this.failTurn(rt, o.turnError.type ?? "", o.turnError.message)
     if (turnEnded) this.afterTurn(rt)
   }
 
@@ -598,6 +609,12 @@ export class Daemon {
       this.claim(ch)
       rt.pty.write(data)
     }
+    // Someone is typing: arco won't type a retry into what they're writing.
+    if (rt.retryTimer) {
+      this.cancelRetry(rt)
+      const failed = rt.info.meta.turnFailed as TurnFailure | null | undefined
+      if (failed?.retryAt) this.patch(rt, { meta: { ...rt.info.meta, turnFailed: { ...failed, retryAt: null } } })
+    }
     // A submitted line means the agent is about to work (prompt sent, permission answered).
     if (data.includes(13) && rt.info.status === "waiting" && adapterFor(rt.info.agent).statusSource !== "none") {
       this.patch(rt, { status: "working", attention: null })
@@ -614,6 +631,13 @@ export class Daemon {
 
   private patch(rt: Runtime, p: Partial<SessionInfo>, event?: string) {
     const wasActive = ACTIVE.includes(rt.info.status)
+    if (p.status === "working" && rt.info.status !== "working") {
+      // Working again: a failed turn is behind it, and nothing needs retrying.
+      this.cancelRetry(rt)
+      const meta = p.meta ?? rt.info.meta
+      if (meta.turnFailed) p = { ...p, meta: { ...meta, turnFailed: null } }
+      if (rt.info.attention === "error" && p.attention === undefined) p = { ...p, attention: null }
+    }
     Object.assign(rt.info, p, { updatedAt: Date.now() })
     this.store.updateSession(rt.info.id, { ...p, updatedAt: rt.info.updatedAt })
     if (event) this.store.addEvent(rt.info.id, event, p)
@@ -1055,6 +1079,7 @@ export class Daemon {
 
   private onExit(rt: Runtime, code: number) {
     rt.pty = null
+    this.cancelRetry(rt)
     if (rt.probeTimer) clearTimeout(rt.probeTimer)
     rt.probeTimer = null
     if (rt.idleTimer) clearTimeout(rt.idleTimer)
@@ -1197,11 +1222,19 @@ export class Daemon {
         case "UserPromptSubmit":
           this.patch(rt, { status: "working", attention: null })
           break
-        case "Stop": {
+        // A turn ends: done (Stop), or cut short (Interrupt: Esc, a denied permission, a rewind).
+        case "Stop":
+        case "Interrupt": {
           const last = typeof pl.last_assistant_message === "string" ? pl.last_assistant_message : null
           const now = Date.now()
           this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) } })
           this.afterTurn(rt)
+          break
+        }
+        // Instead of Stop when an API error ended the turn.
+        case "StopFailure": {
+          const last = typeof pl.last_assistant_message === "string" && pl.last_assistant_message.trim() ? pl.last_assistant_message : null
+          this.onStopFailure(rt, String(pl.error ?? "unknown"), String(pl.error_details ?? ""), last)
           break
         }
         case "Notification": {
@@ -1345,23 +1378,19 @@ export class Daemon {
       case "UserPromptSubmit":
         this.patch(rt, { status: "working", attention: null })
         break
-      // A turn ends: done (Stop), on an API error (StopFailure), or cut short (StopCancelled: an
-      // interrupt, a declined permission, the turn limit).
+      // A turn ends: done (Stop), cut short (StopCancelled: an interrupt, a declined permission, the
+      // turn limit), or on an API error (StopFailure).
       case "Stop":
-      case "StopFailure":
-      case "StopCancelled": {
+      case "StopCancelled":
+      case "StopFailure": {
         const said = pl.lastAssistantMessage ?? pl.last_assistant_message
         const last = typeof said === "string" && said.trim() ? said : null
+        if (event === "StopFailure") {
+          this.onStopFailure(rt, String(pl.error ?? ""), String(pl.errorDetails ?? pl.error_details ?? ""), last)
+          break
+        }
         const now = Date.now()
-        // An error that says the plan's usage limit is spent (a passing rate limit doesn't).
-        const details = String(pl.errorDetails ?? pl.error_details ?? last ?? "")
-        const limit = event === "StopFailure" && isLimitError(String(pl.error ?? ""), details)
-        const blocked = limit ? { blocker: "usage limit", blockerFrom: "hook", lastError: details.slice(0, 500) } : {}
-        this.patch(
-          rt,
-          { status: "waiting", attention: limit ? "input" : null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}), ...blocked } },
-          limit ? "blocked" : undefined,
-        )
+        this.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) } })
         this.afterTurn(rt)
         break
       }
@@ -1386,7 +1415,61 @@ export class Daemon {
     setTimeout(() => void this.watchTick(), 700)
   }
 
+  /**
+   * A turn ended on an API error (Claude's and grok's StopFailure): the plan's limit makes the session
+   * limited until it takes a new prompt; any other error marks the turn failed.
+   */
+  private onStopFailure(rt: Runtime, error: string, details: string, last: string | null) {
+    const now = Date.now()
+    const meta = { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) }
+    // The agent's own last message often already says it, details included.
+    const text = last && details && last.includes(details) ? last : [details, last].filter(Boolean).join(" · ")
+    if (isLimitError(error, text)) {
+      this.patch(rt, { status: "waiting", attention: "input", meta: { ...meta, blocker: "usage limit", blockerFrom: "hook", lastError: (details || last || error).slice(0, 500) } }, "blocked")
+    } else {
+      this.patch(rt, { status: "waiting", attention: null, meta })
+      this.failTurn(rt, error, text || error)
+    }
+    this.afterTurn(rt)
+  }
+
+  /**
+   * The turn ended on an error other than the plan's limit: it shows as failed. After a passing one
+   * (a per-minute rate limit, an overloaded server) arco asks the agent once to go on, a little
+   * later, unless someone does first.
+   */
+  private failTurn(rt: Runtime, error: string, message: string) {
+    const at = Date.now()
+    const retry = isTransientError(error, message) && rt.autoRetries === 0 && rt.info.kind === "task"
+    const retryAt = retry ? at + retryDelayMs(message) : null
+    const failed: TurnFailure = { error, message: message.replace(/\s+/g, " ").trim().slice(0, 500), at, retryAt }
+    this.cancelRetry(rt)
+    this.patch(rt, { status: "waiting", attention: retry ? null : "error", meta: { ...rt.info.meta, turnFailed: failed } }, "turn_failed")
+    if (retryAt) rt.retryTimer = setTimeout(() => void this.retryTurn(rt), retryAt - at)
+  }
+
+  private cancelRetry(rt: Runtime) {
+    if (rt.retryTimer) clearTimeout(rt.retryTimer)
+    rt.retryTimer = null
+  }
+
+  private async retryTurn(rt: Runtime) {
+    rt.retryTimer = null
+    const failed = rt.info.meta.turnFailed as TurnFailure | null | undefined
+    if (!failed?.retryAt || rt.info.status !== "waiting" || !rt.pty || rt.pty.exited) return
+    rt.autoRetries++
+    try {
+      await this.inject(rt, RETRY_PROMPT, true)
+      // Given work again: until it takes it, it's working on that, not failed.
+      this.patch(rt, { attention: null, meta: { ...rt.info.meta, turnFailed: null, askedAt: Date.now() } }, "turn_retried")
+    } catch {
+      // A dialog is up, or the agent is gone: it's for a person now.
+      this.patch(rt, { attention: "error", meta: { ...rt.info.meta, turnFailed: { ...failed, retryAt: null } } })
+    }
+  }
+
   private afterTurn(rt: Runtime) {
+    if (!rt.info.meta.turnFailed) rt.autoRetries = 0
     // When the turn ended, for sub-agents: one that ended after it was last given work has finished.
     this.setMeta(rt, { turnEndedAt: Date.now() })
     this.rescanSoon()
@@ -1721,6 +1804,8 @@ export class Daemon {
   /** Type text into a session as if pasted, then optionally press Enter. */
   private async inject(rt: Runtime, text: string, submit: boolean) {
     if (!rt.pty || rt.pty.exited) throw new ArcoError("not_running", `Session ${rt.info.id} is not running.`, `arco resume ${rt.info.id}`)
+    // Given something to do: a retry arco was about to send isn't needed.
+    this.cancelRetry(rt)
     // Typing into a dialog answers it (Enter picks its default), so wait until the user has.
     await this.probeScreen(rt).catch(() => {})
     if (rt.info.meta.blocker && rt.info.meta.blocker !== "usage limit") {
@@ -1859,7 +1944,7 @@ export class Daemon {
       const states = rts.map((r) => childState(r.info))
       const running = states.filter((s) => s === "running" || s === "needs_input").length
       if (!running) break
-      if (p.any && states.some((s) => s === "finished" || s === "ended" || s === "limited")) break
+      if (p.any && states.some((s) => s === "finished" || s === "failed" || s === "ended" || s === "limited")) break
       if (conn.socket.destroyed || this.stopping) break
       if (Date.now() >= deadline) {
         timedOut = true

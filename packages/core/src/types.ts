@@ -19,6 +19,16 @@ export type TaskType = "general" | "ui" | "backend" | "fullstack" | "tough" | "b
 export type SessionStatus = "starting" | "working" | "waiting" | "exited" | "failed" | "stopped" | "detached" | "queued" | "idle"
 export const LIVE_STATUSES: SessionStatus[] = ["starting", "working", "waiting"]
 
+/** A turn that ended on an error other than the plan's limit (session meta.turnFailed). */
+export interface TurnFailure {
+  /** The agent's error type, where it gives one ("rate_limit", "overloaded"…). */
+  error: string
+  message: string
+  at: number
+  /** When arco asks the agent to go on, after a passing error; null when it won't. */
+  retryAt: number | null
+}
+
 export type Attention = "permission" | "input" | "error" | null
 /** external: an agent arco did not start, seen through the records it keeps on disk. */
 export type SessionKind = "task" | "review" | "shell" | "login" | "external"

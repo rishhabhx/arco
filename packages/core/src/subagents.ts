@@ -15,7 +15,7 @@
  */
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs"
 import { Database } from "bun:sqlite"
-import type { AgentKind, ChangedFile, SessionInfo, TaskType } from "./types.ts"
+import type { AgentKind, ChangedFile, SessionInfo, TaskType, TurnFailure } from "./types.ts"
 import { antigravityLastText } from "./antigravity.ts"
 
 export type SubagentRole = "research" | "build"
@@ -41,10 +41,11 @@ export interface SubagentTask {
 }
 
 /**
- * running: working on it. finished: ended its turn. needs_input: a prompt waits for a person.
+ * running: working on it. finished: ended its turn. failed: its turn ended on an error (arco
+ * already tried once more after a passing one). needs_input: a prompt waits for a person.
  * limited: stopped by its plan's usage limit. ended: its process is gone.
  */
-export type ChildState = "running" | "finished" | "needs_input" | "limited" | "ended"
+export type ChildState = "running" | "finished" | "failed" | "needs_input" | "limited" | "ended"
 
 export interface ChildView {
   id: string
@@ -56,6 +57,8 @@ export interface ChildView {
   status: SessionInfo["status"]
   /** What it is waiting on, when state is needs_input. */
   needs: string | null
+  /** The error its turn ended on, when state is failed. */
+  error: string | null
   worktreePath: string
   branch: string | null
 }
@@ -69,9 +72,12 @@ export function childState(info: SessionInfo): ChildState {
   if (["exited", "failed", "stopped", "detached"].includes(info.status)) return "ended"
   if (info.status === "queued" || info.status === "starting") return "running"
   if (info.meta.blocker === "usage limit") return "limited"
-  if (info.attention || info.meta.blocker) return "needs_input"
   const asked = Number(info.meta.askedAt ?? info.createdAt)
   const ended = Number(info.meta.turnEndedAt ?? 0)
+  const failed = info.meta.turnFailed as TurnFailure | null | undefined
+  // A retry arco is about to send keeps it running.
+  if (failed && info.status === "waiting" && ended >= asked) return failed.retryAt ? "running" : "failed"
+  if ((info.attention && info.attention !== "error") || info.meta.blocker) return "needs_input"
   return info.status === "waiting" && ended >= asked ? "finished" : "running"
 }
 
@@ -95,6 +101,7 @@ export function childView(info: SessionInfo): ChildView {
     state,
     status: info.status,
     needs,
+    error: state === "failed" ? ((info.meta.turnFailed as TurnFailure).message || (info.meta.turnFailed as TurnFailure).error) : null,
     worktreePath: info.worktreePath,
     branch: info.branch,
   }
@@ -301,6 +308,7 @@ export function formatStarted(list: SessionInfo[]): string {
 export function formatReport(r: ChildReport, max = Infinity): string {
   const lines = [`## ${label(r, r.role)}`]
   if (r.state === "finished") lines.push("Finished its turn.")
+  else if (r.state === "failed") lines.push(`Its turn ended on an error: ${r.error ?? "unknown"}. Message it to try again, or stop it and give the task to another agent or model.`)
   else if (r.state === "ended") lines.push(`Its process ended (${r.status}).`)
   else if (r.state === "limited") lines.push("Hit its plan's usage limit and can't go on until it resets. Stop it and give the task to another agent or model.")
   else if (r.state === "needs_input") lines.push(`Waiting for a person: ${r.needs ?? "an answer"}. The user can answer it in arco (arco attach ${r.id}), or you can stop it.`)

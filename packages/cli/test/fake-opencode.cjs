@@ -2,7 +2,7 @@
 // (<XDG_DATA_HOME>/opencode/opencode.db: session_v2 and session_message) and "works" on each
 // prompt: it writes every file named like "write <name>.txt" and ends the turn with a report as its
 // last message. A prompt containing [limit] fails the turn on the free plan's limit, recorded the
-// way OpenCode records it and never shown on screen.
+// way OpenCode records it and never shown on screen; one with [autherror] fails it on a bad key.
 //
 // Each turn is recorded all at once, FAKE_OPENCODE_TURN_MS (default 4000) after it starts: by then
 // the screen has been quiet for a while, so the records are the only way to tell the turn ended.
@@ -52,7 +52,10 @@ function work(prompt) {
   const busy = Date.now()
   process.stdout.write(`thinking about: ${prompt.split(/\r?\n/)[0].slice(0, 60)}\r\n`)
   setTimeout(() => {
-    const limited = prompt.includes("[limit]")
+    const limited = prompt.includes("[limit]") || prompt.includes("[autherror]")
+    const error = prompt.includes("[limit]")
+      ? { type: "provider.free-limit", message: "Free usage limit reached. Connect a provider or subscribe to keep going, or switch models.", status: 429 }
+      : { type: "provider.auth", message: "Invalid API key for provider opencode", status: 401 }
     const written = []
     if (!limited) {
       for (const m of prompt.matchAll(/write ([\w.-]+\.txt)/g)) {
@@ -67,9 +70,7 @@ function work(prompt) {
     message("idle", idle, {
       time: { created: idle },
       outcome: limited ? "failed" : "succeeded",
-      ...(limited
-        ? { error: { type: "provider.free-limit", message: "Free usage limit reached. Connect a provider or subscribe to keep going, or switch models.", status: 429 } }
-        : {}),
+      ...(limited ? { error } : {}),
     })
     db.prepare(
       `update session_v2 set time_busy = ?, time_idle = ?, time_updated = ?, idle_outcome = ?,

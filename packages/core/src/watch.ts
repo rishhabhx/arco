@@ -43,12 +43,39 @@ export interface Observed {
   /** When the last turn ended, where the records say so exactly (OpenCode). */
   turnEndedAt?: number | null
   /** That turn ended on an error, as the records give it; `limit` when it was a plan's usage limit. */
-  turnError?: { limit: boolean; message: string } | null
+  turnError?: { limit: boolean; message: string; type?: string } | null
 }
 
 /** An agent's own error for running out of its plan (not a passing rate limit it retries). */
 export function isLimitError(type: string, message: string): boolean {
-  return /(free|usage|quota|plan)[-_. ]?limit/i.test(type) || /usage limit|free usage|today['’]s free messages|quota (exceeded|reached)/i.test(message)
+  return (
+    /(free|usage|quota|plan)[-_. ]?limit/i.test(type) ||
+    /usage limit|free usage|today['’]s free messages|quota (exceeded|reached)|hit your ([\w-]+ )?limit|(weekly|5-hour|daily|monthly) limit/i.test(message)
+  )
+}
+
+/**
+ * An error that ended a turn but is likely gone a minute later: a per-minute rate limit, an
+ * overloaded or failing server, a response cut off. Not a plan's limit, a sign-in or a bad request.
+ */
+export function isTransientError(type: string, message: string): boolean {
+  if (isLimitError(type, message)) return false
+  return (
+    /rate[-_ ]?limit|overloaded|server[-_ ]?error|timeout|unavailable/i.test(type) ||
+    /\b(429|500|502|503|504|529)\b|too many requests|rate limit|requests per minute|overloaded|temporarily unavailable|stopped arriving|timed out/i.test(message)
+  )
+}
+
+/** How long to wait before trying such a turn again: what the error asks for, else a minute. */
+export function retryDelayMs(message: string): number {
+  const m = /(?:retry|try again)\s+(?:after|in)\s+(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?)?\b/i.exec(message)
+  let ms = 60_000
+  if (m) {
+    const n = Number(m[1])
+    const unit = (m[2] ?? "s").toLowerCase()
+    ms = unit.startsWith("ms") || unit.startsWith("milli") ? n : unit.startsWith("m") ? n * 60_000 : n * 1000
+  }
+  return Math.min(5 * 60_000, Math.max(10_000, Math.round(ms)))
 }
 
 const EMPTY_TOKENS = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 })
@@ -631,13 +658,14 @@ export class AgentWatcher {
   }
 
   /** Why an OpenCode session's last turn failed, from its last idle record. */
-  private opencodeError(db: Database, id: string): { limit: boolean; message: string } | null {
+  private opencodeError(db: Database, id: string): { limit: boolean; message: string; type: string } | null {
     try {
       const row = db.query("select data from session_message where session_id = ? and type = 'idle' order by seq desc limit 1").get(id) as { data: string } | null
       const e = row ? JSON.parse(row.data)?.error : null
       if (!e) return null
+      const type = String(e.type ?? "")
       const message = String(e.message ?? e.type ?? "failed")
-      return { limit: isLimitError(String(e.type ?? ""), message), message }
+      return { limit: isLimitError(type, message), message, type }
     } catch {
       return null
     }

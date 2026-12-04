@@ -229,6 +229,46 @@ test.skipIf(!canRun)("sub-agents nest two levels deep; the last level gets no ar
   await arco("wait", child.id, "--timeout", "60")
 }, 90000)
 
+test.skipIf(!canRun)("a turn that fails on an API error says so; a passing error is tried once more; the plan's limit makes it limited", async () => {
+  const other = (await arco("new", "--agent", "claude", "--title", "errors", "plan")).session
+  await idle(other.id)
+  const spawn = async (task: string) => (await arco("spawn", "--parent", other.id, task)).sessions[0]
+  const [passing, broken, spent] = [await spawn("look around [overloaded]"), await spawn("check [badkey]"), await spawn("check [5h]")]
+  const session = async (id: string) => (await arco("ls")).sessions.find((s: any) => s.id === id)
+
+  // An overloaded server: arco says when it'll ask the agent to go on, and meanwhile it's running.
+  const pending = await (async () => {
+    for (const end = Date.now() + 20000; Date.now() < end; await Bun.sleep(300)) {
+      const s = await session(passing.id)
+      if (s?.meta.turnFailed) return s
+    }
+    throw new Error("the failed turn never showed")
+  })()
+  expect(pending.meta.turnFailed).toMatchObject({ error: "overloaded", message: "529 Overloaded. Please try again in 10 seconds. · API Error: 529 Overloaded" })
+  expect(pending.meta.turnFailed.retryAt - pending.meta.turnFailed.at).toBe(10000)
+  expect(pending.attention).toBeNull()
+
+  const w = await arco("wait", "--parent", other.id, passing.id, broken.id, spent.id, "--timeout", "60")
+  const state = (id: string) => w.agents.find((a: any) => a.id === id)
+  // Tried again once, and that turn went through.
+  expect(state(passing.id)).toMatchObject({ state: "finished", error: null, message: { text: "Report: looked around, changed nothing", source: "hook" } })
+  expect((await session(passing.id)).meta.turnFailed).toBeNull()
+  // A bad key isn't tried again: it needs a person.
+  expect(state(broken.id)).toMatchObject({ state: "failed", error: "API Error: Invalid API key · Please run /login" })
+  expect((await session(broken.id)).attention).toBe("error")
+  // The plan's limit: limited, as the agent said it.
+  expect(state(spent.id).state).toBe("limited")
+  expect((await session(spent.id)).meta.lastError).toContain("5-hour limit")
+
+  // Asked again, a failed one takes the work and the failure is behind it.
+  const before = Number((await session(broken.id)).meta.turnEndedAt)
+  await arco("send", broken.id, "look around")
+  let again: any
+  for (const end = Date.now() + 20000; Date.now() < end && !(Number(again?.meta.turnEndedAt) > before); await Bun.sleep(300)) again = await session(broken.id)
+  expect([again.status, again.meta.turnFailed, again.attention]).toEqual(["waiting", null, null])
+  for (const s of [passing, broken, spent, other]) await arco("stop", s.id)
+}, 90000)
+
 test("Codex and OpenCode get the arco tools and their role's limits in their own config", async () => {
   const { ADAPTERS } = await import("../../core/src/adapters.ts")
   const base = { sessionId: "s1", sessionDir: tmp, cwd: tmp, prompt: "p", resumeId: null, newAgentSessionId: null, account: null, selfArgv: ["arco"], model: null, effort: null, repoPath: null }

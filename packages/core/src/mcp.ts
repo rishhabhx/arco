@@ -55,7 +55,7 @@ export const MCP_TOOLS = [
   },
   {
     name: "wait",
-    description: "Wait until your sub-agents are done (finished their turn, or ended), then return each one's state, final message and, for build sub-agents, the files they changed. One that shows a permission or trust prompt keeps the wait going until the user answers it in arco, or until the timeout. Without ids: all of yours that are working or have news.",
+    description: "Wait until your sub-agents are done (finished their turn, failed on an error, or ended), then return each one's state, final message and, for build sub-agents, the files they changed. One that shows a permission or trust prompt keeps the wait going until the user answers it in arco, or until the timeout. Without ids: all of yours that are working or have news.",
     inputSchema: {
       type: "object",
       properties: {

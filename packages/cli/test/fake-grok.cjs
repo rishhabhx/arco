@@ -3,7 +3,8 @@
 // is one program started directly, no shell; camelCase payloads with Claude's snake_case aliases on
 // stdin), and "works" on each prompt by writing every file named like "write <name>.txt" (not in a
 // read-only sandbox). Stop carries the turn's last message. A prompt with [interrupt] ends with
-// StopCancelled instead; one with [limit] with StopFailure on the plan's usage limit; one with [ask]
+// StopCancelled instead; one with [limit] with StopFailure on the plan's usage limit, [rate] on a
+// per-minute rate limit; one with [ask]
 // first waits on a permission prompt until a key is typed.
 const fs = require("node:fs")
 const os = require("node:os")
@@ -89,6 +90,10 @@ function finish(prompt) {
   process.stdout.write(`${report}\r\n`)
   const said = (text) => ({ lastAssistantMessage: text, last_assistant_message: text })
   if (prompt.includes("[interrupt]")) return setTimeout(() => hook("StopCancelled", { reason: "user_interrupt", ...said("") }), 300)
+  if (prompt.includes("[rate]")) {
+    const details = "API error (status 429 Too Many Requests): resource-exhausted: Too many requests. Requests per Minute (actual/limit): 22/21."
+    return setTimeout(() => hook("StopFailure", { error: "rate_limit", errorDetails: details, error_details: details, ...said(`Turn failed: ${details}`) }), 300)
+  }
   if (prompt.includes("[limit]")) {
     const details = "You've reached your usage limit for this plan. It resets in 3 hours."
     return setTimeout(() => hook("StopFailure", { error: "rate_limit", errorDetails: details, error_details: details, ...said(details) }), 300)

@@ -328,6 +328,16 @@ test.skipIf(!canRun)("a Grok Build turn cut short still ends; one that fails on 
   // Asked again, it takes the prompt, and the limit is lifted until it says so again.
   await arco("send", child.id, "look again")
   await until("the limit to lift", async () => (await session(child.id)).meta.blocker === null)
+
+  // A per-minute rate limit passes: arco will ask it to go on in a minute, so it's still running.
+  const busy = (await arco("spawn", "--parent", grokFirst.id, "--agent", "grok", "look around [rate]")).sessions[0]
+  const failed = await until("the failed turn", async () => (await session(busy.id))?.meta.turnFailed)
+  expect(failed).toMatchObject({ error: "rate_limit", message: expect.stringContaining("Requests per Minute") })
+  expect(failed.retryAt - failed.at).toBe(60000)
+  const r = await run(["wait", "--parent", grokFirst.id, busy.id, "--timeout", "1", "--json"])
+  const quick = JSON.parse(r.out)
+  expect([r.code, quick.timedOut, quick.agents[0].state]).toEqual([1, true, "running"])
+  await arco("stop", busy.id)
 }, 60000)
 
 test.skipIf(!canRun)("Grok's sign-in and model list come from `grok models`; its account from the login it keeps", async () => {

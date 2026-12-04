@@ -117,6 +117,16 @@ function work(prompt) {
   // Claude Code's Stop hook carries the turn's last message.
   const report = written.length ? `Report: wrote ${written.join(", ")}` : "Report: looked around, changed nothing"
   written = []
+  // An API error ends the turn with StopFailure instead of Stop: [overloaded] a passing one,
+  // [badkey] one that needs a person, [5h] the plan's limit.
+  const failure = prompt.includes("[overloaded]")
+    ? { error: "overloaded", error_details: "529 Overloaded. Please try again in 10 seconds.", last_assistant_message: "API Error: 529 Overloaded" }
+    : prompt.includes("[badkey]")
+      ? { error: "authentication_failed", error_details: "Invalid API key", last_assistant_message: "API Error: Invalid API key · Please run /login" }
+      : prompt.includes("[5h]")
+        ? { error: "rate_limit", last_assistant_message: "You've hit your 5-hour limit · resets 5:40am" }
+        : null
+  if (failure) return setTimeout(() => hook("StopFailure", failure), 300)
   // "take your time" keeps the turn going for a while, to catch it mid-turn.
   setTimeout(() => hook("Stop", { stop_hook_active: false, last_assistant_message: report }), prompt.includes("take your time") ? 8000 : 300)
 }
