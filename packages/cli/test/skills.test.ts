@@ -9,7 +9,7 @@ import path from "node:path"
 import os from "node:os"
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { parseSkillSource } from "../../core/src/skillsource.ts"
-import { skillHash, discoverSkills } from "../../core/src/skills.ts"
+import { skillHash, discoverSkills, parseFrontmatter } from "../../core/src/skills.ts"
 import { removeWhenFree } from "./cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -110,6 +110,10 @@ test("sources read the way skills.sh and GitHub name them; hashes ignore line en
   expect(parseSkillSource("https://github.com/acme/skills/tree/main/skills/web-guide", tmp)).toMatchObject({ source: "acme/skills", ref: "main", subpath: "skills/web-guide" })
   expect(parseSkillSource("git@example.com:team/skills.git", tmp)).toMatchObject({ type: "git", source: "git@example.com:team/skills.git" })
   expect(parseSkillSource(work, tmp)).toMatchObject({ type: "local", source: work })
+
+  // Frontmatter strict YAML rejects (": " in an unquoted description) still reads.
+  expect(parseFrontmatter("---\nname: db\ndescription: Use for Supabase: auth, storage.\nlicense: 'MIT'\n---\nbody")).toEqual({ name: "db", description: "Use for Supabase: auth, storage.", license: "MIT" })
+  expect(String(parseFrontmatter("---\nname: db\ndescription: >\n  Two lines\n  folded.\n---\n").description).trim()).toBe("Two lines folded.")
 
   const found = discoverSkills(work)
   expect(found.map((s) => s.name).sort()).toEqual(["evil", "helper", "pdf-tools", "web-guide"])

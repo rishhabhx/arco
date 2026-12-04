@@ -89,7 +89,8 @@ export async function fetchSource(src: SkillSource, commit: string | null = null
   const dir = path.join(tmp, "repo")
   const cleanup = () => rmSync(tmp, { recursive: true, force: true })
   try {
-    const args = ["clone", "--quiet", "--depth", "1", ...(src.ref ? ["--branch", src.ref] : []), src.url, dir]
+    // Deep folders (a few collections nest skills far down) pass Windows' 260-character path limit.
+    const args = ["clone", "--quiet", "--config", "core.longpaths=true", "--depth", "1", ...(src.ref ? ["--branch", src.ref] : []), src.url, dir]
     const r = await G.git(args, { cwd: tmp, allowFail: true })
     if (r.code !== 0) {
       const why = r.stderr.trim().split("\n").pop() ?? `exit ${r.code}`

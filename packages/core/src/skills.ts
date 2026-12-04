@@ -144,10 +144,32 @@ export function parseFrontmatter(raw: string): Record<string, unknown> {
   if (!m) return {}
   try {
     const data = Bun.YAML.parse(m[1]!)
-    return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {}
-  } catch {
-    return {}
+    if (data && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>
+  } catch {}
+  return looseFrontmatter(m[1]!)
+}
+
+/**
+ * Top-level `key: value` lines, for frontmatter strict YAML rejects (an unquoted description with
+ * ": " in it, which many skills have): the rest of the line is the value, a `>` or `|` block its
+ * indented lines, and quotes around it are dropped.
+ */
+function looseFrontmatter(text: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  const lines = text.split(/\r?\n/)
+  for (let i = 0; i < lines.length; i++) {
+    const kv = /^([A-Za-z0-9_-]+):\s?(.*)$/.exec(lines[i]!)
+    if (!kv) continue
+    let value = kv[2]!.trim()
+    if (/^[>|][-+]?$/.test(value)) {
+      const block: string[] = []
+      while (i + 1 < lines.length && (/^\s+\S/.test(lines[i + 1]!) || !lines[i + 1]!.trim())) block.push(lines[++i]!.trim())
+      value = block.join(value.startsWith(">") ? " " : "\n").trim()
+    } else if (!value) continue
+    else if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1)
+    out[kv[1]!] = value
   }
+  return out
 }
 
 /** The skill in `dir`, or null when it has no SKILL.md, or one without a name or description. */
