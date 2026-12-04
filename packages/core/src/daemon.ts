@@ -1439,6 +1439,9 @@ export class Daemon {
   private releaseGrokSetup(all = false) {
     if (existsSync(grokKeepFile())) return
     if (!all && [...this.runtimes.values()].some((r) => r.info.agent === "grok" && r.pty && !r.pty.exited)) return
+    // Only entries that run this arco: another arco's (an installed one, while this is a test or a
+    // checkout) may be in use by its sessions, or installed to stay.
+    if (!grokSetupStatus(selfCommand()).some((e) => e.state === "installed")) return
     const r = removeGrokSetup()
     if (r.hooks.changed || r.mcp.changed) log("grok: no arco session runs grok; arco's hooks file and MCP entry removed")
   }

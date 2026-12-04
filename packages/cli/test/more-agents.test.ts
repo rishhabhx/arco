@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "./cleanup.ts"
 import { envWithBin } from "./env.ts"
 import { setTomlTable } from "../../core/src/agentconfig.ts"
@@ -395,6 +395,17 @@ test.skipIf(!canRun)("arco's grok entries are there only while it runs grok, unl
   expect(existsSync(hooksFile)).toBe(true)
   await stopAll()
   await until("arco's grok entries to go", async () => !existsSync(hooksFile))
+
+  // Another arco's entries (an installed one, while this is a checkout) aren't this one's to take
+  // out: its sessions may be using them. Not as a daemon starts, nor as it stops.
+  const theirs = JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "/elsewhere/arco", args: ["hook", "grok", "Stop"], timeout: 10 }] }] } }, null, 2) + "\n"
+  mkdirSync(path.dirname(hooksFile), { recursive: true })
+  writeFileSync(hooksFile, theirs)
+  await run(["daemon", "stop"])
+  await arco("ls")
+  await Bun.sleep(300)
+  expect(readFileSync(hooksFile, "utf8")).toBe(theirs)
+  rmSync(hooksFile)
 
   // Installed on purpose, they stay.
   await arco("hooks", "install", "--agent", "grok")
