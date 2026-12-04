@@ -175,8 +175,8 @@ try {
   check("start screen shows the wordmark and pickaxe", artShown(splash) && splash.includes("parallel coding agents, one dashboard"))
   check(
     "start screen reports the real steps",
-    /√ daemon (started|running)/.test(splash) && /√ (\d+ sessions?|no sessions yet)/.test(splash) && !/(connecting to|starting) the daemon|loading sessions/.test(splash),
-    splash.match(/√ .*/g)?.map((l) => l.trim()).join(" | ") ?? "no steps",
+    /✓ daemon (started|running)/.test(splash) && /✓ (\d+ sessions?|no sessions yet)/.test(splash) && !/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(splash),
+    splash.match(/✓ .*/g)?.map((l) => l.trim()).join(" | ") ?? "no steps",
   )
   const entered = Date.now()
   await key("\r", 0)

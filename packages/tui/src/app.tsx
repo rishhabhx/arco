@@ -662,7 +662,7 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
         {/* One line each: what doesn't fit is cut at the edge, never wrapped under the row. */}
         <text wrapMode="none">
           <span style={{ fg: look().color }}>{look().glyph + " "}</span>
-          <span style={{ fg: C.text }}>{((p.depth ? "└ " : "") + p.s.title).slice(0, Math.max(1, rowW() - p.depth * 2 - 2))}</span>
+          <span style={{ fg: C.text }}>{((p.depth ? "↳ " : "") + p.s.title).slice(0, Math.max(1, rowW() - p.depth * 2 - 2))}</span>
         </text>
         <text wrapMode="none">
           <span style={{ fg: AGENT_COLOR[p.s.agent] }}>{"  " + p.s.agent + acct()}</span>
@@ -811,7 +811,7 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
     if (mode() === "terminal") return "Ctrl+] back to the dashboard"
     if (!s) return "n new"
     if (s.kind === "external") return "A adopt into arco"
-    return live(s) ? "enter to type" : "R resume"
+    return live(s) ? "⏎ type into it" : "R resume"
   }
   /** A section inside the main card: its title, a note, and a rule to the card's edge. */
   const Section = (p: { icon: IconName; title: string; note?: string }) => {
@@ -1031,9 +1031,9 @@ function App(props: { client: ArcoClient; project: ProjectView; back: () => void
 
   const keys = (): string[] => {
     const scopeKey = scope() === "all" ? `f ${props.project.name} only` : "f all projects"
-    if (dialog()) return ["tab next field", "←/→ change", "enter start", "esc cancel"]
+    if (dialog()) return ["tab next field", "←/→ change", "⏎ start", "esc cancel"]
     if (selected()?.kind === "external") return ["A adopt into arco", "↑↓ choose", "2 diff", "r review", "n new", scopeKey, "esc projects", "q quit"]
-    return ["↑↓ choose", "enter type", "n new", "1 2 3 views", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "s stop", "R resume", "x remove", scopeKey, "< > sidebar", "esc projects", "q quit"]
+    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "s stop", "R resume", "x remove", scopeKey, "< > sidebar", "esc projects", "q quit"]
   }
   const footer = () => (mode() === "terminal" ? "typing into the agent · Ctrl+] back to the dashboard" : fitKeys(keys(), dims().width - 2, dialog() ? 1 : 2))
 

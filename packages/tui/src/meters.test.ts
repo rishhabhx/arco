@@ -67,9 +67,9 @@ test("columns: text is padded or cut to its width, numbers sit on the right", ()
   expect(wrapWords("abcdefghij", 4)).toEqual(["abcd", "efgh", "ij"])
   expect(wrapWords("", 4)).toEqual([""])
   // Footer keys: the first ones that fit, then back and quit whatever the width.
-  const keys = ["n new", "enter type", "r review", "m merge", "esc back", "q quit"]
-  expect(fitKeys(keys, 80)).toBe("n new  enter type  r review  m merge  esc back  q quit")
-  expect(fitKeys(keys, 36)).toBe("n new  enter type  esc back  q quit")
+  const keys = ["n new", "⏎ type", "r review", "m merge", "esc back", "q quit"]
+  expect(fitKeys(keys, 80)).toBe("n new  ⏎ type  r review  m merge  esc back  q quit")
+  expect(fitKeys(keys, 34)).toBe("n new  ⏎ type  esc back  q quit")
   expect(fitKeys(keys, 10)).toBe("esc back  q quit")
 })
 

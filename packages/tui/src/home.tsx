@@ -286,10 +286,10 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
 
   const hints = () =>
     typing() !== null
-      ? "enter save  esc cancel"
+      ? "⏎ save  esc cancel"
       : picker()
-        ? "↑↓ choose  enter pick  esc cancel"
-        : "↑↓ type  ←→ agent/model/effort  enter change  x default  d new agents start as this type  i icons  1 2 3 tabs  esc back  q quit"
+        ? "↑↓ choose  ⏎ pick  esc cancel"
+        : "↑↓ type  ←→ agent/model/effort  ⏎ change  x default  d new agents start as this type  i icons  1 2 3 tabs  esc back  q quit"
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
@@ -336,7 +336,7 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
           </Card>
 
           <Show when={picker()}>
-            <Card title={`${PROFILE_LABELS[id()]} · ${picker()!.col}`} hint="↑↓ choose  enter pick  esc cancel" width={width()} accent>
+            <Card title={`${PROFILE_LABELS[id()]} · ${picker()!.col}`} hint="↑↓ choose  ⏎ pick  esc cancel" width={width()} accent>
             <For each={pickerRows()}>
               {({ c, i }) => (
                 <box backgroundColor={i === picker()!.sel ? C.selection : undefined} paddingLeft={1}>
@@ -352,7 +352,7 @@ export function Settings(props: { tab: HomeTab; onTab: (t: HomeTab) => void; onB
           </Show>
 
           <Show when={typing() !== null}>
-            <Card title={`Model for ${PROFILE_LABELS[id()]} (${agentOf()})`} hint="enter save  esc cancel" width={width()} accent>
+            <Card title={`Model for ${PROFILE_LABELS[id()]} (${agentOf()})`} hint="⏎ save  esc cancel" width={width()} accent>
               <input focused value={typing()!} onInput={(v: string) => setTyping(v)} backgroundColor={C.panel} textColor={C.text} />
             </Card>
           </Show>

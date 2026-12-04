@@ -1,7 +1,6 @@
 /**
- * The icons the screens draw, in one of two sets. Plain: symbols that Windows' default terminal
- * fonts (Consolas, Cascadia Mono) both have, so none is borrowed from another font and drawn
- * wider than its cell; and no icon where a symbol would only decorate. Nerd: Nerd Font icons, for a terminal set in a font
+ * The icons the screens draw, in one of two sets. Plain: symbols every terminal font has, and no
+ * icon where a symbol would only decorate. Nerd: Nerd Font icons, for a terminal set in a font
  * that has them ([display] icons = "nerd" in config.toml, or i on the Settings tab).
  *
  * Every icon is one cell. `lead` puts a space after an icon that comes before text, and gives
@@ -66,17 +65,17 @@ const PLAIN: Record<IconName, string> = {
   branch: "",
   file: "",
   add: "+",
-  check: "√",
-  cross: "×",
+  check: "✓",
+  cross: "✗",
   alert: "!",
   question: "?",
-  waiting: "●",
+  waiting: "◐",
   stopped: "■",
   detached: "○",
   queued: "…",
   idle: "◌",
-  views: "□",
-  external: "→",
+  views: "⧉",
+  external: "⇱",
 }
 
 /** File icons by extension (Nerd set only); others get the plain file icon. */

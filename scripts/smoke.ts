@@ -78,7 +78,7 @@ try {
   }
   const end = Date.now() + 20000
   while (!text().includes("enter to start") && Date.now() < end) await Bun.sleep(200)
-  check("start screen", text().includes("parallel coding agents") && /√ \d+ sessions?/.test(text()), text().match(/√ .*/g)?.map((l) => l.trim()).join(" | "))
+  check("start screen", text().includes("parallel coding agents") && /✓ \d+ sessions?/.test(text()), text().match(/✓ .*/g)?.map((l) => l.trim()).join(" | "))
   tui.terminal!.write("\r")
   let loader = false
   while (!text().includes("─ Projects ─") && Date.now() < end) {
