@@ -7,16 +7,24 @@
  * account is the user's normal login. Enter signs in an account that isn't; one that is only says
  * so, and signing it in again (l) or out (o) asks first, since both touch a login in use (Codex
  * even signs the old login out as soon as a new sign-in starts). The other agents sign in on their
- * own and run with the user's normal login. d makes an account the one new agents of its provider
+ * own and run with the user's normal login.
+ *
+ * An account can instead run its agent's models through Vercel AI Gateway or OpenRouter (↑↓ when
+ * adding one): it takes an API key, typed or pasted here into a field that shows only dots, kept
+ * by arco where the system keeps secrets. l gives it a new key, o forgets it.
+ *
+ * d makes an account the one new agents of its provider
  * get; a task type's profile (Settings) or the new-agent form can pick another, and w on the
  * dashboard moves a running conversation to another account.
  */
 import type { KeyEvent } from "@opentui/core"
-import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
+import { useKeyboard, usePaste, useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import {
   ADAPTERS,
   formatLimits,
+  GATEWAY_NAMES,
+  GATEWAYS,
   logoutArgv,
   paths,
   PROFILE_PROVIDERS,
@@ -25,6 +33,7 @@ import {
   type AccountProvider,
   type AccountStatus,
   type ArcoClient,
+  type Gateway,
   type SessionInfo,
   type UsageSummary,
 } from "@arco/core"
@@ -57,8 +66,11 @@ export function Accounts(props: {
   const [confirm, setConfirm] = createSignal<{ key: "l" | "o" | "x"; id: string } | null>(null)
   const armed = (key: "l" | "o" | "x", id: string) => confirm()?.key === key && confirm()?.id === id
   const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
-  /** Adding an account: which provider, and the label being typed. */
-  const [adding, setAdding] = createSignal<{ provider: AccountProvider; label: string } | null>(null)
+  /** Adding an account: which provider, the label being typed, and the gateway it runs through (null: its own sign-in). */
+  const [adding, setAdding] = createSignal<{ provider: AccountProvider; label: string; gateway: Gateway | null } | null>(null)
+  /** Giving a gateway account its key: what's been typed or pasted so far (shown only as dots). */
+  const [keying, setKeying] = createSignal<{ id: string; gateway: Gateway; key: string } | null>(null)
+  const [savingKey, setSavingKey] = createSignal(false)
 
   const flash = (text: string, error = false) => {
     setToast({ text, error })
@@ -116,7 +128,7 @@ export function Accounts(props: {
     try {
       const r: { session: SessionInfo | null; status: AccountStatus | null } = await props.client.request("account.logout", { id: a.id, cwd: paths.home })
       if (r.session) return props.onSignIn(r.session)
-      flash(`Signed ${a.id} out`)
+      flash(a.gateway ? `Forgot ${a.id}'s key` : `Signed ${a.id} out`)
       void load()
     } catch (e) {
       fail("sign out", e)
@@ -128,23 +140,64 @@ export function Accounts(props: {
 
   const add = async () => {
     const a = adding()!
-    const label = a.label.trim()
+    // A gateway account is named after its gateway unless named otherwise.
+    const label = a.label.trim() || a.gateway || ""
     if (!label) return flash("Type a name for the account, e.g. work or personal.", true)
     try {
-      const made: AccountRow = await props.client.request("account.add", { provider: a.provider, label })
+      const made: AccountRow = await props.client.request("account.add", { provider: a.provider, label, gateway: a.gateway })
       setAdding(null)
       await load()
       const i = ordered().findIndex((x) => x.id === made.id)
       if (i >= 0) setSel(i)
-      // A new profile has no login yet: sign it in straight away.
-      await signIn(made.id)
+      // A new profile has no login yet: sign it in (or give it its key) straight away.
+      if (made.gateway) setKeying({ id: made.id, gateway: made.gateway, key: "" })
+      else await signIn(made.id)
     } catch (e) {
       fail("add", e)
     }
   }
 
+  /** Send the typed key: the gateway is asked about it first, and one it refuses isn't kept. */
+  const saveKey = async () => {
+    const k = keying()!
+    if (!k.key.trim()) return flash("Paste or type the key first.", true)
+    setSavingKey(true)
+    try {
+      const r: { store: string; status: AccountStatus } = await props.client.request("account.setKey", { id: k.id, key: k.key })
+      setKeying(null)
+      const where = r.store === "keychain" ? "in the system's credential store" : "in its profile folder"
+      flash(`${k.id}: key kept ${where}${r.status.plan ? ` · ${r.status.plan}` : r.status.signedIn === null ? ` (${r.status.source})` : ""}`)
+      void load()
+    } catch (e) {
+      fail("key", e)
+    } finally {
+      setSavingKey(false)
+    }
+  }
+
+  usePaste((e) => {
+    if (props.tab !== "accounts" || !keying()) return
+    const text = new TextDecoder().decode(e.bytes).replace(/\s+/g, "")
+    setKeying((k) => (k ? { ...k, key: k.key + text } : k))
+    e.preventDefault()
+  })
+
   useKeyboard((key: KeyEvent) => {
     if (props.tab !== "accounts") return
+    const k = keying()
+    if (k) {
+      key.stopPropagation()
+      key.preventDefault()
+      if (savingKey()) return
+      if (key.name === "return") return void saveKey()
+      if (key.name === "escape") return setKeying(null)
+      if (key.name === "backspace") return setKeying({ ...k, key: k.key.slice(0, -1) })
+      if (key.ctrl && key.name === "u") return setKeying({ ...k, key: "" })
+      if (key.ctrl || key.meta) return
+      const ch = key.sequence ?? ""
+      if (ch.length === 1 && ch > " ") setKeying({ ...k, key: k.key + ch })
+      return
+    }
     const a = adding()
     if (a) {
       if (key.name === "return") void add()
@@ -153,6 +206,10 @@ export function Accounts(props: {
         const list = PROFILE_PROVIDERS
         const i = list.indexOf(a.provider)
         setAdding({ ...a, provider: list[(i + (key.name === "left" ? -1 : 1) + list.length) % list.length]! })
+      } else if (key.name === "up" || key.name === "down") {
+        const via: (Gateway | null)[] = [null, ...GATEWAY_NAMES]
+        const i = via.indexOf(a.gateway)
+        setAdding({ ...a, gateway: via[(i + (key.name === "up" ? -1 : 1) + via.length) % via.length]! })
       } else return // the label goes to the input
       key.stopPropagation()
       key.preventDefault()
@@ -174,10 +231,14 @@ export function Accounts(props: {
         return setSel((i) => Math.min(ordered().length - 1, i + 1))
       case "a": {
         const provider = s && PROFILE_PROVIDERS.includes(s.provider) ? s.provider : "claude"
-        return setAdding({ provider, label: "" })
+        return setAdding({ provider, label: "", gateway: null })
       }
       case "return":
         if (!s) return
+        if (s.gateway) {
+          if (s.status?.signedIn) return flash(`${s.id} has a key that works${as(s)}. l gives it a new one, o forgets it.`)
+          return setKeying({ id: s.id, gateway: s.gateway, key: "" })
+        }
         // A sign-in in progress opens again; a signed-in account is left alone.
         if (s.signingIn) return void signIn(s.id)
         if (!s.status) return flash(`Still asking ${label} who ${s.id} is signed in as…`)
@@ -185,6 +246,8 @@ export function Accounts(props: {
         return void signIn(s.id)
       case "l":
         if (!s) return
+        // A new key replaces the old one only once the gateway takes it.
+        if (s.gateway) return setKeying({ id: s.id, gateway: s.gateway, key: "" })
         if (s.signingIn || !s.status?.signedIn) return void signIn(s.id)
         if (!armed("l", s.id)) {
           setConfirm({ key: "l", id: s.id })
@@ -194,12 +257,13 @@ export function Accounts(props: {
         return void signIn(s.id, true)
       case "o": {
         if (!s) return
-        const cmd = logoutArgv(s.provider)
+        const cmd = s.gateway ? true : logoutArgv(s.provider)
         if (!cmd) return flash(`${label} signs in and out on its own; arco can't sign it out.`, true)
         if (s.signingIn) return flash(`A sign-in for ${s.id} is still running: ⏎ opens it.`, true)
         if (s.status?.signedIn === false) return flash(`${s.id} isn't signed in.`)
         if (!armed("o", s.id)) {
           setConfirm({ key: "o", id: s.id })
+          if (s.gateway) return flash(`Press o again to forget ${s.id}'s key (it stays valid at ${GATEWAYS[s.gateway].label}).`)
           return flash(
             s.profileDir === null
               ? `Press o again to sign out your normal ${label} login${as(s)}: ${label} outside arco signs out too.`
@@ -250,7 +314,7 @@ export function Accounts(props: {
     const on = () => sel() === p.i
     const who = () => whoIs(p.a.status)
     const color = () => (!p.a.status ? C.faint : p.a.status.signedIn === true ? C.text : p.a.status.signedIn === false ? C.yellow : C.dim)
-    const where = () => (p.a.profileDir ? shortPath(p.a.profileDir, 40) : "your normal login")
+    const where = () => (p.a.gateway ? `via ${GATEWAYS[p.a.gateway].label}` : p.a.profileDir ? shortPath(p.a.profileDir, 40) : "your normal login")
     const lim = () => limits().get(p.a.id)
     return (
       <box backgroundColor={on() ? C.selection : undefined} paddingLeft={1} flexDirection="column">
@@ -294,12 +358,17 @@ export function Accounts(props: {
   }
 
   const hints = () => {
-    if (adding()) return "←→ provider  type a name  ⏎ add and sign in  esc cancel"
+    if (keying()) return savingKey() ? "asking the gateway about the key…" : "paste or type the key  ⏎ save  ⌫ delete  ctrl+u clear  esc cancel"
+    if (adding()) return `←→ provider  ↑↓ sign-in or gateway  type a name  ⏎ ${adding()!.gateway ? "add, then its key" : "add and sign in"}  esc cancel`
     const s = selected()
     // The sign-in keys that fit the selected account.
     const signing = !s
       ? null
-      : s.signingIn
+      : s.gateway
+        ? s.status?.signedIn
+          ? "l new key  o forget key"
+          : "⏎ give its key"
+        : s.signingIn
         ? "⏎ open the sign-in"
         : !s.status
           ? null // still asking who it is
@@ -320,8 +389,22 @@ export function Accounts(props: {
           <text fg={C.faint} wrapMode="none">
             {" · ★ is what new agents get. A task type can pick another in Settings; w on the dashboard switches a running one.".slice(0, width())}
           </text>
+          <Show when={keying()}>
+            <Card title={`API key for ${keying()!.id}`} icon="accounts" hint="⏎ save  esc cancel" width={width()} accent>
+              <text wrapMode="none">
+                <span style={{ fg: C.dim }}>{"key       "}</span>
+                <Show when={keying()!.key} fallback={<span style={{ fg: C.faint }}>paste or type it; it won't show</span>}>
+                  <span style={{ fg: C.text }}>{"•".repeat(Math.min(24, keying()!.key.length))}</span>
+                  <span style={{ fg: C.faint }}>{`  ${keying()!.key.length} characters`}</span>
+                </Show>
+              </text>
+              <text fg={C.faint} wrapMode="none">
+                {`Make one at ${GATEWAYS[keying()!.gateway].keysPage}. ${GATEWAYS[keying()!.gateway].label} is asked about it first; arco keeps it where the system keeps secrets.`.slice(0, width() - CARD_CHROME)}
+              </text>
+            </Card>
+          </Show>
           <Show when={adding()}>
-            <Card title="Add an account" icon="add" hint="⏎ add and sign in  esc cancel" width={width()} accent>
+            <Card title="Add an account" icon="add" hint={adding()!.gateway ? "⏎ add, then its key  esc cancel" : "⏎ add and sign in  esc cancel"} width={width()} accent>
               <text wrapMode="none">
                 <span style={{ fg: C.dim }}>{"provider  "}</span>
                 <span style={{ fg: C.accent }}>◂ </span>
@@ -330,20 +413,35 @@ export function Accounts(props: {
                 </For>
                 <span style={{ fg: C.accent }}> ▸</span>
               </text>
+              <text wrapMode="none">
+                <span style={{ fg: C.dim }}>{"runs on   "}</span>
+                <span style={{ fg: C.accent }}>▴ </span>
+                <For each={[null, ...GATEWAY_NAMES] as (Gateway | null)[]}>
+                  {(g) => (
+                    <span style={{ fg: adding()!.gateway === g ? C.bg : C.text, bg: adding()!.gateway === g ? C.accent : undefined }}>
+                      {` ${g ? GATEWAYS[g].label : "its own sign-in"} `}
+                    </span>
+                  )}
+                </For>
+                <span style={{ fg: C.accent }}> ▾</span>
+              </text>
               <box flexDirection="row">
                 <text fg={C.dim}>{"name      "}</text>
                 <input
                   flexGrow={1}
                   focused
                   value={adding()!.label}
-                  placeholder="work, personal… (letters, digits, - and _)"
+                  placeholder={adding()!.gateway ? `${adding()!.gateway} (or another name)` : "work, personal… (letters, digits, - and _)"}
                   onInput={(v: string) => setAdding((x) => (x ? { ...x, label: v } : x))}
                   backgroundColor={C.panel}
                   textColor={C.text}
                 />
               </box>
               <text fg={C.faint} wrapMode="none">
-                {`It gets its own profile folder (your settings are copied in, never your login), then ${adding()!.provider === "claude" ? "claude auth login" : adding()!.provider === "codex" ? "codex login" : "opencode auth login"} runs to sign it in.`.slice(0, width() - CARD_CHROME)}
+                {(adding()!.gateway
+                  ? `Its own profile folder (your settings copied in, never your login), on ${GATEWAYS[adding()!.gateway!].label} with the key you give next.`
+                  : `It gets its own profile folder (your settings are copied in, never your login), then ${adding()!.provider === "claude" ? "claude auth login" : adding()!.provider === "codex" ? "codex login" : "opencode auth login"} runs to sign it in.`
+                ).slice(0, width() - CARD_CHROME)}
               </text>
             </Card>
           </Show>

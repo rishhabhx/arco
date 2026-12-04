@@ -220,8 +220,18 @@ try {
   await key("a", 500)
   await show("adding an account")
   check("a offers a new account with its own profile folder", screenText().includes("Add an account") && screenText().includes("own profile folder"))
+  await key("\x1b[B", 400) // ↓: runs on Vercel AI Gateway instead of its own sign-in
+  await show("adding a gateway account")
+  check("↓ offers a gateway, with a key to give next", screenText().includes("on Vercel AI Gateway with the key you give next") && screenText().includes("add, then its key"))
+  await key("\r", 1500) // named after the gateway: claude:vercel
+  await show("its key")
+  check("a gateway account asks for its key straight away", screenText().includes("API key for claude:vercel") && screenText().includes("it won't show"))
+  for (const ch of "vck_typed") await key(ch, 60)
+  await Bun.sleep(300)
+  await show("the key, typed")
+  check("the key shows only as dots", screenText().includes("•••••••••") && screenText().includes("9 characters") && !screenText().includes("vck_typed"))
   await key("\x1b", 400)
-  check("esc puts it away", !screenText().includes("Add an account"))
+  check("esc puts it away unsaved", !screenText().includes("API key for"))
   await key("3", 0)
   const graphing = Date.now()
   const overview = ["Overview", "Activity · prompts per day", "Active days", "Longest streak", "Work over time", "Prompts", "Cost"]
