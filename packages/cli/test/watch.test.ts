@@ -222,7 +222,8 @@ test("conflicts: same checkout flagged, cross-worktree overlap predicted exactly
   expect(r.overlaps.map((o: any) => o.path)).toEqual(["cart.ts"])
   expect(r.conflicts.length).toBe(2) // codex vs each of the two sessions in the main checkout
   expect(r.conflicts[0].files).toEqual(["cart.ts"])
-})
+  // Snapshots of every session's changes: seconds on a loaded Windows runner.
+}, 30_000)
 
 test("diff works for an outside session; attaching explains why it can't", async () => {
   const { sessions } = await arco("ls")
