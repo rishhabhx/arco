@@ -119,6 +119,9 @@ const result = await Bun.build({
   plugins: [solidPlugin],
   minify: true,
   sourcemap: "linked",
+  // Compiled ahead: every command and agent hook starts without parsing the whole bundle first.
+  bytecode: true,
+  format: "esm",
   define,
 })
 if (!result.success) {
