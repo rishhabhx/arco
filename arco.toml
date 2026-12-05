@@ -1,0 +1,11 @@
+# How arco works in this repository. Shared with the team: commit it.
+
+[worktree]
+# Untracked files each new worktree gets a copy of.
+copy = [".env", ".env.local"]
+# Run in a new worktree before its agent starts.
+setup = "bun install"
+
+[review]
+# Extra instructions for every reviewing agent.
+# guidelines = ""
