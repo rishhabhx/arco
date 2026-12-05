@@ -11,6 +11,9 @@ export interface Naming {
   branch: string
 }
 
+/** Set in a run arco makes for its own use: arco's global hooks fired by it report nothing. */
+export const HELPER_ENV = "ARCO_HELPER"
+
 /** What the model is asked: one line of JSON, nothing else. */
 export function namingPrompt(task: string, instructions: string | null): string {
   return [
@@ -42,12 +45,14 @@ export async function nameTask(task: string, opts: { agent: string; model: strin
   if (opts.agent !== "claude") return null
   let argv: string[]
   try {
-    argv = resolveArgv(["claude", "-p", "--model", opts.model, namingPrompt(task, opts.instructions)])
+    // Not saved as a conversation: a saved one would show up as a Claude session of its own.
+    argv = resolveArgv(["claude", "-p", "--no-session-persistence", "--model", opts.model, namingPrompt(task, opts.instructions)])
   } catch {
     return null
   }
   try {
-    const p = Bun.spawn(argv, { cwd: opts.cwd, stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true })
+    const env = { ...(process.env as Record<string, string>), [HELPER_ENV]: "1" }
+    const p = Bun.spawn(argv, { cwd: opts.cwd, env, stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true })
     const timer = setTimeout(() => p.kill(), opts.timeoutMs ?? 60_000)
     const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited])
     clearTimeout(timer)

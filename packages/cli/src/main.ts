@@ -8,7 +8,7 @@
  * failed and give one exact next command when there is one.
  */
 import path from "node:path"
-import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths, sessionHome, stopDaemon, VERSION, type AccountInfo, type AccountStatus, type ProjectInfo, type ProjectView, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
+import { ArcoClient, ArcoError, HELPER_ENV, isDaemonRunning, isInside, openInTerminal, paths, sessionHome, stopDaemon, VERSION, type AccountInfo, type AccountStatus, type ProjectInfo, type ProjectView, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
 import { formatPull, formatReport, formatStarted, formatWait, serveMcp, type ChildReport, type PullResult, type WaitResult } from "@arco/core"
@@ -416,6 +416,8 @@ async function main(argv: string[]): Promise<number> {
     const [agent, event, arg] = rest
     const sessionId = process.env.ARCO_SESSION_ID
     if (!agent || !event) return 0
+    // A run arco made for itself (naming a task) isn't a session to report.
+    if (process.env[HELPER_ENV]) return 0
     // Global hooks (`arco hooks install`) also fire inside arco's own sessions, which report through
     // their per-session hooks already.
     if (flags.external && sessionId) return 0

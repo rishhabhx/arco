@@ -18,10 +18,12 @@ if (args.includes("--version")) {
   process.stdout.write("0.0.0 (stand-in)\n")
   process.exit(0)
 }
-// -p: one answer and out. Asked to name a task, it names it.
+// -p: one answer and out. Asked to name a task, it names it, but only in a run arco marks as its
+// own and that leaves no saved conversation behind (one would show up as a session).
 if (args.includes("-p")) {
   const prompt = args[args.length - 1] || ""
-  process.stdout.write(prompt.includes("Name this coding task") ? '{"title": "Fix the flaky login test", "branch": "fix/flaky-login-test"}\n' : "ok\n")
+  const naming = prompt.includes("Name this coding task") && args.includes("--no-session-persistence") && process.env.ARCO_HELPER === "1"
+  process.stdout.write(naming ?'{"title": "Fix the flaky login test", "branch": "fix/flaky-login-test"}\n' : "ok\n")
   process.exit(0)
 }
 const configDir = process.env.CLAUDE_CONFIG_DIR || null
