@@ -101,6 +101,9 @@ Usage
                                 checked against skills.sh's security audits first
   arco skills rm <name...> [-g] | check [name...] | update [name...] [--force] | restore [--force]
                                 restore installs a project's skills as its skills-lock.json pins them
+                                and puts their links for Claude Code right
+  arco skills links [--enable]  what a project's skill links can be here, put right; on Windows, links
+                                git can share need Developer Mode: --enable opens that setting
   arco skills search <words> | suggest | news | refresh [--force]
                                 find skills in the catalogs (official collections, your own) and on
                                 skills.sh; suggest: what fits this project's stack; news: what's new
@@ -677,6 +680,16 @@ async function main(argv: string[]): Promise<number> {
           const desc = s.description ? `\n${"".padEnd(4)}${String(s.description).slice(0, 110)}` : ""
           return `  ${s.name.padEnd(30)} ${from}${state}${desc}`
         }
+        const linkLines = (l: any): string[] => {
+          if (!l) return []
+          const words: Record<string, string> = { linked: "linked", symlink: "junction made a symlink", copy: "a copy of the skill made a link", "from-git": "link from git restored" }
+          const done = l.changes.filter((c: any) => c.what !== "left")
+          const lines = done.map((c: any) => `  ${c.name.padEnd(30)} ${words[c.what]}`)
+          if (l.gitSymlinks === "turned on") lines.push("Git checks symlinks out as symlinks in this repository now (core.symlinks).")
+          if (done.some((c: any) => c.what === "symlink" || c.what === "copy" || c.what === "from-git")) lines.push("Commit .claude/skills to share the links.")
+          for (const c of l.changes.filter((c: any) => c.what === "left" && c.needsSymlinks)) lines.push(`${c.name}: ${c.detail}`)
+          return lines.length ? ["Links for Claude Code:", ...lines] : []
+        }
         const auditWord = (a: any) => (!a ? "" : a.status === "pass" ? "audits pass" : a.status === "warn" ? "audit warnings" : a.status === "fail" ? "FAILED an audit" : "not audited")
         if (sub === "ls" || sub === "list") {
           const r = await c.request("skills.list", { cwd })
@@ -709,6 +722,7 @@ async function main(argv: string[]): Promise<number> {
             const lines = r.installed.map((s: any) => `Installed ${s.name} (${s.scope === "global" ? "this machine" : "this project"}, ${auditWord(r.audits[s.name])})${linksOf(s) ? `: ${linksOf(s)}` : ""}`)
             for (const x of r.skipped) lines.push(`Skipped ${x.name}: ${x.reason}`)
             if (r.installed.some((s: any) => s.scope === "project")) lines.push("Commit .agents/skills and skills-lock.json to share them; a clone gets them with: arco skills restore")
+            for (const n of r.notes ?? []) lines.push(`- ${n}`)
             return lines.join("\n")
           })
           return 0
@@ -735,9 +749,31 @@ async function main(argv: string[]): Promise<number> {
         if (sub === "restore") {
           const r = await c.request("skills.restore", { cwd, force: Boolean(flags.force) })
           out(json, r, () =>
-            [r.restored.length ? `Installed ${r.restored.join(", ")} as skills-lock.json pins them` : "Every skill in skills-lock.json is here", ...r.problems.map((x: any) => `${x.name}: ${x.reason}`)].join("\n"),
+            [
+              r.restored.length ? `Installed ${r.restored.join(", ")} as skills-lock.json pins them` : "Every skill in skills-lock.json is here",
+              ...linkLines(r.links),
+              ...r.problems.map((x: any) => `${x.name}: ${x.reason}`),
+            ].join("\n"),
           )
           return r.problems.length ? 1 : 0
+        }
+        if (sub === "links") {
+          const r = await c.request("skills.links", { cwd, enable: Boolean(flags.enable) })
+          out(json, r, () => {
+            const lines: string[] = []
+            if (r.kind === "symlink") lines.push(r.platform === "win32" ? "Links: symlinks (Developer Mode is on), which git shares as links." : "Links: symlinks, which git shares as links.")
+            else {
+              lines.push(`Links: junctions. Windows makes symlinks only with Developer Mode${r.developerMode ? ", which is on, but making one still failed (an organization's policy can block it)" : ", which is off"}.`)
+              lines.push("Git can't share a junction, so arco keeps them out of git on this machine (.git/info/exclude); a teammate's clone makes its own with arco skills restore.")
+            }
+            if (r.project) lines.push(...linkLines(r.project))
+            if (r.opened) {
+              lines.push("Opened Windows Settings (System > Advanced > For developers). Turn on Developer Mode there; Windows asks you to confirm, and it needs an administrator.")
+              lines.push("Next: arco skills links")
+            } else if (r.kind === "junction" && r.platform === "win32") lines.push("Next: arco skills links --enable")
+            return lines.join("\n")
+          })
+          return 0
         }
         const hitLine = (h: any) => {
           const tags = [h.official ? "official" : "", h.installs != null ? `${formatCount(h.installs)} installs` : ""].filter(Boolean).join(", ")

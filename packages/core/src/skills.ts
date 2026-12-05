@@ -21,6 +21,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   closeSync,
   readdirSync,
@@ -455,28 +456,129 @@ function linkTarget(p: string): string | null {
   }
 }
 
+// ---------------------------------------------------------------- links git can share
+
+export type LinkKind = "symlink" | "junction"
+let symlinksWork = false
+
 /**
- * Points `link` at `target`: a junction on Windows, a relative symlink elsewhere. A link already
- * there is replaced; a real folder (one of the user's own) is left alone and reported.
+ * The links a project's skills get. Symlinks everywhere but Windows, where making one takes
+ * Developer Mode (or an administrator); without it, junctions. Git doesn't keep a junction as a
+ * link: it reads through it as a folder and would commit a second copy of the skill. So a junction
+ * stays out of git on that machine, and each clone makes its own with `arco skills restore`.
+ * ARCO_LINKS=junction makes junctions even where symlinks work (tests).
  */
-export function makeLink(target: string, link: string): { ok: boolean; error: string | null } {
+export function linkKind(): LinkKind {
+  if (process.platform !== "win32") return "symlink"
+  if (process.env.ARCO_LINKS === "junction") return "junction"
+  if (symlinksWork) return "symlink"
+  // Asked each time until it works: Developer Mode can be turned on while the daemon runs.
+  const dir = mkdtempSync(path.join(os.tmpdir(), "arco-link-"))
+  try {
+    symlinkSync("target", path.join(dir, "link"), "dir")
+    symlinksWork = true
+  } catch {
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+  return symlinksWork ? "symlink" : "junction"
+}
+
+/** Whether Windows' Developer Mode is on; null elsewhere, or when it can't be read. */
+export function developerMode(): boolean | null {
+  if (process.platform !== "win32") return null
+  try {
+    const r = Bun.spawnSync(["reg", "query", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock", "/v", "AllowDevelopmentWithoutDevLicense"], { stdout: "pipe", stderr: "ignore", windowsHide: true })
+    if (r.exitCode !== 0) return false
+    return /REG_DWORD\s+0x0*1\b/i.test(r.stdout.toString())
+  } catch {
+    return null
+  }
+}
+
+/** Opens Windows Settings where Developer Mode is turned on (System > Advanced > For developers). */
+export function openDeveloperSettings(): boolean {
+  if (process.platform !== "win32") return false
+  try {
+    Bun.spawn(["explorer.exe", "ms-settings:developers"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** A link git keeps as one: a symlink to a relative path (a junction holds an absolute one). */
+function isShareableLink(p: string): boolean {
+  try {
+    return lstatSync(p).isSymbolicLink() && !path.isAbsolute(readlinkSync(p))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Points `link` at `target`: a relative symlink, or a junction on Windows (always for the machine's
+ * own folders, which aren't shared; for a project's, when symlinks can't be made). A link already
+ * there is replaced; a real folder or file (one of the user's own) is left alone and reported.
+ */
+export function makeLink(target: string, link: string, opts: { shared?: boolean } = {}): { ok: boolean; error: string | null } {
   const st = lstatOrNull(link)
-  if (st && !st.isSymbolicLink()) return { ok: false, error: `${link} is a folder of its own; arco left it alone` }
+  if (st && !st.isSymbolicLink()) return { ok: false, error: `${link} is ${st.isDirectory() ? "a folder" : "a file"} of its own; arco left it alone` }
   try {
     mkdirSync(path.dirname(link), { recursive: true })
     if (st) unlinkSync(link)
-    if (process.platform === "win32") symlinkSync(path.resolve(target), link, "junction")
+    if (process.platform === "win32" && !(opts.shared && linkKind() === "symlink")) symlinkSync(path.resolve(target), link, "junction")
     else {
       let dir = path.dirname(link)
+      let to = target
       try {
         dir = realpathSync(dir)
+        to = realpathSync(target)
       } catch {}
-      symlinkSync(path.relative(dir, target), link)
+      // Native separators: git records a Windows symlink's target with / for every platform.
+      symlinkSync(path.relative(dir, to), link, process.platform === "win32" ? "dir" : undefined)
     }
     return { ok: true, error: null }
   } catch (e) {
     return { ok: false, error: (e as Error).message }
   }
+}
+
+function gitIn(root: string, args: string[]): { ok: boolean; out: string } {
+  try {
+    const r = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true })
+    return { ok: r.exitCode === 0, out: r.stdout.toString().trim() }
+  } catch {
+    return { ok: false, out: "" }
+  }
+}
+
+const EXCLUDE_BEGIN = "# arco: skill links git can't keep on this machine (junctions; see arco skills links)"
+const EXCLUDE_END = "# arco: end"
+
+/**
+ * Keeps a project path out of git on this machine only, in .git/info/exclude (never committed), or
+ * lets it back in. For junctions: git would commit what they point at as a second copy.
+ */
+export function keepOutOfGit(root: string, rel: string, keep: boolean) {
+  const at = gitIn(root, ["rev-parse", "--git-path", "info/exclude"])
+  if (!at.ok || !at.out) return
+  const file = path.resolve(root, at.out)
+  const text = existsSync(file) ? readFileSync(file, "utf8") : ""
+  const lines = text.split(/\r?\n/)
+  const b = lines.indexOf(EXCLUDE_BEGIN)
+  const e = b < 0 ? -1 : lines.indexOf(EXCLUDE_END, b)
+  const ours = new Set(b < 0 || e < 0 ? [] : lines.slice(b + 1, e).filter(Boolean))
+  const entry = `/${rel.split(path.sep).join("/")}/`
+  if (ours.has(entry) === keep) return
+  if (keep) ours.add(entry)
+  else ours.delete(entry)
+  const rest = b < 0 || e < 0 ? lines : [...lines.slice(0, b), ...lines.slice(e + 1)]
+  while (rest.length && !rest[rest.length - 1]!.trim()) rest.pop()
+  const block = ours.size ? [EXCLUDE_BEGIN, ...[...ours].sort(), EXCLUDE_END] : []
+  const out = [...rest, ...(rest.length && block.length ? [""] : []), ...block]
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, out.length ? out.join("\n") + "\n" : "")
 }
 
 /** Removes `link` if it's a link to `target` (or a broken one); anything else stays. */
@@ -555,14 +657,92 @@ export function listSkills(ref: ScopeRef): InstalledSkill[] {
   return out
 }
 
-/** Makes the links a skill should have; returns them with how each went. */
+/**
+ * Makes the links a skill should have; returns them with how each went. A project's are made to be
+ * shared through git: a relative symlink where it can be, else a junction kept out of git here.
+ */
 export function linkSkill(ref: ScopeRef, name: string): SkillLink[] {
   const sdir = path.join(skillsDirOf(ref), name)
+  const shared = ref.scope === "project" && process.platform === "win32"
+  const kind = shared ? linkKind() : null
   return linkTargets(ref.scope, ref.root, ref.claudeProfiles).map((t) => {
     const link = path.join(t.dir, name)
-    const r = linkState(link, sdir) ? { ok: true } : makeLink(sdir, link)
+    // On Windows a project's junction becomes a symlink once symlinks can be made.
+    const right = linkState(link, sdir) && (!shared || kind === "junction" || isShareableLink(link))
+    const r = right ? { ok: true } : makeLink(sdir, link, { shared: ref.scope === "project" })
+    if (shared && r.ok) keepOutOfGit(ref.root!, path.relative(ref.root!, link), !isShareableLink(link))
     return { agent: t.agent, account: t.account, path: link, ok: r.ok }
   })
+}
+
+export interface LinkRepair {
+  name: string
+  /** linked: made; symlink: a junction made a symlink; copy: a copy of the skill made a link; from-git:
+   * a link git had checked out as a file made a link again; left: not changed (see detail). */
+  what: "linked" | "symlink" | "copy" | "from-git" | "left"
+  detail: string | null
+  /** Left because it can only be a symlink, and they can't be made here. */
+  needsSymlinks?: boolean
+}
+
+/**
+ * Puts each of a project's skill links right, as a clone or another tool can leave them: missing,
+ * broken, a junction where a symlink can be made now, a committed copy of the skill (the same files)
+ * instead of a link, or a symlink git checked out as a small file (core.symlinks off). On Windows
+ * with symlinks, git is set to check symlinks out as symlinks in this repository.
+ */
+export function repairProjectLinks(ref: ScopeRef): { kind: LinkKind; changes: LinkRepair[]; gitSymlinks: "on" | "turned on" | null } {
+  const kind = linkKind()
+  const changes: LinkRepair[] = []
+  let gitSymlinks: "on" | "turned on" | null = null
+  const root = ref.root!
+  if (process.platform === "win32" && kind === "symlink") {
+    const cur = gitIn(root, ["config", "--get", "core.symlinks"])
+    if (cur.out === "true") gitSymlinks = "on"
+    else if (gitIn(root, ["config", "core.symlinks", "true"]).ok) gitSymlinks = "turned on"
+  }
+  const dir = skillsDirOf(ref)
+  const claude = linkTargets("project", root, []).find((t) => t.agent === "claude")
+  if (!claude || !existsSync(dir)) return { kind, changes, gitSymlinks }
+  for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    const sdir = path.join(dir, e.name)
+    if (isPartialCopy(e.name) || !existsSync(path.join(sdir, "SKILL.md"))) continue
+    const link = path.join(claude.dir, e.name)
+    const rel = path.relative(root, link).split(path.sep).join("/")
+    const st = lstatOrNull(link)
+    const before = st?.isSymbolicLink() ? (linkState(link, sdir) ? (isShareableLink(link) ? "shareable" : "junction") : "broken") : st?.isDirectory() ? "folder" : st ? "file" : "none"
+    if (before === "folder") {
+      if (!existsSync(path.join(link, "SKILL.md")) || skillHash(link) !== skillHash(sdir)) {
+        changes.push({ name: e.name, what: "left", detail: `${rel} is a folder that differs from .agents/skills/${e.name}; arco left it alone` })
+        continue
+      }
+      rmSync(link, { recursive: true, force: true })
+    } else if (before === "file") {
+      let text = ""
+      try {
+        text = readFileSync(link, "utf8").trim()
+      } catch {}
+      if (!text || !samePath(path.resolve(path.dirname(link), text), sdir)) {
+        changes.push({ name: e.name, what: "left", detail: `${rel} is a file of its own; arco left it alone` })
+        continue
+      }
+      if (kind === "junction") {
+        changes.push({ name: e.name, what: "left", detail: `${rel} came from git as a symlink, which needs Windows Developer Mode here (arco's sessions still give Claude the skill)`, needsSymlinks: true })
+        continue
+      }
+      // Git checks the link out again, now as one, when the file is as git left it.
+      if (gitIn(root, ["diff", "--quiet", "--", rel]).ok && gitIn(root, ["checkout", "--", rel]).ok && isShareableLink(link)) {
+        changes.push({ name: e.name, what: "from-git", detail: null })
+        continue
+      }
+      rmSync(link, { force: true })
+    }
+    const linked = linkSkill(ref, e.name).find((l) => l.agent === "claude")
+    const what: LinkRepair["what"] = before === "folder" ? "copy" : before === "file" ? "from-git" : before === "junction" ? "symlink" : "linked"
+    if (!linked?.ok) changes.push({ name: e.name, what: "left", detail: `couldn't link ${rel}` })
+    else if (before !== "shareable" && !(before === "junction" && kind === "junction")) changes.push({ name: e.name, what, detail: null })
+  }
+  return { kind, changes, gitSymlinks }
 }
 
 /** Installs one skill folder under `name` and records where it came from. */
@@ -612,7 +792,11 @@ export async function removeSkill(ref: ScopeRef, name: string): Promise<{ remove
   const dir = skillsDirOf(ref)
   const sdir = path.join(dir, path.basename(name))
   let links = 0
-  for (const t of linkTargets(ref.scope, ref.root, ref.claudeProfiles)) if (removeLink(path.join(t.dir, name), sdir)) links++
+  for (const t of linkTargets(ref.scope, ref.root, ref.claudeProfiles)) {
+    const link = path.join(t.dir, name)
+    if (removeLink(link, sdir)) links++
+    if (ref.scope === "project" && process.platform === "win32" && !lstatOrNull(link)) keepOutOfGit(ref.root!, path.relative(ref.root!, link), false)
+  }
   const st = lstatOrNull(sdir)
   if (st?.isSymbolicLink()) unlinkSync(sdir)
   else if (st) rmSync(sdir, { recursive: true, force: true })

@@ -39,7 +39,7 @@ import {
   watchRoots,
 } from "./accounts.ts"
 import * as G from "./git.ts"
-import { listSkills, removeSkill, type ScopeRef } from "./skills.ts"
+import { developerMode, linkKind, listSkills, openDeveloperSettings, removeSkill, repairProjectLinks, type ScopeRef } from "./skills.ts"
 import { addSkills, checkSkills, inspectSource, restoreSkills, updateSkills } from "./skillops.ts"
 import { catalogList, catalogNews, catalogsExist, readIndex, refreshCatalogs, searchSkills, suggestSkills, writeIndex } from "./catalog.ts"
 import { detectStack } from "./stack.ts"
@@ -2809,7 +2809,17 @@ export class Daemon {
       return {
         global: listSkills(await this.skillScope({ global: true })),
         project: project ? { root: project.root, skills: listSkills(project) } : null,
+        // What a project's links are made as here (on Windows, junctions until symlinks can be made).
+        links: linkKind(),
       }
+    },
+    // A project's skill links: what they can be here, put right; with enable, on Windows without
+    // symlinks, Settings opens where Developer Mode is turned on (the user does that, Windows asks).
+    "skills.links": async (_c, p) => {
+      const opened = Boolean(p?.enable) && linkKind() === "junction" && openDeveloperSettings()
+      const project = await this.skillScope({ cwd: p?.cwd }).catch(() => null)
+      const repair = project ? repairProjectLinks(project) : null
+      return { platform: process.platform, kind: linkKind(), developerMode: developerMode(), opened, project: project && repair ? { root: project.root, ...repair } : null }
     },
     "skills.inspect": (_c, p) => inspectSource(String(p?.spec ?? ""), p?.cwd ?? process.cwd(), { audits: true, ref: p?.ref ?? null }),
     "skills.add": async (_c, p) => {

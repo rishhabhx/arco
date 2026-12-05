@@ -8,9 +8,11 @@ import { ArcoError } from "./protocol.ts"
 import {
   discoverSkills,
   installSkill,
+  linkKind,
   linkSkill,
   listSkills,
   lockEntries,
+  repairProjectLinks,
   sanitizeName,
   skillHash,
   type GlobalLockEntry,
@@ -52,7 +54,12 @@ export interface AddResult {
   installed: InstalledSkill[]
   skipped: { name: string; reason: string }[]
   audits: Record<string, SkillAudit>
+  notes: string[]
 }
+
+/** What a project's links are when they can't be symlinks, and how to make them ones. */
+export const JUNCTION_NOTE =
+  "Claude Code's link is a junction: Windows Developer Mode is off, so arco can't make symlinks, and git can't share a junction. arco keeps it out of git on this machine; a teammate's clone makes its own with arco skills restore. To share real links instead: arco skills links --enable"
 
 function failedBy(a: SkillAudit) {
   return a.providers.filter((p) => p.status === "fail").map((p) => p.provider).join(", ") || "an auditor"
@@ -101,7 +108,8 @@ export async function addSkills(ref: ScopeRef, p: { spec: string; cwd: string; n
       }
       installed.push(await installSkill(ref, s, { source: src.source, sourceType: src.type, sourceUrl: src.url, ref: src.ref, commit: fetched.commit, treeId: await fetched.treeId(s.dir) }))
     }
-    return { source: src.source, installed, skipped, audits }
+    const notes = ref.scope === "project" && installed.length && process.platform === "win32" && linkKind() === "junction" ? [JUNCTION_NOTE] : []
+    return { source: src.source, installed, skipped, audits, notes }
   } finally {
     fetched.cleanup()
   }
@@ -254,7 +262,10 @@ async function reinstall(ref: ScopeRef, plan: Planned[], pin: ((name: string) =>
  * worktree needs: each missing one installed at the commit the lock pins (one changed here only
  * when forced), and every skill's links made.
  */
-export async function restoreSkills(ref: ScopeRef, force: boolean): Promise<{ restored: string[]; linked: number; problems: { name: string; reason: string }[] }> {
+export async function restoreSkills(
+  ref: ScopeRef,
+  force: boolean,
+): Promise<{ restored: string[]; linked: number; problems: { name: string; reason: string }[]; links: ReturnType<typeof repairProjectLinks> | null }> {
   const entries = lockEntries(ref)
   const states = new Map(listSkills(ref).map((s) => [s.name, s.state]))
   const plan: Planned[] = []
@@ -273,10 +284,14 @@ export async function restoreSkills(ref: ScopeRef, force: boolean): Promise<{ re
   }
   for (const p of plan) if (!restored.some((r) => r.name === p.update.name) && !problems.length) problems.push({ name: p.update.name, reason: "its source no longer has it" })
   for (const [n, st] of states) if (st === "modified" && !force) problems.push({ name: n, reason: "changed here since it was installed; --force restores the locked version" })
+  // A project's links are put right too: missing, broken, junctions, committed copies (repairProjectLinks).
+  const links = ref.scope === "project" ? repairProjectLinks(ref) : null
+  // One that needs symlinks isn't a failure of restore's: arco skills links says how to get them.
+  for (const c of links?.changes ?? []) if (c.what === "left" && c.detail && !c.needsSymlinks) problems.push({ name: c.name, reason: c.detail })
   let linked = 0
   for (const s of listSkills(ref)) {
     if (s.state === "missing") continue
     if (linkSkill(ref, s.name).every((l) => l.ok)) linked++
   }
-  return { restored: restored.map((r) => r.name), linked, problems }
+  return { restored: restored.map((r) => r.name), linked, problems, links }
 }
