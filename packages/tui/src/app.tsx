@@ -150,6 +150,17 @@ function App(props: {
     if (!selected() && ordered()[0]) setSelectedId(ordered()[0]!.s.id)
   })
   const live = (s?: SessionInfo) => Boolean(s && ["starting", "working", "waiting"].includes(s.status))
+  /** Running, held by its usage limit, and the agent said when that resets. */
+  const limitKnown = (s?: SessionInfo) => Boolean(s && live(s) && s.meta.blocker === "usage limit" && s.meta.limitReset)
+  const resumeKey = () => {
+    const s = selected()
+    return limitKnown(s) ? (s!.meta.resumeAtReset ? "R cancel resume" : "R resume at reset") : "R resume"
+  }
+  const clockAt = (at: number) => {
+    const d = new Date(at)
+    const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`
+  }
   // The sidebar is resized by dragging its edge or with < and >; it always leaves the pane PANE_MIN
   // columns, and the width is remembered. One column between them is the drag handle.
   const [sidebarWant, setSidebarWant] = createSignal(loadUiState().sidebarWidth ?? SIDEBAR_DEFAULT)
@@ -595,6 +606,16 @@ function App(props: {
       case "o":
         return void openExternal(s)
       case "r":
+        // Held by its usage limit with a known reset: R has it go on then (or not).
+        if (key.shift && limitKnown(s)) {
+          const on = !s.meta.resumeAtReset
+          return void run(on ? "resume at reset" : "cancel the resume", async () => {
+            const v: SessionInfo = await client.request("session.resumeAtReset", { id: s.id, on })
+            upsert(v)
+            const r = v.meta.limitReset as { at: number } | null
+            flash(on && r ? `${s.id} goes on at ${clockAt(r.at + 60_000)}, a minute after its limit resets · R cancels` : `${s.id} won't go on by itself · R schedules it again`)
+          })
+        }
         if (key.shift) return void run("resume", async () => upsert(await client.request("session.resume", { id: s.id })))
         return void run("review", async () => {
           const rv: SessionInfo = await client.request("session.review", { id: s.id, agent: "auto" })
@@ -855,6 +876,7 @@ function App(props: {
     if (mode() === "terminal") return "Ctrl+] back to the dashboard"
     if (!s) return "n new"
     if (s.kind === "external") return "A adopt into arco"
+    if (live(s) && limitKnown(s)) return `⏎ type into it  ${resumeKey()}`
     return live(s) ? "⏎ type into it" : "R resume"
   }
   /** A section inside the main card: its title, a note, and a rule to the card's edge. */
@@ -1078,7 +1100,7 @@ function App(props: {
     if (dialog()) return ["tab next field", "←/→ change", "⏎ start", "esc cancel"]
     if (switching()) return ["↑↓ field", "←/→ change", "⏎ switch", "esc cancel"]
     if (selected()?.kind === "external") return ["A adopt into arco", "↑↓ choose", "2 diff", "r review", "n new", scopeKey, "esc projects", "q quit"]
-    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "w switch account/model", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "s stop", "R resume", "x remove", scopeKey, "< > sidebar", "esc projects", "q quit"]
+    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "w switch account/model", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "s stop", resumeKey(), "x remove", scopeKey, "< > sidebar", "esc projects", "q quit"]
   }
   const footer = () => (mode() === "terminal" ? "typing into the agent · Ctrl+] back to the dashboard" : fitKeys(keys(), dims().width - 2, dialog() ? 1 : 2))
 

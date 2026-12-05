@@ -40,7 +40,9 @@ Usage
   arco send <id> <text>         type a message into a session and press Enter
       --keys       send exact keystrokes instead ("1\r", "\e")
   arco stop <id> [--force]      stop the agent process
-  arco resume <id>              restart a stopped/detached agent with its conversation
+  arco resume <id> [--at-reset | --cancel]
+                                restart a stopped/detached agent with its conversation; one held by its
+                                usage limit goes on now, or (--at-reset) once the limit resets
   arco rm <id> [--keep-worktree] [--delete-branch]
   arco done [id] [--summary s]  mark a task finished (agents can call this themselves)
   arco diff <id> [--stat] [--file f]
@@ -147,6 +149,28 @@ const STATUS_GLYPH: Record<string, string> = {
   idle: "◌",
 }
 
+/** A time to come as a clock reading: 5:40 AM, or Tue 5:40 AM when it isn't today. */
+function clockAt(at: number) {
+  const d = new Date(at)
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`
+}
+
+/** How long until a time to come: 2h 13m, 45m, 3d 4h. */
+function untilAt(at: number) {
+  const m = Math.max(1, Math.round((at - Date.now()) / 60000))
+  if (m < 60) return `${m}m`
+  if (m < 1440) return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`
+  return `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`
+}
+
+/** A session held by its usage limit: limited, and when it resets or goes on, where that's known. */
+function limitLabel(s: SessionInfo) {
+  const r = s.meta.limitReset as { at: number } | null | undefined
+  if (!r) return "limited"
+  return `limited, ${s.meta.resumeAtReset ? "resumes" : "resets"} ${clockAt(r.at)}`
+}
+
 function ago(ts: number | null) {
   if (!ts) return "-"
   const s = Math.round((Date.now() - ts) / 1000)
@@ -212,7 +236,7 @@ function agentLabel(s: SessionInfo) {
 }
 
 function sessionRow(s: SessionInfo) {
-  const status = s.done ? "done" : s.attention ? `${s.status}:${s.attention}` : s.status
+  const status = s.done ? "done" : s.meta.blocker === "usage limit" ? limitLabel(s) : s.attention ? `${s.status}:${s.attention}` : s.status
   const changed = s.meta.changed as { files: number; plus: number; minus: number } | undefined
   return [
     s.id,
@@ -572,11 +596,30 @@ async function main(argv: string[]): Promise<number> {
         out(json, { ok: true }, () => `Sent to ${id}`)
         return 0
       }
-      case "stop":
-      case "resume": {
+      case "stop": {
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
-        const r = await c.request(`session.${cmd}`, { id: rest[0], force: Boolean(flags.force) })
-        out(json, r, () => (cmd === "stop" ? `Stopping ${rest[0]}` : `Resumed ${rest[0]}: arco attach ${rest[0]}`))
+        const r = await c.request("session.stop", { id: rest[0], force: Boolean(flags.force) })
+        out(json, r, () => `Stopping ${rest[0]}`)
+        return 0
+      }
+      case "resume": {
+        const id = rest[0]
+        if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        if (flags["at-reset"] && flags.cancel) throw new ArcoError("invalid_arguments", "Pass --at-reset or --cancel, not both.")
+        if (flags["at-reset"] || flags.cancel) {
+          const s: SessionInfo = await c.request("session.resumeAtReset", { id, on: !flags.cancel })
+          const r = s.meta.limitReset as { at: number; source: string } | null
+          out(json, { session: s }, () =>
+            flags.cancel || !r
+              ? `${s.id} won't be asked to go on when its limit resets. Later: arco resume ${s.id}`
+              : `${s.id} goes on at ${clockAt(r.at + 60_000)} (in ${untilAt(r.at + 60_000)}), a minute after its usage limit resets${r.source === "message" ? ", as its limit message said" : ""}.`,
+          )
+          return 0
+        }
+        const before = Date.now()
+        const s: SessionInfo = await c.request("session.resume", { id })
+        const asked = Number(s.meta.limitResumedAt ?? 0) >= before
+        out(json, { session: s }, () => (asked ? `Asked ${s.id} to go on past its usage limit: arco attach ${s.id}` : `Resumed ${s.id}: arco attach ${s.id}`))
         return 0
       }
       case "rm":

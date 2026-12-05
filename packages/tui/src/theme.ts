@@ -52,6 +52,7 @@ export function statusLook(s: SessionInfo, tick: number): { glyph: string; color
       return { glyph: SPIN[tick % SPIN.length]!, color: C.cyan, label: "working" }
     case "waiting":
       if (s.attention === "permission") return { glyph: icon("alert"), color: C.red, label: "needs approval" }
+      if (s.meta.blocker === "usage limit") return { glyph: icon("waiting"), color: C.yellow, label: limitLabel(s) }
       if (s.meta.blocker) return { glyph: icon("question"), color: C.yellow, label: `needs ${String(s.meta.blocker)}` }
       if (s.meta.turnFailed) {
         const f = s.meta.turnFailed as TurnFailure
@@ -73,6 +74,23 @@ export function statusLook(s: SessionInfo, tick: number): { glyph: string; color
     case "idle":
       return { glyph: icon("idle"), color: C.faint, label: "idle" }
   }
+}
+
+/** Held by its usage limit: when that resets, or when arco has it go on (a minute after). */
+export function limitLabel(s: SessionInfo): string {
+  const r = s.meta.limitReset as { at: number } | null | undefined
+  if (!r) return "limited"
+  const at = s.meta.resumeAtReset ? r.at + 60_000 : r.at
+  if (at <= Date.now()) return s.meta.resumeAtReset ? "limited · resuming" : "limited · has reset"
+  return `limited · ${s.meta.resumeAtReset ? "resumes" : "resets"} in ${until(at)}`
+}
+
+/** How long until a time to come: 45m, 2h 13m, 3d 4h. */
+export function until(at: number, now = Date.now()): string {
+  const m = Math.max(1, Math.round((at - now) / 60_000))
+  if (m < 60) return `${m}m`
+  if (m < 24 * 60) return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`
+  return `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`
 }
 
 export function ago(ts: number | null): string {

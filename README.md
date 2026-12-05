@@ -16,7 +16,7 @@ each in its own git worktree, from one terminal.
 - **The real agents.** Each agent runs its own interface in a real terminal. Attach from any terminal, as many views as you like; agents keep running when you close them all, and carry on where they were when arco restarts or updates.
 - **Nothing slips past.** Agents started in other terminals and editors show up too, and you can adopt one to continue it in arco.
 - **Review, then land.** Agents review each other's work, conflicts are predicted before you merge, and merge, sync, stack and pull requests are one command each.
-- **Your subscriptions, every account.** Keep several logins per provider and move a conversation to another account or model mid-task. Usage numbers say where they came from.
+- **Your subscriptions, every account.** Keep several logins per provider and move a conversation to another account or model mid-task. An agent that hits its plan's limit picks up again when the limit resets. Usage numbers say where they came from.
 - **Agents that delegate.** Any agent can start sub-agents of any other kind through arco's built-in tools.
 - **Agent-ready projects.** `arco init` sets up AGENTS.md, shared skills and MCP servers for every agent, and skills and plugins install from one place.
 - **Local and private.** Everything runs on your machine: no account, no telemetry.

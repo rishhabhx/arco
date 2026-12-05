@@ -2,7 +2,7 @@
  * Small text graphics shared by the dashboard and the Activity tab: usage meters for plan limits,
  * sparklines that stand on one baseline, and fixed-width number columns.
  */
-import { C } from "./theme.ts"
+import { C, until } from "./theme.ts"
 
 export interface Cell {
   ch: string
@@ -28,12 +28,7 @@ export function limitColor(usedPercent: number): string {
 
 /** "in 6d 18h", "in 3h 20m", "in 45m"; null when the time isn't known. */
 export function untilText(at: number | null, now = Date.now()): string | null {
-  if (!at) return null
-  const mins = Math.max(1, Math.round((at - now) / 60_000))
-  if (mins < 60) return `in ${mins}m`
-  if (mins < 24 * 60) return `in ${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m`
-  const days = Math.floor(mins / 1440)
-  return `in ${days}d ${Math.floor((mins % 1440) / 60)}h`
+  return at ? `in ${until(at, now)}` : null
 }
 
 export interface LimitRow {
