@@ -1,14 +1,11 @@
 <div align="center">
 
-# arco
-
-**Parallel coding agents, one dashboard.**
+<img src="assets/arco.svg" alt="arco: parallel coding agents, one dashboard" width="600">
 
 Run Claude Code, Codex, OpenCode, Antigravity, Grok Build and fx side by side,
 each in its own git worktree, from one terminal.
 
-[![npm](https://img.shields.io/npm/v/arcocode)](https://www.npmjs.com/package/arcocode)
-[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![npm](https://img.shields.io/npm/v/arcocode)](https://www.npmjs.com/package/arcocode) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 </div>
 

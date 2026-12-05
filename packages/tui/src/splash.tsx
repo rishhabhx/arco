@@ -7,12 +7,11 @@
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { LOCKUP, lockupRows, REST, swingAt, SWING_MS } from "./art.ts"
+import { LOCKUP, lockupRows, REST, swingAt, SWING_MS, TAGLINE } from "./art.ts"
 import { C, SPIN } from "./theme.ts"
 
 /** The wordmark for terminals too small for the full art. */
 export const WORDMARK = ["▄▀█ █▀█ █▀▀ █▀█", "█▀█ █▀▄ █▄▄ █▄█"]
-export const TAGLINE = "parallel coding agents, one dashboard"
 
 export interface Step {
   label: string

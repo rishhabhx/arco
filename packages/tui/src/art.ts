@@ -5,6 +5,9 @@
  * pickaxe turning about its grip.
  */
 
+/** The line under the art. */
+export const TAGLINE = "parallel coding agents, one dashboard"
+
 /** A pixel's colour, or null where the background shows. */
 export type Pixel = string | null
 export type Pixels = Pixel[][]
