@@ -22,6 +22,9 @@ const env: Record<string, string> = {
   CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
   CODEX_HOME: path.join(tmp, "codex"),
   XDG_DATA_HOME: path.join(tmp, "xdg"),
+  // The Skills tab: no skills of the machine's own.
+  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
+  XDG_STATE_HOME: "",
 }
 delete env.ARCO_SESSION_ID
 // The dashboard runs in a normal colour terminal...

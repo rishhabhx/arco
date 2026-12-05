@@ -15,6 +15,8 @@ const sock = process.platform === "win32" ? `\\\\.\\pipe\\arco-hook-timeout-${pr
 const env = {
   ...process.env,
   ARCO_HOME: path.join(tmp, "home"),
+  // Skills of the machine's own stay out of it (Claude launches link them).
+  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: sock,
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),

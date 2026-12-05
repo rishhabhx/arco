@@ -23,6 +23,8 @@ const canRun = Boolean(Bun.which("node"))
 const env: Record<string, string> = {
   ...envWithBin(fakeBin),
   ARCO_HOME: home,
+  // Skills of the machine's own stay out of it (Claude launches link them).
+  ARCO_AGENTS_DIR: path.join(home, "agents"),
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-opencode-${process.pid}` : path.join(tmp, "s.sock"),
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),

@@ -32,6 +32,8 @@ const env: Record<string, string> = {
   HOME: userHome,
   USERPROFILE: userHome,
   ARCO_HOME: home,
+  // Skills of the machine's own stay out of it (Claude launches link them).
+  ARCO_AGENTS_DIR: path.join(home, "agents"),
   ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-agy-${process.pid}` : path.join(tmp, "s.sock"),
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
   ARCO_WATCH: "0",

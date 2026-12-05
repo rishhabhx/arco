@@ -24,6 +24,8 @@ const self = [process.execPath, MAIN]
 const env: Record<string, string> = {
   ...envWithBin(fakeBin),
   ARCO_HOME: path.join(tmp, "home"),
+  // Skills of the machine's own stay out of it (Claude launches link them).
+  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-codex-hooks-${process.pid}` : path.join(tmp, "s.sock"),
   ARCO_SELF: JSON.stringify(self),

@@ -23,6 +23,8 @@ const xdgData = path.join(tmp, "xdg-data")
 const env = {
   ...process.env,
   ARCO_HOME: path.join(tmp, "home"),
+  // Skills of the machine's own stay out of it (Claude launches link them).
+  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-watch-${process.pid}` : path.join(tmp, "arcod.sock"),
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
