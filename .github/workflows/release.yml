@@ -158,7 +158,7 @@ jobs:
               (cd "$dir" && zip -q "../../release/arco-$target.zip" arco.exe)
             else
               chmod 755 "$dir/arco"
-              tar -czf "release/arco-$target.tar.gz" -C "$dir" arco
+              tar --owner=0 --group=0 --numeric-owner -czf "release/arco-$target.tar.gz" -C "$dir" arco
             fi
           done
           (cd release && sha256sum * > SHA256SUMS)
