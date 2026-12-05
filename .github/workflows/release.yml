@@ -131,3 +131,57 @@ jobs:
         run: bun scripts/npm.ts publish --tag ${{ needs.version.outputs.tag }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  # A tag's GitHub release: each platform's executable as an archive, their checksums, and notes.
+  # Nightlies get none, so the list holds only real releases.
+  github-release:
+    needs: [version, publish]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: archives and checksums
+        shell: bash
+        run: |
+          mkdir release
+          for dir in dist/*/; do
+            target=$(basename "$dir")
+            if [ -f "$dir/arco.exe" ]; then
+              (cd "$dir" && zip -q "../../release/arco-$target.zip" arco.exe)
+            else
+              chmod 755 "$dir/arco"
+              tar -czf "release/arco-$target.tar.gz" -C "$dir" arco
+            fi
+          done
+          (cd release && sha256sum * > SHA256SUMS)
+          ls -la release
+
+      - name: create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<NOTES
+          arco runs Claude Code, Codex, OpenCode, Antigravity, Grok Build and fx in parallel, each in its own git worktree, from one terminal dashboard.
+
+          ## Install
+
+          \`\`\`sh
+          npm install -g arcocode@${{ needs.version.outputs.version }}
+          curl -fsSL https://cdn.jsdelivr.net/npm/arcocode/install.sh | sh     # macOS, Linux
+          irm https://cdn.jsdelivr.net/npm/arcocode/install.ps1 | iex          # Windows PowerShell
+          \`\`\`
+
+          Or download your platform's archive below (SHA256SUMS lists their checksums). \`arco update\` updates any install.
+          NOTES
+          prerelease=""
+          [ "${{ needs.version.outputs.tag }}" = "next" ] && prerelease="--prerelease"
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "arco ${{ needs.version.outputs.version }}" --notes-file notes.md --generate-notes $prerelease
