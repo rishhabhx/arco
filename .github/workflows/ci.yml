@@ -1,16 +1,25 @@
 name: ci
 
+# Every push and pull request is tested on Linux. macOS and Windows runners cost many times more
+# minutes, so they run when the workflow is started by hand (Actions → ci → Run workflow, or
+# `gh workflow run ci`) and on every release tag, whose workflow builds and smoke-tests each OS.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# A newer push makes the run for the one before it moot.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
