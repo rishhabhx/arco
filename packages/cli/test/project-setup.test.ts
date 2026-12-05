@@ -119,11 +119,16 @@ test("arco init lays the repository out for agents, from what it can tell, and r
 })
 
 test("a repository with only CLAUDE.md keeps it, and hears why AGENTS.md would help", async () => {
+  // An empty .agents/skills (one git wouldn't keep) still gets its .gitkeep.
+  mkdirSync(path.join(legacy, ".agents", "skills"), { recursive: true })
   const r = await arco(["init"], legacy)
   expect(r.kept).toContain("CLAUDE.md")
   expect(r.created).not.toContain("AGENTS.md")
   expect(existsSync(path.join(legacy, "AGENTS.md"))).toBe(false)
   expect(r.notes.join(" ")).toContain("Moving them to AGENTS.md")
+  expect(r.created).toContain(".agents/skills/")
+  expect(existsSync(path.join(legacy, ".agents", "skills", ".gitkeep"))).toBe(true)
+  expect(r.notes.join(" ")).toContain("a link in .claude/skills for Claude Code")
 })
 
 test("doctor says what agents find here: instructions, uncommitted skills, a broken .mcp.json", async () => {

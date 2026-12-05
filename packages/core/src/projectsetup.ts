@@ -247,11 +247,13 @@ export function initProject(root: string): InitResult {
     notes.push("CLAUDE.md doesn't import AGENTS.md: Claude Code reads only CLAUDE.md when it's there. Add a line `@AGENTS.md` to it.")
   }
   const skills = at(path.join(".agents", "skills"))
-  if (existsSync(skills)) kept.push(".agents/skills/")
+  // An empty folder isn't one git keeps: it gets the .gitkeep too.
+  if (existsSync(skills) && readdirSync(skills).length) kept.push(".agents/skills/")
   else {
     mkdirSync(skills, { recursive: true })
     writeFileSync(path.join(skills, ".gitkeep"), "")
     created.push(".agents/skills/")
+    notes.push("Skills added to this project (arco skills add) go in .agents/skills, each with a link in .claude/skills for Claude Code: .claude/ appears with the first one.")
   }
   if (existsSync(at("arco.toml"))) kept.push("arco.toml")
   else {
