@@ -2120,7 +2120,10 @@ export class Daemon {
     if (rt.mirror.bracketedPaste) rt.pty.write(`\x1b[200~${text}\x1b[201~`)
     else rt.pty.write(body)
     if (submit) {
-      await Bun.sleep(150)
+      // Codex takes an Enter that closely follows pasted text as part of the paste (at 150 ms it
+      // never submits); 800 ms after, it does. Other agents don't mind the wait.
+      await Bun.sleep(800)
+      if (!rt.pty || rt.pty.exited) return
       rt.pty.write("\r")
     }
   }
