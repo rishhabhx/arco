@@ -70,12 +70,12 @@ instead of its terminal interface, so arco answers its permission prompts and kn
 
 | Area | Commands |
 | --- | --- |
-| Sessions | `new` `ls` `attach` `open` `send` `stop` `resume` `adopt` `done` `rm` |
+| Sessions | `new` `ls` `attach` `open` `send` `stop` `resume` `adopt` `done` `snooze` `rm` |
 | Review and land | `diff` `conflicts` `review` `merge` `sync` `stack` `pr` `handoff` |
 | Accounts and usage | `account` `switch` `usage` `settings` |
 | Sub-agents and pipelines | `spawn` `wait` `result` `pull` `run` `pipelines` |
 | Projects | `project` `init` `skills` `plugins` `hooks` |
-| Maintenance | `doctor` `update` `daemon` |
+| Maintenance | `clean` `doctor` `update` `daemon` |
 
 `arco --help` lists every option. Commands are built for scripts and agents as much as for
 people: `--json` prints one JSON document, stdout holds only the result, and exit codes are

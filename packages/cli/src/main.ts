@@ -12,12 +12,12 @@ import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
 import { formatPull, formatReport, formatStarted, formatWait, serveMcp, type ChildReport, type PullResult, type WaitResult } from "@arco/core"
-import { atWork, CHANNELS, checkUpdate, loadUserConfig, restartDaemon, saveNotify, savePower, saveSessionDefaults, sessionPref, SESSION_PREFS, updateArco, type DaemonRestart, type SessionPref, type UserConfig } from "@arco/core"
+import { atWork, CHANNELS, checkUpdate, loadUserConfig, resetFromText, restartDaemon, saveNotify, savePower, saveSessionDefaults, sessionPref, SESSION_PREFS, updateArco, type DaemonRestart, type SessionPref, type UserConfig } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["continue-after-restart", "resume-at-reset", "notify", "watch-pr", "desktop", "bell", "finished", "ntfy", "webhook", "keep-awake", "agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
+const VALUE_FLAGS = ["for", "until", "continue-after-restart", "resume-at-reset", "notify", "watch-pr", "desktop", "bell", "finished", "ntfy", "webhook", "keep-awake", "agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -45,6 +45,12 @@ Usage
                                 usage limit goes on now, or (--at-reset) once the limit resets
   arco rm <id> [--keep-worktree] [--delete-branch]
   arco done [id] [--summary s]  mark a task finished (agents can call this themselves)
+  arco snooze <id> [--for 2h | --until 5pm | --off]
+                                out of sight and quiet until then (default an hour); it wakes early
+                                when it needs your approval or input, or fails
+  arco clean [--dry-run] [--here]
+                                remove the worktrees of finished work (done, merged, or a review
+                                that's over); any with uncommitted changes stay, and are listed
   arco diff <id> [--stat] [--file f]
   arco conflicts                files touched by several sessions, predicted merge conflicts
   arco usage [--here|--repo p] [--sessions]   tokens, cost and plan limits, with where each number came from
@@ -266,7 +272,8 @@ function agentLabel(s: SessionInfo) {
 }
 
 function sessionRow(s: SessionInfo) {
-  const status = s.done ? "done" : s.meta.blocker === "usage limit" ? limitLabel(s) : s.attention ? `${s.status}:${s.attention}` : s.status
+  const snoozed = typeof s.meta.snoozedUntil === "number" && s.meta.snoozedUntil > Date.now() ? `, snoozed until ${clockAt(s.meta.snoozedUntil)}` : ""
+  const status = (s.done ? "done" : s.meta.blocker === "usage limit" ? limitLabel(s) : s.attention ? `${s.status}:${s.attention}` : s.status) + snoozed
   const changed = s.meta.changed as { files: number; plus: number; minus: number } | undefined
   return [
     s.id,
@@ -738,6 +745,42 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
         await c.request("session.remove", { id: rest[0], worktree: flags["keep-worktree"] ? false : true, deleteBranch: Boolean(flags["delete-branch"]) })
         out(json, { removed: rest[0] }, () => `Removed ${rest[0]}`)
+        return 0
+      }
+      case "snooze": {
+        const id = rest[0]
+        if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        let until: number | null = Date.now() + 3_600_000
+        if (flags.off) until = null
+        else if (typeof flags.for === "string") {
+          const m = /^(\d+(?:\.\d+)?)\s*(m|min|mins|minutes?|h|hours?|d|days?)$/i.exec(flags.for.trim())
+          if (!m) throw new ArcoError("invalid_arguments", "--for is how long: 30m, 2h or 1d.")
+          until = Date.now() + Number(m[1]) * (/^d/i.test(m[2]!) ? 86_400_000 : /^h/i.test(m[2]!) ? 3_600_000 : 60_000)
+        } else if (typeof flags.until === "string") {
+          const r = resetFromText(`resets ${flags.until.trim()}`)
+          if (!r) throw new ArcoError("invalid_arguments", "--until is a time to come: 5pm, 17:30, Mon 9am or Dec 9, 9am.")
+          until = r.at
+        }
+        const s: SessionInfo = await c.request("session.snooze", { id, until })
+        out(json, { session: s }, () => (until ? `${s.id} is snoozed until ${clockAt(until)}; it wakes early if it needs you.` : `${s.id} is back.`))
+        return 0
+      }
+      case "clean": {
+        const r = await c.request("clean", { dryRun: Boolean(flags["dry-run"]), repoPath: flags.here ? process.cwd() : undefined })
+        const size = (b: number | null) => (b === null ? "?" : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.round(b / 1e3)} KB`)
+        out(json, r, () => {
+          const lines: string[] = []
+          if (r.go.length) {
+            lines.push(`${r.dryRun ? "Would remove" : "Removed"} ${r.go.length} finished ${r.go.length === 1 ? "worktree" : "worktrees"} (${size(r.bytes)}):`)
+            lines.push(boxTable(r.go.map((g: any) => [g.id, g.title, g.why, size(g.bytes), g.deleteBranch ? "branch too" : "branch kept"]), ["ID", "TASK", "WHY", "SIZE", "BRANCH"]))
+          } else lines.push("Nothing finished to clean up.")
+          if (r.keep.length) {
+            lines.push(`Kept ${r.keep.length}, with work not committed:`)
+            lines.push(boxTable(r.keep.map((k: any) => [k.id, k.title, k.why]), ["ID", "TASK", "WHY"]))
+          }
+          if (r.dryRun && r.go.length) lines.push("Remove them: arco clean")
+          return lines.join("\n")
+        })
         return 0
       }
       case "done": {

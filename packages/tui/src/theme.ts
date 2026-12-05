@@ -45,6 +45,8 @@ export function sessionCounts(list: SessionInfo[]): { working: number; waiting: 
 /** Glyph, color and label for a session's state, as precise as the evidence allows. */
 export function statusLook(s: SessionInfo, tick: number): { glyph: string; color: string; label: string } {
   if (s.done && !["working", "starting"].includes(s.status)) return { glyph: icon("check"), color: C.green, label: "done" }
+  // Snoozed and not at work: out of the way until then (something it needs you for ends it).
+  if (isSnoozed(s) && s.status !== "working" && s.status !== "starting") return { glyph: "z", color: C.faint, label: `snoozed until ${clockAt(s.meta.snoozedUntil as number)}` }
   switch (s.status) {
     case "starting":
       return { glyph: SPIN[tick % SPIN.length]!, color: C.dim, label: "starting" }
@@ -74,6 +76,18 @@ export function statusLook(s: SessionInfo, tick: number): { glyph: string; color
     case "idle":
       return { glyph: icon("idle"), color: C.faint, label: "idle" }
   }
+}
+
+/** Put out of sight until a time to come. */
+export function isSnoozed(s: SessionInfo): boolean {
+  return typeof s.meta.snoozedUntil === "number" && s.meta.snoozedUntil > Date.now()
+}
+
+/** A time to come as a clock reading: 5:40 PM, or Tue 5:40 PM when it isn't today. */
+export function clockAt(at: number): string {
+  const d = new Date(at)
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`
 }
 
 /** Held by its usage limit: when that resets, or when arco has it go on (a minute after). */

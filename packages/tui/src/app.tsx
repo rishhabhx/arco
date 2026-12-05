@@ -15,10 +15,10 @@ import { createCliRenderer, EmbeddedTerminalRenderable, RGBA, SyntaxStyle, type 
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, loadUserConfig, noticeKind, onDaemonGone, reconnectDaemon, roleOf, sessionPref, type DaemonGone, openInTerminal, samePath, sessionHome, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
+import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, loadUserConfig, resetFromText, noticeKind, onDaemonGone, reconnectDaemon, roleOf, sessionPref, type DaemonGone, openInTerminal, samePath, sessionHome, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
 import { formatCount, paths, ReplyFilter, summarizeUsage } from "@arco/core"
 import { EFFORT_AGENTS, listModels, loadSettings, resolveTask, TASK_TYPES, type AgentModels, type TaskType } from "@arco/core"
-import { AGENT_COLOR, ago, C, filetypeOf, sessionCounts, shortPath, splitPatch, statusLook } from "./theme.ts"
+import { AGENT_COLOR, ago, C, filetypeOf, isSnoozed, sessionCounts, shortPath, splitPatch, statusLook } from "./theme.ts"
 import { paletteSequences } from "./palette.ts"
 import { sessionsLine, Splash, type Step } from "./splash.tsx"
 import { Projects } from "./projects.tsx"
@@ -132,7 +132,8 @@ function App(props: {
     }
     const groups = [...repos.entries()].sort(([, a], [, b]) => Number(inProject(b.path)) - Number(inProject(a.path)) || b.last - a.last)
     return groups.map(([, g]) => {
-      const top = g.sessions.filter((s) => !s.parentId || !g.sessions.some((p) => p.id === s.parentId))
+      // Snoozed ones last.
+      const top = g.sessions.filter((s) => !s.parentId || !g.sessions.some((p) => p.id === s.parentId)).sort((x, y) => Number(isSnoozed(x)) - Number(isSnoozed(y)))
       const rows: { s: SessionInfo; depth: number }[] = []
       const seen = new Set<string>()
       // Hand-offs and reviews nest under the session they came from, at any depth (indent capped).
@@ -596,7 +597,7 @@ function App(props: {
     key.stopPropagation()
     key.preventDefault()
     const s = selected()
-    if (key.name !== "x" && key.name !== "h" && !(key.name === "m" && !key.shift) && !(key.name === "a" && key.shift)) setConfirm(null)
+    if (key.name !== "x" && key.name !== "h" && !(key.name === "m" && !key.shift) && !(key.name === "a" && key.shift) && !(key.name === "c" && key.shift)) setConfirm(null)
     if (key.sequence === "<" || key.sequence === ">") return resizeSidebar(side() + (key.sequence === ">" ? 4 : -4))
     switch (key.name) {
       case "q":
@@ -604,6 +605,23 @@ function App(props: {
         return
       case "c":
         if (key.ctrl) return props.quit()
+        // C: the worktrees of finished work, removed once it's said which.
+        if (key.shift) {
+          if (confirm() !== "\u0000clean") {
+            return void run("clean up", async () => {
+              const r = await client.request("clean", { dryRun: true })
+              if (!r.go.length) return flash(`Nothing finished to clean up${r.keep.length ? `; ${r.keep.length} finished with uncommitted changes stay` : ""}.`)
+              setConfirm("\u0000clean")
+              const mb = Math.round(r.bytes / 1e6)
+              flash(`C again removes ${r.go.length} finished ${r.go.length === 1 ? "worktree" : "worktrees"} (${mb} MB): ${r.go.map((g: any) => g.id).join(", ")}${r.keep.length ? `; ${r.keep.length} with uncommitted changes stay` : ""}`)
+            })
+          }
+          setConfirm(null)
+          return void run("clean up", async () => {
+            const r = await client.request("clean", {})
+            flash(`Removed ${r.go.length} finished ${r.go.length === 1 ? "worktree" : "worktrees"} (${Math.round(r.bytes / 1e6)} MB)`)
+          })
+        }
         void run("conflicts", () => client.request("conflicts.scan", {})).then(() => flash("Conflict scan finished"))
         return
       case "down":
@@ -732,6 +750,15 @@ function App(props: {
         return setDiffIndex((i) => Math.min((diff()?.patches.length ?? 1) - 1, i + 1))
       case "[":
         return setDiffIndex((i) => Math.max(0, i - 1))
+      case "z": {
+        if (isSnoozed(s)) return void run("snooze", async () => upsert(await client.request("session.snooze", { id: s.id, until: null })))
+        // z: an hour; Z: until the next 9 in the morning.
+        const until = key.shift ? (resetFromText("resets 9am")?.at ?? Date.now() + 12 * 3_600_000) : Date.now() + 3_600_000
+        return void run("snooze", async () => {
+          upsert(await client.request("session.snooze", { id: s.id, until }))
+          flash(`${s.id} is snoozed until ${new Date(until).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}; it wakes early if it needs you · z brings it back`)
+        })
+      }
       case "x":
         if (confirm() !== s.id) {
           setConfirm(s.id)
@@ -1152,7 +1179,7 @@ function App(props: {
     if (switching()) return ["↑↓ field", "←/→ change", "⏎ switch", "esc cancel"]
     if (prefsFor()) return ["↑↓ setting", "←/→ change", "esc close"]
     if (selected()?.kind === "external") return ["A adopt into arco", "↑↓ choose", "2 diff", "r review", "n new", scopeKey, "esc projects", "q quit"]
-    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "w switch account/model", "e settings", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "s stop", resumeKey(), "x remove", scopeKey, "< > sidebar", "esc projects", "q quit"]
+    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "w switch account/model", "e settings", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "z snooze", "s stop", resumeKey(), "x remove", "C clean up", scopeKey, "< > sidebar", "esc projects", "q quit"]
   }
   const footer = () => (mode() === "terminal" ? "typing into the agent · Ctrl+] back to the dashboard" : fitKeys(keys(), dims().width - 2, dialog() ? 1 : 2))
 

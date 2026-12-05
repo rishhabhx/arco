@@ -8,7 +8,7 @@
  */
 import net from "node:net"
 import path from "node:path"
-import { existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, statSync, writeFileSync, appendFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, statSync, writeFileSync, appendFileSync, rmSync } from "node:fs"
 import { Store } from "./store.ts"
 import { ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
 import { ArcoError, encodeData, encodeJson, FRAME_DATA, FrameDecoder, type Message, type Request } from "./protocol.ts"
@@ -406,6 +406,7 @@ export class Daemon {
       this.persistActivity()
       // Also picks up keepAwake changed in the settings.
       this.updateAwake()
+      this.wakeSnoozed()
     }, 2000)
     this.skillsTimer = setInterval(() => void this.skillsTick(), 3_600_000)
     this.prTimer = setInterval(() => void this.watchPrs(), PR_POLL_MS)
@@ -993,6 +994,13 @@ export class Daemon {
   private notice(rt: Runtime, kind: NotifyKind, text?: string) {
     // Sub-agents report to the agent that started them, not to the user.
     if (this.stopping || roleOf(rt.info)) return
+    // Snoozed: quiet, unless it needs the user, which ends the snooze (whether or not it notifies).
+    const snoozed = typeof rt.info.meta.snoozedUntil === "number" && rt.info.meta.snoozedUntil > Date.now()
+    if (snoozed) {
+      if (kind !== "approval" && kind !== "input" && kind !== "failed") return
+      this.setMeta(rt, { snoozedUntil: null })
+      this.store.addEvent(rt.info.id, "unsnoozed", { reason: kind })
+    }
     const cfg = this.config()
     if (!sessionPref(rt.info.meta, "notify", cfg)) return
     if (kind === "finished" && !cfg.notify.finished) return
@@ -1011,8 +1019,8 @@ export class Daemon {
       text: text ?? noticeText(rt.info, kind),
       at: now,
     }
-    // The latest of each kind of news per session.
-    this.notices = [...this.notices.filter((x) => x.id !== n.id || x.kind !== n.kind), n]
+    // The latest of each kind of news per session; news on a pull request adds up (each says what's new).
+    this.notices = [...this.notices.filter((x) => x.id !== n.id || x.kind !== n.kind || (n.kind === "pr" && x.text !== n.text)), n]
     this.store.addEvent(rt.info.id, "notified", { kind })
     if (!this.noticeTimer) this.noticeTimer = setTimeout(() => void this.sendNotices(), NOTICE_GATHER_MS)
   }
@@ -1183,6 +1191,95 @@ export class Daemon {
       // A dialog is up: keep it for later.
       this.setMeta(rt, { prPending: text })
       log(`session ${i.id}: pull request news not typed: ${(e as Error).message}`)
+    }
+  }
+
+  // ---------------------------------------------------------------- putting work away
+
+  /** Stops the session's agent, takes its views off it, and removes it (and its worktree, when arco made it). */
+  private async removeSession(rt: Runtime, opts: { worktree: boolean; deleteBranch: boolean }) {
+    rt.stopRequested = true
+    rt.pty?.kill(true)
+    for (const ch of [...rt.channels]) {
+      this.send(ch.conn, { t: "evt", event: "session.exit", data: { id: rt.info.id, channel: ch.id, code: null } })
+      this.dropChannel(ch)
+    }
+    if (opts.worktree && rt.info.meta.ownsWorktree && rt.info.repoPath) {
+      await Bun.sleep(300)
+      await G.removeWorktree(rt.info.repoPath, rt.info.worktreePath, { deleteBranch: opts.deleteBranch ? rt.info.branch : null })
+      await G.git(["update-ref", "-d", `refs/arco/snapshots/${rt.info.id}`], { cwd: rt.info.repoPath, allowFail: true })
+      await G.git(["for-each-ref", "--format=%(refname)", `refs/arco/turns/${rt.info.id}/`], { cwd: rt.info.repoPath, allowFail: true }).then(async (r) => {
+        for (const ref of r.stdout.split("\n").filter(Boolean)) await G.git(["update-ref", "-d", ref], { cwd: rt.info.repoPath!, allowFail: true })
+      })
+    }
+    rt.mirror.dispose()
+    this.runtimes.delete(rt.info.id)
+    this.store.deleteSession(rt.info.id)
+    rmSync(paths.sessionDir(rt.info.id), { recursive: true, force: true })
+    this.emit("session.removed", { id: rt.info.id })
+  }
+
+  /**
+   * What arco clean would remove: worktrees arco made for work that's finished (marked done, its
+   * pull request merged or closed, its branch merged, or a review that's over) and not running.
+   * Anything with uncommitted or untracked changes stays, and says so. Its branch goes only when
+   * merged; otherwise the branch, and every commit on it, stays.
+   */
+  private async cleanPlan(repoPath: string | null) {
+    const go: { id: string; title: string; path: string; why: string; bytes: number | null; deleteBranch: boolean }[] = []
+    const keep: { id: string; title: string; path: string; why: string }[] = []
+    for (const rt of this.runtimes.values()) {
+      const i = rt.info
+      if (!["task", "shell", "review"].includes(i.kind) || !i.meta.ownsWorktree || !i.repoPath || !existsSync(i.worktreePath)) continue
+      if (repoPath && !samePath(i.repoPath, repoPath)) continue
+      if ((rt.pty && !rt.pty.exited) || i.status === "queued") continue
+      const prState = (i.meta.pr as PrWatch | undefined)?.snapshot?.state
+      const merged = i.branch && i.baseRef ? await this.branchLanded(i) : false
+      const why = i.done
+        ? "marked done"
+        : prState === "MERGED"
+          ? "its pull request was merged"
+          : prState === "CLOSED"
+            ? "its pull request was closed"
+            : merged
+              ? "its branch was merged"
+              : i.kind === "review"
+                ? "a review that's over"
+                : null
+      if (!why) continue
+      const dirty = (await G.git(["status", "--porcelain"], { cwd: i.worktreePath, allowFail: true })).stdout.split("\n").filter(Boolean)
+      if (dirty.length) {
+        keep.push({ id: i.id, title: i.title, path: i.worktreePath, why: `${dirty.length} ${dirty.length === 1 ? "file has" : "files have"} uncommitted changes` })
+        continue
+      }
+      go.push({ id: i.id, title: i.title, path: i.worktreePath, why, bytes: dirSize(i.worktreePath), deleteBranch: merged && i.kind !== "review" })
+    }
+    return { go, keep }
+  }
+
+  /** The session's branch made commits, and every one of them is in its base. */
+  private async branchLanded(i: SessionInfo): Promise<boolean> {
+    const cwd = i.repoPath!
+    // Where it started: recorded when the worktree was made, else the oldest entry of the branch's reflog.
+    let start = typeof i.meta.startCommit === "string" ? i.meta.startCommit : null
+    if (!start) start = (await G.git(["reflog", "show", "--format=%H", i.branch!], { cwd, allowFail: true })).stdout.trim().split("\n").pop() || null
+    if (!start) return false
+    const made = await G.git(["rev-list", "--count", `${start}..${i.branch}`], { cwd, allowFail: true })
+    const ahead = await G.git(["rev-list", "--count", `${i.baseRef}..${i.branch}`], { cwd, allowFail: true })
+    if (made.code !== 0 || ahead.code !== 0) return false
+    // A branch that never did anything hasn't landed.
+    return Number(made.stdout.trim()) > 0 && ahead.stdout.trim() === "0"
+  }
+
+  /** Snoozes that have run out end; the session comes back into sight. */
+  private wakeSnoozed() {
+    const now = Date.now()
+    for (const rt of this.runtimes.values()) {
+      const until = rt.info.meta.snoozedUntil
+      if (typeof until === "number" && until <= now) {
+        this.setMeta(rt, { snoozedUntil: null })
+        this.store.addEvent(rt.info.id, "unsnoozed", { reason: "time" })
+      }
     }
   }
 
@@ -1433,6 +1530,8 @@ export class Daemon {
       branch = wt.branch
       baseRef = wt.baseRef
       meta.ownsWorktree = true
+      // Where its branch started: what it made is what came after (arco clean's "merged").
+      meta.startCommit = (await G.git(["rev-parse", "HEAD"], { cwd: wt.path, allowFail: true })).stdout.trim() || null
       meta.copied = G.copyIntoWorktree(repoRoot, wt.path, repoCfg.worktree.copy)
     } else if (repoRoot && !baseRef) {
       baseRef = branch
@@ -3049,24 +3148,28 @@ export class Daemon {
       return this.view(rt)
     },
     "session.remove": async (_c, p) => {
-      const rt = this.rt(p.id)
-      rt.stopRequested = true
-      rt.pty?.kill(true)
-      for (const ch of [...rt.channels]) {
-        this.send(ch.conn, { t: "evt", event: "session.exit", data: { id: rt.info.id, channel: ch.id, code: null } })
-        this.dropChannel(ch)
-      }
-      if (p.worktree !== false && rt.info.meta.ownsWorktree && rt.info.repoPath) {
-        await Bun.sleep(300)
-        await G.removeWorktree(rt.info.repoPath, rt.info.worktreePath, { deleteBranch: p.deleteBranch ? rt.info.branch : null })
-        await G.git(["update-ref", "-d", `refs/arco/snapshots/${rt.info.id}`], { cwd: rt.info.repoPath, allowFail: true })
-      }
-      rt.mirror.dispose()
-      this.runtimes.delete(rt.info.id)
-      this.store.deleteSession(rt.info.id)
-      rmSync(paths.sessionDir(rt.info.id), { recursive: true, force: true })
-      this.emit("session.removed", { id: rt.info.id })
+      await this.removeSession(this.rt(p.id), { worktree: p.worktree !== false, deleteBranch: Boolean(p.deleteBranch) })
       return { ok: true }
+    },
+    // Put a session out of sight until a time (null: back now). Something it needs you for wakes it early.
+    "session.snooze": (_c, p) => {
+      const rt = this.rt(p.id)
+      const until = p.until === null || p.until === undefined ? null : Number(p.until)
+      if (until !== null && (!Number.isFinite(until) || until <= Date.now())) throw new ArcoError("invalid_arguments", "Snooze until a time to come.")
+      this.setMeta(rt, { snoozedUntil: until })
+      this.store.addEvent(rt.info.id, until ? "snoozed" : "unsnoozed", until ? { until } : { reason: "asked" })
+      return this.view(rt)
+    },
+    // Finished work's worktrees, removed (or, dryRun, what would be), and what's kept and why.
+    clean: async (_c, p) => {
+      const plan = await this.cleanPlan(typeof p?.repoPath === "string" ? path.resolve(p.repoPath) : null)
+      if (!p?.dryRun) {
+        for (const g of plan.go) {
+          const rt = this.runtimes.get(g.id)
+          if (rt) await this.removeSession(rt, { worktree: true, deleteBranch: g.deleteBranch })
+        }
+      }
+      return { ...plan, dryRun: Boolean(p?.dryRun), bytes: plan.go.reduce((n, g) => n + (g.bytes ?? 0), 0) }
     },
     "session.diff": async (_c, p) => {
       const info = this.infoOf(p.id)
@@ -3802,6 +3905,27 @@ export class Daemon {
     this.server?.close()
     rmSync(paths.pidFile, { force: true })
     setTimeout(() => process.exit(0), 300)
+  }
+}
+
+/** Bytes in a folder, links not followed; null if it can't be read (or holds more than 500,000 entries). */
+function dirSize(dir: string): number | null {
+  let total = 0
+  let entries = 0
+  const stack = [dir]
+  try {
+    while (stack.length) {
+      const d = stack.pop()!
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (++entries > 500_000) return null
+        const p = path.join(d, e.name)
+        if (e.isDirectory()) stack.push(p)
+        else if (e.isFile()) total += statSync(p).size
+      }
+    }
+    return total
+  } catch {
+    return null
   }
 }
 
