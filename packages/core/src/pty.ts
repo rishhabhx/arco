@@ -117,6 +117,15 @@ export class PtyProcess {
           proc.kill(force ? "SIGKILL" : "SIGTERM")
         } catch {}
         if (force) proc.terminal?.close()
+        // An interactive shell ignores SIGTERM; a hangup, as when its terminal closes, ends it.
+        else
+          setTimeout(() => {
+            if (proc.exitCode === null && proc.signalCode === null) {
+              try {
+                proc.kill("SIGHUP")
+              } catch {}
+            }
+          }, 1500)
       },
     })
   }
