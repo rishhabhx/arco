@@ -986,10 +986,17 @@ export class Daemon {
     if (p.status && p.status !== before.status) this.updateAwake()
   }
 
-  private cfg = { at: 0, value: null as ReturnType<typeof loadUserConfig> | null }
-  /** The user's config, read again at most every two seconds: changes of state ask for it often. */
+  private cfg = { at: 0, mtime: -1, value: null as ReturnType<typeof loadUserConfig> | null }
+  /**
+   * The user's config, read again when config.toml changes (a setting just saved applies at once)
+   * or every two seconds at most: changes of state ask for it often.
+   */
   private config() {
-    if (!this.cfg.value || Date.now() - this.cfg.at > 2000) this.cfg = { at: Date.now(), value: loadUserConfig() }
+    let mtime = 0
+    try {
+      mtime = statSync(paths.config).mtimeMs
+    } catch {}
+    if (!this.cfg.value || mtime !== this.cfg.mtime || Date.now() - this.cfg.at > 2000) this.cfg = { at: Date.now(), mtime, value: loadUserConfig() }
     return this.cfg.value!
   }
 
