@@ -13,12 +13,15 @@
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import path from "node:path"
 import {
+  ACTIVITY_HISTORY_FILE,
   ActivityScanner,
   buildActivity,
   buildHistory,
   lastDays,
   loadCarried,
+  paths,
   watchRoots,
   type AccountInfo,
   type ActivityEvent,
@@ -66,8 +69,9 @@ const STATS_LABEL_W = 16
 const STATS_W = 46
 const STATS_GAP = 6
 
-// One scanner for the process: going back to the tab only reads what the agents wrote since.
-const scanner = new ActivityScanner()
+// One scanner for the process: going back to the tab only reads what the agents wrote since. What it
+// reads is kept in arco's home, so work stays in the history after an agent deletes its record.
+const scanner = new ActivityScanner({ historyFile: path.join(paths.home, ACTIVITY_HISTORY_FILE) })
 
 const sum = (xs: (number | null)[]) => xs.reduce<number>((n, v) => n + (v ?? 0), 0)
 const known = (xs: (number | null)[]) => xs.some((v) => v !== null)

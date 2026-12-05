@@ -10,7 +10,7 @@
 import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { ActivityScanner, buildActivity, buildHistory, dayKey, lastDays, type RecordActivity } from "../../core/src/activity.ts"
 import type { SessionInfo } from "../../core/src/types.ts"
 import { recordKey } from "../../core/src/accounts.ts"
@@ -298,4 +298,54 @@ test("history: active days, streaks and conversations; a record without work in 
   const recent = buildActivity({ days: 3, now: at, records, sessions: [], events: [], projects: [], accounts: [] })
   expect(recent.byAgent.map((a) => [a.agent, a.prompts])).toEqual([["claude", [0, 1, 0]]])
   expect(recent.byAccount).toHaveLength(1)
+})
+
+test("a record the agent deletes stays in the history: kept in arco's home, merged across processes, dropped when too old", async () => {
+  // Claude Code deletes transcripts after 30 days; what arco read of one keeps counting.
+  const home = path.join(tmp, "kept")
+  const historyFile = path.join(home, "activity-history-v1.json")
+  const dir = path.join(home, "claude")
+  const file = path.join(dir, "projects", "p", "old.jsonl")
+  mkdirSync(path.dirname(file), { recursive: true })
+  const twoDaysAgo = now - 2 * DAY
+  const lines = [
+    { type: "user", sessionId: "c-old", cwd: product, timestamp: iso(twoDaysAgo), message: { content: "old work" } },
+    { type: "assistant", timestamp: iso(twoDaysAgo + 1000), message: { id: "o1", model: "claude-opus-5-5", usage: { input_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 5, output_tokens: 20 } } },
+    { type: "system", subtype: "turn_duration", timestamp: iso(twoDaysAgo + 2000) },
+  ]
+  writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n")
+  const mine = [{ provider: "claude" as const, accountId: "claude:work", dir }]
+  const old = dayKey(twoDaysAgo)
+  const first = await new ActivityScanner({ historyFile }).scan(mine, 14, now)
+  expect(first.map((r) => r.days.get(old))).toEqual([{ prompts: 1, turns: 1, tokens: 30 }])
+
+  // A narrower read (the window starts after that day) keeps the day an earlier read found.
+  await new ActivityScanner({ historyFile }).scan(mine, 1, now)
+  rmSync(file)
+  const after = await new ActivityScanner({ historyFile }).scan(mine, 14, now)
+  expect(after).toHaveLength(1)
+  const kept = after[0]!
+  expect([kept.file, kept.accountId, kept.nativeId, kept.cwd]).toEqual([file, "claude:work", "c-old", product])
+  expect(kept.days.get(old)).toEqual({ prompts: 1, turns: 1, tokens: 30 })
+  expect(kept.models.get("claude-opus-5-5")!.get(old)).toEqual({ total: 30, input: 10, output: 20, cacheRead: 5, cacheWrite: 0 })
+  // It counts like a live record: in the report (by its project) and in the year's history.
+  const report = buildActivity({ days: 14, now, records: after, sessions: [], events: [], projects: [{ id: "p1", name: "product", path: product } as any], accounts: [] })
+  expect(report.byProject[0]!.prompts[11]).toBe(1)
+  expect(buildHistory({ records: after, days: 14, now }).first).toBe(old)
+
+  // A second process saving other records keeps this one.
+  const otherDir = path.join(home, "claude-2")
+  const other = path.join(otherDir, "projects", "q", "new.jsonl")
+  mkdirSync(path.dirname(other), { recursive: true })
+  writeFileSync(other, JSON.stringify({ type: "user", sessionId: "c-new", timestamp: iso(now), message: { content: "new" } }) + "\n")
+  const second = new ActivityScanner({ historyFile })
+  await second.scan([{ provider: "claude", accountId: "claude:home", dir: otherDir }], 14, now)
+  const both = await new ActivityScanner({ historyFile }).scan([...mine, { provider: "claude", accountId: "claude:home", dir: otherDir }], 14, now)
+  expect(both.map((r) => r.nativeId).sort()).toEqual(["c-new", "c-old"])
+
+  // Records with no work in the days kept are dropped from the file.
+  const later = now + 30 * DAY
+  await new ActivityScanner({ historyFile, keepDays: 10 }).scan(mine, 60, later)
+  const saved = JSON.parse(readFileSync(historyFile, "utf8")).records
+  expect(Object.values(saved).map((r: any) => r.nativeId)).toEqual([])
 })
