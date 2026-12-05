@@ -202,6 +202,33 @@ test("daemon restart: running sessions continue in the new daemon, or wait to be
   await waitFor(async () => (await arco("ls")).sessions.find((s: any) => s.id === s1.id)?.status === "waiting")
 }, 60000)
 
+test("an attached terminal follows its session through a daemon restart", async () => {
+  const t = ptyAttach(s1.id)
+  await waitFor(async () => t.output.length > 0)
+  await Bun.sleep(800)
+  const r = await arco("daemon", "restart")
+  expect(r.continued.map((s: any) => s.id)).toContain(s1.id)
+  await waitFor(async () => t.output.includes("the arco daemon is restarting"))
+  // Typing reaches the session's new shell once attached again; until it's up, ask again.
+  const line = shellLine(process.platform === "win32" ? "echo after-restart-$(7*11)" : "echo after-restart-$((7*11))")
+  await waitFor(async () => {
+    t.write(line)
+    await Bun.sleep(800)
+    return t.output.includes("after-restart-77")
+  }, 30000)
+  t.write("\x1d")
+  expect(await t.proc.exited).toBe(0)
+}, 60000)
+
+test("an attached terminal leaves when the daemon is stopped, saying its session continues", async () => {
+  const t = ptyAttach(s1.id)
+  await waitFor(async () => t.output.length > 0)
+  await Bun.sleep(500)
+  await arco("daemon", "stop")
+  expect(await t.proc.exited).toBe(0)
+  expect(t.output).toContain("was stopped")
+}, 30000)
+
 test("rm removes the worktree and branch", async () => {
   await arco("rm", s2.id, "--delete-branch")
   expect(existsSync(s2.worktreePath)).toBe(false)

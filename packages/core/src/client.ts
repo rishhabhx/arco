@@ -187,13 +187,14 @@ const processAlive = (pid: number) => {
  * instead of reaching this one on its way out. `exited` is false if it is still running after
  * `ms`. `stopped` lists the agents that were running in it (and so were stopped with it).
  */
-export async function stopDaemon(ms = 10000): Promise<{ pid: number; exited: boolean; stopped: SessionInfo[] }> {
+export async function stopDaemon(ms = 10000, opts: { restart?: boolean } = {}): Promise<{ pid: number; exited: boolean; stopped: SessionInfo[] }> {
   const c = await ArcoClient.connect({ autostart: false })
   const { pid } = await c.request<{ pid: number }>("daemon.info")
   // A session's pid is set while its agent's process runs and cleared when it exits.
   const sessions = await c.request<SessionInfo[]>("session.list", { external: false })
   const stopped = sessions.filter((s) => s.pid !== null)
-  await c.request("daemon.stop")
+  // restart: its clients (dashboards, attached terminals) wait for the next daemon.
+  await c.request("daemon.stop", { restart: Boolean(opts.restart) })
   c.close()
   const end = Date.now() + ms
   while (processAlive(pid)) {
@@ -231,7 +232,7 @@ export async function restartDaemon(ms = 10000): Promise<DaemonRestart> {
       .then((i) => i.version ?? null)
       .catch(() => null)
     c.close()
-    const { pid, exited, stopped } = await stopDaemon(ms)
+    const { pid, exited, stopped } = await stopDaemon(ms, { restart: true })
     if (!exited) throw new ArcoError("daemon_still_running", `The arco daemon (pid ${pid}) was asked to stop but is still running.`)
     before = { pid, version, stopped }
   }
@@ -247,6 +248,29 @@ export async function restartDaemon(ms = 10000): Promise<DaemonRestart> {
   const continued = was.flatMap(nowOf).filter((s) => s.status !== "detached")
   const detached = was.flatMap(nowOf).filter((s) => s.status === "detached")
   return { before, pid: info.pid, version: info.version, continued, detached }
+}
+
+/** Why a client's connection to the daemon ended: a restart, a stop, or nothing said (a crash, or an older daemon). */
+export type DaemonGone = "restart" | "stopped" | "lost"
+
+/** Calls `gone` once this client's connection ends, with why. It replaces the client's onClose. */
+export function onDaemonGone(c: ArcoClient, gone: (why: DaemonGone) => void) {
+  let why: DaemonGone = "lost"
+  c.on("daemon.stopping", (e: { restart?: boolean } | null) => (why = e?.restart ? "restart" : "stopped"))
+  c.onClose = () => gone(why)
+}
+
+/**
+ * A connection to the daemon that follows one that ended, within `ms`. It never starts one: a
+ * restart brings its own, and a daemon that was stopped stays stopped.
+ */
+export async function reconnectDaemon(client: string, ms: number): Promise<ArcoClient | null> {
+  const end = Date.now() + ms
+  for (;;) {
+    const c = await ArcoClient.connect({ autostart: false, client }).catch(() => null)
+    if (c || Date.now() > end) return c
+    await Bun.sleep(250)
+  }
 }
 
 export async function isDaemonRunning(): Promise<boolean> {

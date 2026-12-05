@@ -15,7 +15,7 @@ import { createCliRenderer, EmbeddedTerminalRenderable, RGBA, SyntaxStyle, type 
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, openInTerminal, samePath, sessionHome, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
+import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, onDaemonGone, reconnectDaemon, type DaemonGone, openInTerminal, samePath, sessionHome, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
 import { formatCount, paths, ReplyFilter, summarizeUsage } from "@arco/core"
 import { EFFORT_AGENTS, listModels, loadSettings, resolveTask, TASK_TYPES, type AgentModels, type TaskType } from "@arco/core"
 import { AGENT_COLOR, ago, C, filetypeOf, sessionCounts, shortPath, splitPatch, statusLook } from "./theme.ts"
@@ -72,11 +72,16 @@ function App(props: {
   project: ProjectView
   /** A session to open on, typing into its terminal (a sign-in started from the Accounts tab). */
   focus?: string | null
+  /** The session to select first (the one selected before the daemon restarted), and where selection goes. */
+  select?: string | null
+  onSelect?: (id: string | null) => void
   back: () => void
   quit: () => void
   renderer: Awaited<ReturnType<typeof createCliRenderer>>
 }) {
   const { client, renderer } = props
+  // As it is now: selecting the first session as they load reports that selection back up.
+  const reselect = props.select
   const dims = useTerminalDimensions()
   const [state, setState] = createStore<{ sessions: SessionInfo[]; conflicts: ConflictReport[]; accounts: AccountRow[] }>({
     sessions: [],
@@ -197,7 +202,8 @@ function App(props: {
       setView("terminal")
       const tryEnter = (n: number) => (term && selected()?.id === props.focus ? enterTerminal() : n > 0 && setTimeout(() => tryEnter(n - 1), 200))
       setTimeout(() => tryEnter(20), 200)
-    } else if (!selectedId() && ordered()[0]) setSelectedId(ordered()[0]!.s.id)
+    } else if (reselect && ordered().some((r) => r.s.id === reselect)) setSelectedId(reselect)
+    else if (!selectedId() && ordered()[0]) setSelectedId(ordered()[0]!.s.id)
     void refreshAccounts()
     void client.request("conflicts.scan", {}).catch(() => {})
   })
@@ -211,6 +217,11 @@ function App(props: {
       setState("conflicts", (list) => [...list.filter((x) => x.repoPath !== r.repoPath), r])
     }),
   ]
+  // Not the empty selection it opens with: that would forget the one to select again.
+  createEffect(() => {
+    const id = selectedId()
+    if (id) props.onSelect?.(id)
+  })
   const timer = setInterval(() => setTick((t) => t + 1), 120)
   const conflictTimer = setInterval(() => void client.request("conflicts.scan", {}).catch(() => {}), 45_000)
   onCleanup(() => {
@@ -1243,11 +1254,34 @@ function App(props: {
 
 type Renderer = Awaited<ReturnType<typeof createCliRenderer>>
 
+/** Shown while the daemon restarts: the screen that was open comes back once the new one answers. */
+function Reconnecting(props: { text: string; onQuit: () => void }) {
+  const dims = useTerminalDimensions()
+  useKeyboard((key: KeyEvent) => {
+    if (key.name === "q" || (key.ctrl && key.name === "c")) props.onQuit()
+  })
+  return (
+    <box width={dims().width} height={dims().height} alignItems="center" justifyContent="center" flexDirection="column">
+      <text fg={C.dim}>{props.text}…</text>
+      <text fg={C.faint}>q quits; agents keep running</text>
+    </box>
+  )
+}
+
 /**
  * The start screen while the daemon is reached and the sessions load; Enter leads to the projects,
- * and a project to its dashboard. Esc goes back a screen.
+ * and a project to its dashboard. Esc goes back a screen. When the daemon restarts, the screen
+ * that was open comes back on the new one.
  */
-function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) => void; onClient: (c: ArcoClient) => void }) {
+function Root(props: {
+  cwd: string
+  renderer: Renderer
+  quit: (error?: unknown) => void
+  /** Takes a new connection; false once quitting, when it is closed instead. */
+  onClient: (c: ArcoClient) => boolean
+  /** The daemon went for good: quit, saying so. */
+  lost: (message: string) => void
+}) {
   const [steps, setSteps] = createStore<Step[]>([])
   const [client, setClient] = createSignal<ArcoClient | null>(null)
   const [screen, setScreen] = createSignal<"start" | "projects" | "dashboard">("start")
@@ -1255,7 +1289,33 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
   const [project, setProject] = createSignal<ProjectView | null>(null)
   /** The session the dashboard opens on (a sign-in started from the Accounts tab). */
   const [focus, setFocus] = createSignal<string | null>(null)
+  /** What the dashboard had selected, to select again after a restart. */
+  const [selected, setSelected] = createSignal<string | null>(null)
+  const [reconnecting, setReconnecting] = createSignal<string | null>(null)
   let failure: unknown = null
+
+  const keep = (c: ArcoClient) => {
+    if (!props.onClient(c)) return false
+    onDaemonGone(c, (why) => void comeBack(why))
+    return true
+  }
+  /** The daemon went away: after a restart, wait for the new one and carry on there. */
+  const comeBack = async (why: DaemonGone) => {
+    if (why === "stopped") return props.lost("The arco daemon was stopped. Its agents continue when it starts again: arco")
+    batch(() => {
+      setReconnecting(why === "restart" ? "the arco daemon is restarting" : "lost the arco daemon; waiting for it")
+      setClient(null)
+    })
+    const c = await reconnectDaemon("tui", why === "restart" ? 30_000 : 10_000)
+    if (!c) {
+      return props.lost(why === "restart" ? "The arco daemon didn't come back after restarting." : "Lost connection to the arco daemon. `arco` starts it again, and its agents continue.")
+    }
+    if (!keep(c)) return
+    batch(() => {
+      setClient(c)
+      setReconnecting(null)
+    })
+  }
 
   onMount(async () => {
     const running = await isDaemonRunning()
@@ -1268,7 +1328,7 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
       setSteps(0, { state: "failed", label: running ? "couldn't reach the daemon" : "couldn't start the daemon", detail: (e as Error).message })
       return
     }
-    props.onClient(c)
+    if (!keep(c)) return
     setSteps(0, { state: "done", label: running ? "daemon running" : "daemon started" })
     setSteps(1, { label: "loading sessions", state: "running" })
     try {
@@ -1285,13 +1345,12 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
   return (
     <Switch
       fallback={
-        <Splash
-          version={VERSION}
-          steps={steps}
-          ready={client() !== null}
-          onStart={() => setScreen("projects")}
-          onQuit={() => props.quit(failure)}
-        />
+        <Show
+          when={reconnecting()}
+          fallback={<Splash version={VERSION} steps={steps} ready={client() !== null} onStart={() => setScreen("projects")} onQuit={() => props.quit(failure)} />}
+        >
+          <Reconnecting text={reconnecting()!} onQuit={() => props.quit()} />
+        </Show>
       }
     >
       <Match when={screen() === "dashboard" && client() && project()}>
@@ -1299,6 +1358,8 @@ function Root(props: { cwd: string; renderer: Renderer; quit: (error?: unknown) 
           client={client()!}
           project={project()!}
           focus={focus()}
+          select={selected()}
+          onSelect={setSelected}
           back={() => {
             setFocus(null)
             setScreen("projects")
@@ -1363,26 +1424,30 @@ export async function startApp(opts: { cwd: string }): Promise<void> {
     client?.close()
     resolveQuit(error)
   }
-  let lost = false
+  let lostMessage: string | null = null
   const onClient = (c: ArcoClient) => {
-    // Quit while the daemon was still starting: this client is no longer wanted.
-    if (finished) return c.close()
-    client = c
-    c.onClose = () => {
-      if (finished) return
-      finished = true
-      lost = true
-      renderer.destroy()
-      resolveQuit(null)
+    // Quit while the daemon was still starting (or restarting): this client is no longer wanted.
+    if (finished) {
+      c.close()
+      return false
     }
+    client = c
+    return true
   }
-  await render(() => <Root cwd={opts.cwd} renderer={renderer} quit={quit} onClient={onClient} />, renderer)
+  const lost = (message: string) => {
+    if (finished) return
+    finished = true
+    lostMessage = message
+    renderer.destroy()
+    resolveQuit(null)
+  }
+  await render(() => <Root cwd={opts.cwd} renderer={renderer} quit={quit} onClient={onClient} lost={lost} />, renderer)
   const error = await quitP
   // The renderer restores the terminal asynchronously; anything written before that lands on the
   // alternate screen and vanishes with it.
   await renderer.closed.catch(() => {})
   // A daemon that couldn't be reached is reported like any other failed command.
   if (error) throw error
-  if (lost) process.stderr.write("Lost connection to the arco daemon.\n")
+  if (lostMessage) process.stderr.write(lostMessage + "\n")
   else if (client) process.stdout.write("arco: agents keep running in the background. `arco` reopens the dashboard, `arco ls` lists them.\n")
 }

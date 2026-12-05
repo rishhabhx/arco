@@ -1329,7 +1329,7 @@ export class Daemon {
     const status = this.stopping ? "detached" : rt.stopRequested ? "stopped" : code === 0 ? "exited" : "failed"
     rt.mirror.write(`\r\n\x1b[0m\x1b[2m[arco] process exited (${code})\x1b[0m\r\n`)
     this.patch(rt, { status, exitCode: code, pid: null, attention: null }, "exited")
-    for (const ch of rt.channels) this.send(ch.conn, { t: "evt", event: "session.exit", data: { id: rt.info.id, channel: ch.id, code } })
+    for (const ch of rt.channels) this.send(ch.conn, { t: "evt", event: "session.exit", data: { id: rt.info.id, channel: ch.id, code, daemonStopping: this.stopping } })
     log(`session ${rt.info.id}: exited ${code}`)
     if (rt.info.kind === "review") this.checkReview(rt)
     if (!this.stopping) this.pipelines.onExit(rt.info.id, status)
@@ -2449,9 +2449,9 @@ export class Daemon {
       } catch {}
       return { colors: this.colors }
     },
-    "daemon.stop": () => ({
+    "daemon.stop": (_c, p) => ({
       result: { stopping: true },
-      __after: () => setTimeout(() => this.shutdown(), 50),
+      __after: () => setTimeout(() => this.shutdown(Boolean(p?.restart)), 50),
     }),
     subscribe: (conn) => {
       conn.subscribed = true
@@ -3308,10 +3308,13 @@ export class Daemon {
     return [...[...this.runtimes.values()].map((r) => this.view(r)), ...this.external.values()].sort((a, b) => b.createdAt - a.createdAt)
   }
 
-  shutdown() {
+  /** restart: a new daemon follows at once, so clients wait for it instead of going away. */
+  shutdown(restart = false) {
     if (this.stopping) return
     this.stopping = true
-    log("shutting down")
+    log(restart ? "shutting down to restart" : "shutting down")
+    // Before any session ends, so attached views know their sessions' exits are the daemon's.
+    for (const c of this.conns) this.send(c, { t: "evt", event: "daemon.stopping", data: { restart } })
     if (this.watchTimer) clearInterval(this.watchTimer)
     this.watcher?.close()
     for (const rt of this.runtimes.values()) {

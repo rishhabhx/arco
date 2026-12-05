@@ -1,7 +1,7 @@
 export * from "./types.ts"
 export * from "./paths.ts"
 export * from "./protocol.ts"
-export { ArcoClient, atWork, isDaemonRunning, restartDaemon, startDaemonDetached, stopDaemon, type Attachment, type DaemonRestart } from "./client.ts"
+export { ArcoClient, atWork, isDaemonRunning, onDaemonGone, reconnectDaemon, restartDaemon, startDaemonDetached, stopDaemon, type Attachment, type DaemonGone, type DaemonRestart } from "./client.ts"
 export { VERSION } from "./version.ts"
 export { findRepos, headBranch, isInside, listFolders, repoRootOf, samePath, sessionHome, uniqueName, type FolderList } from "./projects.ts"
 export { openInTerminal, terminalCommand } from "./launcher.ts"

@@ -8,7 +8,7 @@
  * queries are not passed on (the agent would read a second answer as typing). The colours this
  * terminal reports are handed to the daemon, which answers colour queries with them.
  */
-import { ArcoClient, ArcoError, ReplyFilter, type SessionInfo } from "@arco/core"
+import { ArcoClient, ArcoError, onDaemonGone, reconnectDaemon, ReplyFilter, type Attachment, type DaemonGone, type SessionInfo } from "@arco/core"
 
 const RESET =
   "\x1b[0m" + // attributes
@@ -29,7 +29,7 @@ function isDetachKey(buf: Uint8Array): boolean {
 export async function attach(id: string, opts: { view?: boolean } = {}): Promise<number> {
   const stdin = process.stdin
   const stdout = process.stdout
-  const client = await ArcoClient.connect({ client: "attach" })
+  let client = await ArcoClient.connect({ client: "attach" })
   let session: SessionInfo = await client.request("session.get", { id })
   if (session.kind === "external") {
     client.close()
@@ -56,49 +56,79 @@ export async function attach(id: string, opts: { view?: boolean } = {}): Promise
     stdin.pause()
     stdout.write(RESET)
     if (message) process.stderr.write(message + "\n")
+    client.close()
     done(code)
   }
 
   const replies = new ReplyFilter()
-  const att = await client.attach(session.id, {
-    cols: stdout.columns,
-    rows: stdout.rows,
-    interactive: !opts.view,
-    claim: !opts.view,
-    onData: (d) => {
-      replies.noteOutput(d)
-      stdout.write(d)
-    },
-  })
-  session = att.session
+  // Null while the daemon restarts: typing then goes nowhere.
+  let att: Attachment | null = null
+
+  const attachTo = async (c: ArcoClient) => {
+    client = c
+    const a = await c.attach(session.id, {
+      cols: stdout.columns,
+      rows: stdout.rows,
+      interactive: !opts.view,
+      claim: !opts.view,
+      onData: (d) => {
+        replies.noteOutput(d)
+        stdout.write(d)
+      },
+    })
+    att = a
+    session = a.session
+    c.on("session.exit", (e: { channel: number; code: number | null; daemonStopping?: boolean }) => {
+      // Ended by the daemon stopping: whether it goes on is for the next daemon to say.
+      if (e.channel !== a.channel || e.daemonStopping) return
+      setTimeout(() => cleanup(`Session ${session.id} ended${e.code === null ? "" : ` (exit ${e.code})`}.`), 400)
+    })
+    onDaemonGone(c, (why) => void comeBack(why))
+  }
+
+  /** The daemon went away. After a restart the session continues in the new one: attach to it there. */
+  const comeBack = async (why: DaemonGone) => {
+    att = null
+    if (cleaned) return
+    if (why === "stopped") return cleanup(`The arco daemon was stopped. ${session.id} continues when it starts again: arco attach ${session.id}`)
+    stdout.write(`\r\n\x1b[0m\x1b[2m[arco] ${why === "restart" ? "the arco daemon is restarting" : "lost the arco daemon"}; reconnecting…\x1b[0m\r\n`)
+    const c = await reconnectDaemon("attach", why === "restart" ? 30_000 : 10_000)
+    if (cleaned) return c?.close()
+    if (!c) {
+      return cleanup(
+        why === "restart" ? "The arco daemon didn't come back after restarting." : `Lost connection to the arco daemon. Any arco command starts it again, and ${session.id} continues: arco attach ${session.id}`,
+        1,
+      )
+    }
+    client = c
+    const now: SessionInfo | null = await c.request("session.get", { id: session.id }).catch(() => null)
+    if (!now) return cleanup(`Session ${session.id} is gone.`, 1)
+    if (["detached", "exited", "failed", "stopped"].includes(now.status)) {
+      const why = typeof now.meta.notContinued === "string" ? ` (${now.meta.notContinued})` : ""
+      return cleanup(`Session ${now.id} didn't continue after the restart${why}. Resume it: arco resume ${now.id}`)
+    }
+    await attachTo(c).catch((e) => cleanup(`Couldn't attach to ${session.id} again: ${(e as Error).message}`, 1))
+  }
+
+  await attachTo(client)
 
   stdin.setRawMode(true)
   stdin.resume()
   stdin.on("data", (chunk: Buffer) => {
     const buf = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
     if (isDetachKey(buf)) {
-      void att.detach().finally(() => {
-        cleanup(`Detached from ${session.id} (${session.title}). It keeps running: arco attach ${session.id}`)
-        client.close()
-      })
+      const leave = () => cleanup(`Detached from ${session.id} (${session.title}). It keeps running: arco attach ${session.id}`)
+      if (att) void att.detach().finally(leave)
+      else leave()
       return
     }
-    if (opts.view) return
+    if (opts.view || !att) return
     if (!att.answersQueries) return att.write(buf)
     const { data, colors } = replies.filter(buf)
     if (colors) void client.request("colors.set", colors).catch(() => {})
     if (data.length) att.write(data)
   })
-  stdout.on("resize", () => att.resize(stdout.columns, stdout.rows))
-
-  client.on("session.exit", (e: { channel: number; code: number | null }) => {
-    if (e.channel !== att.channel) return
-    setTimeout(() => {
-      cleanup(`Session ${session.id} ended${e.code === null ? "" : ` (exit ${e.code})`}.`)
-      client.close()
-    }, 400)
-  })
-  client.onClose = () => cleanup("Lost connection to the arco daemon.", 1)
+  stdout.on("resize", () => att?.resize(stdout.columns, stdout.rows))
 
   return finished
 }

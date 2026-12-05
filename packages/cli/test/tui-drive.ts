@@ -54,7 +54,7 @@ git("add", "-A")
 git("-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "init")
 
 const { ArcoClient } = await import("@arco/core")
-const c = await ArcoClient.connect({ client: "driver" })
+let c = await ArcoClient.connect({ client: "driver" })
 delete process.env.NO_COLOR
 const a = await c.request("session.create", { agent: "shell", cwd: repo, worktree: true, title: "refactor hello" })
 const b = await c.request("session.create", { agent: "shell", cwd: repo, worktree: true, title: "bump answer" })
@@ -375,6 +375,30 @@ try {
   await key("\x1b", 1200)
   await show("two projects, most recent first")
   check("the list starts with the most recently opened", (find("› blog")?.y ?? 99) < (find("demo ")?.y ?? -1))
+  // An update restarts the daemon: the dashboard waits for the new one and comes back where it was.
+  await key("j", 300)
+  await key("\r", 0)
+  const demoAt = Date.now()
+  while (!find("arco code  demo") && Date.now() - demoAt < 10000) await Bun.sleep(100)
+  await Bun.sleep(800)
+  await key("j", 600)
+  await show("before the daemon restarts")
+  const restart = Bun.spawn([process.execPath, MAIN, "daemon", "restart", "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe", windowsHide: true })
+  let sawWait = false
+  const restartAt = Date.now()
+  while (Date.now() - restartAt < 30000) {
+    if (screenText().includes("daemon is restarting")) sawWait = true
+    if (restart.exitCode !== null && sawWait && find("arco code  demo")) break
+    await Bun.sleep(50)
+  }
+  const restarted = JSON.parse((await new Response(restart.stdout).text()) || "null")
+  await Bun.sleep(1500)
+  await show("after the daemon restarted")
+  check("the dashboard waits while the daemon restarts", sawWait)
+  check("then comes back on the new daemon, its agents continued", Boolean(find("arco code  demo")) && restarted?.continued?.length === 2, `${restarted?.continued?.length ?? "?"} continued`)
+  check("with the same session selected", Boolean(find("╭─ refactor hello")))
+  c = await ArcoClient.connect({ client: "driver", autostart: false })
+  await key("\x1b", 1200)
   await key("q", 1500)
   const code = await Promise.race([tui.exited, Bun.sleep(4000).then(() => "still running")])
   console.log("\nTUI exit:", code)
