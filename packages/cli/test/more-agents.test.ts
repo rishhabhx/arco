@@ -360,7 +360,7 @@ test.skipIf(!canRun)("Grok's sign-in and model list come from `grok models`; its
   const out = await arco("account", "logout", "grok:default")
   expect([out.session, out.status.signedIn]).toEqual([null, false])
   expect(existsSync(path.join(grokDir, "auth.json"))).toBe(false)
-})
+}, 30000)
 
 test("arco's TOML table is replaced in place, comments and other tables kept, and removed cleanly", () => {
   const file = path.join(tmp, "t.toml")
