@@ -51,7 +51,40 @@ async function waitFor<T>(fn: () => Promise<T | undefined | false | null>, ms = 
     if (v) return v
     await Bun.sleep(200)
   }
-  throw new Error("timed out")
+  throw new Error(`timed out\n${explain()}`)
+}
+/** What the daemon, gh and the stand-in saw: for a run that timed out where it can't be watched. */
+function explain(): string {
+  const tail = (f: string, n: number) => (existsSync(f) ? readFileSync(f, "utf8").split("\n").slice(-n).join("\n") : "(none)")
+  const typed: string[] = []
+  for (const f of new Bun.Glob("projects/*/*.jsonl").scanSync({ cwd: path.join(tmp, "claude"), absolute: true }))
+    for (const line of readFileSync(f, "utf8").split("\n")) {
+      if (!line.includes('"type":"user"')) continue
+      const rec = JSON.parse(line)
+      typed.push(`${path.basename(f).slice(0, 8)} ${String(rec.timestamp ?? "").slice(11, 23)}: ${JSON.stringify(String(rec.message?.content ?? "")).slice(0, 240)}`)
+    }
+  const sessions: string[] = []
+  try {
+    const store = new Store(path.join(tmp, "home", "arco.db"))
+    try {
+      for (const x of store.listSessions()) {
+        const m = x.meta as any
+        sessions.push(`${x.id} ${x.status} attention=${x.attention} pending=${JSON.stringify(m.prPending ?? null)?.slice(0, 120)} pr=${JSON.stringify(m.pr ?? null)?.slice(0, 200)}`)
+        for (const e of store.listEvents(x.id, 40)) sessions.push(`  ${new Date(e.ts).toISOString().slice(11, 23)} ${e.type} ${JSON.stringify(e.data).slice(0, 100)}`)
+      }
+    } finally {
+      store.db.close()
+    }
+  } catch (e) {
+    sessions.push(String(e))
+  }
+  return [
+    `sessions:\n${sessions.join("\n")}`,
+    `daemon log:\n${tail(path.join(tmp, "home", "logs", "daemon.log"), 40)}`,
+    `gh calls:\n${tail(ghState + ".calls", 20)}`,
+    `typed:\n${typed.join("\n")}`,
+    `shown:\n${shown().map((n) => n.title).join("\n")}`,
+  ].join("\n")
 }
 const git = (cwd: string, ...a: string[]) => Bun.spawnSync(["git", ...a], { cwd, stdout: "pipe" }).stdout.toString().trim()
 const session = async (id: string) => (await arco("ls")).sessions.find((s: any) => s.id === id)
@@ -200,4 +233,31 @@ test.skipIf(!canRun)("gh failing again and again ends the watching, saying why",
   // Unwatch, by the session's own setting.
   expect((await arco("pr", t.id, "--unwatch")).pr?.watching).toBe(false)
   expect((await session(t.id)).meta.prefs.watchPr).toBe(false)
+}, 60000)
+
+test.skipIf(!canRun)("news that comes in two looks during one long turn reaches the agent whole, once the turn ends", async () => {
+  const pr14 = (over: Record<string, unknown> = {}) => pr({ number: 14, url: "https://github.com/acme/proj/pull/14", statusCheckRollup: [], ...over })
+  const u = (await arco("new", "--agent", "claude", "--worktree", "--title", "long turn", "write three.txt")).session
+  branch = u.branch
+  await waitFor(async () => (await session(u.id))?.status === "waiting")
+  setGh(pr14())
+  await arco("pr", u.id, "--watch")
+  await arco("send", u.id, "take your time, then write four.txt")
+  await waitFor(async () => (await session(u.id))?.status === "working")
+  // A review while it works: held for after its turn.
+  setGh(pr14({ reviews: [{ id: "r9", author: { login: "alice" }, state: "COMMENTED", body: "first point" }] }))
+  await waitFor(async () => String((await session(u.id))?.meta.prPending ?? "").includes("first point"))
+  // Then a line comment, in a later look: added to what's held, not put in its place.
+  setGh(pr14({ reviews: [{ id: "r9", author: { login: "alice" }, state: "COMMENTED", body: "first point" }] }), {
+    lines: { "14": [{ id: 21, user: { login: "bot" }, body: "second point", path: "a.txt", line: 1, html_url: "u" }] },
+  })
+  const held = await waitFor(async () => {
+    const p = String((await session(u.id))?.meta.prPending ?? "")
+    return p.includes("second point") ? p : null
+  })
+  expect(held).toContain("first point")
+  const told = await waitFor(async () => asked(u.agentSessionId).find((m) => m.includes("Your pull request #14")))
+  expect(told).toContain("review from alice (commented): first point")
+  expect(told).toContain("comment from bot on a.txt:1: second point")
+  expect((await session(u.id)).meta.prPending ?? null).toBeNull()
 }, 60000)

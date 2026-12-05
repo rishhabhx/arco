@@ -1,6 +1,6 @@
 /** Watching a pull request: reading gh's view of it, what changed, and the words for agent and user. */
 import { expect, test } from "bun:test"
-import { checkState, prNews, prNotice, prPrompt, readPr, wakesAgent, type PrSnapshot } from "../../core/src/prwatch.ts"
+import { checkState, mergePrNews, prNews, prNotice, prPrompt, readPr, wakesAgent, type PrSnapshot } from "../../core/src/prwatch.ts"
 
 const view = (over: Record<string, unknown> = {}) => ({
   number: 12,
@@ -86,4 +86,19 @@ test("the words for the agent and for the user", () => {
   expect(prompt).toContain("say so instead of changing the code")
   expect(prNotice(pr, news)).toBe("PR #12: 2 checks failed, 2 new comments from alice, bot")
   expect(prNotice(pr, [{ type: "checks_passed" }])).toBe("PR #12: checks passed")
+})
+
+test("news the agent hasn't been given yet is kept when more comes", () => {
+  const alice = { id: "review:1", author: "alice", kind: "review", state: "CHANGES_REQUESTED", body: "rename it" } as const
+  const bot = { id: "line:2", author: "bot", kind: "line", where: "a.ts:4", body: "typo" } as const
+  const held = [{ type: "checks_failed", names: ["test"] }, { type: "feedback", items: [bot] }] as any
+  // A later look: a review, and the checks passed since.
+  expect(mergePrNews(held, [{ type: "checks_passed" }, { type: "feedback", items: [alice] }] as any)).toEqual([{ type: "feedback", items: [bot, alice] }])
+  // Checks that fail again replace the earlier ones; a comment seen twice is said once.
+  expect(mergePrNews(held, [{ type: "checks_failed", names: ["build"] }, { type: "feedback", items: [bot] }, { type: "conflict" }] as any)).toEqual([
+    { type: "checks_failed", names: ["build"] },
+    { type: "conflict" },
+    { type: "feedback", items: [bot] },
+  ])
+  expect(mergePrNews([], [{ type: "checks_passed" }] as any)).toEqual([])
 })

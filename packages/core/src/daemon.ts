@@ -57,7 +57,7 @@ import { summarizeUsage } from "./usage.ts"
 import { resetFromLimits, resetFromText, type LimitReset } from "./limits.ts"
 import { desktopCommand, noticeKind, noticeText, ntfyRequest, summarize, type Notice, type NotifyKind } from "./notify.ts"
 import { holdAwake, type AwakeHold } from "./awake.ts"
-import { prNews, prNotice, prPrompt, PR_FIELDS, readPr, wakesAgent, type PrSnapshot } from "./prwatch.ts"
+import { mergePrNews, prNews, prNotice, prPrompt, PR_FIELDS, readPr, wakesAgent, type PrNews, type PrSnapshot } from "./prwatch.ts"
 import { listTurns, recordTurn, restoreFiles, turnChanges } from "./turns.ts"
 import { refreshModelManifest } from "./manifest.ts"
 import { checkSchedule, dueAfter, parseEvery, type ScheduleDef } from "./schedules.ts"
@@ -151,6 +151,10 @@ interface Runtime {
   pendingLaunch: Launch | null
   /** Set while the agent is stopped to start again at once (a switch): its exit ends nothing. */
   restart: (() => void) | null
+  /** Set while arco types PR news or a queued message in: another waits for the turn this starts. */
+  delivering: boolean
+  /** Something to type in came while it was typing, and waits. */
+  deliverMissed: boolean
 }
 
 /** Statuses that hold one of an account's slots. */
@@ -665,6 +669,8 @@ export class Daemon {
       codexAskedTurns: [],
       pendingLaunch: null,
       restart: null,
+      delivering: false,
+      deliverMissed: false,
     }
   }
 
@@ -1173,9 +1179,14 @@ export class Daemon {
     this.notice(rt, "pr", prNotice(snapshot, news) + (note && !news.some((n) => n.type === "merged" || n.type === "closed") ? `; ${note}` : ""))
     // Merged: the work landed.
     if (news.some((n) => n.type === "merged") && !rt.info.done) this.patch(rt, { done: true }, "done")
-    if (wake.length && watching) {
-      this.setMeta(rt, { prPending: prPrompt(snapshot, wake) })
-      void this.deliverPr(rt)
+    // News not typed in yet (it was mid-turn) is kept, with this look's added to it.
+    const held = typeof rt.info.meta.prPending === "string" && Array.isArray(rt.info.meta.prPendingNews) ? (rt.info.meta.prPendingNews as PrNews[]) : []
+    if (watching && (wake.length || held.length)) {
+      const all = mergePrNews(held, news)
+      if (all.length) {
+        this.setMeta(rt, { prPending: prPrompt(snapshot, all), prPendingNews: all })
+        void this.deliverPr(rt)
+      } else this.setMeta(rt, { prPending: null, prPendingNews: null })
     }
     return next
   }
@@ -1190,9 +1201,11 @@ export class Daemon {
   private async deliverQueue(rt: Runtime) {
     const q = queueOf(rt.info)
     const i = rt.info
+    if (rt.delivering) return void (rt.deliverMissed = true)
     if (!q.length || this.stopping || !rt.pty || rt.pty.exited || i.status !== "waiting" || i.attention) return
     const [text, ...rest] = q
     this.setMeta(rt, { queue: rest })
+    rt.delivering = true
     try {
       await this.inject(rt, text!, true)
       this.setMeta(rt, { askedAt: Date.now() })
@@ -1201,7 +1214,20 @@ export class Daemon {
       // A dialog is up: it waits for the next chance.
       this.setMeta(rt, { queue: [text!, ...queueOf(rt.info)] })
       log(`session ${i.id}: queued message not typed: ${(e as Error).message}`)
+    } finally {
+      this.delivered(rt)
     }
+  }
+
+  /**
+   * Typing done. What came meanwhile goes in after the turn this started; it's tried again shortly
+   * too, in case none started (nextUp does nothing while the agent works).
+   */
+  private delivered(rt: Runtime) {
+    rt.delivering = false
+    if (!rt.deliverMissed) return
+    rt.deliverMissed = false
+    setTimeout(() => void this.nextUp(rt), 5000)
   }
 
   /**
@@ -1211,8 +1237,9 @@ export class Daemon {
   private async deliverPr(rt: Runtime) {
     const text = rt.info.meta.prPending
     if (typeof text !== "string" || this.stopping) return
+    if (rt.delivering) return void (rt.deliverMissed = true)
     const i = rt.info
-    if (i.status === "stopped" || rt.stopRequested || i.done) return this.setMeta(rt, { prPending: null })
+    if (i.status === "stopped" || rt.stopRequested || i.done) return this.setMeta(rt, { prPending: null, prPendingNews: null })
     // Mid-turn, or asking the user something: after that.
     if (rt.pty && !rt.pty.exited && (i.status === "working" || i.status === "starting" || i.attention)) return
     if (!rt.pty || rt.pty.exited) {
@@ -1223,15 +1250,23 @@ export class Daemon {
       if (!(await this.untilReady(rt))) return
     }
     if (rt.info.meta.prPending !== text) return
-    this.setMeta(rt, { prPending: null })
+    if (rt.delivering) return void (rt.deliverMissed = true)
+    const news = rt.info.meta.prPendingNews ?? null
+    this.setMeta(rt, { prPending: null, prPendingNews: null })
+    rt.delivering = true
     try {
       await this.inject(rt, text, true)
       this.setMeta(rt, { askedAt: Date.now() })
       this.store.addEvent(i.id, "pr_woke", {})
     } catch (e) {
-      // A dialog is up: keep it for later.
-      this.setMeta(rt, { prPending: text })
+      // A dialog is up: keep it for later, with anything that came meanwhile.
+      const since = Array.isArray(rt.info.meta.prPendingNews) ? (rt.info.meta.prPendingNews as PrNews[]) : []
+      const all = Array.isArray(news) ? mergePrNews(news as PrNews[], since) : since
+      const pr = (rt.info.meta.pr as PrWatch | undefined)?.snapshot
+      this.setMeta(rt, all.length && pr ? { prPending: prPrompt(pr, all), prPendingNews: all } : { prPending: text, prPendingNews: news })
       log(`session ${i.id}: pull request news not typed: ${(e as Error).message}`)
+    } finally {
+      this.delivered(rt)
     }
   }
 

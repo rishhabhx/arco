@@ -117,6 +117,20 @@ export function wakesAgent(n: PrNews): boolean {
   return n.type === "checks_failed" || n.type === "conflict" || n.type === "feedback"
 }
 
+/**
+ * News still waiting for the agent (it was mid-turn) with what a later look found: nothing is
+ * dropped. The latest failed checks replace earlier ones, and checks that pass since clear them.
+ */
+export function mergePrNews(pending: PrNews[], fresh: PrNews[]): PrNews[] {
+  const failed = fresh.find((n) => n.type === "checks_failed") ?? (fresh.some((n) => n.type === "checks_passed") ? undefined : pending.find((n) => n.type === "checks_failed"))
+  const out: PrNews[] = failed ? [failed] : []
+  if ([...pending, ...fresh].some((n) => n.type === "conflict")) out.push({ type: "conflict" })
+  const items: Feedback[] = []
+  for (const n of [...pending, ...fresh]) if (n.type === "feedback") for (const f of n.items) if (!items.some((x) => x.id === f.id)) items.push(f)
+  if (items.length) out.push({ type: "feedback", items })
+  return out
+}
+
 /** What arco types into the agent about its PR's news. */
 export function prPrompt(pr: Pick<PrSnapshot, "number" | "url">, news: PrNews[]): string {
   const lines: string[] = [`Your pull request #${pr.number} (${pr.url}) has news:`]
