@@ -75,8 +75,8 @@ instead of its terminal interface, so arco answers its permission prompts and kn
 | Review and land | `diff` `turns` `rewind` `conflicts` `review` `merge` `sync` `stack` `pr` `handoff` |
 | Accounts and usage | `account` `switch` `usage` `settings` |
 | Sub-agents and pipelines | `spawn` `wait` `result` `pull` `run` `pipelines` |
-| Projects | `project` `init` `scripts` `script` `skills` `plugins` `hooks` |
-| Maintenance | `clean` `doctor` `triage` `update` `daemon` |
+| Projects | `project` `init` `scripts` `script` `schedules` `skills` `plugins` `hooks` |
+| Maintenance | `clean` `doctor` `agents` `triage` `update` `daemon` |
 
 `arco --help` lists every option. Commands are built for scripts and agents as much as for
 people: `--json` prints one JSON document, stdout holds only the result, and exit codes are
@@ -95,7 +95,7 @@ setup = "bun install"    # runs before the agent starts
 agent = "auto"           # a different provider reviews by default
 ```
 
-Pipelines (build, review, fix, land, best-of-N) live there too; `arco pipelines` lists them.
+Pipelines (build, review, fix, land, best-of-N), project scripts and schedules (a prompt or pipeline every night, say) live there too; `arco pipelines`, `arco scripts` and `arco schedules` list them.
 Personal settings are in `~/.arco/config.toml`, and `arco settings` picks the agent, model and
 effort for each kind of task.
 

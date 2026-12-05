@@ -89,6 +89,8 @@ Usage
   arco pull <id>                merge a build sub-agent's changes into the parent's checkout (uncommitted)
   arco mcp                      the arco tools over MCP on stdio (every agent arco starts gets them)
   arco pipelines                pipelines from arco.toml plus the built-in ones (review, compare)
+  arco schedules [run <name>]   prompts and pipelines on a schedule ([[schedules]] in arco.toml), in
+                                saved projects: when each runs next; run starts one now
   arco scripts                  this project's scripts ([scripts] in arco.toml: dev = "bun run dev")
   arco script <name> [--session id]
                                 run one in a new shell session: in that session's worktree, else here
@@ -903,6 +905,24 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id (or run this from inside an arco session).", "arco ls")
         const s = await c.request("session.done", { id, summary: flags.summary, done: flags.undo ? false : true })
         out(json, { session: s }, () => `${s.id} marked ${s.done ? "done" : "not done"}`)
+        return 0
+      }
+      case "schedules": {
+        if (rest[0] === "run") {
+          if (!rest[1]) throw new ArcoError("missing_argument", "Which schedule? arco schedules lists them.", "arco schedules")
+          const r = await c.request("schedule.run", { name: rest[1], cwd: process.cwd() })
+          out(json, r, () => `${r.name} started: ${r.kind} ${r.id}${r.kind === "session" ? `\n  attach: arco attach ${r.id}` : `\n  follow: arco runs ${r.id}`}`)
+          return 0
+        }
+        const list: any[] = await c.request("schedule.list", { cwd: process.cwd() })
+        out(json, { schedules: list }, () =>
+          list.length
+            ? boxTable(
+                list.map((s) => [s.name, s.every, s.error ? `error: ${s.error}` : s.watched ? (s.next ? clockAt(s.next) : "-") : "not in a saved project", s.last ? `${ago(s.last)} ago` : "never", s.runs.slice(0, 60)]),
+                ["SCHEDULE", "EVERY", "NEXT", "LAST", "RUNS"],
+              ) + "\nOnly saved projects' schedules run by themselves (arco project add). Now: arco schedules run <name>"
+            : 'No schedules. Add one to arco.toml:\n[[schedules]]\nname = "deps"\nevery = "day 03:00"\nprompt = "Update the dependencies, run the tests, and open a pull request if they pass"',
+        )
         return 0
       }
       case "scripts": {

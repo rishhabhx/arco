@@ -60,6 +60,7 @@ import { holdAwake, type AwakeHold } from "./awake.ts"
 import { prNews, prNotice, prPrompt, PR_FIELDS, readPr, wakesAgent, type PrSnapshot } from "./prwatch.ts"
 import { listTurns, recordTurn, restoreFiles, turnChanges } from "./turns.ts"
 import { refreshModelManifest } from "./manifest.ts"
+import { checkSchedule, dueAfter, parseEvery, type ScheduleDef } from "./schedules.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { warmWorktree } from "./warm.ts"
 import { runDoctor } from "./doctor.ts"
@@ -203,6 +204,9 @@ interface PrWatch {
   note: string | null
   at: number
 }
+
+/** How often schedules are checked. ARCO_SCHEDULE_TICK_MS changes it for tests. */
+const SCHEDULE_TICK_MS = process.env.ARCO_SCHEDULE_TICK_MS ? Number(process.env.ARCO_SCHEDULE_TICK_MS) : 60_000
 
 /** Crash recoveries in a row (each within a few minutes of the last) after which a session waits for a person. */
 const CONTINUE_LIMIT = 3
@@ -412,6 +416,7 @@ export class Daemon {
     }, 2000)
     this.skillsTimer = setInterval(() => void this.skillsTick(), 3_600_000)
     this.prTimer = setInterval(() => void this.watchPrs(), PR_POLL_MS)
+    this.scheduleTimer = setInterval(() => void this.runSchedules().catch((e) => log("schedules", String((e as Error).message))), SCHEDULE_TICK_MS)
     setTimeout(() => void this.skillsTick(), 90_000)
     // Executables an update moved aside (Windows can't replace a running one) go once nothing runs them.
     if (isCompiled()) cleanupMovedAside()
@@ -1220,6 +1225,106 @@ export class Daemon {
       this.setMeta(rt, { prPending: text })
       log(`session ${i.id}: pull request news not typed: ${(e as Error).message}`)
     }
+  }
+
+  // ---------------------------------------------------------------- schedules
+
+  private scheduleTimer: ReturnType<typeof setInterval> | null = null
+  private scheduling = false
+
+  /** When each schedule was first seen and last run, and its last run's session (or pipeline run). */
+  private scheduleState(): Record<string, { seen: number; last: number | null; started: string | null }> {
+    try {
+      return JSON.parse(readFileSync(path.join(paths.home, "schedules.json"), "utf8"))
+    } catch {
+      return {}
+    }
+  }
+
+  /** The schedules in the repositories of the user's saved projects (or one repository), checked. */
+  private schedulesIn(repos?: string[]) {
+    const roots = repos ?? [...new Set(this.store.listProjects().flatMap((p) => (existsSync(p.path) ? findRepos(p.path).map((r) => r.path) : [])))]
+    const out: { repo: string; key: string; def: ScheduleDef; error: string | null }[] = []
+    for (const repo of roots) {
+      let cfg: ReturnType<typeof loadRepoConfig>
+      try {
+        cfg = loadRepoConfig(repo)
+      } catch (e) {
+        out.push({ repo, key: `${repo}::`, def: { name: "?", every: "" }, error: (e as Error).message })
+        continue
+      }
+      const pipelines = [...BUILTIN_PIPELINES.map((p) => p.name), ...Object.keys(cfg.pipelines ?? {})]
+      for (const def of Array.isArray(cfg.schedules) ? cfg.schedules : []) {
+        out.push({ repo, key: `${path.resolve(repo)}::${def.name}`, def, error: checkSchedule(def, pipelines) })
+      }
+    }
+    return out
+  }
+
+  /**
+   * Starts each schedule that's due (its time has come since its last run, or since arco first
+   * saw it). Skipped, and counted as run, when its previous run is still at work. `now` runs one
+   * by name at once.
+   */
+  private async runSchedules(force?: { repo: string; name: string }) {
+    if (this.stopping || (this.scheduling && !force)) return []
+    this.scheduling = true
+    const started: { name: string; repo: string; id: string; kind: "session" | "pipeline" }[] = []
+    try {
+      const state = this.scheduleState()
+      const now = Date.now()
+      for (const s of this.schedulesIn(force ? [force.repo] : undefined)) {
+        if (force && s.def.name !== force.name) continue
+        if (s.error) {
+          if (force) throw new ArcoError("invalid_schedule", s.error)
+          continue
+        }
+        const st = state[s.key]
+        if (!st && !force) {
+          // First seen now: it waits for its first time.
+          state[s.key] = { seen: now, last: null, started: null }
+          continue
+        }
+        if (!force && now < dueAfter(parseEvery(s.def.every)!, st!.last ?? st!.seen)) continue
+        const prev = st?.started ? this.runtimes.get(st.started) : undefined
+        if (!force && prev && !prev.info.done && ACTIVE.includes(prev.info.status)) {
+          log(`schedule ${s.def.name} in ${s.repo}: its last run (${prev.info.id}) is still at work; skipped`)
+          state[s.key] = { ...st!, last: now }
+          continue
+        }
+        let id: string
+        let kind: "session" | "pipeline"
+        if (s.def.pipeline) {
+          const def = resolvePipeline(s.def.pipeline, loadRepoConfig(s.repo).pipelines ?? {})
+          let rid = shortId()
+          while (this.runtimes.has(rid)) rid = shortId()
+          const run = await this.pipelines.start(def, String(s.def.task), s.repo, rid)
+          id = (run as { id: string }).id
+          kind = "pipeline"
+        } else {
+          const info = await this.createSession({
+            agent: s.def.agent as AgentKind | undefined,
+            model: s.def.model,
+            taskType: s.def.type,
+            prompt: s.def.prompt,
+            title: `${s.def.name} (scheduled)`,
+            cwd: s.repo,
+            worktree: true,
+          } as CreateSessionParams)
+          this.setMeta(this.runtimes.get(info.id)!, { schedule: s.def.name })
+          id = info.id
+          kind = "session"
+        }
+        state[s.key] = { seen: st?.seen ?? now, last: now, started: kind === "session" ? id : null }
+        started.push({ name: s.def.name, repo: s.repo, id, kind })
+        log(`schedule ${s.def.name} in ${s.repo}: started ${kind} ${id}`)
+      }
+      ensureDir(paths.home)
+      writeFileSync(path.join(paths.home, "schedules.json"), JSON.stringify(state, null, 2))
+    } finally {
+      this.scheduling = false
+    }
+    return started
   }
 
   // ---------------------------------------------------------------- turn checkpoints
@@ -3046,6 +3151,34 @@ export class Daemon {
       })
     },
     "session.create": (_c, p: CreateSessionParams) => this.createSession(p),
+    // Schedules in the saved projects' repositories (or the folder's), with when each is next due.
+    "schedule.list": async (_c, p) => {
+      const repo = p?.cwd ? await G.mainRepoRoot(path.resolve(String(p.cwd))) : null
+      const state = this.scheduleState()
+      const listed = this.schedulesIn(repo ? [...new Set([repo, ...this.schedulesIn().map((s) => s.repo)])] : undefined)
+      return listed.map((s) => {
+        const st = state[s.key]
+        const every = s.error ? null : parseEvery(s.def.every)
+        return {
+          repo: s.repo,
+          name: s.def.name,
+          every: s.def.every,
+          runs: s.def.pipeline ? `pipeline ${s.def.pipeline}: ${s.def.task}` : String(s.def.prompt ?? ""),
+          last: st?.last ?? null,
+          next: every ? dueAfter(every, st?.last ?? st?.seen ?? Date.now()) : null,
+          watched: this.store.listProjects().some((pr) => isInsidePath(s.repo, pr.path)),
+          error: s.error,
+        }
+      })
+    },
+    // One schedule now, by name, in the folder's repository.
+    "schedule.run": async (_c, p) => {
+      const repo = await G.mainRepoRoot(path.resolve(String(p.cwd ?? ".")))
+      if (!repo) throw new ArcoError("not_a_repo", "Schedules live in a repository's arco.toml.")
+      const started = await this.runSchedules({ repo, name: String(p.name ?? "") })
+      if (!started.length) throw new ArcoError("not_found", `No schedule ${p.name} in ${repo}/arco.toml.`, "arco schedules")
+      return started[0]
+    },
     // A project's scripts ([scripts] in arco.toml), for a folder or a session's worktree.
     "script.list": async (_c, p) => {
       const where = p.id ? this.infoOf(p.id).worktreePath : path.resolve(String(p.cwd ?? "."))
@@ -4061,6 +4194,7 @@ export class Daemon {
     if (this.limitTimer) clearTimeout(this.limitTimer)
     if (this.noticeTimer) clearTimeout(this.noticeTimer)
     if (this.prTimer) clearInterval(this.prTimer)
+    if (this.scheduleTimer) clearInterval(this.scheduleTimer)
     if (this.awake.release) clearTimeout(this.awake.release)
     this.awake.hold?.release()
     this.awake.hold = null
@@ -4083,6 +4217,12 @@ export class Daemon {
     rmSync(paths.pidFile, { force: true })
     setTimeout(() => process.exit(0), 300)
   }
+}
+
+/** Whether a path is a folder or inside it. */
+function isInsidePath(p: string, dir: string): boolean {
+  const rel = path.relative(path.resolve(dir), path.resolve(p))
+  return !rel.startsWith("..") && !path.isAbsolute(rel)
 }
 
 /** Messages queued for a session's next turns. */

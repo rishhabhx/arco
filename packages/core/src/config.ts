@@ -9,6 +9,7 @@ import { parse, stringify } from "smol-toml"
 import { paths } from "./paths.ts"
 import type { AgentKind } from "./types.ts"
 import type { StepDef } from "./pipeline.ts"
+import type { ScheduleDef } from "./schedules.ts"
 
 export interface RepoConfig {
   worktree: {
@@ -27,6 +28,8 @@ export interface RepoConfig {
     /** Default reviewer: an agent kind, or "auto" to prefer a different provider than the author. */
     agent: AgentKind | "auto"
   }
+  /** Prompts and pipelines that start on a schedule ([[schedules]]; see schedules.ts). */
+  schedules: ScheduleDef[]
   /** Named commands for the project ([scripts] dev = "bun run dev"), run in a session's worktree. */
   scripts: Record<string, string>
   /** Named pipelines: [[pipelines.<name>.steps]] tables, run with `arco run <name> "<task>"`. */
@@ -134,6 +137,7 @@ const REPO_DEFAULTS: RepoConfig = {
   worktree: { copy: [".env", ".env.local"], setup: null, warm: [], location: null },
   review: { guidelines: null, agent: "auto" },
   scripts: {},
+  schedules: [],
   pipelines: {},
   plugins: [],
 }
