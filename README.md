@@ -1,0 +1,115 @@
+<div align="center">
+
+# arco
+
+**Parallel coding agents, one dashboard.**
+
+Run Claude Code, Codex, OpenCode, Antigravity, Grok Build and fx side by side,
+each in its own git worktree, from one terminal.
+
+[![npm](https://img.shields.io/npm/v/arcocode)](https://www.npmjs.com/package/arcocode)
+[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+</div>
+
+## Why arco
+
+- **Parallel by default.** Every agent works in its own git worktree and branch, so agents never step on each other.
+- **One dashboard.** See who is working, waiting for you, finished or failed, with live terminals, diffs, tokens, cost and plan limits.
+- **The real agents.** Each agent runs its own interface in a real terminal. Attach from any terminal, as many views as you like; agents keep running when you close them all.
+- **Nothing slips past.** Agents started in other terminals and editors show up too, and you can adopt one to continue it in arco.
+- **Review, then land.** Agents review each other's work, conflicts are predicted before you merge, and merge, sync, stack and pull requests are one command each.
+- **Your subscriptions, every account.** Keep several logins per provider and move a conversation to another account or model mid-task. Usage numbers say where they came from.
+- **Agents that delegate.** Any agent can start sub-agents of any other kind through arco's built-in tools.
+- **Agent-ready projects.** `arco init` sets up AGENTS.md, shared skills and MCP servers for every agent, and skills and plugins install from one place.
+- **Local and private.** Everything runs on your machine: no account, no telemetry.
+
+## Install
+
+```sh
+npm install -g arcocode
+```
+
+Without Node:
+
+```sh
+curl -fsSL https://cdn.jsdelivr.net/npm/arcocode/install.sh | sh     # macOS, Linux
+irm https://cdn.jsdelivr.net/npm/arcocode/install.ps1 | iex          # Windows PowerShell
+```
+
+To try it once, run `npx arcocode`. Update any install with `arco update`.
+
+arco needs git and at least one coding agent installed and signed in. `arco doctor` checks
+everything. It runs on Windows, macOS and Linux (x64 and arm64).
+
+## Quick start
+
+```sh
+cd your-repo
+arco                                              # open the dashboard
+arco new "fix the flaky auth test"                # start an agent in a new worktree
+arco new "add pagination" --agent codex --review  # another agent reviews it when done
+arco ls                                           # every session, including ones arco didn't start
+arco attach <id>                                  # work in its terminal (Ctrl+] detaches)
+arco conflicts                                    # overlapping files and predicted merge conflicts
+arco merge <id>                                   # land the work
+```
+
+## Agents
+
+| Agent | Command |
+| --- | --- |
+| Claude Code | `claude` |
+| Codex | `codex` |
+| OpenCode | `opencode` |
+| Google Antigravity | `agy` |
+| Grok Build | `grok` |
+| fx (macOS, Linux) | `fx` |
+
+`arco new --acp` runs an agent over the [Agent Client Protocol](https://agentclientprotocol.com)
+instead of its terminal interface, so arco answers its permission prompts and knows its exact status.
+
+## Commands
+
+| Area | Commands |
+| --- | --- |
+| Sessions | `new` `ls` `attach` `open` `send` `stop` `resume` `adopt` `done` `rm` |
+| Review and land | `diff` `conflicts` `review` `merge` `sync` `stack` `pr` `handoff` |
+| Accounts and usage | `account` `switch` `usage` `settings` |
+| Sub-agents and pipelines | `spawn` `wait` `result` `pull` `run` `pipelines` |
+| Projects | `project` `init` `skills` `plugins` `hooks` |
+| Maintenance | `doctor` `update` `daemon` |
+
+`arco --help` lists every option. Commands are built for scripts and agents as much as for
+people: `--json` prints one JSON document, stdout holds only the result, and exit codes are
+0 (done), 1 (failed) and 2 (usage error).
+
+## Configuration
+
+A repository's `arco.toml` is shared with everyone who works on it:
+
+```toml
+[worktree]
+copy = [".env"]          # untracked files copied into each new worktree
+setup = "bun install"    # runs before the agent starts
+
+[review]
+agent = "auto"           # a different provider reviews by default
+```
+
+Pipelines (build, review, fix, land, best-of-N) live there too; `arco pipelines` lists them.
+Personal settings are in `~/.arco/config.toml`, and `arco settings` picks the agent, model and
+effort for each kind of task.
+
+## Development
+
+```sh
+bun install
+bun run arco         # run from source
+bun run test         # end-to-end tests: real daemon, terminals and git
+bun run build        # single executable in dist/
+```
+
+## License
+
+[MIT](LICENSE)
