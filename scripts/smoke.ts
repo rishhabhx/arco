@@ -43,10 +43,12 @@ git("init", "-q", "-b", "main")
 writeFileSync(path.join(repo, "a.txt"), "a\n")
 git("add", "-A")
 git("-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "init")
+// The project's own Bun config is not arco's: a preload that isn't there must not stop arco.
+writeFileSync(path.join(repo, "bunfig.toml"), 'preload = ["./not-here.ts"]\n')
 
 try {
   const v = await arco("--version")
-  check("version", v.code === 0 && /\d+\.\d+\.\d+/.test(v.out), v.out)
+  check("version (in a folder whose bunfig.toml has a preload)", v.code === 0 && /\d+\.\d+\.\d+/.test(v.out), v.out || v.err)
 
   const d = await arco("doctor", "--json")
   const report = d.out ? JSON.parse(d.out) : null
