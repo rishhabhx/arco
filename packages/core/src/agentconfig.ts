@@ -5,7 +5,8 @@
  * and a file arco can't parse is left alone.
  */
 import path from "node:path"
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { renameRetryingSync } from "./fsretry.ts"
 import { parse as parseToml } from "smol-toml"
 import { ArcoError } from "./protocol.ts"
 
@@ -35,7 +36,7 @@ function writeText(file: string, text: string) {
   mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.arco-tmp`
   writeFileSync(tmp, text)
-  renameSync(tmp, file)
+  renameRetryingSync(tmp, file)
 }
 
 function backup(file: string) {

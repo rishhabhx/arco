@@ -10,7 +10,8 @@
  */
 import path from "node:path"
 import os from "node:os"
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { renameRetryingSync } from "./fsretry.ts"
 import { ArcoError } from "./protocol.ts"
 import { portablePath, shellQuote } from "./paths.ts"
 import type { AccountInfo } from "./types.ts"
@@ -58,7 +59,7 @@ function writeSettings(file: string, data: Record<string, any>) {
   mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.arco-tmp`
   writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n")
-  renameSync(tmp, file)
+  renameRetryingSync(tmp, file)
 }
 
 /** Remove arco's entries from a hooks object, dropping groups and events left empty. */

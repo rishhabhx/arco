@@ -27,7 +27,6 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -36,6 +35,7 @@ import {
   copyFileSync,
 } from "node:fs"
 import { ArcoError } from "./protocol.ts"
+import { isBusy, removeRetrying, renameRetrying } from "./fsretry.ts"
 import { geminiHome } from "./antigravity.ts"
 
 export type SkillScope = "global" | "project"
@@ -277,21 +277,49 @@ export function skillHash(dir: string): string {
   return h.digest("hex")
 }
 
-/** Copies a skill's files to `dest` (replacing it), as the installer writes them. */
-export function copySkill(src: string, dest: string) {
+/** A copy being written, beside the folder it will replace; never a skill of its own. */
+const isPartialCopy = (name: string) => /\.arco-[0-9a-f]{8}$/.test(name)
+
+function copyFiles(src: string, dest: string) {
+  for (const f of skillFiles(src)) {
+    const to = path.join(dest, ...f.rel.split("/"))
+    mkdirSync(path.dirname(to), { recursive: true })
+    copyFileSync(f.abs, to)
+  }
+}
+
+/**
+ * Copies a skill's files to `dest` (replacing it), as the installer writes them: into a folder
+ * beside it, renamed into place. When Windows keeps refusing the rename (something holds the new
+ * folder open), the files are copied straight into `dest` instead.
+ */
+export async function copySkill(src: string, dest: string) {
   const tmp = `${dest}.arco-${randomBytes(4).toString("hex")}`
+  const busy = () => new ArcoError("folder_busy", `Windows kept ${dest} busy (an editor, git or an antivirus scan had it open), so the skill wasn't copied. Try again in a moment.`)
   mkdirSync(tmp, { recursive: true })
   try {
-    for (const f of skillFiles(src)) {
-      const to = path.join(tmp, ...f.rel.split("/"))
-      mkdirSync(path.dirname(to), { recursive: true })
-      copyFileSync(f.abs, to)
-    }
-    rmSync(dest, { recursive: true, force: true })
-    renameSync(tmp, dest)
+    copyFiles(src, tmp)
+    await removeRetrying(dest)
   } catch (e) {
-    rmSync(tmp, { recursive: true, force: true })
-    throw e
+    await removeRetrying(tmp).catch(() => {})
+    throw isBusy(e) ? busy() : e
+  }
+  try {
+    await renameRetrying(tmp, dest)
+    return
+  } catch (e) {
+    if (!isBusy(e)) {
+      await removeRetrying(tmp).catch(() => {})
+      throw e
+    }
+  }
+  try {
+    copyFiles(tmp, dest)
+  } catch (e) {
+    await removeRetrying(dest).catch(() => {})
+    throw isBusy(e) ? busy() : e
+  } finally {
+    await removeRetrying(tmp).catch(() => {})
   }
 }
 
@@ -388,7 +416,13 @@ export async function updateLock<E, T>(file: string, version: number, change: (l
     } catch {}
     const tmp = `${target}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
     writeFileSync(tmp, stringifyLock(lock) + "\n")
-    renameSync(tmp, target)
+    try {
+      await renameRetrying(tmp, target)
+    } catch (e) {
+      rmSync(tmp, { force: true })
+      if (isBusy(e)) throw new ArcoError("lock_busy", `Windows kept ${file} busy (another program had it open), so it wasn't changed. Try again in a moment.`)
+      throw e
+    }
     return result
   } finally {
     rmSync(mutex, { force: true })
@@ -491,7 +525,7 @@ export function listSkills(ref: ScopeRef): InstalledSkill[] {
   const dir = skillsDirOf(ref)
   const lock = lockOf(ref)
   const names = new Set<string>(Object.keys(lock.skills))
-  if (existsSync(dir)) for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isDirectory() || e.isSymbolicLink()) names.add(e.name)
+  if (existsSync(dir)) for (const e of readdirSync(dir, { withFileTypes: true })) if ((e.isDirectory() || e.isSymbolicLink()) && !isPartialCopy(e.name)) names.add(e.name)
   const targets = linkTargets(ref.scope, ref.root, ref.claudeProfiles)
   const out: InstalledSkill[] = []
   for (const name of [...names].sort()) {
@@ -540,7 +574,7 @@ export async function installSkill(
   const dir = skillsDirOf(ref)
   const dest = path.join(dir, skill.name)
   mkdirSync(dir, { recursive: true })
-  copySkill(skill.dir, dest)
+  await copySkill(skill.dir, dest)
   const common = {
     source: from.source,
     sourceType: from.sourceType,
@@ -604,7 +638,7 @@ export function linkGlobalSkillsInto(profileDir: string): number {
   let made = 0
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const sdir = path.join(dir, e.name)
-    if (!existsSync(path.join(sdir, "SKILL.md"))) continue
+    if (isPartialCopy(e.name) || !existsSync(path.join(sdir, "SKILL.md"))) continue
     const link = path.join(profileDir, "skills", e.name)
     if (lstatOrNull(link)) continue
     if (makeLink(sdir, link).ok) made++

@@ -9,7 +9,8 @@
  * installed; a number skills.sh doesn't give stays unknown.
  */
 import path from "node:path"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { renameRetryingSync } from "./fsretry.ts"
 import { paths } from "./paths.ts"
 import { loadUserConfig } from "./config.ts"
 import { discoverSkills } from "./skills.ts"
@@ -85,7 +86,7 @@ export function writeIndex(index: CatalogIndex) {
   mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.tmp`
   writeFileSync(tmp, JSON.stringify(index))
-  renameSync(tmp, file)
+  renameRetryingSync(tmp, file)
 }
 
 /** The catalogs to read: the official ones the user hasn't hidden, and the user's own. */

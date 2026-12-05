@@ -9,7 +9,7 @@ import path from "node:path"
 import os from "node:os"
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { parseSkillSource } from "../../core/src/skillsource.ts"
-import { skillHash, discoverSkills, parseFrontmatter } from "../../core/src/skills.ts"
+import { skillHash, discoverSkills, parseFrontmatter, copySkill, listSkills } from "../../core/src/skills.ts"
 import { removeWhenFree } from "./cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -250,4 +250,28 @@ test("outside a repository, project skills say where they live; -g works anywher
   expect([r.code, r.err.reason]).toEqual([1, "not_in_project"])
   const g = await arco(["skills", "ls"], nowhere)
   expect(g.project).toBeNull()
+})
+
+test("a skill folder something holds open for a moment is still replaced; a half-written copy is never a skill", async () => {
+  const root = path.join(tmp, "busy")
+  const src = path.join(root, "src")
+  const dest = path.join(root, ".agents", "skills", "held")
+  mkdirSync(src, { recursive: true })
+  writeFileSync(path.join(src, "SKILL.md"), "---\nname: held\ndescription: New.\n---\nnew\n")
+  mkdirSync(path.join(dest, "sub"), { recursive: true })
+  writeFileSync(path.join(dest, "SKILL.md"), "---\nname: held\ndescription: Old.\n---\nold\n")
+  // A process working in the folder: Windows refuses to remove or rename it until that one exits.
+  const holder = Bun.spawn([process.execPath, "-e", "console.log('ready'); setTimeout(() => {}, 700)"], { cwd: path.join(dest, "sub"), stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true })
+  const reader = holder.stdout.getReader()
+  await reader.read()
+  const started = Date.now()
+  await copySkill(src, dest)
+  if (win) expect(Date.now() - started).toBeGreaterThan(150)
+  expect(readFileSync(path.join(dest, "SKILL.md"), "utf8")).toContain("new")
+  expect(existsSync(path.join(dest, "sub"))).toBe(false)
+  await holder.exited
+
+  mkdirSync(path.join(root, ".agents", "skills", "held.arco-0a1b2c3d"), { recursive: true })
+  writeFileSync(path.join(root, ".agents", "skills", "held.arco-0a1b2c3d", "SKILL.md"), "---\nname: held\ndescription: Partial.\n---\n")
+  expect(listSkills({ scope: "project", root, claudeProfiles: [] }).map((s) => s.name)).toEqual(["held"])
 })
