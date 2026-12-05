@@ -80,6 +80,11 @@ export interface UserConfig {
      * false: they wait as "detached" until resumed (arco resume <id>).
      */
     continueAfterRestart: boolean
+    /**
+     * When an agent hits its plan's usage limit and says when it resets, arco asks it to go on a
+     * minute after the reset. false: only when asked (arco resume <id> --at-reset).
+     */
+    resumeAtLimitReset: boolean
   }
   display: {
     /** "nerd": Nerd Font icons, for a terminal set in a font that has them; "plain": symbols every font has. */
@@ -113,7 +118,7 @@ const USER_DEFAULTS: UserConfig = {
   acp: { commands: {} },
   keys: { detach: "ctrl+]" },
   subagents: { enabled: true },
-  sessions: { continueAfterRestart: true },
+  sessions: { continueAfterRestart: true, resumeAtLimitReset: true },
   display: { icons: "plain" },
   skills: { refresh: true, catalogs: [], hide: [], scout: "off" },
 }

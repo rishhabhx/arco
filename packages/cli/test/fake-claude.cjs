@@ -20,6 +20,7 @@ if (args.includes("--version")) {
 }
 const configDir = process.env.CLAUDE_CONFIG_DIR || null
 const loginFile = configDir && path.join(configDir, "fake-login.json")
+const limitFile = configDir && path.join(configDir, "fake-limit")
 if (args[0] === "auth") {
   if (args[1] === "status") {
     const login = loginFile && fs.existsSync(loginFile) ? JSON.parse(fs.readFileSync(loginFile, "utf8")) : null
@@ -121,7 +122,12 @@ function work(prompt) {
   written = []
   // An API error ends the turn with StopFailure instead of Stop: [overloaded] a passing one,
   // [badkey] one that needs a person, [5h] the plan's limit.
-  const failure = prompt.includes("[overloaded]")
+  // [limit <words>] (or a fake-limit file in the config folder, for every prompt): the plan's limit,
+  // with those words after Claude Code's own.
+  const limitWords = /\[limit ([^\]]*)\]/.exec(prompt)?.[1] ?? (limitFile && fs.existsSync(limitFile) ? fs.readFileSync(limitFile, "utf8").trim() : null)
+  const failure = limitWords !== null
+    ? { error: "rate_limit", last_assistant_message: `You've hit your 5-hour limit · ${limitWords}` }
+    : prompt.includes("[overloaded]")
     ? { error: "overloaded", error_details: "529 Overloaded. Please try again in 10 seconds.", last_assistant_message: "API Error: 529 Overloaded" }
     : prompt.includes("[badkey]")
       ? { error: "authentication_failed", error_details: "Invalid API key", last_assistant_message: "API Error: Invalid API key · Please run /login" }

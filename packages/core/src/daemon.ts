@@ -54,6 +54,7 @@ import { loadRepoConfig, loadUserConfig } from "./config.ts"
 import { antigravityPlanLimits, EFFORT_AGENTS, isTaskType, loadSettings, resolveTask, TASK_TYPES } from "./profiles.ts"
 import type { ActivityEvent } from "./activity.ts"
 import { summarizeUsage } from "./usage.ts"
+import { resetFromLimits, resetFromText, type LimitReset } from "./limits.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { warmWorktree } from "./warm.ts"
 import { runDoctor } from "./doctor.ts"
@@ -154,6 +155,18 @@ const RETRY_PROMPT = "Your last turn was cut off by a temporary API error. Pleas
 /** What arco types into an agent whose turn ended because the arco daemon stopped. */
 const CONTINUE_PROMPT =
   "arco restarted while you were working, which cut your last turn short. Continue where you left off. A command you started may have finished, failed, or still be running: before you repeat one that changes files or other state, check whether it already took effect, and if you can't tell, say so instead of repeating it."
+
+/** What arco types into an agent once the usage limit it hit has reset. */
+const LIMIT_RESUME_PROMPT = "Your usage limit has reset. Continue where you left off."
+/**
+ * How long after the reset arco waits: a provider's window can lag its own reset time a little.
+ * ARCO_LIMIT_GRACE_MS shortens it for tests.
+ */
+const LIMIT_RESUME_GRACE_MS = Number(process.env.ARCO_LIMIT_GRACE_MS) >= 0 && process.env.ARCO_LIMIT_GRACE_MS ? Number(process.env.ARCO_LIMIT_GRACE_MS) : 60_000
+/** Hit the limit again this soon after arco resumed it: the reset was wrong, or the plan is still out. */
+const LIMIT_RESUME_RETRY_MS = 10 * 60_000
+/** A reset further back than this (the daemon wasn't running) no longer resumes anything by itself. */
+const LIMIT_RESUME_OVERDUE_MS = 24 * 3_600_000
 
 /** Crash recoveries in a row (each within a few minutes of the last) after which a session waits for a person. */
 const CONTINUE_LIMIT = 3
@@ -363,6 +376,7 @@ export class Daemon {
     log(`arcod ${VERSION} listening on ${sock} (pid ${process.pid})`)
     // Only once it answers: agents starting again never hold up the clients waiting for it.
     this.continueSessions()
+    this.scheduleLimitResume()
   }
 
   /**
@@ -492,6 +506,87 @@ export class Daemon {
     }
   }
 
+  // ---------------------------------------------------------------- usage limits
+
+  /**
+   * The agent hit its plan's usage limit: when that resets, from its records or what it said. With
+   * [sessions] resumeAtLimitReset on, or when asked (arco resume --at-reset), arco asks it to go on
+   * then. A reset nothing names stays unknown, and nothing is scheduled.
+   */
+  private onLimit(rt: Runtime, texts: (string | null | undefined)[]) {
+    const now = Date.now()
+    const usage = rt.info.meta.usage as UsageInfo | null | undefined
+    let reset = resetFromLimits(usage?.limits, now)
+    for (const t of texts) if (!reset && t) reset = resetFromText(t, now)
+    const resumed = rt.info.meta.limitResumedAt
+    // Limited again right after arco resumed it: the reset it read was wrong, or the plan is still
+    // out. That's for a person now.
+    const again = typeof resumed === "number" && now - resumed < LIMIT_RESUME_RETRY_MS
+    const wanted = loadUserConfig().sessions.resumeAtLimitReset !== false || Boolean(rt.info.meta.resumeAtReset)
+    const armed = Boolean(reset) && wanted && !again
+    this.setMeta(rt, { limitReset: reset, resumeAtReset: armed })
+    this.store.addEvent(rt.info.id, "limit", { resetAt: reset?.at ?? null, source: reset?.source ?? null, armed, again })
+    this.scheduleLimitResume()
+  }
+
+  private limitTimer: ReturnType<typeof setTimeout> | null = null
+
+  /** Sets the timer for the next session due to be asked to go on once its limit has reset. */
+  private scheduleLimitResume() {
+    if (this.limitTimer) clearTimeout(this.limitTimer)
+    this.limitTimer = null
+    if (this.stopping) return
+    let next = Infinity
+    for (const rt of this.runtimes.values()) {
+      const r = rt.info.meta.limitReset as LimitReset | null | undefined
+      if (rt.info.meta.resumeAtReset && r) next = Math.min(next, r.at + LIMIT_RESUME_GRACE_MS)
+    }
+    if (next === Infinity) return
+    // At least hourly: a timer runs late after the machine sleeps, and can't wait past ~24 days.
+    this.limitTimer = setTimeout(() => this.resumeLimited(), Math.max(1000, Math.min(next - Date.now(), 3_600_000)))
+  }
+
+  /** Each session whose limit has reset since it was scheduled is asked to go on, once. */
+  private resumeLimited() {
+    this.limitTimer = null
+    const now = Date.now()
+    for (const rt of [...this.runtimes.values()]) {
+      const r = rt.info.meta.limitReset as LimitReset | null | undefined
+      if (!rt.info.meta.resumeAtReset || !r || r.at + LIMIT_RESUME_GRACE_MS > now) continue
+      this.setMeta(rt, { resumeAtReset: false })
+      const why =
+        rt.info.meta.blocker !== "usage limit"
+          ? "it is no longer limited"
+          : rt.info.status === "stopped" || rt.stopRequested
+            ? "it was stopped"
+            : rt.info.done
+              ? "it was marked done"
+              : now - r.at > LIMIT_RESUME_OVERDUE_MS
+                ? "the reset was more than a day ago"
+                : null
+      if (why) this.store.addEvent(rt.info.id, "limit_resume_skipped", { reason: why })
+      else void this.resumeAfterLimit(rt).catch((e) => log(`session ${rt.info.id}: resuming after its limit failed: ${(e as Error).message}`))
+    }
+    this.scheduleLimitResume()
+  }
+
+  /** Asks an agent to go on now that its limit has reset, resuming its conversation first if it isn't running. */
+  private async resumeAfterLimit(rt: Runtime) {
+    this.setMeta(rt, { resumeAtReset: false, limitResumedAt: Date.now() })
+    this.store.addEvent(rt.info.id, "limit_resumed", {})
+    if (!rt.pty || rt.pty.exited) {
+      const adapter = adapterFor(rt.info.agent)
+      if (!existsSync(rt.info.worktreePath) || !adapter.canResume(rt.info)) {
+        throw new ArcoError("not_resumable", `${rt.info.id} can't be resumed: ${existsSync(rt.info.worktreePath) ? `arco never learned ${adapter.label}'s conversation id` : `${rt.info.worktreePath} no longer exists`}.`)
+      }
+      rt.mirror.write(`\x1b[2m[arco] its usage limit has reset: resuming its conversation\x1b[0m\r\n`)
+      this.launch(rt, { resume: true, setup: null, warm: [] })
+      if (!(await this.untilReady(rt))) return
+    }
+    await this.inject(rt, LIMIT_RESUME_PROMPT, true)
+    this.setMeta(rt, { askedAt: Date.now() })
+  }
+
   private newRuntime(info: SessionInfo, mirror = new Mirror(info.cols, info.rows)): Runtime {
     return {
       info,
@@ -619,6 +714,7 @@ export class Daemon {
         rt.heardFromAgent = true
         const blocked = { ...rt.info.meta, ...meta, blocker: "usage limit", blockerFrom: "records", lastError: o.turnError.message }
         this.patch(rt, { ...p, status: "waiting", attention: "input", meta: blocked }, rt.info.meta.blocker === "usage limit" ? undefined : "blocked")
+        this.onLimit(rt, [o.turnError.message])
         this.afterTurn(rt)
         return
       }
@@ -1277,6 +1373,7 @@ export class Daemon {
     const current = rt.info.meta.blocker as string | null | undefined
     if (hit && current !== hit.what) {
       this.patch(rt, { status: "waiting", attention: "input", meta: { ...rt.info.meta, blocker: hit.what } }, "blocked")
+      if (hit.what === "usage limit") this.onLimit(rt, [text])
     } else if (!hit && current && !rt.info.meta.blockerFrom) {
       // A blocker the agent's records or hooks reported isn't the screen's to lift.
       const status = rt.heardFromAgent ? rt.info.status : rt.info.prompt && !rt.resumed ? "working" : "waiting"
@@ -1727,6 +1824,7 @@ export class Daemon {
     const text = last && details && last.includes(details) ? last : [details, last].filter(Boolean).join(" · ")
     if (isLimitError(error, text)) {
       this.patch(rt, { status: "waiting", attention: "input", meta: { ...meta, blocker: "usage limit", blockerFrom: "hook", lastError: (details || last || error).slice(0, 500) } }, "blocked")
+      this.onLimit(rt, [details, last, error])
     } else {
       this.patch(rt, { status: "waiting", attention: null, meta })
       this.failTurn(rt, error, text || error)
@@ -2557,8 +2655,14 @@ export class Daemon {
       if (!rt.pty) this.patch(rt, { status: "stopped" })
       return { ok: true }
     },
-    "session.resume": (_c, p) => {
+    "session.resume": async (_c, p) => {
       const rt = this.rt(p.id)
+      // Running, held by its usage limit: the user says it has reset, so it goes on now.
+      if (rt.pty && !rt.pty.exited && rt.info.meta.blocker === "usage limit") {
+        await this.resumeAfterLimit(rt)
+        this.scheduleLimitResume()
+        return this.view(rt)
+      }
       if (rt.pty && !rt.pty.exited) return this.view(rt)
       // Stopped before it ever started (it was queued): start it now, or queue it again.
       if (rt.pendingLaunch && !rt.info.pid && rt.info.exitCode === null) {
@@ -2572,6 +2676,24 @@ export class Daemon {
       }
       rt.mirror.write(`\x1b[2m[arco] resuming…\x1b[0m\r\n`)
       this.spawnAgent(rt, rt.info.agent !== "shell")
+      return this.view(rt)
+    },
+    // Ask it to go on once its usage limit resets (on: false cancels that).
+    "session.resumeAtReset": (_c, p) => {
+      const rt = this.rt(p.id)
+      if (p.on === false) {
+        this.setMeta(rt, { resumeAtReset: false })
+        this.store.addEvent(rt.info.id, "limit_resume_cancelled", {})
+      } else {
+        if (rt.info.meta.blocker !== "usage limit") throw new ArcoError("not_limited", `${rt.info.id} isn't held by a usage limit.`)
+        const r = rt.info.meta.limitReset as LimitReset | null | undefined
+        if (!r) {
+          throw new ArcoError("reset_unknown", `${adapterFor(rt.info.agent).label} didn't say when its limit resets, so arco can't wait for it. Once it has reset: arco resume ${rt.info.id}`)
+        }
+        this.setMeta(rt, { resumeAtReset: true })
+        this.store.addEvent(rt.info.id, "limit_resume_scheduled", { resetAt: r.at })
+      }
+      this.scheduleLimitResume()
       return this.view(rt)
     },
     "session.done": (_c, p) => {
@@ -3319,6 +3441,7 @@ export class Daemon {
     // Before any session ends, so attached views know their sessions' exits are the daemon's.
     for (const c of this.conns) this.send(c, { t: "evt", event: "daemon.stopping", data: { restart } })
     if (this.watchTimer) clearInterval(this.watchTimer)
+    if (this.limitTimer) clearTimeout(this.limitTimer)
     this.watcher?.close()
     for (const rt of this.runtimes.values()) {
       // As it is before its process goes: the next daemon continues it from here.

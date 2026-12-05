@@ -1,12 +1,13 @@
 /**
- * Sessions across a daemon restart, driven by a stand-in Claude Code (fake-claude.cjs) that runs the
- * real hooks and keeps its conversation's record, so resuming and the prompt arco types can be
- * checked without spending tokens. A crash is staged in the database between two daemons.
+ * Sessions across a daemon restart, and past a usage limit, driven by a stand-in Claude Code
+ * (fake-claude.cjs) that runs the real hooks and keeps its conversation's record, so resuming and
+ * the prompts arco types can be checked without spending tokens. A crash is staged in the database
+ * between two daemons; limits reset within seconds, and arco waits a third of a second past them.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { Store } from "../../core/src/store.ts"
 import { removeWhenFree } from "./cleanup.ts"
 import { envWithBin } from "./env.ts"
@@ -28,6 +29,7 @@ const env = {
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
   ARCO_WATCH: "0",
   CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
+  ARCO_LIMIT_GRACE_MS: "300",
 }
 
 async function run(...args: string[]) {
@@ -87,6 +89,12 @@ function stage(id: string, change: (s: any) => Record<string, unknown>) {
 }
 
 const CUT_SHORT = "cut your last turn short"
+const RESET = "Your usage limit has reset"
+const config = path.join(home, "config.toml")
+const held = (id: string) => waitFor(async () => {
+  const x = await session(id)
+  return x?.meta.blocker === "usage limit" && x.status === "waiting" ? x : null
+})
 let s: any
 
 beforeAll(() => {
@@ -168,3 +176,67 @@ test.skipIf(!canRun)("after a crash a cut-off turn continues, until crashes come
     return now?.status === "waiting" && !now.meta.recoveries
   })
 }, 90000)
+
+test.skipIf(!canRun)("a session held by its usage limit goes on once the limit resets", async () => {
+  const l = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "limited", "write two.txt [limit try again in 3 seconds]")).session
+  const h = await held(l.id)
+  expect(h.meta.limitReset.source).toBe("message")
+  expect(h.meta.limitReset.at).toBeGreaterThan(Date.now() - 3000)
+  expect(h.meta.resumeAtReset).toBe(true)
+  await waitFor(async () => asked(l.agentSessionId).some((m) => m.includes(RESET)))
+  await waitFor(async () => {
+    const x = await session(l.id)
+    return x?.status === "waiting" && !x.meta.blocker
+  })
+  expect(events(l.id).map((e) => e.type)).toEqual(expect.arrayContaining(["limit", "limit_resumed"]))
+}, 60000)
+
+test.skipIf(!canRun)("with that off it waits to be asked; a reset nothing names can't be waited for", async () => {
+  writeFileSync(config, "[sessions]\nresumeAtLimitReset = false\n")
+  try {
+    const l = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "limited, by hand", "write three.txt [limit try again in 2 seconds]")).session
+    const h = await held(l.id)
+    expect(h.meta.limitReset).toBeTruthy()
+    expect(h.meta.resumeAtReset).toBe(false)
+    // Past the reset: nothing is typed.
+    await Bun.sleep(3500)
+    expect(asked(l.agentSessionId).filter((m) => m.includes(RESET))).toEqual([])
+    // Asked to, it goes on: the reset is behind it, so at once.
+    expect((await arco("resume", l.id, "--at-reset")).session.meta.resumeAtReset).toBe(true)
+    await waitFor(async () => asked(l.agentSessionId).filter((m) => m.includes(RESET)).length === 1)
+
+    // Scheduled, then cancelled.
+    await arco("send", l.id, "go on [limit try again in 30 seconds]")
+    await waitFor(async () => (await session(l.id))?.meta.limitReset?.at > Date.now() + 10_000)
+    expect((await arco("resume", l.id, "--at-reset")).session.meta.resumeAtReset).toBe(true)
+    expect((await arco("resume", l.id, "--cancel")).session.meta.resumeAtReset).toBe(false)
+
+    // A limit message with no reset in it: --at-reset says so, and a plain resume goes on now.
+    await arco("send", l.id, "go on [limit and that is all]")
+    await waitFor(async () => {
+      const x = await session(l.id)
+      return x?.meta.blocker === "usage limit" && x.meta.limitReset === null
+    })
+    const r = await run("resume", l.id, "--at-reset")
+    expect(r.code).toBe(1)
+    expect(r.err).toContain("reset_unknown")
+    await arco("resume", l.id)
+    await waitFor(async () => asked(l.agentSessionId).filter((m) => m.includes(RESET)).length === 2)
+  } finally {
+    rmSync(config, { force: true })
+  }
+}, 90000)
+
+test.skipIf(!canRun)("limited again right after arco resumed it, it waits for a person", async () => {
+  const limitFile = path.join(tmp, "claude", "fake-limit")
+  writeFileSync(limitFile, "try again in 2 seconds")
+  try {
+    const l = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "still limited", "write four.txt")).session
+    // arco resumes it after the reset, and it hits the limit again at once.
+    await waitFor(async () => events(l.id).some((e) => e.type === "limit" && (e.data as any).again === true))
+    expect((await session(l.id)).meta.resumeAtReset).toBe(false)
+    expect(asked(l.agentSessionId).filter((m) => m.includes(RESET)).length).toBe(1)
+  } finally {
+    rmSync(limitFile, { force: true })
+  }
+}, 60000)
