@@ -1,9 +1,11 @@
 import { Database } from "bun:sqlite"
 import { ensureDir, paths } from "./paths.ts"
 import path from "node:path"
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs"
+import { ArcoError } from "./protocol.ts"
 import type { AccountInfo, AccountProvider, Gateway, ProjectInfo, SessionInfo } from "./types.ts"
 
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   `
   CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
@@ -153,7 +155,7 @@ function toColumnValue(key: string, value: unknown): unknown {
 export class Store {
   readonly db: Database
 
-  constructor(file = paths.db) {
+  constructor(private file = paths.db) {
     ensureDir(path.dirname(file))
     this.db = new Database(file, { create: true })
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000; PRAGMA foreign_keys = ON;")
@@ -162,12 +164,39 @@ export class Store {
 
   private migrate() {
     const { user_version } = this.db.query("PRAGMA user_version").get() as { user_version: number }
+    if (user_version > MIGRATIONS.length) {
+      this.db.close()
+      throw new ArcoError(
+        "database_newer",
+        `${this.file} was last used by a newer arco (database version ${user_version}; this arco knows ${MIGRATIONS.length}). Update arco, or go back to a copy saved before that arco changed it (${path.join(path.dirname(this.file), "backups")}).`,
+        "arco update",
+      )
+    }
+    if (user_version > 0 && user_version < MIGRATIONS.length) this.backup(user_version)
     for (let v = user_version; v < MIGRATIONS.length; v++) {
       this.db.transaction(() => {
         this.db.exec(MIGRATIONS[v]!)
         this.db.exec(`PRAGMA user_version = ${v + 1}`)
       })()
     }
+  }
+
+  /**
+   * A copy of the database before this arco migrates it: going back to an older arco needs the
+   * database as that one left it (there are no down migrations). The newest three are kept.
+   */
+  private backup(from: number) {
+    const dir = ensureDir(path.join(path.dirname(this.file), "backups"))
+    const stem = `${path.basename(this.file, ".db")}-v${from}-${new Date().toISOString().replace(/[:.]/g, "-")}`
+    let name = `${stem}.db`
+    for (let n = 2; existsSync(path.join(dir, name)); n++) name = `${stem}-${n}.db`
+    this.db.query("VACUUM INTO ?").run(path.join(dir, name))
+    const prefix = `${path.basename(this.file, ".db")}-v`
+    const copies = readdirSync(dir)
+      .filter((f) => f.startsWith(prefix) && f.endsWith(".db"))
+      .map((f) => ({ f, at: statSync(path.join(dir, f)).mtimeMs }))
+      .sort((a, b) => a.at - b.at || a.f.localeCompare(b.f))
+    for (const old of copies.slice(0, -3)) rmSync(path.join(dir, old.f), { force: true })
   }
 
   // ---- sessions
