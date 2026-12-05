@@ -13,6 +13,8 @@ import { Store } from "./store.ts"
 import { ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
 import { ArcoError, encodeData, encodeJson, FRAME_DATA, FrameDecoder, type Message, type Request } from "./protocol.ts"
 import { VERSION } from "./version.ts"
+import { isCompiled } from "./release.ts"
+import { cleanupMovedAside } from "./update.ts"
 import { answersQueries, Mirror, ptyBackend, PtyProcess } from "./pty.ts"
 import { mergeColors, parseColors, ReplyGate, type TerminalColors } from "./replies.ts"
 import { adapterFor, detectAgents, newAgentSessionId, resolveArgv, type LaunchContext } from "./adapters.ts"
@@ -336,6 +338,8 @@ export class Daemon {
     this.persistTimer = setInterval(() => this.persistActivity(), 2000)
     this.skillsTimer = setInterval(() => void this.skillsTick(), 3_600_000)
     setTimeout(() => void this.skillsTick(), 90_000)
+    // Executables an update moved aside (Windows can't replace a running one) go once nothing runs them.
+    if (isCompiled()) cleanupMovedAside()
     log(`arcod ${VERSION} listening on ${sock} (pid ${process.pid})`)
   }
 

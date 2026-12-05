@@ -1,0 +1,135 @@
+/**
+ * How arco is released and installed: one npm package (`arcocode`) whose `arco` command runs the
+ * executable from a package per platform (`arcocode-<platform>-<arch>[-musl]`), an optional
+ * dependency npm installs only where it runs. The same platform packages are what `arco update`
+ * and the install scripts download when arco wasn't installed with a package manager.
+ */
+import path from "node:path"
+import { existsSync, readFileSync } from "node:fs"
+
+export const NPM_PACKAGE = "arcocode"
+
+/** Every platform arco is built for; each is one npm package. */
+export const TARGETS = ["win32-x64", "win32-arm64", "darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl"] as const
+export type Target = (typeof TARGETS)[number]
+
+export interface TargetParts {
+  platform: "win32" | "darwin" | "linux"
+  arch: "x64" | "arm64"
+  musl: boolean
+}
+
+export function targetParts(t: Target): TargetParts {
+  const [platform, arch, libc] = t.split("-") as [TargetParts["platform"], TargetParts["arch"], string | undefined]
+  return { platform, arch, musl: libc === "musl" }
+}
+
+export const platformPackage = (t: Target) => `${NPM_PACKAGE}-${t}`
+export const exeName = (t: Target) => (targetParts(t).platform === "win32" ? "arco.exe" : "arco")
+
+/** Whether this Linux machine's C library is musl (Alpine and the like) rather than glibc. */
+export function isMusl(): boolean {
+  if (process.platform !== "linux") return false
+  try {
+    const report = (process as any).report?.getReport?.()
+    if (report?.header) return !report.header.glibcVersionRuntime
+  } catch {}
+  if (existsSync("/etc/alpine-release")) return true
+  try {
+    return readFileSync("/usr/bin/ldd", "utf8").includes("musl")
+  } catch {
+    return false
+  }
+}
+
+/** The target this machine runs, or null where arco isn't built for it. */
+export function currentTarget(): Target | null {
+  const t = `${process.platform}-${process.arch}${isMusl() ? "-musl" : ""}`
+  return (TARGETS as readonly string[]).includes(t) ? (t as Target) : null
+}
+
+/**
+ * How this arco was installed, from where its executable is, so `arco update` only updates through
+ * the installer that owns it:
+ *   npm / bun / pnpm / yarn  a global install by that package manager
+ *   npx                      a one-off run from npx's or bunx's cache (nothing to update)
+ *   project                  a package in some project's node_modules (that project pins it)
+ *   managed                  another package manager's folder (Homebrew, Scoop, WinGet)
+ *   standalone               a single executable (the install scripts, `bun run install:local`)
+ *   source                   running from a checkout with bun
+ */
+export type InstallKind = "npm" | "bun" | "pnpm" | "yarn" | "npx" | "project" | "managed" | "standalone" | "source"
+
+/** `npmGlobalRoot`: what `npm root --global` prints, when known; it tells npm's global folder from a project. */
+export function installKind(exe = process.execPath, compiled = isCompiled(), npmGlobalRoot: string | null = null): InstallKind {
+  if (!compiled) return "source"
+  const p = exe.replace(/\\/g, "/").toLowerCase()
+  if (p.includes("/_npx/") || p.includes("/.bun/install/cache/") || /\/bunx-[^/]*\//.test(p)) return "npx"
+  if (!new RegExp(`/node_modules/${NPM_PACKAGE}-[a-z0-9-]+/bin/arco(\\.exe)?$`).test(p)) {
+    return /\/(cellar|homebrew|linuxbrew)\/|\/scoop\/(apps|shims)\/|\/winget\/(packages|links)\//.test(p) ? "managed" : "standalone"
+  }
+  if (p.includes("/.bun/install/global/")) return "bun"
+  if (p.includes("/pnpm/global/")) return "pnpm"
+  if (/\/yarn\/(data\/)?global\//.test(p) || p.includes("/.config/yarn/global/")) return "yarn"
+  if (npmGlobalRoot) {
+    const root = npmGlobalRoot.replace(/\\/g, "/").toLowerCase().replace(/\/+$/, "")
+    return p.startsWith(root + "/") ? "npm" : "project"
+  }
+  // npm's global folder: <prefix>/lib/node_modules on Unix, %AppData%\npm\node_modules on Windows.
+  return p.includes("/npm/node_modules/") || p.includes("/lib/node_modules/") ? "npm" : "project"
+}
+
+/** Running as the compiled single executable rather than from source. */
+export function isCompiled(): boolean {
+  return process.env.ARCO_BUILD === "compiled" || Bun.main.includes("$bunfs") || Bun.main.includes("~BUN")
+}
+
+/** The command that installs `version` with the package manager that owns this arco, if one does. */
+export function packageManagerCommand(kind: InstallKind, version: string): string[] | null {
+  const spec = `${NPM_PACKAGE}@${version}`
+  if (kind === "npm") return ["npm", "install", "--global", spec]
+  if (kind === "bun") return ["bun", "add", "--global", spec]
+  if (kind === "pnpm") return ["pnpm", "add", "--global", spec]
+  if (kind === "yarn") return ["yarn", "global", "add", spec]
+  return null
+}
+
+/** Where the standalone install scripts put arco by default. */
+export const standaloneDir = (home: string) => path.join(home, ".local", "bin")
+
+// ---------------------------------------------------------------- versions
+
+interface Parsed {
+  core: [number, number, number]
+  pre: (string | number)[]
+}
+
+function parse(v: string): Parsed | null {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(v.trim())
+  if (!m) return null
+  return { core: [+m[1]!, +m[2]!, +m[3]!], pre: m[4] ? m[4].split(".").map((x) => (/^\d+$/.test(x) ? +x : x)) : [] }
+}
+
+/** Semver order: -1, 0 or 1; a version that doesn't parse sorts first. */
+export function compareVersions(a: string, b: string): number {
+  const x = parse(a)
+  const y = parse(b)
+  if (!x || !y) return !x && !y ? 0 : !x ? -1 : 1
+  for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i]! < y.core[i]! ? -1 : 1
+  // A prerelease sorts before its release.
+  if (!x.pre.length || !y.pre.length) return x.pre.length === y.pre.length ? 0 : x.pre.length ? -1 : 1
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
+    const p = x.pre[i]
+    const q = y.pre[i]
+    if (p === undefined) return -1
+    if (q === undefined) return 1
+    if (p === q) continue
+    if (typeof p === "number" && typeof q === "number") return p < q ? -1 : 1
+    if (typeof p === "number") return -1
+    if (typeof q === "number") return 1
+    return p < q ? -1 : 1
+  }
+  return 0
+}
+
+export const isVersion = (v: string) => parse(v) !== null

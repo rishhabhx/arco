@@ -12,6 +12,7 @@ import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
 import { formatPull, formatReport, formatStarted, formatWait, serveMcp, type ChildReport, type PullResult, type WaitResult } from "@arco/core"
+import { CHANNELS, checkUpdate, updateArco } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
@@ -116,6 +117,9 @@ Usage
                                 for the team, and sync installs a project's plugins here
   arco daemon run|start|stop|status
   arco doctor                   check agents, git, terminal, and daemon
+  arco update [latest|next|<version>] [--check]
+                                install another arco release with whatever installed this one (npm,
+                                bun, pnpm, yarn, or the install scripts); --check only looks
 
 Global options: --json  --help`
 
@@ -385,6 +389,34 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === "attach") {
     if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
     return attach(rest[0], { view: Boolean(flags.view) })
+  }
+
+  // Releases come from the npm registry: no daemon needed, except to say which version it still runs.
+  if (cmd === "update") {
+    const spec = rest[0] ?? "latest"
+    if (flags.check) {
+      const r = await checkUpdate(CHANNELS.includes(spec as any) ? spec : "latest")
+      out(json, r, () => (r.newer ? `arco ${r.current} · ${r.channel} is ${r.latest}\nUpdate: arco update${r.channel === "latest" ? "" : ` ${r.channel}`}` : `arco ${r.current} is up to date (${r.channel}: ${r.latest}).`))
+      return 0
+    }
+    const r = await updateArco(spec, (line) => process.stderr.write(line + "\n"))
+    // The daemon keeps running the version it started with, and its agents with it.
+    let daemon: { version: string; live: number } | null = null
+    if (r.updated) {
+      const d = await ArcoClient.connect({ autostart: false, client: "cli", timeoutMs: 1500 }).catch(() => null)
+      if (d) {
+        const info = await d.request("daemon.info").catch(() => null)
+        d.close()
+        if (info && info.version !== r.to) daemon = { version: info.version, live: info.live }
+      }
+    }
+    out(json, { ...r, daemon }, () =>
+      !r.updated
+        ? `arco ${r.from} is up to date.`
+        : `Updated arco ${r.from} → ${r.to}.` +
+          (daemon ? `\nThe daemon still runs ${daemon.version}${daemon.live ? ` with ${daemon.live} agent${daemon.live > 1 ? "s" : ""}` : ""}; it switches when it restarts (stopping it stops its agents): arco daemon stop` : ""),
+    )
+    return 0
   }
 
   // Settings live in config.toml: no daemon needed.

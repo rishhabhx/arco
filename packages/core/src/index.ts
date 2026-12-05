@@ -49,3 +49,5 @@ export {
   type WaitResult,
 } from "./subagents.ts"
 export { callTool, MCP_TOOLS, serveMcp } from "./mcp.ts"
+export { NPM_PACKAGE, TARGETS, compareVersions, currentTarget, installKind, isVersion, platformPackage, type InstallKind, type Target } from "./release.ts"
+export { CHANNELS, checkUpdate, cleanupMovedAside, registryUrl, replaceExecutable, resolveRelease, untar, updateArco, type UpdateCheck, type UpdateResult } from "./update.ts"
