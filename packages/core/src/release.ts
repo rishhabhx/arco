@@ -1,6 +1,6 @@
 /**
  * How arco is released and installed: one npm package (`arcocode`) whose `arco` command runs the
- * executable from a package per platform (`arcocode-<platform>-<arch>[-musl]`), an optional
+ * executable from a package per platform (`@arcocode/<platform>-<arch>[-musl]`), an optional
  * dependency npm installs only where it runs. The same platform packages are what `arco update`
  * and the install scripts download when arco wasn't installed with a package manager.
  */
@@ -8,6 +8,11 @@ import path from "node:path"
 import { existsSync, readFileSync } from "node:fs"
 
 export const NPM_PACKAGE = "arcocode"
+/**
+ * The platform packages' scope. Unscoped platform names (`arcocode-win32-x64`) fall foul of the
+ * registry's name-similarity and spam checks; scoped names don't.
+ */
+export const NPM_SCOPE = "@arcocode"
 
 /** Every platform arco is built for; each is one npm package. */
 export const TARGETS = ["win32-x64", "win32-arm64", "darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl"] as const
@@ -24,7 +29,7 @@ export function targetParts(t: Target): TargetParts {
   return { platform, arch, musl: libc === "musl" }
 }
 
-export const platformPackage = (t: Target) => `${NPM_PACKAGE}-${t}`
+export const platformPackage = (t: Target) => `${NPM_SCOPE}/${t}`
 export const exeName = (t: Target) => (targetParts(t).platform === "win32" ? "arco.exe" : "arco")
 
 /** Whether this Linux machine's C library is musl (Alpine and the like) rather than glibc. */
@@ -65,7 +70,7 @@ export function installKind(exe = process.execPath, compiled = isCompiled(), npm
   if (!compiled) return "source"
   const p = exe.replace(/\\/g, "/").toLowerCase()
   if (p.includes("/_npx/") || p.includes("/.bun/install/cache/") || /\/bunx-[^/]*\//.test(p)) return "npx"
-  if (!new RegExp(`/node_modules/${NPM_PACKAGE}-[a-z0-9-]+/bin/arco(\\.exe)?$`).test(p)) {
+  if (!new RegExp(`/node_modules/${NPM_SCOPE}/[a-z0-9-]+/bin/arco(\\.exe)?$`).test(p)) {
     return /\/(cellar|homebrew|linuxbrew)\/|\/scoop\/(apps|shims)\/|\/winget\/(packages|links)\//.test(p) ? "managed" : "standalone"
   }
   if (p.includes("/.bun/install/global/")) return "bun"

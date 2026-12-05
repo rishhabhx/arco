@@ -1,5 +1,5 @@
 # Install arco without Node: downloads the arco executable for this machine from the npm registry
-# (package arcocode-win32-<arch>), checks it against the registry's checksum, and puts it in
+# (package @arcocode/win32-<arch>), checks it against the registry's checksum, and puts it in
 # ~\.local\bin (or $env:ARCO_INSTALL_DIR). PATH isn't changed; the command to add it is printed.
 #   irm https://cdn.jsdelivr.net/npm/arcocode/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://cdn.jsdelivr.net/npm/arcocode/install.ps1))) next   (or a version)
@@ -7,11 +7,11 @@ param([string]$Version = "latest")
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$package = "arcocode"
+$scope = "@arcocode"
 $registry = if ($env:NPM_CONFIG_REGISTRY) { $env:NPM_CONFIG_REGISTRY.TrimEnd("/") } else { "https://registry.npmjs.org" }
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 $cpu = switch ($arch) { "AMD64" { "x64" } "ARM64" { "arm64" } default { throw "arco install: unsupported CPU $arch" } }
-$pkg = "$package-win32-$cpu"
+$pkg = "$scope/win32-$cpu"
 
 $meta = Invoke-RestMethod -UseBasicParsing "$registry/$pkg/$Version"
 if (-not $meta.dist.tarball) { throw "arco install: $pkg $Version isn't in $registry" }

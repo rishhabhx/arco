@@ -1,6 +1,6 @@
 /**
  * The npm packages: `arcocode`, whose `arco` command (scripts/npm/arco.js) runs the executable from
- * `arcocode-<target>`, one package per platform, each an optional dependency npm installs only on
+ * `@arcocode/<target>`, one package per platform, each an optional dependency npm installs only on
  * its platform.
  *
  *   bun scripts/npm.ts version <v>          set arco's version (the build reports it) everywhere
@@ -141,7 +141,10 @@ function writeJson(file: string, value: unknown) {
  */
 function check() {
   const version = readVersion()
-  const dirs = readdirSync(out).filter((d) => existsSync(path.join(out, d, "package.json")))
+  // Packages by name: arcocode, and the platform packages in their scope's folder.
+  const dirs = readdirSync(out)
+    .flatMap((d) => (d.startsWith("@") ? readdirSync(path.join(out, d)).map((p) => `${d}/${p}`) : [d]))
+    .filter((d) => existsSync(path.join(out, d, "package.json")))
   if (!dirs.includes(NPM_PACKAGE)) throw new Error("nothing packed: bun scripts/npm.ts pack")
   for (const dir of dirs) {
     const r = Bun.spawnSync(["npm", "pack", "--dry-run", "--json"], { cwd: path.join(out, dir), stdout: "pipe", stderr: "pipe" })
@@ -165,9 +168,12 @@ function publish(tag: string, dryRun: boolean, direct: boolean) {
   if (!existsSync(path.join(out, NPM_PACKAGE, "package.json"))) throw new Error("nothing packed: bun scripts/npm.ts pack")
   const missing = TARGETS.filter((t) => !existsSync(path.join(out, platformPackage(t), "package.json")))
   if (missing.length && !dryRun) throw new Error(`refusing to publish without every platform (missing ${missing.join(", ")})`)
-  // Platforms first: the main package names them, and an install between the two would miss them.
+  // Published directly, platforms go first: arcocode names them, and an install between the two would
+  // miss them. Staged, nothing is public until it's approved, so arcocode goes first: a name the
+  // registry refuses shows before eight platform packages are staged.
   const version = readVersion()
-  for (const dir of [...TARGETS.filter((t) => !missing.includes(t)).map(platformPackage), NPM_PACKAGE]) {
+  const platforms = TARGETS.filter((t) => !missing.includes(t)).map(platformPackage)
+  for (const dir of direct ? [...platforms, NPM_PACKAGE] : [NPM_PACKAGE, ...platforms]) {
     // A run that stopped part way is run again: what it published stays (npm never takes a version twice).
     const published = Bun.spawnSync(["npm", "view", `${dir}@${version}`, "version"], { stdout: "pipe", stderr: "ignore" })
     if (published.exitCode === 0 && published.stdout.toString().trim() === version) {
@@ -176,8 +182,14 @@ function publish(tag: string, dryRun: boolean, direct: boolean) {
     }
     const args = ["npm", ...(direct ? ["publish"] : ["stage", "publish"]), "--access", "public", "--tag", tag, ...(dryRun ? ["--dry-run"] : [])]
     console.log(`$ ${args.join(" ")}   (${dir})`)
-    const r = Bun.spawnSync(args, { cwd: path.join(out, dir), stdout: "inherit", stderr: "inherit" })
-    if (r.exitCode !== 0) process.exit(r.exitCode || 1)
+    const r = Bun.spawnSync(args, { cwd: path.join(out, dir), stdout: "inherit", stderr: "pipe" })
+    const err = r.stderr.toString()
+    process.stderr.write(err)
+    if (r.exitCode !== 0) {
+      // Staging answers a refused package name with this generic 400; publishing says what it is.
+      if (err.includes("Version uniqueness check failed")) console.error(`\nnpm usually means by this that it refused the name ${dir} (too similar to another package, or flagged as spam); a scoped name avoids that.`)
+      process.exit(r.exitCode || 1)
+    }
   }
   if (!direct && !dryRun) console.log(`\nStaged. Approve each with 2FA: npmjs.com → your packages → Staged Packages, or npm stage list, then npm stage approve <id>.`)
 }

@@ -1,12 +1,12 @@
 #!/bin/sh
 # Install arco without Node: downloads the arco executable for this machine from the npm registry
-# (package arcocode-<platform>-<arch>), checks it against the registry's checksum, and puts it in
+# (package @arcocode/<platform>-<arch>), checks it against the registry's checksum, and puts it in
 # ~/.local/bin (or $ARCO_INSTALL_DIR). PATH isn't changed; the command to add it is printed.
 #   curl -fsSL https://cdn.jsdelivr.net/npm/arcocode/install.sh | sh
 #   curl -fsSL https://cdn.jsdelivr.net/npm/arcocode/install.sh | sh -s -- next     (or a version)
 set -eu
 
-PACKAGE=arcocode
+SCOPE=@arcocode
 REGISTRY=${NPM_CONFIG_REGISTRY:-https://registry.npmjs.org}
 REGISTRY=${REGISTRY%/}
 VERSION=${1:-latest}
@@ -32,7 +32,7 @@ esac
 if [ "$platform" = darwin ] && [ "$cpu" = x64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then cpu=arm64; fi
 libc=
 if [ "$platform" = linux ] && { [ -f /etc/alpine-release ] || (ldd --version 2>&1 || true) | grep -qi musl; }; then libc=-musl; fi
-pkg=$PACKAGE-$platform-$cpu$libc
+pkg=$SCOPE/$platform-$cpu$libc
 
 meta=$(curl -fsSL "$REGISTRY/$pkg/$VERSION") || fail "$pkg $VERSION isn't in $REGISTRY"
 field() { printf '%s' "$meta" | tr ',{}' '\n\n\n' | sed -n "s/^ *\"$1\" *: *\"\([^\"]*\)\".*/\1/p" | head -n 1; }

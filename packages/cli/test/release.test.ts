@@ -30,20 +30,20 @@ test("versions in semver order, prereleases before their release", () => {
 
 test("how arco was installed, from where its executable is", () => {
   const kind = (p: string, root: string | null = null) => installKind(p, true, root)
-  const win = "C:/Users/me/AppData/Roaming/npm/node_modules/arcocode/node_modules/arcocode-win32-x64/bin/arco.exe"
+  const win = "C:/Users/me/AppData/Roaming/npm/node_modules/arcocode/node_modules/@arcocode/win32-x64/bin/arco.exe"
   expect(kind(win)).toBe("npm")
-  expect(kind("/home/me/.nvm/versions/node/v22.1.0/lib/node_modules/arcocode/node_modules/arcocode-linux-x64/bin/arco")).toBe("npm")
-  expect(kind("/home/me/.bun/install/global/node_modules/arcocode-linux-x64/bin/arco")).toBe("bun")
-  expect(kind("/Users/me/Library/pnpm/global/5/node_modules/.pnpm/arcocode-darwin-arm64@1.0.0/node_modules/arcocode-darwin-arm64/bin/arco")).toBe("pnpm")
-  expect(kind("C:/Users/me/AppData/Local/Yarn/Data/global/node_modules/arcocode-win32-x64/bin/arco.exe")).toBe("yarn")
+  expect(kind("/home/me/.nvm/versions/node/v22.1.0/lib/node_modules/arcocode/node_modules/@arcocode/linux-x64/bin/arco")).toBe("npm")
+  expect(kind("/home/me/.bun/install/global/node_modules/@arcocode/linux-x64/bin/arco")).toBe("bun")
+  expect(kind("/Users/me/Library/pnpm/global/5/node_modules/.pnpm/@arcocode+darwin-arm64@1.0.0/node_modules/@arcocode/darwin-arm64/bin/arco")).toBe("pnpm")
+  expect(kind("C:/Users/me/AppData/Local/Yarn/Data/global/node_modules/@arcocode/win32-x64/bin/arco.exe")).toBe("yarn")
   // A project's own pnpm or npm folder is the project's, whatever the package manager.
-  expect(kind("/work/app/node_modules/.pnpm/arcocode-linux-x64@1.0.0/node_modules/arcocode-linux-x64/bin/arco")).toBe("project")
-  expect(kind("/work/app/node_modules/arcocode-linux-x64/bin/arco")).toBe("project")
+  expect(kind("/work/app/node_modules/.pnpm/@arcocode+linux-x64@1.0.0/node_modules/@arcocode/linux-x64/bin/arco")).toBe("project")
+  expect(kind("/work/app/node_modules/@arcocode/linux-x64/bin/arco")).toBe("project")
   expect(kind(win, "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules")).toBe("npm")
-  expect(kind("/work/lib/node_modules/arcocode-linux-x64/bin/arco", "/usr/local/lib/node_modules")).toBe("project")
+  expect(kind("/work/lib/node_modules/@arcocode/linux-x64/bin/arco", "/usr/local/lib/node_modules")).toBe("project")
   // One-off runs, other package managers, single executables, a checkout.
-  expect(kind("C:/Users/me/AppData/Local/npm-cache/_npx/1a2b/node_modules/arcocode-win32-x64/bin/arco.exe")).toBe("npx")
-  expect(kind("/home/me/.bun/install/cache/arcocode-linux-x64@1.0.0@@@1/bin/arco")).toBe("npx")
+  expect(kind("C:/Users/me/AppData/Local/npm-cache/_npx/1a2b/node_modules/@arcocode/win32-x64/bin/arco.exe")).toBe("npx")
+  expect(kind("/home/me/.bun/install/cache/@arcocode/linux-x64@1.0.0@@@1/bin/arco")).toBe("npx")
   expect(kind("/opt/homebrew/Cellar/arco/1.0.0/bin/arco")).toBe("managed")
   expect(kind("C:/Users/me/scoop/apps/arco/current/arco.exe")).toBe("managed")
   expect(kind("C:/Users/me/.local/bin/arco.exe")).toBe("standalone")

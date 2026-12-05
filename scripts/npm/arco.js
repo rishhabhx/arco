@@ -6,6 +6,7 @@ const { spawn } = require("node:child_process")
 const fs = require("node:fs")
 
 const PACKAGE = "arcocode"
+const SCOPE = "@arcocode"
 
 function isMusl() {
   if (process.platform !== "linux") return false
@@ -18,7 +19,7 @@ function isMusl() {
 
 function findExecutable() {
   if (process.env.ARCO_BINARY) return process.env.ARCO_BINARY
-  const name = `${PACKAGE}-${process.platform}-${process.arch}${isMusl() ? "-musl" : ""}`
+  const name = `${SCOPE}/${process.platform}-${process.arch}${isMusl() ? "-musl" : ""}`
   try {
     return require.resolve(`${name}/bin/${process.platform === "win32" ? "arco.exe" : "arco"}`)
   } catch {
