@@ -240,3 +240,27 @@ test.skipIf(!canRun)("limited again right after arco resumed it, it waits for a 
     rmSync(limitFile, { force: true })
   }
 }, 60000)
+
+test.skipIf(!canRun)("a session's own settings win over the defaults", async () => {
+  try {
+    // Off for every session; on for this one, while it's limited: it goes on at the reset.
+    expect((await arco("settings", "sessions", "--resume-at-reset", "off")).sessions.resumeAtLimitReset).toBe(false)
+    const l = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "own settings", "write five.txt [limit try again in 3 seconds]")).session
+    expect((await held(l.id)).meta.resumeAtReset).toBe(false)
+    const set = await arco("settings", "session", l.id, "--resume-at-reset", "on")
+    expect(set.prefs.resumeAtLimitReset).toEqual({ on: true, own: true })
+    await waitFor(async () => asked(l.agentSessionId).some((m) => m.includes(RESET)))
+    expect((await arco("settings", "session", l.id, "--resume-at-reset", "default")).prefs.resumeAtLimitReset).toEqual({ on: false, own: false })
+
+    // Not continued after a restart, by its own choice; another one still is.
+    const other = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "default settings", "write six.txt")).session
+    await waitFor(async () => (await session(l.id))?.status === "waiting" && (await session(other.id))?.status === "waiting")
+    await arco("settings", "session", l.id, "--continue-after-restart", "off")
+    const r = await arco("daemon", "restart")
+    expect(r.detached.map((x: any) => x.id)).toEqual([l.id])
+    expect(r.detached[0].meta.notContinued).toBe("continuing after a restart is turned off for it")
+    expect(r.continued.map((x: any) => x.id)).toContain(other.id)
+  } finally {
+    rmSync(config, { force: true })
+  }
+}, 90000)

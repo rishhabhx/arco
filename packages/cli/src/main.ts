@@ -12,12 +12,12 @@ import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
 import { formatPull, formatReport, formatStarted, formatWait, serveMcp, type ChildReport, type PullResult, type WaitResult } from "@arco/core"
-import { atWork, CHANNELS, checkUpdate, loadUserConfig, restartDaemon, updateArco, type DaemonRestart } from "@arco/core"
+import { atWork, CHANNELS, checkUpdate, loadUserConfig, restartDaemon, saveSessionDefaults, sessionPref, SESSION_PREFS, updateArco, type DaemonRestart, type SessionPref } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
+const VALUE_FLAGS = ["continue-after-restart", "resume-at-reset", "agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -87,6 +87,10 @@ Usage
   arco settings set <profile> [--agent a|default] [--account x|auto|default] [--model m|default] [--effort e|default]
   arco settings default <type>  the task type new agents start as
   arco settings models <agent>  models and effort levels arco found for an agent
+  arco settings sessions [--continue-after-restart on|off] [--resume-at-reset on|off]
+                                what every session does by default after a restart or a usage limit
+  arco settings session <id> [--continue-after-restart on|off|default] [--resume-at-reset on|off|default]
+                                one session's own choices (the dashboard: e)
   arco hooks status|install|uninstall [--account a | --agent antigravity|grok]
                                 Claude Code hooks for agents started outside arco (exact status);
                                 with --agent, arco's entries in agy's or grok's own config files
@@ -148,6 +152,10 @@ const STATUS_GLYPH: Record<string, string> = {
   queued: "…",
   idle: "◌",
 }
+
+/** The flag and the words for each session setting. */
+const PREF_FLAGS: Record<SessionPref, string> = { continueAfterRestart: "continue-after-restart", resumeAtLimitReset: "resume-at-reset" }
+const PREF_LABELS: Record<SessionPref, string> = { continueAfterRestart: "continue after arco restarts", resumeAtLimitReset: "resume when its usage limit resets" }
 
 /** A time to come as a clock reading: 5:40 AM, or Tue 5:40 AM when it isn't today. */
 function clockAt(at: number) {
@@ -527,11 +535,44 @@ async function main(argv: string[]): Promise<number> {
       )
       return 0
     }
-    throw new ArcoError("invalid_arguments", `Unknown settings command ${sub}.`, "arco settings")
+    // The defaults in [sessions]: no daemon needed.
+    if (sub === "sessions") {
+      const patch: Partial<Record<SessionPref, boolean>> = {}
+      for (const k of SESSION_PREFS) {
+        const v = flags[PREF_FLAGS[k]]
+        if (v === undefined) continue
+        if (v !== "on" && v !== "off") throw new ArcoError("invalid_arguments", `--${PREF_FLAGS[k]} is on or off.`)
+        patch[k] = v === "on"
+      }
+      const now = Object.keys(patch).length ? saveSessionDefaults(patch) : loadUserConfig().sessions
+      out(json, { sessions: now }, () => `${boxTable(SESSION_PREFS.map((k) => [PREF_LABELS[k], now[k] ? "on" : "off"]), ["EVERY SESSION", "DEFAULT"])}
+One session's own: arco settings session <id>. Saved in ${paths.config}`)
+      return 0
+    }
+    if (sub !== "session") throw new ArcoError("invalid_arguments", `Unknown settings command ${sub}.`, "arco settings")
   }
 
   const c = await ArcoClient.connect({ client: "cli" })
   try {
+    // One session's own choices, kept by the daemon.
+    if (cmd === "settings") {
+      const id = rest[1]
+      if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+      const prefs: Partial<Record<SessionPref, boolean | null>> = {}
+      for (const k of SESSION_PREFS) {
+        const v = flags[PREF_FLAGS[k]]
+        if (v === undefined) continue
+        if (v !== "on" && v !== "off" && v !== "default") throw new ArcoError("invalid_arguments", `--${PREF_FLAGS[k]} is on, off or default.`)
+        prefs[k] = v === "default" ? null : v === "on"
+      }
+      const s: SessionInfo = Object.keys(prefs).length ? await c.request("session.prefs", { id, prefs }) : await c.request("session.get", { id })
+      const cfg = loadUserConfig()
+      const own = (s.meta.prefs ?? {}) as Partial<Record<SessionPref, boolean>>
+      const rows = SESSION_PREFS.map((k) => [PREF_LABELS[k], sessionPref(s.meta, k, cfg) ? "on" : "off", typeof own[k] === "boolean" ? "this session" : "default"])
+      out(json, { session: s.id, prefs: Object.fromEntries(SESSION_PREFS.map((k) => [k, { on: sessionPref(s.meta, k, cfg), own: typeof own[k] === "boolean" }])) }, () => `${s.id}  ${s.title}
+${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
+      return 0
+    }
     switch (cmd) {
       case "ls":
       case "list": {

@@ -158,6 +158,23 @@ export function saveDisplay(display: UserConfig["display"], file = paths.config)
   saveTable("display", display, file)
 }
 
+/** What a session does on its own; each follows its default in [sessions] unless set for the session. */
+export type SessionPref = "continueAfterRestart" | "resumeAtLimitReset"
+export const SESSION_PREFS: SessionPref[] = ["continueAfterRestart", "resumeAtLimitReset"]
+
+/** A session's own choice (meta.prefs), else the default. */
+export function sessionPref(meta: Record<string, unknown>, key: SessionPref, cfg: UserConfig = loadUserConfig()): boolean {
+  const own = (meta.prefs as Partial<Record<SessionPref, boolean>> | null | undefined)?.[key]
+  return typeof own === "boolean" ? own : cfg.sessions[key] !== false
+}
+
+/** Change the session defaults in ~/.arco/config.toml's [sessions] table, the rest of the file as it was. */
+export function saveSessionDefaults(patch: Partial<UserConfig["sessions"]>, file = paths.config): UserConfig["sessions"] {
+  const next = { ...loadUserConfig().sessions, ...patch }
+  saveTable("sessions", next, file)
+  return next
+}
+
 /** Write the [skills] table into ~/.arco/config.toml, the rest of the file as it was. */
 export function saveSkills(skills: UserConfig["skills"], file = paths.config) {
   saveTable("skills", skills, file)

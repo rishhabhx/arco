@@ -50,7 +50,7 @@ import { initProject } from "./projectsetup.ts"
 import { addProjectPlugin, inspectPluginSource, installPlugin, listPlugins, PLUGIN_AGENTS, removePlugin, removeProjectPlugin, type Home, type PluginAgent, type PluginResult } from "./plugins.ts"
 import { saveSkills } from "./config.ts"
 import * as M from "./merge.ts"
-import { loadRepoConfig, loadUserConfig } from "./config.ts"
+import { loadRepoConfig, loadUserConfig, SESSION_PREFS, sessionPref, type SessionPref } from "./config.ts"
 import { antigravityPlanLimits, EFFORT_AGENTS, isTaskType, loadSettings, resolveTask, TASK_TYPES } from "./profiles.ts"
 import type { ActivityEvent } from "./activity.ts"
 import { summarizeUsage } from "./usage.ts"
@@ -416,11 +416,11 @@ export class Daemon {
    * Sessions the last daemon was running when it ended (an update, a restart, a crash, a reboot)
    * start again where they were: each agent resumes its conversation, and one whose turn was cut
    * short is asked to go on. One that had asked something comes back waiting, its question gone.
-   * They stay detached when [sessions] continueAfterRestart is false, and so does one whose daemon
-   * keeps ending unexpectedly while it runs.
+   * They stay detached when continuing after a restart is off for them (their own choice, else
+   * [sessions] continueAfterRestart), and so does one whose daemon keeps ending unexpectedly.
    */
   private continueSessions() {
-    const enabled = loadUserConfig().sessions.continueAfterRestart !== false
+    const cfg = loadUserConfig()
     const now = Date.now()
     for (const rt of this.runtimes.values()) {
       const c = rt.info.meta.continuation as Continuation | null | undefined
@@ -435,8 +435,9 @@ export class Daemon {
       const adapter = adapterFor(info.agent)
       // Stopped during its setup command: the agent never started, so it starts as it would have.
       const fresh = c.inSetup && !info.agentSessionId
-      const why = !enabled
-        ? "continuing after a restart is turned off"
+      const own = typeof (info.meta.prefs as Record<string, unknown> | undefined)?.continueAfterRestart === "boolean"
+      const why = !sessionPref(info.meta, "continueAfterRestart", cfg)
+        ? `continuing after a restart is turned off${own ? " for it" : ""}`
         : info.done
           ? "it was marked done"
           : !existsSync(info.worktreePath)
@@ -510,8 +511,9 @@ export class Daemon {
 
   /**
    * The agent hit its plan's usage limit: when that resets, from its records or what it said. With
-   * [sessions] resumeAtLimitReset on, or when asked (arco resume --at-reset), arco asks it to go on
-   * then. A reset nothing names stays unknown, and nothing is scheduled.
+   * resuming at the reset on for it (its own choice, else [sessions] resumeAtLimitReset), or when
+   * asked (arco resume --at-reset), arco asks it to go on then. A reset nothing names stays
+   * unknown, and nothing is scheduled.
    */
   private onLimit(rt: Runtime, texts: (string | null | undefined)[]) {
     const now = Date.now()
@@ -522,7 +524,7 @@ export class Daemon {
     // Limited again right after arco resumed it: the reset it read was wrong, or the plan is still
     // out. That's for a person now.
     const again = typeof resumed === "number" && now - resumed < LIMIT_RESUME_RETRY_MS
-    const wanted = loadUserConfig().sessions.resumeAtLimitReset !== false || Boolean(rt.info.meta.resumeAtReset)
+    const wanted = sessionPref(rt.info.meta, "resumeAtLimitReset") || Boolean(rt.info.meta.resumeAtReset)
     const armed = Boolean(reset) && wanted && !again
     this.setMeta(rt, { limitReset: reset, resumeAtReset: armed })
     this.store.addEvent(rt.info.id, "limit", { resetAt: reset?.at ?? null, source: reset?.source ?? null, armed, again })
@@ -2676,6 +2678,26 @@ export class Daemon {
       }
       rt.mirror.write(`\x1b[2m[arco] resuming…\x1b[0m\r\n`)
       this.spawnAgent(rt, rt.info.agent !== "shell")
+      return this.view(rt)
+    },
+    // A session's own choices: true or false, or null to follow the default in [sessions].
+    "session.prefs": (_c, p) => {
+      const rt = this.rt(p.id)
+      const given = (p.prefs ?? {}) as Record<string, unknown>
+      const prefs = { ...((rt.info.meta.prefs as Record<string, boolean> | undefined) ?? {}) }
+      for (const [k, v] of Object.entries(given)) {
+        if (!SESSION_PREFS.includes(k as SessionPref)) throw new ArcoError("invalid_arguments", `Unknown session setting ${k}; one of ${SESSION_PREFS.join(", ")}.`)
+        if (v === null) delete prefs[k]
+        else if (typeof v === "boolean") prefs[k] = v
+        else throw new ArcoError("invalid_arguments", `${k} is true, false or null (the default).`)
+      }
+      this.setMeta(rt, { prefs })
+      this.store.addEvent(rt.info.id, "prefs", given)
+      // Held by its limit now: turning resuming on or off schedules or cancels this reset's resume.
+      if ("resumeAtLimitReset" in given && rt.info.meta.blocker === "usage limit") {
+        this.setMeta(rt, { resumeAtReset: Boolean(rt.info.meta.limitReset) && sessionPref(rt.info.meta, "resumeAtLimitReset") })
+        this.scheduleLimitResume()
+      }
       return this.view(rt)
     },
     // Ask it to go on once its usage limit resets (on: false cancels that).

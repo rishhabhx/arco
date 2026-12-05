@@ -5,7 +5,7 @@ export { ArcoClient, atWork, isDaemonRunning, onDaemonGone, reconnectDaemon, res
 export { VERSION } from "./version.ts"
 export { findRepos, headBranch, isInside, listFolders, repoRootOf, samePath, sessionHome, uniqueName, type FolderList } from "./projects.ts"
 export { openInTerminal, terminalCommand } from "./launcher.ts"
-export { loadRepoConfig, loadUserConfig, saveDisplay } from "./config.ts"
+export { loadRepoConfig, loadUserConfig, saveDisplay, saveSessionDefaults, sessionPref, SESSION_PREFS, type SessionPref } from "./config.ts"
 export {
   EFFORT_AGENTS,
   isProfileId,
