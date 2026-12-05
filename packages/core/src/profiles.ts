@@ -26,6 +26,7 @@ import { resolveArgv } from "./adapters.ts"
 import { AGENT_KINDS, type AgentKind, type TaskType, type UsageInfo } from "./types.ts"
 import { parseAntigravityUsage } from "./antigravity.ts"
 import { ArcoError } from "./protocol.ts"
+import { modelManifest } from "./manifest.ts"
 
 export type { TaskType }
 export type ProfileId = TaskType | "review"
@@ -175,7 +176,8 @@ export interface AgentModels {
   source: string
 }
 
-const CLAUDE_EFFORTS_FALLBACK = ["low", "medium", "high", "xhigh", "max"]
+/** What the model manifest says for an agent (its models and effort levels), where the agent doesn't say. */
+const manifestFor = (agent: string) => modelManifest().agents[agent] ?? {}
 
 /** Run a command and return its stdout, or null if it isn't installed, fails or takes too long. */
 async function output(argv: string[], timeoutMs: number): Promise<string | null> {
@@ -194,9 +196,10 @@ async function output(argv: string[], timeoutMs: number): Promise<string | null>
 async function claudeModels(): Promise<AgentModels> {
   const help = await output(["claude", "--help"], 10_000)
   const m = help ? /--effort <level>[\s\S]*?\(([a-z,\s]+)\)/.exec(help) : null
-  const efforts = m ? m[1]!.split(",").map((s) => s.trim()).filter(Boolean) : CLAUDE_EFFORTS_FALLBACK
-  const source = help === null ? "claude didn't answer; aliases and efforts as last known" : m ? "Claude Code's aliases; efforts from claude --help" : "Claude Code's aliases"
-  const models = ["fable", "opus", "sonnet", "haiku"].map((id) => ({ id, label: id, efforts }))
+  const known = manifestFor("claude")
+  const efforts = m ? m[1]!.split(",").map((s) => s.trim()).filter(Boolean) : (known.efforts ?? [])
+  const source = help === null ? "claude didn't answer; aliases and efforts from arco's model list" : m ? "Claude Code's aliases (arco's model list); efforts from claude --help" : "Claude Code's aliases (arco's model list)"
+  const models = (known.models ?? []).map((x) => ({ id: x.id, label: x.label ?? x.id, efforts }))
   return { agent: "claude", models, efforts, source }
 }
 
@@ -217,7 +220,7 @@ async function codexModels(): Promise<AgentModels> {
     const efforts = [...new Set(models.flatMap((m) => m.efforts ?? []))]
     return { agent: "codex", models, efforts, source: "Codex's model list" }
   } catch {
-    return { agent: "codex", models: [], efforts: ["low", "medium", "high", "xhigh"], source: "Codex's model list wasn't found; type a model name" }
+    return { agent: "codex", models: [], efforts: manifestFor("codex").efforts ?? [], source: "Codex's model list wasn't found; type a model name" }
   }
 }
 
@@ -232,8 +235,8 @@ async function opencodeModels(): Promise<AgentModels> {
   return { agent: "opencode", models: ids.map((id) => ({ id, label: id, efforts: null })), efforts: [], source: "opencode models; effort goes in the model as provider/model#variant" }
 }
 
-/** Effort levels agy's --effort takes (its reference page). */
-const ANTIGRAVITY_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+/** Effort levels agy's --effort takes (its reference page, kept in arco's model list). */
+const ANTIGRAVITY_EFFORTS = manifestFor("antigravity").efforts ?? ["low", "medium", "high", "xhigh", "max"]
 
 /**
  * `agy models`: one model per line, its slug (as --model takes it) and then its name, tab apart. A

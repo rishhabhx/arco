@@ -108,6 +108,8 @@ function pack(allowMissing: boolean) {
   })
   mkdirSync(path.join(main, "assets"), { recursive: true })
   copyFileSync(path.join(root, "assets", "arco.svg"), path.join(main, "assets", "arco.svg"))
+  // The model list arco refreshes from (jsDelivr serves it from the published package).
+  copyFileSync(path.join(root, "assets", "models.json"), path.join(main, "assets", "models.json"))
   writeFileSync(path.join(main, "README.md"), readme(version))
   copyLicense(main)
   console.log(`packed ${NPM_PACKAGE} ${version} with ${packed.length} of ${TARGETS.length} platforms in ${path.relative(root, out)}`)

@@ -1,0 +1,21 @@
+{
+  "updatedAt": "2026-12-05T00:00:00Z",
+  "about": "Models arco offers where an agent doesn't list its own. Newer copies come from the published arcocode package; the newer updatedAt wins.",
+  "agents": {
+    "claude": {
+      "models": [
+        { "id": "fable", "label": "Fable" },
+        { "id": "opus", "label": "Opus" },
+        { "id": "sonnet", "label": "Sonnet" },
+        { "id": "haiku", "label": "Haiku" }
+      ],
+      "efforts": ["low", "medium", "high", "xhigh", "max"]
+    },
+    "codex": {
+      "efforts": ["low", "medium", "high", "xhigh"]
+    },
+    "antigravity": {
+      "efforts": ["low", "medium", "high", "xhigh", "max"]
+    }
+  }
+}
