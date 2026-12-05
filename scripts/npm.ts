@@ -101,12 +101,14 @@ function pack(allowMissing: boolean) {
     keywords: KEYWORDS,
     ...license(),
     bin: { arco: "bin/arco.js" },
-    files: ["bin/", "install.sh", "install.ps1"],
+    files: ["bin/", "assets/", "install.sh", "install.ps1"],
     engines: { node: ">=18" },
     // Every platform, even one this pack lacks: npm skips the ones it can't install.
     optionalDependencies: Object.fromEntries(TARGETS.map((t) => [platformPackage(t), version])),
   })
-  writeFileSync(path.join(main, "README.md"), readme())
+  mkdirSync(path.join(main, "assets"), { recursive: true })
+  copyFileSync(path.join(root, "assets", "arco.svg"), path.join(main, "assets", "arco.svg"))
+  writeFileSync(path.join(main, "README.md"), readme(version))
   copyLicense(main)
   console.log(`packed ${NPM_PACKAGE} ${version} with ${packed.length} of ${TARGETS.length} platforms in ${path.relative(root, out)}`)
   if (packed.length < TARGETS.length) console.log(`missing: ${TARGETS.filter((t) => !packed.includes(t)).join(", ")}`)
@@ -114,10 +116,13 @@ function pack(allowMissing: boolean) {
 
 /**
  * The repository's README, as arcocode's page on npm. The packages have no repository to resolve
- * relative links against, so the link to the license points at its text instead.
+ * relative links against: the picture comes from this version's package through jsDelivr, and the
+ * link to the license points at its text.
  */
-function readme(): string {
-  return readFileSync(path.join(root, "README.md"), "utf8").replaceAll("](LICENSE)", "](https://opensource.org/license/mit)")
+function readme(version: string): string {
+  return readFileSync(path.join(root, "README.md"), "utf8")
+    .replaceAll('src="assets/', `src="https://cdn.jsdelivr.net/npm/${NPM_PACKAGE}@${version}/assets/`)
+    .replaceAll("](LICENSE)", "](https://opensource.org/license/mit)")
 }
 
 /** The repository's LICENSE, in a package (npm always ships it). */
