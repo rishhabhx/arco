@@ -52,6 +52,11 @@ Usage
                                 remove the worktrees of finished work (done, merged, or a review
                                 that's over); any with uncommitted changes stay, and are listed
   arco diff <id> [--stat] [--file f]
+  arco turns <id> [n] [--stat]  each turn's checkpoint and what it changed; with n, that turn's diff
+  arco rewind <id> <n> [--quiet]
+                                the files back as they were after turn n (0: before the first); what
+                                was there becomes a checkpoint, so it can be undone. The agent is told
+                                unless --quiet
   arco conflicts                files touched by several sessions, predicted merge conflicts
   arco usage [--here|--repo p] [--sessions]   tokens, cost and plan limits, with where each number came from
   arco merge <id...> [--into <branch>] [--squash|--ff] [--message m]
@@ -788,6 +793,42 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id (or run this from inside an arco session).", "arco ls")
         const s = await c.request("session.done", { id, summary: flags.summary, done: flags.undo ? false : true })
         out(json, { session: s }, () => `${s.id} marked ${s.done ? "done" : "not done"}`)
+        return 0
+      }
+      case "turns": {
+        const id = rest[0]
+        if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        if (rest[1] !== undefined) {
+          const d = await c.request("session.turnDiff", { id, n: Number(rest[1]), file: flags.file })
+          if (json) out(true, d, () => "")
+          else if (flags.stat) out(false, d, () => d.files.map((f: any) => `${f.status} ${f.path}  +${f.additions ?? "?"} -${f.deletions ?? "?"}`).join("\n") || "No changes")
+          else process.stdout.write(d.patch || "No changes\n")
+          return 0
+        }
+        const turns: any[] = await c.request("session.turns", { id })
+        out(json, { turns }, () =>
+          turns.length
+            ? boxTable(
+                turns.map((t) => [String(t.n), ago(t.at), t.files === null ? "" : `${t.files} ${t.files === 1 ? "file" : "files"}`, t.files === null ? "" : `+${t.plus} -${t.minus}`, t.note ?? ""]),
+                ["TURN", "AGO", "CHANGED", "LINES", "NOTE"],
+              ) + `\nOne turn's diff: arco turns ${id} <n>   back to after a turn: arco rewind ${id} <n>`
+            : `${id} has no checkpoints yet: one is taken when its agent starts and after each turn.`,
+        )
+        return 0
+      }
+      case "rewind": {
+        const [id, n] = rest
+        if (!id || n === undefined || !/^\d+$/.test(n)) throw new ArcoError("missing_argument", "Usage: arco rewind <id> <turn>", id ? `arco turns ${id}` : "arco ls")
+        const r = await c.request("session.rewind", { id, n: Number(n), tell: !flags.quiet })
+        out(json, r, () =>
+          [
+            `${id}'s files are back as they were after turn ${r.to}: ${r.restored.length} restored, ${r.deleted.length} removed.`,
+            r.told ? "Its agent was told." : "",
+            r.saved !== null ? `Undo: arco rewind ${id} ${r.saved}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        )
         return 0
       }
       case "diff": {

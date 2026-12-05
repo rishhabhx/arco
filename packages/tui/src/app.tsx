@@ -102,6 +102,11 @@ function App(props: {
   const [prefsFor, setPrefsFor] = createSignal<string | null>(null)
   const [diff, setDiff] = createSignal<DiffState | null>(null)
   const [diffIndex, setDiffIndex] = createSignal(0)
+  /** The diff view shows every change (null), or what one turn changed; with the session's turns. */
+  const [diffTurn, setDiffTurn] = createSignal<number | null>(null)
+  const [turns, setTurns] = createSignal<{ n: number; at: number; files: number | null }[]>([])
+  // Another session: its every change again.
+  createEffect(on(selectedId, () => setDiffTurn(null), { defer: true }))
   const [events, setEvents] = createSignal<{ ts: number; type: string; data: any }[]>([])
 
   // ---- data
@@ -400,10 +405,11 @@ function App(props: {
 
   // ---- diff + activity
 
-  const loadDiff = async (id: string) => {
+  const loadDiff = async (id: string, turn: number | null = diffTurn()) => {
     setDiff({ sessionId: id, files: [], patches: [], truncated: false, loading: true, error: null })
+    void client.request("session.turns", { id }).then((t: any[]) => selectedId() === id && setTurns(t), () => setTurns([]))
     try {
-      const d = await client.request("session.diff", { id })
+      const d = turn === null ? await client.request("session.diff", { id }) : await client.request("session.turnDiff", { id, n: turn })
       if (selectedId() !== id) return
       setDiffIndex(0)
       setDiff({ sessionId: id, files: d.files, patches: splitPatch(d.patch), truncated: d.truncated, loading: false, error: null })
@@ -599,6 +605,15 @@ function App(props: {
     const s = selected()
     if (key.name !== "x" && key.name !== "h" && !(key.name === "m" && !key.shift) && !(key.name === "a" && key.shift) && !(key.name === "c" && key.shift)) setConfirm(null)
     if (key.sequence === "<" || key.sequence === ">") return resizeSidebar(side() + (key.sequence === ">" ? 4 : -4))
+    // { }: one turn's changes, stepping back and forward; past either end, every change again.
+    if (view() === "diff" && s && (key.sequence === "{" || key.sequence === "}")) {
+      const ns = turns().filter((t) => t.files !== null).map((t) => t.n)
+      if (!ns.length) return flash(`${s.id} has no turns to step through yet.`)
+      const cur = diffTurn()
+      const next = key.sequence === "}" ? (cur === null ? ns[0]! : (ns.find((n) => n > cur) ?? null)) : cur === null ? ns.at(-1)! : (ns.filter((n) => n < cur).at(-1) ?? null)
+      setDiffTurn(next)
+      return void loadDiff(s.id, next)
+    }
     switch (key.name) {
       case "q":
         props.quit()
@@ -949,7 +964,7 @@ function App(props: {
   const badge = (): Seg[] => (mode() === "terminal" ? [{ text: " TYPING ", fg: C.bg, bg: C.green }] : [])
   const mainHint = () => {
     const s = selected()
-    if (view() === "diff") return "[ ] file  g refresh"
+    if (view() === "diff") return `[ ] file  { } turn${diffTurn() === null ? "" : ` (${diffTurn()} of ${turns().at(-1)?.n ?? "?"})`}  g refresh`
     if (view() === "activity") return "g refresh"
     if (mode() === "terminal") return "Ctrl+] back to the dashboard"
     if (!s) return "n new"

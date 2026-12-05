@@ -340,6 +340,9 @@ try {
   await Bun.sleep(900)
   await key("2", 2500)
   await show("diff view")
+  // { } step through turns; a shell takes none.
+  await key("{", 900)
+  check("{ in the diff view steps through turns (a shell has none)", screenText().includes("has no turns to step through yet"))
   await key("n", 900)
   await show("new session dialog")
   check("a new agent can choose the project's repo", /repo\s+◂ {1,2}demo/.test(screenText()))
