@@ -410,6 +410,17 @@ try {
   check("the dashboard waits while the daemon restarts", sawWait)
   check("then comes back on the new daemon, its agents continued", Boolean(find("arco code  demo")) && restarted?.continued?.length === 2, `${restarted?.continued?.length ?? "?"} continued`)
   check("with the same session selected", Boolean(find("╭─ refactor hello")))
+  // The old screen is replayed, but the replies to its queries never reach the new shell as typing.
+  await Bun.sleep(2500)
+  check("the new shell gets no stray terminal replies", !screenText().includes("?1;2c"))
+  // Ctrl+K: any session by its words; Enter goes to it.
+  await key("\x0b", 700)
+  for (const ch of "bump") await key(ch, 120)
+  await Bun.sleep(400)
+  await show("ctrl+k, filtered")
+  check("ctrl+k finds sessions by what they're called", screenText().includes("Find a session") && Boolean(find("▸ bump answer")) && !find("refactor hello  shell"))
+  await key("\r", 900)
+  check("and enter selects the one found", Boolean(find("╭─ bump answer")))
   c = await ArcoClient.connect({ client: "driver", autostart: false })
   await key("\x1b", 1200)
   await key("q", 1500)

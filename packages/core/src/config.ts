@@ -27,6 +27,8 @@ export interface RepoConfig {
     /** Default reviewer: an agent kind, or "auto" to prefer a different provider than the author. */
     agent: AgentKind | "auto"
   }
+  /** Named commands for the project ([scripts] dev = "bun run dev"), run in a session's worktree. */
+  scripts: Record<string, string>
   /** Named pipelines: [[pipelines.<name>.steps]] tables, run with `arco run <name> "<task>"`. */
   pipelines: Record<string, { description?: string; steps?: StepDef[] }>
   /** Agent plugins the team uses ([[plugins]] source, plugin, agents): `arco plugins sync` installs them. */
@@ -131,6 +133,7 @@ export interface UserConfig {
 const REPO_DEFAULTS: RepoConfig = {
   worktree: { copy: [".env", ".env.local"], setup: null, warm: [], location: null },
   review: { guidelines: null, agent: "auto" },
+  scripts: {},
   pipelines: {},
   plugins: [],
 }

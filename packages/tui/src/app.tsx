@@ -29,6 +29,7 @@ import { Card, FramedCard, type Seg } from "./card.tsx"
 import { fileLead, icon, lead, loadIconStyle, type IconName } from "./icons.ts"
 import { Switcher, SWITCH_H, SWITCH_W, whoIs, type AccountRow } from "./switcher.tsx"
 import { PREFS_H, PREFS_W, SessionPrefs } from "./sessionprefs.tsx"
+import { Picker, type PickItem } from "./picker.tsx"
 import { Accounts } from "./accounts.tsx"
 import { Skills } from "./skills.tsx"
 
@@ -100,6 +101,8 @@ function App(props: {
   const [switching, setSwitching] = createSignal<string | null>(null)
   /** The session whose own settings are open (e). */
   const [prefsFor, setPrefsFor] = createSignal<string | null>(null)
+  /** A list over the dashboard: Ctrl+K's sessions, or ! a project's scripts. */
+  const [picking, setPicking] = createSignal<{ title: string; items: PickItem[]; empty: string; pick: (i: number) => void } | null>(null)
   const [diff, setDiff] = createSignal<DiffState | null>(null)
   const [diffIndex, setDiffIndex] = createSignal(0)
   /** The diff view shows every change (null), or what one turn changed; with the session's turns. */
@@ -467,6 +470,8 @@ function App(props: {
     worktree: true,
     title: "",
     prompt: "",
+    /** Other agents to give the same task, each in its own worktree (space on the agent row). */
+    also: [] as AgentKind[],
   })
   const FIELDS = ["type", "agent", "model", "effort", "repo", "account", "worktree", "title", "prompt"] as const
   const field = (f: (typeof FIELDS)[number]) => FIELDS.indexOf(f)
@@ -554,11 +559,29 @@ function App(props: {
         cols: pane().cols,
         rows: pane().rows,
       })
+      // The same task for each agent also chosen, with its own defaults, in its own worktree.
+      const more = form.also.filter((x) => x !== form.agent && x !== "shell")
+      const started = [s.id]
+      for (const a of more) {
+        const o: SessionInfo = await client.request("session.create", {
+          agent: a,
+          taskType: form.type,
+          title: `${form.title || form.prompt.split("\n")[0]!.slice(0, 60) || "task"} (${a})`,
+          prompt: form.prompt || undefined,
+          cwd: target().path,
+          worktree: true,
+          cols: pane().cols,
+          rows: pane().rows,
+        })
+        upsert(o)
+        started.push(o.id)
+      }
+      setForm("also", [])
       setDialog(false)
       upsert(s)
       setSelectedId(s.id)
       setView("terminal")
-      flash(`Started ${s.id} in ${s.branch ?? s.worktreePath}`)
+      flash(more.length ? `Started ${started.join(", ")}: the same task, each in its own worktree` : `Started ${s.id} in ${s.branch ?? s.worktreePath}`)
     })
 
   // ---- keyboard
@@ -572,7 +595,28 @@ function App(props: {
       return // everything else goes to the agent
     }
 
-    if (switching() || prefsFor()) return // the switch and settings dialogs read the keys
+    if (switching() || prefsFor() || picking()) return // the switch, settings and pick dialogs read the keys
+    // Ctrl+K: any session, in any project, by what it's called, its branch, agent, project or PR.
+    if (key.ctrl && key.name === "k" && !dialog()) {
+      const all = [...state.sessions].sort((x, y) => (y.lastActivityAt ?? y.updatedAt) - (x.lastActivityAt ?? x.updatedAt))
+      const pr = (s: SessionInfo) => (s.meta.pr as { snapshot?: { number: number } | null } | undefined)?.snapshot?.number
+      return setPicking({
+        title: "Find a session",
+        empty: "No session matches.",
+        items: all.map((s) => ({
+          label: s.title,
+          hint: [s.agent, path.basename(sessionHome(s) ?? ""), s.branch, pr(s) ? `#${pr(s)}` : null, s.id].filter(Boolean).join(" · "),
+          words: `${s.worktreePath} ${s.status}`,
+          fg: AGENT_COLOR[s.agent],
+        })),
+        pick: (i) => {
+          const s = all[i]!
+          setPicking(null)
+          if (!visibleSessions().some((x) => x.id === s.id)) setScope("all")
+          setSelectedId(s.id)
+        },
+      })
+    }
     if (dialog()) {
       const f = FIELDS[form.field]
       if (key.name === "escape") setDialog(false)
@@ -580,6 +624,8 @@ function App(props: {
       else if (key.name === "return") submitDialog()
       else if (f === "type" && (key.name === "left" || key.name === "right")) {
         applyType(cycle(TASK_TYPES.map((t) => t.id), form.type, key.name === "left" ? -1 : 1))
+      } else if (f === "agent" && key.name === "space" && form.agent !== "shell") {
+        setForm("also", (l) => (l.includes(form.agent) ? l.filter((x) => x !== form.agent) : [...l, form.agent]))
       } else if (f === "agent" && (key.name === "left" || key.name === "right")) {
         applyType(form.type, cycle(AGENTS, form.agent, key.name === "left" ? -1 : 1))
       } else if (f === "model" && (key.name === "left" || key.name === "right")) {
@@ -605,6 +651,29 @@ function App(props: {
     const s = selected()
     if (key.name !== "x" && key.name !== "h" && !(key.name === "m" && !key.shift) && !(key.name === "a" && key.shift) && !(key.name === "c" && key.shift)) setConfirm(null)
     if (key.sequence === "<" || key.sequence === ">") return resizeSidebar(side() + (key.sequence === ">" ? 4 : -4))
+    // !: one of the project's scripts, run in this session's worktree.
+    if (key.sequence === "!" && s) {
+        return void run("scripts", async () => {
+          const r = await client.request("script.list", { id: s.id })
+          const names = Object.keys(r.scripts)
+          if (!names.length) return flash('No [scripts] in arco.toml. Add some: [scripts] dev = "bun run dev"', true)
+          setPicking({
+            title: `Run in ${s.id}'s worktree`,
+            empty: "No script matches.",
+            items: names.map((n) => ({ label: n, hint: r.scripts[n] })),
+            pick: (i) => {
+              setPicking(null)
+              void run("script", async () => {
+                const o: SessionInfo = await client.request("script.run", { id: s.id, name: names[i], cols: pane().cols, rows: pane().rows })
+                upsert(o)
+                setSelectedId(o.id)
+                setView("terminal")
+                flash(`${names[i]} runs in ${o.id}`)
+              })
+            },
+          })
+        })
+    }
     // { }: one turn's changes, stepping back and forward; past either end, every change again.
     if (view() === "diff" && s && (key.sequence === "{" || key.sequence === "}")) {
       const ns = turns().filter((t) => t.files !== null).map((t) => t.n)
@@ -837,6 +906,9 @@ function App(props: {
           </Show>
           <Show when={flag()}>
             <span style={{ fg: flag() === "cross" ? C.red : C.yellow }}>{` ${icon(flag()!)}`}</span>
+          </Show>
+          <Show when={Array.isArray(p.s.meta.queue) && (p.s.meta.queue as unknown[]).length}>
+            <span style={{ fg: C.accent }}>{` +${(p.s.meta.queue as unknown[]).length} queued`}</span>
           </Show>
           <Show when={prBadge(p.s)}>
             <span style={{ fg: prBadge(p.s)!.fg }}>{` ${prBadge(p.s)!.text}`}</span>
@@ -1193,8 +1265,9 @@ function App(props: {
     if (dialog()) return ["tab next field", "←/→ change", "⏎ start", "esc cancel"]
     if (switching()) return ["↑↓ field", "←/→ change", "⏎ switch", "esc cancel"]
     if (prefsFor()) return ["↑↓ setting", "←/→ change", "esc close"]
+    if (picking()) return ["type to filter", "↑↓ choose", "⏎ pick", "esc close"]
     if (selected()?.kind === "external") return ["A adopt into arco", "↑↓ choose", "2 diff", "r review", "n new", scopeKey, "esc projects", "q quit"]
-    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "w switch account/model", "e settings", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "z snooze", "s stop", resumeKey(), "x remove", "C clean up", scopeKey, "< > sidebar", "esc projects", "q quit"]
+    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "w switch account/model", "e settings", "ctrl+k find", "! scripts", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "z snooze", "s stop", resumeKey(), "x remove", "C clean up", scopeKey, "< > sidebar", "esc projects", "q quit"]
   }
   const footer = () => (mode() === "terminal" ? "typing into the agent · Ctrl+] back to the dashboard" : fitKeys(keys(), dims().width - 2, dialog() ? 1 : 2))
 
@@ -1238,6 +1311,21 @@ function App(props: {
             flash(text)
           }}
           onError={(text) => flash(text, true)}
+        />
+      </Show>
+
+      {/* a list to pick from: Ctrl+K, ! */}
+      <Show when={picking()}>
+        <Picker
+          title={picking()!.title}
+          items={picking()!.items}
+          empty={picking()!.empty}
+          width={Math.min(100, dims().width - 4)}
+          height={Math.min(22, dims().height - 4)}
+          left={Math.max(2, Math.floor((dims().width - Math.min(100, dims().width - 4)) / 2))}
+          top={Math.max(1, Math.floor((dims().height - Math.min(22, dims().height - 4)) / 3))}
+          onPick={(i) => picking()!.pick(i)}
+          onClose={() => setPicking(null)}
         />
       </Show>
 
@@ -1290,8 +1378,13 @@ function App(props: {
                 <text>
                   {label(field("agent"), "agent")}
                   <For each={AGENTS}>
-                    {(a) => <span style={{ fg: form.agent === a ? C.bg : AGENT_COLOR[a], bg: form.agent === a ? AGENT_COLOR[a] : undefined }}>{` ${a} `}</span>}
+                    {(a) => <span style={{ fg: form.agent === a ? C.bg : AGENT_COLOR[a], bg: form.agent === a ? AGENT_COLOR[a] : undefined }}>{`${form.also.includes(a) ? "+" : " "}${a} `}</span>}
                   </For>
+                </text>
+                <text fg={C.faint}>
+                  {form.also.filter((x) => x !== form.agent).length
+                    ? `             also with ${form.also.filter((x) => x !== form.agent).join(", ")}, each in its own worktree (space on an agent adds or removes it)`
+                    : "             space: give the same task to this agent too, each in its own worktree"}
                 </text>
                 <text>
                   {label(field("model"), "model")}

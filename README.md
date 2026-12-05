@@ -46,6 +46,7 @@ cd your-repo
 arco                                              # open the dashboard
 arco new "fix the flaky auth test"                # start an agent in a new worktree
 arco new "add pagination" --agent codex --review  # another agent reviews it when done
+arco new "fix the flaky test" --agents claude,codex  # the same task, each in its own worktree
 arco ls                                           # every session, including ones arco didn't start
 arco attach <id>                                  # work in its terminal (Ctrl+] detaches)
 arco conflicts                                    # overlapping files and predicted merge conflicts
@@ -70,12 +71,12 @@ instead of its terminal interface, so arco answers its permission prompts and kn
 
 | Area | Commands |
 | --- | --- |
-| Sessions | `new` `ls` `attach` `open` `send` `stop` `resume` `adopt` `done` `snooze` `rm` |
+| Sessions | `new` `ls` `attach` `open` `send` `queue` `stop` `resume` `adopt` `done` `snooze` `rm` |
 | Review and land | `diff` `turns` `rewind` `conflicts` `review` `merge` `sync` `stack` `pr` `handoff` |
 | Accounts and usage | `account` `switch` `usage` `settings` |
 | Sub-agents and pipelines | `spawn` `wait` `result` `pull` `run` `pipelines` |
-| Projects | `project` `init` `skills` `plugins` `hooks` |
-| Maintenance | `clean` `doctor` `update` `daemon` |
+| Projects | `project` `init` `scripts` `script` `skills` `plugins` `hooks` |
+| Maintenance | `clean` `doctor` `triage` `update` `daemon` |
 
 `arco --help` lists every option. Commands are built for scripts and agents as much as for
 people: `--json` prints one JSON document, stdout holds only the result, and exit codes are

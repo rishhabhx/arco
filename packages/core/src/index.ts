@@ -8,6 +8,7 @@ export { openInTerminal, terminalCommand } from "./launcher.ts"
 export { loadRepoConfig, loadUserConfig, saveDisplay, saveNotify, savePower, saveSessionDefaults, sessionPref, SESSION_PREFS, type SessionPref, type UserConfig } from "./config.ts"
 export { noticeKind, noticeText, NOTIFY_KINDS, summarize, type Notice, type NotifyKind } from "./notify.ts"
 export { resetFromText, type LimitReset } from "./limits.ts"
+export { modelManifest, refreshModelManifest, type ModelManifest } from "./manifest.ts"
 export {
   EFFORT_AGENTS,
   isProfileId,

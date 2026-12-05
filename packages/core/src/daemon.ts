@@ -59,6 +59,7 @@ import { desktopCommand, noticeKind, noticeText, ntfyRequest, summarize, type No
 import { holdAwake, type AwakeHold } from "./awake.ts"
 import { prNews, prNotice, prPrompt, PR_FIELDS, readPr, wakesAgent, type PrSnapshot } from "./prwatch.ts"
 import { listTurns, recordTurn, restoreFiles, turnChanges } from "./turns.ts"
+import { refreshModelManifest } from "./manifest.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { warmWorktree } from "./warm.ts"
 import { runDoctor } from "./doctor.ts"
@@ -429,7 +430,7 @@ export class Daemon {
       const mirror = new Mirror(info.cols, info.rows)
       const logFile = path.join(paths.sessionDir(info.id), "output.log")
       const tail = readTail(logFile, 256 * 1024)
-      if (tail) mirror.write(tail)
+      if (tail) mirror.replay(tail)
       if (LIVE_STATUSES.includes(info.status)) {
         // Still live in the records: that daemon ended without stopping its sessions.
         const continuation: Continuation = { from: info.status, attention: info.attention, inSetup: info.meta.phase === "setup", at: Date.now(), cause: "lost" }
@@ -477,7 +478,9 @@ export class Daemon {
       // Stopped during its setup command: the agent never started, so it starts as it would have.
       const fresh = c.inSetup && !info.agentSessionId
       const own = typeof (info.meta.prefs as Record<string, unknown> | undefined)?.continueAfterRestart === "boolean"
-      const why = !sessionPref(info.meta, "continueAfterRestart", cfg)
+      const why = info.meta.script
+        ? "a script runs once"
+        : !sessionPref(info.meta, "continueAfterRestart", cfg)
         ? `continuing after a restart is turned off${own ? " for it" : ""}`
         : info.done
           ? "it was marked done"
@@ -1164,6 +1167,30 @@ export class Daemon {
     return next
   }
 
+  /** What goes into the agent next, once it's between turns: news on its pull request, else the queue. */
+  private async nextUp(rt: Runtime) {
+    if (typeof rt.info.meta.prPending === "string") return this.deliverPr(rt)
+    return this.deliverQueue(rt)
+  }
+
+  /** The next queued message, typed in when the agent waits with nothing it asked the user. */
+  private async deliverQueue(rt: Runtime) {
+    const q = queueOf(rt.info)
+    const i = rt.info
+    if (!q.length || this.stopping || !rt.pty || rt.pty.exited || i.status !== "waiting" || i.attention) return
+    const [text, ...rest] = q
+    this.setMeta(rt, { queue: rest })
+    try {
+      await this.inject(rt, text!, true)
+      this.setMeta(rt, { askedAt: Date.now() })
+      this.store.addEvent(i.id, "queue_sent", { left: rest.length })
+    } catch (e) {
+      // A dialog is up: it waits for the next chance.
+      this.setMeta(rt, { queue: [text!, ...queueOf(rt.info)] })
+      log(`session ${i.id}: queued message not typed: ${(e as Error).message}`)
+    }
+  }
+
   /**
    * Types the news on its pull request into the agent: now if it's waiting, after its turn if it's
    * working, after resuming its conversation if it isn't running. Not into one the user stopped.
@@ -1698,6 +1725,12 @@ export class Daemon {
     const ok = this.startPty(rt, argv, { ...accountEnv(account), ...viaGateway, ...env })
     // Turn 0: the files as the agent found them.
     if (ok && typeof rt.info.meta.lastTurn !== "number") void this.checkpoint(rt)
+    // Resumed with messages queued while it was stopped: the next goes in once it's ready.
+    if (ok && resume && queueOf(info).length) {
+      void this.untilReady(rt).then((ready) => {
+        if (ready) void this.nextUp(rt)
+      })
+    }
     if (ok) {
       const p: Partial<SessionInfo> = { status: "starting", attention: null, exitCode: null, meta: { ...info.meta, phase: null, notContinued: null } }
       if (assignId) p.agentSessionId = assignId
@@ -2298,8 +2331,8 @@ export class Daemon {
     // A turn that ends also ends any run of crash recoveries (continueSessions).
     this.setMeta(rt, { turnEndedAt: Date.now(), recoveries: null })
     void this.checkpoint(rt)
-    // News on its pull request that came mid-turn.
-    if (typeof rt.info.meta.prPending === "string") setTimeout(() => void this.deliverPr(rt), 1500)
+    // News on its pull request that came mid-turn, else the next queued message.
+    if (typeof rt.info.meta.prPending === "string" || queueOf(rt.info).length) setTimeout(() => void this.nextUp(rt), 1500)
     this.rescanSoon()
     // A turn can end because a plan limit was hit; only the screen says so.
     if (rt.pty && !rt.pty.exited) setTimeout(() => void this.probeScreen(rt).catch(() => {}), 600)
@@ -3013,6 +3046,32 @@ export class Daemon {
       })
     },
     "session.create": (_c, p: CreateSessionParams) => this.createSession(p),
+    // A project's scripts ([scripts] in arco.toml), for a folder or a session's worktree.
+    "script.list": async (_c, p) => {
+      const where = p.id ? this.infoOf(p.id).worktreePath : path.resolve(String(p.cwd ?? "."))
+      const root = (await G.worktreeRoot(where)) ?? (await G.mainRepoRoot(where))
+      return { scripts: loadRepoConfig(root).scripts ?? {}, repo: root }
+    },
+    // Runs one in a shell session, in that session's worktree (nested under it) or the folder's repository.
+    "script.run": async (_c, p) => {
+      const parent = p.id ? this.rt(p.id) : null
+      const where = parent ? parent.info.worktreePath : path.resolve(String(p.cwd ?? "."))
+      const root = (await G.worktreeRoot(where)) ?? (await G.mainRepoRoot(where))
+      const scripts = loadRepoConfig(root).scripts ?? {}
+      const name = String(p.name ?? "")
+      const cmd = scripts[name]
+      if (typeof cmd !== "string" || !cmd.trim()) {
+        const known = Object.keys(scripts)
+        throw new ArcoError("not_found", known.length ? `No script ${name}; arco.toml has ${known.join(", ")}.` : "This project's arco.toml has no [scripts].", known.length ? `arco script ${known[0]}` : undefined)
+      }
+      // The user's own command, run as a terminal would: the shell reads it.
+      const shell =
+        process.platform === "win32" ? [Bun.which("pwsh") ?? "powershell.exe", "-NoLogo", "-NoProfile", "-Command", cmd] : [process.env.SHELL || "/bin/sh", "-lc", cmd]
+      return this.createSession(
+        { agent: "shell", cwd: where, worktree: false, title: `${name}: ${cmd}`.slice(0, 80), parentId: parent?.info.id, cols: p.cols, rows: p.rows } as CreateSessionParams,
+        { argv: shell, meta: { script: name } },
+      )
+    },
     "session.attach": async (conn, p) => {
       const rt = this.rt(p.id)
       const ch: Channel = {
@@ -3203,6 +3262,26 @@ export class Daemon {
         }
       }
       return { ...plan, dryRun: Boolean(p?.dryRun), bytes: plan.go.reduce((n, g) => n + (g.bytes ?? 0), 0) }
+    },
+    // Messages for the agent's next turns: added, removed (by position, from 1) or cleared.
+    "session.queue": async (_c, p) => {
+      const rt = this.rt(p.id)
+      let q = queueOf(rt.info)
+      if (p.clear) q = []
+      if (typeof p.remove === "number") {
+        if (p.remove < 1 || p.remove > q.length) throw new ArcoError("not_found", `${rt.info.id}'s queue has no message ${p.remove}.`, `arco queue ${rt.info.id}`)
+        q = q.filter((_, k) => k !== p.remove - 1)
+      }
+      const text = typeof p.text === "string" ? p.text.trim() : ""
+      if (text) q = [...q, text]
+      this.setMeta(rt, { queue: q })
+      // Waiting now with nothing else to say first: it goes in at once.
+      let sent = false
+      if (text && q.length === 1 && rt.pty && !rt.pty.exited && rt.info.status === "waiting" && !rt.info.attention && typeof rt.info.meta.prPending !== "string") {
+        await this.deliverQueue(rt)
+        sent = !queueOf(rt.info).length
+      }
+      return { queue: queueOf(rt.info), sent }
     },
     // Each checkpoint, and what its turn changed.
     "session.turns": async (_c, p) => {
@@ -3830,8 +3909,14 @@ export class Daemon {
    * Once a day, the catalogs are read again (only once the user has used them: nobody else's daemon
    * fetches anything). With [skills] scout = "weekly", each saved project gets a scout a week.
    */
+  private modelsRefreshedAt = 0
   private async skillsTick() {
     if (this.stopping) return
+    // The model list, at most daily: models added since this release.
+    if (Date.now() - this.modelsRefreshedAt > 23 * 3_600_000) {
+      this.modelsRefreshedAt = Date.now()
+      await refreshModelManifest().catch((e) => log("model list refresh failed", String((e as Error).message)))
+    }
     const cfg = loadUserConfig().skills
     const index = readIndex()
     if (cfg.refresh && catalogsExist() && (!index.refreshedAt || Date.now() - index.refreshedAt > 23 * 3_600_000) && !this.refreshing) {
@@ -3998,6 +4083,11 @@ export class Daemon {
     rmSync(paths.pidFile, { force: true })
     setTimeout(() => process.exit(0), 300)
   }
+}
+
+/** Messages queued for a session's next turns. */
+function queueOf(info: SessionInfo): string[] {
+  return Array.isArray(info.meta.queue) ? (info.meta.queue as unknown[]).filter((x): x is string => typeof x === "string") : []
 }
 
 /** Bytes in a folder, links not followed; null if it can't be read (or holds more than 500,000 entries). */

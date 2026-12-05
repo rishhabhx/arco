@@ -12,12 +12,12 @@ import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
 import { formatPull, formatReport, formatStarted, formatWait, serveMcp, type ChildReport, type PullResult, type WaitResult } from "@arco/core"
-import { atWork, CHANNELS, checkUpdate, loadUserConfig, resetFromText, restartDaemon, saveNotify, savePower, saveSessionDefaults, sessionPref, SESSION_PREFS, updateArco, type DaemonRestart, type SessionPref, type UserConfig } from "@arco/core"
+import { atWork, CHANNELS, checkUpdate, loadUserConfig, refreshModelManifest, resetFromText, restartDaemon, saveNotify, savePower, saveSessionDefaults, sessionPref, SESSION_PREFS, updateArco, type DaemonRestart, type SessionPref, type UserConfig } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["for", "until", "continue-after-restart", "resume-at-reset", "notify", "watch-pr", "desktop", "bell", "finished", "ntfy", "webhook", "keep-awake", "agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
+const VALUE_FLAGS = ["session", "agents", "rm", "for", "until", "continue-after-restart", "resume-at-reset", "notify", "watch-pr", "desktop", "bell", "finished", "ntfy", "webhook", "keep-awake", "agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -27,6 +27,7 @@ Usage
       --type general|ui|backend|fullstack|tough|bugfix|research
                       the kind of work; its profile picks agent, model and effort (arco settings)
       --agent claude|codex|opencode|shell   (default: the type's profile, else claude)
+      --agents claude,codex[:model]…        the same task for each, each in its own worktree
       --account <id|label|auto>             which login to use (default: the type's profile)
       --model <m>     model for this session (e.g. haiku, gpt-6-luna)
       --effort <e>    effort for this session (e.g. high; Claude and Codex)
@@ -38,6 +39,9 @@ Usage
   arco attach <id> [--view]     attach this terminal (Ctrl+] detaches; the agent keeps running)
   arco open <id>                open the session in a new terminal tab/window
   arco send <id> <text>         type a message into a session and press Enter
+  arco queue <id> [text] [--rm n] [--clear]
+                                a message for its next turn: typed in when the turn ends (at once
+                                if it's waiting); kept while it's stopped. No text: the queue
       --keys       send exact keystrokes instead ("1\r", "\e")
   arco stop <id> [--force]      stop the agent process
   arco resume <id> [--at-reset | --cancel]
@@ -85,6 +89,9 @@ Usage
   arco pull <id>                merge a build sub-agent's changes into the parent's checkout (uncommitted)
   arco mcp                      the arco tools over MCP on stdio (every agent arco starts gets them)
   arco pipelines                pipelines from arco.toml plus the built-in ones (review, compare)
+  arco scripts                  this project's scripts ([scripts] in arco.toml: dev = "bun run dev")
+  arco script <name> [--session id]
+                                run one in a new shell session: in that session's worktree, else here
   arco run <pipeline> "<task>"  run a pipeline: build, review, apply findings, merge
   arco runs [id] | runs stop <id>   pipeline runs and their steps
   arco project ls | add [folder] [--name n] | rename <project> <name> | rm <project> | show <project>
@@ -100,7 +107,9 @@ Usage
   arco settings                 task types and review: which agent, model and effort each gets
   arco settings set <profile> [--agent a|default] [--account x|auto|default] [--model m|default] [--effort e|default]
   arco settings default <type>  the task type new agents start as
-  arco settings models <agent>  models and effort levels arco found for an agent
+  arco settings models <agent> [--refresh]
+                                models and effort levels arco found for an agent; --refresh fetches
+                                arco's newest model list (for agents that don't list their own)
   arco settings sessions [--continue-after-restart on|off] [--resume-at-reset on|off] [--notify on|off]
                                 what every session does by default after a restart, at a usage limit,
                                 and whether it tells you when it needs you
@@ -143,6 +152,9 @@ Usage
   arco daemon run|start|stop|restart|status
                                 restart: a fresh daemon (after an update); its agents continue where they were
   arco doctor                   check agents, git, terminal, and daemon
+  arco triage ["what went wrong"] [--agent a] [--model m]
+                                your own agent reads arco's logs and state, finds the likely cause and
+                                drafts an issue in ~/.arco; it changes and posts nothing without asking
   arco update [latest|next|<version>] [--check]
                                 install another arco release with whatever installed this one (npm,
                                 bun, pnpm, yarn, or the install scripts); --check only looks
@@ -188,6 +200,25 @@ function prState(p: { state: string; checks: Record<string, string>; mergeable?:
   const failed = c.filter((x) => x === "failed").length
   const state = failed ? `${failed} ${failed === 1 ? "check" : "checks"} failed` : !c.length ? "no checks" : c.every((x) => x === "passed") ? "checks passed" : "checks running"
   return p.mergeable === "CONFLICTING" ? `${state}, conflicts with its base` : state
+}
+
+/**
+ * What arco triage asks the user's own agent: read arco's state and logs, find the likely cause,
+ * draft an issue without anything private, and change or post nothing without asking.
+ */
+function triagePrompt(what: string) {
+  const date = new Date().toISOString().slice(0, 10)
+  return [
+    `You're helping the user find out why arco (a tool that runs coding agents side by side) misbehaved${what ? `: ${what}` : ""}.`,
+    `arco ${VERSION} on ${process.platform} ${process.arch}. Its state is in this folder, ${paths.home}:`,
+    "- logs/daemon.log: the daemon's log, newest lines last",
+    "- arco.db: SQLite, with sessions and events tables (read it with sqlite3 if you have it)",
+    "- sessions/<id>/output.log: each session's terminal output",
+    "- config.toml: the user's settings",
+    "Run these too, and read what they say: arco doctor --json, arco ls --json, arco daemon status --json.",
+    `Work out what happened and its likely cause. Then write a draft issue for arco's maintainers into triage-${date}.md in this folder: what happened, the steps that lead to it, what was expected, the arco version and platform, and the log lines that show it. Leave out anything private: email addresses, keys and tokens, file contents, and names in paths.`,
+    "Change no file other than that draft, don't stop or restart anything, and don't post the issue anywhere: show the user the draft and ask before you do anything else with it.",
+  ].join("\n")
 }
 
 /** A time to come as a clock reading: 5:40 AM, or Tue 5:40 AM when it isn't today. */
@@ -559,6 +590,11 @@ async function main(argv: string[]): Promise<number> {
       showSettings(setDefaultType(type))
       return 0
     }
+    if (sub === "models" && flags.refresh) {
+      const r = await refreshModelManifest()
+      out(json, r, () => (r.changed ? `arco's model list is now from ${r.updatedAt} (${r.from}).` : `arco's model list from ${r.updatedAt} is the newest.`))
+      if (!rest[1]) return 0
+    }
     if (sub === "models") {
       const agent = rest[1] as AgentKind
       if (!agent || !AGENT_KINDS.includes(agent)) throw new ArcoError("invalid_arguments", `Which agent? One of: ${AGENT_KINDS.join(", ")}.`)
@@ -667,6 +703,37 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         return 0
       }
       case "new": {
+        // --agents claude,codex:gpt-6-luna: the same task, each agent in its own worktree.
+        if (typeof flags.agents === "string") {
+          const picks = flags.agents.split(",").map((x) => x.trim()).filter(Boolean).map((x) => {
+            const [a, ...m] = x.split(":")
+            if (!AGENT_KINDS.includes(a as AgentKind) || a === "shell") throw new ArcoError("invalid_arguments", `Unknown agent ${a}. Use agents from: ${AGENT_KINDS.filter((k) => k !== "shell").join(", ")}.`)
+            return { agent: a as AgentKind, model: m.join(":") || undefined }
+          })
+          if (picks.length < 2) throw new ArcoError("invalid_arguments", "--agents takes two or more, comma-separated: claude,codex (or claude:opus,claude:haiku).")
+          const prompt = rest.join(" ").trim()
+          if (!prompt) throw new ArcoError("missing_argument", "What's the task? Give it after the options.", 'arco new --agents claude,codex "fix the login test"')
+          const base = String(flags.title ?? flags.t ?? prompt.split("\n")[0]!.slice(0, 60))
+          const sessions: SessionInfo[] = []
+          for (const pk of picks) {
+            sessions.push(
+              await c.request("session.create", {
+                agent: pk.agent,
+                model: pk.model,
+                taskType: flags.type === undefined ? loadSettings().defaultType : String(flags.type),
+                prompt,
+                title: `${base} (${pk.agent}${pk.model ? ` ${pk.model}` : ""})`,
+                cwd: process.cwd(),
+                worktree: true,
+                baseRef: flags.base,
+                cols: process.stdout.columns,
+                rows: process.stdout.rows,
+              }),
+            )
+          }
+          out(json, { sessions }, () => `${boxTable(sessions.map((s) => [s.id, s.agent, String(s.meta.model ?? "default"), s.branch ?? s.worktreePath]), ["ID", "AGENT", "MODEL", "BRANCH"])}\nCompare: arco diff <id>   review: arco review <id>   land one: arco merge <id>`)
+          return 0
+        }
         const agentFlag = flags.agent ?? flags.a
         const agent = agentFlag === undefined ? undefined : (String(agentFlag) as AgentKind)
         if (agent !== undefined && !AGENT_KINDS.includes(agent)) throw new ArcoError("invalid_arguments", `Unknown agent ${agent}. Use one of: ${AGENT_KINDS.join(", ")}.`)
@@ -793,6 +860,36 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id (or run this from inside an arco session).", "arco ls")
         const s = await c.request("session.done", { id, summary: flags.summary, done: flags.undo ? false : true })
         out(json, { session: s }, () => `${s.id} marked ${s.done ? "done" : "not done"}`)
+        return 0
+      }
+      case "scripts": {
+        const r = await c.request("script.list", { cwd: process.cwd(), id: flags.session })
+        const names = Object.keys(r.scripts)
+        out(json, r, () =>
+          names.length
+            ? `${boxTable(names.map((n) => [n, r.scripts[n]]), ["SCRIPT", "RUNS"])}\nRun one: arco script <name>  (dashboard: !)`
+            : `No [scripts] in ${r.repo ? `${r.repo}/arco.toml` : "arco.toml"}. Add some:\n[scripts]\ndev = "bun run dev"\ntest = "bun test"`,
+        )
+        return 0
+      }
+      case "script": {
+        const name = rest[0]
+        if (!name) throw new ArcoError("missing_argument", "Which script? arco scripts lists them.", "arco scripts")
+        const s: SessionInfo = await c.request("script.run", { name, id: flags.session, cwd: process.cwd(), cols: process.stdout.columns, rows: process.stdout.rows })
+        out(json, { session: s }, () => `${s.id}  ${s.title}\n  attach: arco attach ${s.id}`)
+        return 0
+      }
+      case "queue": {
+        const [id, ...words] = rest
+        if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+        const remove = flags.rm === undefined ? undefined : Number(flags.rm)
+        if (remove !== undefined && !Number.isInteger(remove)) throw new ArcoError("invalid_arguments", "--rm takes the message's number in the queue: 1, 2…")
+        const r = await c.request("session.queue", { id, text: words.join(" ") || undefined, remove, clear: Boolean(flags.clear) })
+        out(json, r, () =>
+          [r.sent ? `Sent to ${id} at once: it was waiting.` : "", r.queue.length ? r.queue.map((t: string, k: number) => `${k + 1}. ${t}`).join("\n") : r.sent ? "" : `${id}'s queue is empty.`]
+            .filter(Boolean)
+            .join("\n"),
+        )
         return 0
       }
       case "turns": {
@@ -1506,6 +1603,23 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         const r: PullResult = await c.request("subagent.pull", { id: rest[0], parentId: flags.parent })
         out(json, r, () => formatPull(rest[0]!, r))
         return r.status === "conflicts" ? 1 : 0
+      }
+      case "triage": {
+        const what = rest.join(" ").trim()
+        const s: SessionInfo = await c.request("session.create", {
+          agent: flags.agent === undefined ? undefined : String(flags.agent),
+          model: flags.model ?? flags.m,
+          taskType: "research",
+          title: `triage: ${what || "what's wrong with arco"}`.slice(0, 80),
+          prompt: triagePrompt(what),
+          cwd: paths.home,
+          worktree: false,
+          cols: process.stdout.columns,
+          rows: process.stdout.rows,
+        })
+        if (process.stdout.isTTY && !json) return attach(s.id)
+        out(json, { session: s }, () => `${s.id}  ${s.agent} is looking into it in ${paths.home}\n  attach: arco attach ${s.id}`)
+        return 0
       }
       case "doctor": {
         const checks: { id: string; label: string; status: string; detail: string; fix: string | null }[] = await c.request("doctor", { cwd: process.cwd() })
