@@ -1,12 +1,13 @@
 /**
  * Live check with real agents on cheap models (spends a few tokens):
- *   bun packages/cli/test/live-agents.ts [claude] [codex] [opencode] [--review[=agent]] [--acp]
+ *   bun packages/cli/test/live-agents.ts [claude] [codex] [opencode] [--review[=agent]] [--acp] [--restart]
  *
  * Runs the agents in parallel, each in its own worktree of a throwaway repo, under an isolated arco
  * daemon. Prints every status change, answers folder-trust and permission prompts, then stops,
  * resumes and sends a follow-up to check that each conversation continues. With --acp the agents
  * run over the Agent Client Protocol (approving permission requests automatically). An agent that
- * hits its usage limit is reported as blocked and skips the rest of its checks.
+ * hits its usage limit is reported as blocked and skips the rest of its checks. With --restart the
+ * daemon restarts while each agent is mid-answer, and each should continue its turn in the new one.
  */
 import path from "node:path"
 import os from "node:os"
@@ -23,6 +24,7 @@ const wanted = args.filter((a) => a in MODELS)
 const agents = wanted.length ? wanted : Object.keys(MODELS)
 const reviewArg = args.find((a) => a === "--review" || a.startsWith("--review="))
 const acp = args.includes("--acp")
+const restartCheck = args.includes("--restart")
 // The reviewer runs on its own cheap model; by default a different provider than the first agent.
 const reviewer = reviewArg?.includes("=") ? reviewArg.split("=")[1]! : reviewArg ? (agents[0] === "claude" ? "codex" : "claude") : null
 
@@ -46,13 +48,15 @@ git("add", "-A")
 git("-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "init")
 
 const { ArcoClient } = await import("@arco/core")
-const c = await ArcoClient.connect({ client: "live" })
+let c = await ArcoClient.connect({ client: "live" })
 const t0 = Date.now()
 const stamp = () => `${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s`
 const last = new Map<string, string>()
 const names = new Map<string, string>()
-c.on("session.updated", (s: any) => {
-  const sig = `${s.status}${s.attention ? ":" + s.attention : ""} src=${s.meta.statusSource}${s.agentSessionId ? " native=" + String(s.agentSessionId).slice(0, 12) : ""}`
+const listen = (c: InstanceType<typeof ArcoClient>) => c.on("session.updated", (s: any) => {
+  // From the events, not the polls: a short turn can start and end between two polls.
+  if (s.status === "working") for (const t of tracks) if (t.id === s.id) t.sawWorking = true
+  const sig =`${s.status}${s.attention ? ":" + s.attention : ""} src=${s.meta.statusSource}${s.agentSessionId ? " native=" + String(s.agentSessionId).slice(0, 12) : ""}`
   if (last.get(s.id) === sig) return
   last.set(s.id, sig)
   console.log(`${stamp()}  ${(names.get(s.id) ?? s.agent).padEnd(9)} ${s.id}  ${sig}`)
@@ -62,6 +66,7 @@ c.on("session.updated", (s: any) => {
     )
   }
 })
+listen(c)
 await c.request("subscribe")
 
 type Track = {
@@ -239,6 +244,34 @@ try {
       "author files untouched": existsSync(path.join(author.worktreePath, "ARCO_REVIEW.md")) ? "FAILED" : "ok",
     }
     if (!r.meta.reviewReady) console.log(tail(await screen(rv.id), 18))
+  }
+  // 5. optional: the daemon restarts mid-answer; each agent resumes and is asked to go on.
+  if (restartCheck) {
+    for (const t of tracks) {
+      t.sawWorking = false
+      await c.request("session.send", { id: t.id, text: "Without using any tools, write a 3000-word story about a lighthouse keeper in your reply. Number the paragraphs." })
+    }
+    // Restarted as soon as every one is at it, so none has finished.
+    mark(await until("working on a long answer", 120_000, (t) => t.sawWorking), "long turn")
+    // env given outright: a child started without it gets this process's environment from before the
+    // isolation above, and would restart the real daemon.
+    const p = Bun.spawnSync([process.execPath, MAIN, "daemon", "restart", "--json"], { env: { ...process.env }, stdout: "pipe", stderr: "pipe", windowsHide: true })
+    const r = JSON.parse(p.stdout.toString() || "null")
+    const ids = (l: any[] | undefined) => l?.map((x) => `${names.get(x.id) ?? x.id}${x.meta?.notContinued ? ` (${x.meta.notContinued})` : ""}`).join(", ") || "-"
+    console.log(`${stamp()}  daemon restarted mid-turn: continued ${ids(r?.continued)}; detached ${ids(r?.detached)}`)
+    c = await ArcoClient.connect({ client: "live", autostart: false })
+    listen(c)
+    await c.request("subscribe")
+    for (const t of tracks) t.sawWorking = false
+    mark(
+      await until("continued its turn after the restart", 240_000, async (t, s) => {
+        if (!t.sawWorking || s.status !== "waiting" || s.attention) return false
+        const ev: any[] = await c.request("session.events", { id: t.id })
+        return ev.some((e) => e.type === "turn_continued")
+      }),
+      "continues after restart",
+    )
+    for (const t of tracks) console.log(`${t.agent}:\n${tail(await screen(t.id), 8).replace(/^/gm, "            | ")}`)
   }
 } finally {
   console.log("\nRESULTS")
