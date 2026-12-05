@@ -1,5 +1,5 @@
 /**
- * The start screen's art: the ARCO wordmark with a pickaxe beside it, drawn as pixels and shown two
+ * The start screen's art: the ARCO CODE wordmark with a pickaxe beside it, drawn as pixels and shown two
  * per terminal cell with half blocks (a cell is about twice as tall as it is wide, so each half is
  * close to square). The pickaxe is drawn from its shape at any angle, so its swing is the same
  * pickaxe turning about its grip.
@@ -23,14 +23,27 @@ export const ART = {
 }
 
 // Caps on a 7×8 grid with two-pixel strokes, in the shapes of the small wordmark.
-const LETTERS: string[][] = [
-  ["..#####", ".######", "##...##", "##...##", "#######", "#######", "##...##", "##...##"], // A
-  ["#######", "#######", "##...##", "##...##", "######.", "##.##..", "##..##.", "##...##"], // R
-  ["#######", "#######", "##.....", "##.....", "##.....", "##.....", "#######", "#######"], // C
-  ["#######", "#######", "##...##", "##...##", "##...##", "##...##", "#######", "#######"], // O
-]
+const GLYPHS: Record<string, string[]> = {
+  A: ["..#####", ".######", "##...##", "##...##", "#######", "#######", "##...##", "##...##"],
+  R: ["#######", "#######", "##...##", "##...##", "######.", "##.##..", "##..##.", "##...##"],
+  C: ["#######", "#######", "##.....", "##.....", "##.....", "##.....", "#######", "#######"],
+  O: ["#######", "#######", "##...##", "##...##", "##...##", "##...##", "#######", "#######"],
+  D: ["#####..", "######.", "##...##", "##...##", "##...##", "##...##", "######.", "#####.."],
+  E: ["#######", "#######", "##.....", "######.", "######.", "##.....", "#######", "#######"],
+}
+const WORDS = ["ARCO", "CODE"]
 const LETTER_GAP = 2
-const WORD_W = LETTERS.length * 7 + (LETTERS.length - 1) * LETTER_GAP
+const WORD_GAP = 6
+/** Each letter of the wordmark and where it starts. */
+const PLACED: { rows: string[]; x: number }[] = []
+for (const [i, word] of WORDS.entries()) {
+  let x = i === 0 ? 0 : PLACED.at(-1)!.x + 7 + WORD_GAP
+  for (const ch of word) {
+    PLACED.push({ rows: GLYPHS[ch]!, x })
+    x += 7 + LETTER_GAP
+  }
+}
+const WORD_W = PLACED.at(-1)!.x + 7
 
 /** The pickaxe's canvas and grip: room for every angle of the swing. */
 const PICK = { w: 18, h: 16, gx: 14.5, gy: 13.5, handle: 10.5, radius: 6.2, thick: 2.8, span: 64 }
@@ -99,7 +112,7 @@ function pickaxe(deg: number): { pixels: Pixels; point: { x: number; y: number }
   return { pixels, point }
 }
 
-// Sparks thrown up and back from the point, across the O it strikes: a burst, then what's left.
+// Sparks thrown up and back from the point, across the letter it strikes: a burst, then what's left.
 const SPARKS: [number, number, string][][] = [
   [],
   [[-5, -6, ART.spark], [-7, -3, ART.spark], [-9, -7, ART.steel], [-3, -8, ART.spark], [-8, -1, ART.spark]],
@@ -121,9 +134,9 @@ export function lockup(deg: number, sparks = 0): Pixels {
   const cached = frames.get(key)
   if (cached) return cached
   const out: Pixels = Array.from({ length: LOCKUP.height }, () => Array<Pixel>(LOCKUP.width).fill(null))
-  LETTERS.forEach((rows, i) =>
-    rows.forEach((row, y) => [...row].forEach((ch, x) => ch === "#" && (out[WORD_Y + y]![i * (7 + LETTER_GAP) + x] = ART.word))),
-  )
+  for (const letter of PLACED) {
+    letter.rows.forEach((row, y) => [...row].forEach((ch, x) => ch === "#" && (out[WORD_Y + y]![letter.x + x] = ART.word)))
+  }
   const pick = pickaxe(deg)
   pick.pixels.forEach((row, y) => row.forEach((p, x) => p && (out[y]![PICK_X + x] = p)))
   for (const [ox, oy, color] of SPARKS[sparks] ?? []) {

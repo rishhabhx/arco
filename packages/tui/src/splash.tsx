@@ -2,7 +2,7 @@
  * The start screen: the ARCO wordmark with its pickaxe, what is happening while the dashboard gets
  * ready, then Enter to start. Each step line is a real step, shown as it happens (the daemon
  * starting or already running, the sessions loaded). Enter swings the pickaxe while a short
- * "starting arco" bar fills, then the dashboard opens; Enter again skips the swing.
+ * "starting arco code" bar fills, then the dashboard opens; Enter again skips the swing.
  */
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
@@ -11,7 +11,7 @@ import { LOCKUP, lockupRows, REST, swingAt, SWING_MS, TAGLINE } from "./art.ts"
 import { C, SPIN } from "./theme.ts"
 
 /** The wordmark for terminals too small for the full art. */
-export const WORDMARK = ["▄▀█ █▀█ █▀▀ █▀█", "█▀█ █▀▄ █▄▄ █▄█"]
+export const WORDMARK = ["▄▀█ █▀█ █▀▀ █▀█   █▀▀ █▀█ █▀▄ █▀▀", "█▀█ █▀▄ █▄▄ █▄█   █▄▄ █▄█ █▄▀ ██▄"]
 
 export interface Step {
   label: string
@@ -80,7 +80,7 @@ export function Splash(props: { version: string; steps: Step[]; ready: boolean; 
   // A slow pulse on the prompt: bright most of the time, briefly dim.
   const promptColor = () => (tick() % 16 < 11 ? C.text : C.dim)
   const bar = () => {
-    const total = Math.max(0, width() - " starting arco  ".length - 1)
+    const total = Math.max(0, width() - " starting arco code  ".length - 1)
     const filled = Math.min(total, Math.round((total * (elapsed() ?? 0)) / SWING_MS))
     return { filled: "━".repeat(filled), rest: "━".repeat(total - filled) }
   }
@@ -149,7 +149,7 @@ export function Splash(props: { version: string; steps: Step[]; ready: boolean; 
         >
           <text>
             <span style={{ fg: C.cyan }}>{SPIN[tick() % SPIN.length]}</span>
-            <span style={{ fg: C.text }}>{" starting arco  "}</span>
+            <span style={{ fg: C.text }}>{" starting arco code  "}</span>
             <span style={{ fg: C.accent }}>{bar().filled}</span>
             <span style={{ fg: C.border }}>{bar().rest}</span>
           </text>

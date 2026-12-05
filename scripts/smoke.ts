@@ -91,7 +91,7 @@ try {
   while (!text().includes("─ New project ─") && Date.now() < end) await Bun.sleep(100)
   tui.terminal!.write("\r")
   while (!text().includes("─ Sessions · ") && Date.now() < end) await Bun.sleep(100)
-  check("a project opens its dashboard", text().includes("arco  repo"))
+  check("a project opens its dashboard", text().includes("arco code  repo"))
   await Bun.sleep(800)
   const drawn = text()
   check("dashboard draws", drawn.includes("─ Sessions · ") && drawn.includes("smoke"))

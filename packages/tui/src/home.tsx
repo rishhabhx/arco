@@ -66,7 +66,7 @@ export function HomeHeader(props: { tab: HomeTab; right?: string }) {
     <box flexDirection="row" height={1} backgroundColor={C.panelAlt} paddingLeft={1} paddingRight={1}>
       <text>
         <b>
-          <span style={{ fg: C.accent }}>arco</span>
+          <span style={{ fg: C.accent }}>arco code</span>
         </b>
         <span>{"  "}</span>
         <For each={HOME_TABS}>

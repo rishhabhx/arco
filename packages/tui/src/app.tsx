@@ -748,7 +748,7 @@ function App(props: {
     <box flexDirection="row" height={1} flexShrink={0} backgroundColor={C.panelAlt} paddingLeft={1} paddingRight={1}>
       <text wrapMode="none">
         <b>
-          <span style={{ fg: C.accent }}>arco</span>
+          <span style={{ fg: C.accent }}>arco code</span>
         </b>
         <span style={{ fg: C.text }}>{`  ${props.project.name}`}</span>
         <span>{"   "}</span>

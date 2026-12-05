@@ -185,7 +185,7 @@ try {
   )
   const entered = Date.now()
   await key("\r", 0)
-  // Enter swings the pickaxe while "starting arco" fills, then the projects open.
+  // Enter swings the pickaxe while "starting arco code" fills, then the projects open.
   let loader = false
   let swung = false
   while (!screenText().includes("─ Projects ─") && Date.now() - entered < 20000) {
@@ -263,7 +263,7 @@ try {
   await key("\r", 0)
   const saving = Date.now()
   while (!screenText().includes("─ Sessions · ") && Date.now() - saving < 10000) await Bun.sleep(100)
-  check("saving it opens its dashboard", screenText().includes("─ Sessions · ") && Boolean(find("arco  demo")))
+  check("saving it opens its dashboard", screenText().includes("─ Sessions · ") && Boolean(find("arco code  demo")))
   await Bun.sleep(1500) // let the embedded terminal attach and draw
   await show("dashboard")
   await key("\r", 1200) // focus the embedded terminal of the selected session
@@ -369,9 +369,9 @@ try {
   check("a chosen folder is named after itself", screenText().includes("─ New project ─") && /name\s+blog\s+│/.test(screenText()))
   await key("\r", 0)
   const blogAt = Date.now()
-  while (!find("arco  blog") && Date.now() - blogAt < 10000) await Bun.sleep(100)
+  while (!find("arco code  blog") && Date.now() - blogAt < 10000) await Bun.sleep(100)
   await Bun.sleep(600)
-  check("it opens with the agents working in that folder", Boolean(find("arco  blog")) && Boolean(find("write the launch post")))
+  check("it opens with the agents working in that folder", Boolean(find("arco code  blog")) && Boolean(find("write the launch post")))
   await key("\x1b", 1200)
   await show("two projects, most recent first")
   check("the list starts with the most recently opened", (find("› blog")?.y ?? 99) < (find("demo ")?.y ?? -1))
