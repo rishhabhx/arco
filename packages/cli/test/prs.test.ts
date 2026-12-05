@@ -79,7 +79,7 @@ function wakes(id: string) {
     store.db.close()
   }
 }
-const shown = (): { title: string }[] => (existsSync(noticeLog) ? readFileSync(noticeLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [])
+const shown = (): { title: string; body: string }[] => (existsSync(noticeLog) ? readFileSync(noticeLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [])
 
 /** The PR gh shows for the branch. */
 let branch = ""
@@ -161,7 +161,13 @@ test.skipIf(!canRun)("a failed check and reviewers' comments wake the agent; its
   expect(all()).toContain("review from alice (changes requested): rename it")
   expect(all()).toContain("comment from bot on a.txt:1: typo here")
   expect(all()).not.toContain("my own reply")
-  await waitFor(async () => shown().some((n) => n.title === "arco · PR #12: checks passed, 2 new comments from alice, bot"))
+  // One notification, or two when the test changed gh's answers between a look's two calls.
+  const told = () =>
+    shown()
+      .map((n) => `${n.title}\n${n.body}`)
+      .filter((t) => t.includes("PR #12:") && !t.includes("check test failed"))
+      .join(" | ")
+  await waitFor(async () => told().includes("checks passed") && told().includes("alice") && told().includes("bot"))
 }, 60000)
 
 test.skipIf(!canRun)("a merge marks the session done and ends the watching", async () => {
