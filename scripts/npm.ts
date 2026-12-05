@@ -7,12 +7,13 @@
  *   bun scripts/npm.ts pack [--allow-missing]
  *        dist/<target>/arco[.exe] (dist/arco[.exe] for this machine) → dist/npm/<package>/
  *   bun scripts/npm.ts check                npm accepts the packed packages; `arco --version` works through them
- *   bun scripts/npm.ts publish [--tag latest|next] [--dry-run]
- *        npm publish each platform package, then arcocode (whose optional dependencies they are)
+ *   bun scripts/npm.ts publish [--tag latest|next] [--direct] [--dry-run]
+ *        stage each platform package, then arcocode (whose optional dependencies they are), for a
+ *        maintainer to approve with 2FA; --direct publishes them at once instead
  *
  * The release workflow builds every target on its OS and runs pack and publish; publishing needs an
- * npm token (NODE_AUTH_TOKEN). Install scripts ship in arcocode, so a CDN that serves npm files can
- * serve them.
+ * npm token (NODE_AUTH_TOKEN) and npm 11.15 or later. The README and LICENSE ship in the packages;
+ * so do the install scripts, so a CDN that serves npm files can serve them.
  */
 import path from "node:path"
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -83,6 +84,7 @@ function pack(allowMissing: boolean) {
       files: ["bin/"],
       preferUnplugged: true,
     })
+    copyLicense(dir)
     writeFileSync(path.join(dir, "README.md"), `# ${platformPackage(t)}\n\nThe arco executable for ${label}. Install [${NPM_PACKAGE}](https://www.npmjs.com/package/${NPM_PACKAGE}) instead.\n`)
     packed.push(t)
   }
@@ -105,30 +107,23 @@ function pack(allowMissing: boolean) {
     optionalDependencies: Object.fromEntries(TARGETS.map((t) => [platformPackage(t), version])),
   })
   writeFileSync(path.join(main, "README.md"), readme())
+  copyLicense(main)
   console.log(`packed ${NPM_PACKAGE} ${version} with ${packed.length} of ${TARGETS.length} platforms in ${path.relative(root, out)}`)
   if (packed.length < TARGETS.length) console.log(`missing: ${TARGETS.filter((t) => !packed.includes(t)).join(", ")}`)
 }
 
+/**
+ * The repository's README, as arcocode's page on npm. The packages have no repository to resolve
+ * relative links against, so the link to the license points at its text instead.
+ */
 function readme(): string {
-  return `# arco
+  return readFileSync(path.join(root, "README.md"), "utf8").replaceAll("](LICENSE)", "](https://opensource.org/license/mit)")
+}
 
-${DESCRIPTION}
-
-\`\`\`sh
-npm install --global ${NPM_PACKAGE}     # then: arco
-npx ${NPM_PACKAGE}                      # or try it once
-\`\`\`
-
-Without Node:
-
-\`\`\`sh
-curl -fsSL https://cdn.jsdelivr.net/npm/${NPM_PACKAGE}/install.sh | sh                       # macOS, Linux
-irm https://cdn.jsdelivr.net/npm/${NPM_PACKAGE}/install.ps1 | iex                            # Windows PowerShell
-\`\`\`
-
-\`arco update\` updates it either way. arco needs git and at least one coding agent signed in
-(Claude Code, Codex, OpenCode, Antigravity, Grok Build or any ACP agent); \`arco doctor\` checks.
-`
+/** The repository's LICENSE, in a package (npm always ships it). */
+function copyLicense(dir: string) {
+  const file = path.join(root, "LICENSE")
+  if (existsSync(file)) copyFileSync(file, path.join(dir, "LICENSE"))
 }
 
 function writeJson(file: string, value: unknown) {
@@ -156,7 +151,12 @@ function check() {
   console.log(`✓ arco --version through the npm launcher: ${reported}`)
 }
 
-function publish(tag: string, dryRun: boolean) {
+/**
+ * Staged (the default): each package waits on npm until a maintainer approves it with 2FA, on
+ * npmjs.com (Staged Packages) or with `npm stage approve <id>`; tokens that publish directly lose
+ * that right in January 2027. --direct publishes at once, while the token still may.
+ */
+function publish(tag: string, dryRun: boolean, direct: boolean) {
   if (!existsSync(path.join(out, NPM_PACKAGE, "package.json"))) throw new Error("nothing packed: bun scripts/npm.ts pack")
   const missing = TARGETS.filter((t) => !existsSync(path.join(out, platformPackage(t), "package.json")))
   if (missing.length && !dryRun) throw new Error(`refusing to publish without every platform (missing ${missing.join(", ")})`)
@@ -169,11 +169,12 @@ function publish(tag: string, dryRun: boolean) {
       console.log(`${dir}@${version} is already published`)
       continue
     }
-    const args = ["npm", "publish", "--access", "public", "--tag", tag, ...(dryRun ? ["--dry-run"] : [])]
+    const args = ["npm", ...(direct ? ["publish"] : ["stage", "publish"]), "--access", "public", "--tag", tag, ...(dryRun ? ["--dry-run"] : [])]
     console.log(`$ ${args.join(" ")}   (${dir})`)
     const r = Bun.spawnSync(args, { cwd: path.join(out, dir), stdout: "inherit", stderr: "inherit" })
     if (r.exitCode !== 0) process.exit(r.exitCode || 1)
   }
+  if (!direct && !dryRun) console.log(`\nStaged. Approve each with 2FA: npmjs.com → your packages → Staged Packages, or npm stage list, then npm stage approve <id>.`)
 }
 
 const [cmd, ...rest] = process.argv.slice(2)
@@ -186,9 +187,9 @@ try {
   if (cmd === "version" && rest[0]) setVersion(rest[0])
   else if (cmd === "pack") pack(flag("--allow-missing"))
   else if (cmd === "check") check()
-  else if (cmd === "publish") publish(option("--tag") ?? "latest", flag("--dry-run"))
+  else if (cmd === "publish") publish(option("--tag") ?? "latest", flag("--dry-run"), flag("--direct"))
   else {
-    console.error("usage: bun scripts/npm.ts version <v> | pack [--allow-missing] | check | publish [--tag latest|next] [--dry-run]")
+    console.error("usage: bun scripts/npm.ts version <v> | pack [--allow-missing] | check | publish [--tag latest|next] [--direct] [--dry-run]")
     process.exit(2)
   }
 } catch (e: any) {

@@ -1,8 +1,9 @@
 name: release
 
-# A tag vX.Y.Z (matching packages/core/src/version.ts) publishes that version to npm as "latest"
-# (a prerelease tag such as v0.2.0-beta.1 as "next"). Running the workflow by hand publishes a
-# nightly of the next patch version as "next". Publishing needs the NPM_TOKEN secret.
+# A tag vX.Y.Z (matching packages/core/src/version.ts) releases that version to npm as "latest"
+# (a prerelease tag such as v0.2.0-beta.1 as "next"). Running the workflow by hand releases a
+# nightly of the next patch version as "next". The packages are staged on npm with the NPM_TOKEN
+# secret; a maintainer approves them there with 2FA before anyone can install them.
 on:
   push:
     tags: ["v*"]
@@ -112,6 +113,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
+      # Staged publishing needs npm 11.15 or later.
+      - run: npm install --global npm@^11.15.0
+
       - name: set the version
         run: bun scripts/npm.ts version ${{ needs.version.outputs.version }}
 
@@ -123,7 +127,7 @@ jobs:
       # Every platform is required here; pack restores the executables' mode, which artifacts lose.
       - run: bun scripts/npm.ts pack
 
-      - name: publish to npm
+      - name: stage on npm
         run: bun scripts/npm.ts publish --tag ${{ needs.version.outputs.tag }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
