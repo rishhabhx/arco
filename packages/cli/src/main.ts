@@ -12,12 +12,12 @@ import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
 import { formatPull, formatReport, formatStarted, formatWait, serveMcp, type ChildReport, type PullResult, type WaitResult } from "@arco/core"
-import { agentVersions, atWork, CHANNELS, checkUpdate, loadUserConfig, resolveArgv, updateCommand, AGENT_PACKAGES, refreshModelManifest, resetFromText, restartDaemon, saveNotify, savePower, saveSessionDefaults, sessionPref, SESSION_PREFS, updateArco, type DaemonRestart, type SessionPref, type UserConfig } from "@arco/core"
+import { agentVersions, atWork, CHANNELS, checkUpdate, loadUserConfig, saveNaming, resolveArgv, updateCommand, AGENT_PACKAGES, refreshModelManifest, resetFromText, restartDaemon, saveNotify, savePower, saveSessionDefaults, sessionPref, SESSION_PREFS, updateArco, type DaemonRestart, type SessionPref, type UserConfig } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["session", "agents", "rm", "for", "until", "continue-after-restart", "resume-at-reset", "notify", "watch-pr", "desktop", "bell", "finished", "ntfy", "webhook", "keep-awake", "agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
+const VALUE_FLAGS = ["auto", "session", "agents", "rm", "for", "until", "continue-after-restart", "resume-at-reset", "notify", "watch-pr", "desktop", "bell", "finished", "ntfy", "webhook", "keep-awake", "agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -121,6 +121,9 @@ Usage
               [--webhook <url>|off] [--test]
                                 how arco tells you an agent needs you; --test sends one now
   arco settings power [--keep-awake on|off]   keep the computer awake while agents work
+  arco settings naming [--auto on|off] [--model m]
+                                a new task's title and branch name from a cheap model (claude -p,
+                                haiku): a few tokens each, so off unless turned on
   arco hooks status|install|uninstall [--account a | --agent antigravity|grok]
                                 Claude Code hooks for agents started outside arco (exact status);
                                 with --agent, arco's entries in agy's or grok's own config files
@@ -703,6 +706,16 @@ One session's own: arco settings session <id>. Saved in ${paths.config}`)
         ? `\nTest sent: desktop ${test.desktop ? "shown" : "off or unavailable"}${now.ntfy ? `, ntfy ${test.ntfy}` : ""}${now.webhook ? `, webhook ${test.webhook}` : ""}.`
         : ""
       out(json, { notify: now, test }, () => `${boxTable(rows, ["TELLS YOU BY", "NOW"])}\nPer session: arco settings session <id> --notify on|off. Saved in ${paths.config}${testLine}`)
+      return 0
+    }
+    if (sub === "naming") {
+      const v = flags.auto
+      if (v !== undefined && v !== "on" && v !== "off") throw new ArcoError("invalid_arguments", "--auto is on or off.")
+      const patch: Partial<UserConfig["naming"]> = {}
+      if (v !== undefined) patch.auto = v === "on"
+      if (typeof flags.model === "string") patch.model = flags.model
+      const now = Object.keys(patch).length ? saveNaming(patch) : loadUserConfig().naming
+      out(json, { naming: now }, () => `names new tasks with a model: ${now.auto ? `on (${now.agent} ${now.model})` : "off"}\nA repository's conventions: [naming] instructions = "…" in its arco.toml. Saved in ${paths.config}`)
       return 0
     }
     if (sub === "power") {

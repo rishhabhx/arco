@@ -61,6 +61,7 @@ import { prNews, prNotice, prPrompt, PR_FIELDS, readPr, wakesAgent, type PrSnaps
 import { listTurns, recordTurn, restoreFiles, turnChanges } from "./turns.ts"
 import { refreshModelManifest } from "./manifest.ts"
 import { checkSchedule, dueAfter, parseEvery, type ScheduleDef } from "./schedules.ts"
+import { nameTask } from "./naming.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { warmWorktree } from "./warm.ts"
 import { runDoctor } from "./doctor.ts"
@@ -1234,6 +1235,35 @@ export class Daemon {
     }
   }
 
+  // ---------------------------------------------------------------- naming
+
+  /**
+   * Its title and branch from a cheap model ([naming] auto), in the background: the branch is
+   * renamed only while it has no commits of its own, and never onto one that exists.
+   */
+  private async autoName(rt: Runtime) {
+    const cfg = this.config().naming
+    const asked = rt.info
+    const r = await nameTask(asked.prompt ?? "", { agent: cfg.agent, model: cfg.model, instructions: loadRepoConfig(asked.repoPath).naming?.instructions ?? null, cwd: asked.worktreePath })
+    if (!r || !this.runtimes.has(asked.id)) return
+    // Renamed by the user while the model was answering: theirs stays.
+    const i = rt.info
+    const p: Partial<SessionInfo> = {}
+    if (i.title === asked.title) p.title = r.title
+    if (i.branch && i.branch === asked.branch && i.repoPath && typeof i.meta.startCommit === "string") {
+      const head = (await G.git(["rev-parse", "HEAD"], { cwd: i.worktreePath, allowFail: true })).stdout.trim()
+      const taken = async (n: string) => (await G.git(["rev-parse", "--verify", "--quiet", `refs/heads/${n}`], { cwd: i.repoPath!, allowFail: true })).code === 0
+      let name = r.branch
+      if (await taken(name)) name = `${name}-${i.id}`
+      const valid = (await G.git(["check-ref-format", "--branch", name], { cwd: i.repoPath, allowFail: true })).code === 0
+      if (head === i.meta.startCommit && valid && !(await taken(name))) {
+        const mv = await G.git(["branch", "-m", i.branch, name], { cwd: i.worktreePath, allowFail: true })
+        if (mv.code === 0) p.branch = name
+      }
+    }
+    if (Object.keys(p).length) this.patch(rt, p, "named")
+  }
+
   // ---------------------------------------------------------------- schedules
 
   private scheduleTimer: ReturnType<typeof setInterval> | null = null
@@ -1745,6 +1775,8 @@ export class Daemon {
       setup: wantWorktree ? repoCfg.worktree.setup : null,
       warm: wantWorktree ? (repoCfg.worktree.warm ?? []) : [],
     })
+    // Named by a cheap model, when the user asked for that, and it was given a task but no title.
+    if (this.config().naming.auto && info.kind === "task" && p.prompt && !p.title && info.meta.ownsWorktree && agent !== "shell") void this.autoName(rt)
     return this.view(rt)
   }
 

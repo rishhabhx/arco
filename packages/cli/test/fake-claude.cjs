@@ -18,6 +18,12 @@ if (args.includes("--version")) {
   process.stdout.write("0.0.0 (stand-in)\n")
   process.exit(0)
 }
+// -p: one answer and out. Asked to name a task, it names it.
+if (args.includes("-p")) {
+  const prompt = args[args.length - 1] || ""
+  process.stdout.write(prompt.includes("Name this coding task") ? '{"title": "Fix the flaky login test", "branch": "fix/flaky-login-test"}\n' : "ok\n")
+  process.exit(0)
+}
 const configDir = process.env.CLAUDE_CONFIG_DIR || null
 const loginFile = configDir && path.join(configDir, "fake-login.json")
 const limitFile = configDir && path.join(configDir, "fake-limit")

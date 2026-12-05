@@ -144,3 +144,22 @@ test.skipIf(!canRun)("triage starts the user's own agent in arco's home with a r
   expect(t.prompt).toContain("Change no file other than that draft")
   expect(t.prompt).toContain("don't post the issue anywhere")
 }, 30000)
+
+test.skipIf(!canRun)("with naming on, a cheap model names a new task and its branch", async () => {
+  expect((await arco("settings", "naming", "--auto", "on")).naming).toMatchObject({ auto: true, agent: "claude", model: "haiku" })
+  try {
+    const n = (await arco("new", "--agent", "claude", "--worktree", "the login test fails one run in five, make it reliable")).session
+    const named = await waitFor(async () => {
+      const x = await session(n.id)
+      return x?.title === "Fix the flaky login test" ? x : null
+    })
+    expect(named.branch).toBe("fix/flaky-login-test")
+    expect(git(named.worktreePath, "rev-parse", "--abbrev-ref", "HEAD")).toBe("fix/flaky-login-test")
+    // A title given is kept, and nothing is asked.
+    const t = (await arco("new", "--agent", "claude", "--worktree", "--title", "my own title", "do something")).session
+    await Bun.sleep(2500)
+    expect((await session(t.id)).title).toBe("my own title")
+  } finally {
+    await arco("settings", "naming", "--auto", "off")
+  }
+}, 60000)

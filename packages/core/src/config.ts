@@ -28,6 +28,10 @@ export interface RepoConfig {
     /** Default reviewer: an agent kind, or "auto" to prefer a different provider than the author. */
     agent: AgentKind | "auto"
   }
+  naming: {
+    /** How this repository names things, told to the model that names sessions ("feat/<x> or fix/<x>"). */
+    instructions: string | null
+  }
   /** Prompts and pipelines that start on a schedule ([[schedules]]; see schedules.ts). */
   schedules: ScheduleDef[]
   /** Named commands for the project ([scripts] dev = "bun run dev"), run in a session's worktree. */
@@ -117,6 +121,16 @@ export interface UserConfig {
     /** Keep the computer from sleeping while any agent is at work (released a minute after). */
     keepAwake: boolean
   }
+  naming: {
+    /**
+     * A new task given a prompt and no title gets its title and branch name from a cheap model
+     * (a few tokens each), following the repository's [naming] instructions. Off by default.
+     */
+    auto: boolean
+    /** The agent asked (claude, through claude -p) and its model. */
+    agent: string
+    model: string
+  }
   display: {
     /** "nerd": Nerd Font icons, for a terminal set in a font that has them; "plain": symbols every font has. */
     icons: "plain" | "nerd"
@@ -138,6 +152,7 @@ const REPO_DEFAULTS: RepoConfig = {
   review: { guidelines: null, agent: "auto" },
   scripts: {},
   schedules: [],
+  naming: { instructions: null },
   pipelines: {},
   plugins: [],
 }
@@ -154,6 +169,7 @@ const USER_DEFAULTS: UserConfig = {
   sessions: { continueAfterRestart: true, resumeAtLimitReset: true, notify: true, watchPr: true },
   notify: { desktop: true, bell: true, finished: true, ntfy: "", webhook: "" },
   power: { keepAwake: true },
+  naming: { auto: false, agent: "claude", model: "haiku" },
   display: { icons: "plain" },
   skills: { refresh: true, catalogs: [], hide: [], scout: "off" },
 }
@@ -214,6 +230,13 @@ export function saveSessionDefaults(patch: Partial<UserConfig["sessions"]>, file
 export function saveNotify(patch: Partial<UserConfig["notify"]>, file = paths.config): UserConfig["notify"] {
   const next = { ...loadUserConfig().notify, ...patch }
   saveTable("notify", next, file)
+  return next
+}
+
+/** Change ~/.arco/config.toml's [naming] table, the rest of the file as it was. */
+export function saveNaming(patch: Partial<UserConfig["naming"]>, file = paths.config): UserConfig["naming"] {
+  const next = { ...loadUserConfig().naming, ...patch }
+  saveTable("naming", next, file)
   return next
 }
 

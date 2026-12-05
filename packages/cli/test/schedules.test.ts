@@ -30,3 +30,11 @@ test("a schedule is checked before it can run", () => {
   expect(checkSchedule({ name: "x", every: "1h" }, [])).toContain("give a prompt")
   expect(checkSchedule({ name: "x", every: "1h", pipeline: "nope", task: "t" }, ["ship"])).toContain("no pipeline nope")
 })
+
+test("a model's naming reply is checked before it's used", async () => {
+  const { parseNaming, namingPrompt } = await import("../../core/src/naming.ts")
+  expect(parseNaming('{"title": "Fix the flaky login test", "branch": "fix/flaky-login-test"}')).toEqual({ title: "Fix the flaky login test", branch: "fix/flaky-login-test" })
+  expect(parseNaming('Sure! {"title":"Add pagination","branch":"feat/pagination"}')).toEqual({ title: "Add pagination", branch: "feat/pagination" })
+  for (const bad of ['{"title": "x", "branch": "has space"}', '{"title": "x", "branch": "a..b"}', '{"title": "", "branch": "ok"}', '{"title": "x", "branch": "feat/x.lock"}', "no json"]) expect(parseNaming(bad)).toBeNull()
+  expect(namingPrompt("task", "feat/<x> or fix/<x>")).toContain("conventions: feat/<x> or fix/<x>")
+})
