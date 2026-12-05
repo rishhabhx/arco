@@ -55,7 +55,7 @@ import { antigravityPlanLimits, EFFORT_AGENTS, isTaskType, loadSettings, resolve
 import type { ActivityEvent } from "./activity.ts"
 import { summarizeUsage } from "./usage.ts"
 import { resetFromLimits, resetFromText, type LimitReset } from "./limits.ts"
-import { desktopCommand, noticeKind, noticeText, ntfyRequest, summarize, type Notice, type NotifyKind } from "./notify.ts"
+import { desktopCommand, noticeKind, noticeText, notifyIcon, ntfyRequest, summarize, type Notice, type NotifyKind } from "./notify.ts"
 import { holdAwake, type AwakeHold } from "./awake.ts"
 import { mergePrNews, prNews, prNotice, prPrompt, PR_FIELDS, readPr, wakesAgent, type PrNews, type PrSnapshot } from "./prwatch.ts"
 import { listTurns, recordTurn, restoreFiles, turnChanges } from "./turns.ts"
@@ -1070,7 +1070,7 @@ export class Daemon {
       appendFileSync(record, JSON.stringify({ ...sum, kinds: batch.map((n) => n.kind), ids: batch.map((n) => n.id) }) + "\n")
       sent.desktop = true
     } else if (cfg.desktop) {
-      const c = desktopCommand(process.platform, sum.title, sum.body, (b) => Boolean(Bun.which(b)))
+      const c = desktopCommand(process.platform, sum.title, sum.body, (b) => Boolean(Bun.which(b)), notifyIcon())
       if (c) {
         try {
           Bun.spawn(c.argv, { env: { ...process.env, ...c.env }, stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true })

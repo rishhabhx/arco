@@ -112,6 +112,11 @@ function pickaxe(deg: number): { pixels: Pixels; point: { x: number; y: number }
   return { pixels, point }
 }
 
+/** The pickaxe alone at `deg`, on its own canvas (the notification icon is drawn from it). */
+export function pickaxePixels(deg = REST): Pixels {
+  return pickaxe(deg).pixels
+}
+
 // Sparks thrown up and back from the point, across the letter it strikes: a burst, then what's left.
 const SPARKS: [number, number, string][][] = [
   [],

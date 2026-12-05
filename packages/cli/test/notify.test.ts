@@ -1,6 +1,9 @@
 /** What tells the user an agent needs them, in which words, and how each platform shows it. */
 import { expect, test } from "bun:test"
-import { desktopCommand, noticeKind, noticeText, ntfyRequest, summarize, type Notice } from "../../core/src/notify.ts"
+import os from "node:os"
+import path from "node:path"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { desktopCommand, noticeKind, noticeText, notifyIcon, ntfyRequest, summarize, type Notice } from "../../core/src/notify.ts"
 import { holderCommand } from "../../core/src/awake.ts"
 
 const st = (status: string, attention: string | null = null, meta: Record<string, unknown> = {}) => ({ status, attention, meta, kind: "task" }) as any
@@ -53,8 +56,40 @@ test("the words never reach a command line a shell could read", () => {
     expect(c.env).toEqual({ ARCO_NOTIFY_TITLE: nasty, ARCO_NOTIFY_BODY: nasty })
   }
   // notify-send takes them as arguments, with no shell in between.
-  expect(desktopCommand("linux", "t", "b", () => true)!.argv).toEqual(["notify-send", "--app-name=arco", "t", "b"])
+  expect(desktopCommand("linux", "t", "b", () => true)!.argv).toEqual(["notify-send", "--app-name=arco code", "t", "b"])
   expect(desktopCommand("linux", "t", "b", () => false)).toBeNull()
+})
+
+test("a notification shows as from arco code, with its icon, where the system names the sender", () => {
+  const title = "arco · claude needs your approval"
+  const icon = "/home/me/.arco/icon.png"
+  // Windows: under arco's own app id, registered with its name and icon; the title needn't say arco.
+  const win = desktopCommand("win32", title, "b", () => true, icon)!
+  expect(win.env).toEqual({ ARCO_NOTIFY_TITLE: "claude needs your approval", ARCO_NOTIFY_BODY: "b", ARCO_NOTIFY_ICON: icon })
+  const script = win.argv.at(-1)!
+  expect(script).toContain("$id = 'arcocode.arco'")
+  expect(script).toContain("'HKCU:\\Software\\Classes\\AppUserModelId\\' + $id")
+  expect(script).toContain("-Name DisplayName -Value 'arco code'")
+  expect(script).toContain("CreateToastNotifier($id)")
+  expect(script).not.toContain("powershell.exe'")
+  expect(desktopCommand("linux", title, "b", () => true, icon)!.argv).toEqual(["notify-send", "--app-name=arco code", `--icon=${icon}`, "claude needs your approval", "b"])
+  // macOS shows osascript's notifications as Script Editor's: the title keeps saying arco.
+  expect(desktopCommand("darwin", title, "b", () => true, icon)!.env.ARCO_NOTIFY_TITLE).toBe(title)
+})
+
+test("the icon is written out once, and again only when it changed", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "arco-icon-"))
+  try {
+    const file = path.join(dir, "icon.png")
+    expect(notifyIcon(file)).toBe(file)
+    const png = readFileSync(file)
+    expect([...png.subarray(1, 4)].map((b) => String.fromCharCode(b)).join("")).toBe("PNG")
+    writeFileSync(file, "old")
+    notifyIcon(file)
+    expect(readFileSync(file).equals(png)).toBe(true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test("ntfy: the text is the body, the title an ASCII header", () => {

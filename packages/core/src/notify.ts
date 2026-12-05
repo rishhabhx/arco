@@ -4,7 +4,11 @@
  * only when the user configured one, an ntfy topic or a webhook (that sends the session's title
  * and what it needs to the address they gave).
  */
+import path from "node:path"
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs"
 import type { SessionInfo } from "./types.ts"
+import { paths } from "./paths.ts"
+import { ICON_PNG } from "./icon.ts"
 
 /** What happened that needs the user, or that they wait on. */
 export type NotifyKind = "approval" | "input" | "failed" | "finished" | "limit" | "pr"
@@ -88,30 +92,64 @@ const URGENCY: NotifyKind[] = ["approval", "input", "failed", "limit", "pr", "fi
  * The command that shows a desktop notification, with the words in its environment (never in the
  * command line, where a shell might read them). Null where arco knows no way.
  */
-export function desktopCommand(platform: NodeJS.Platform, title: string, body: string, has: (bin: string) => boolean): { argv: string[]; env: Record<string, string> } | null {
-  const env = { ARCO_NOTIFY_TITLE: title, ARCO_NOTIFY_BODY: body }
+export function desktopCommand(
+  platform: NodeJS.Platform,
+  title: string,
+  body: string,
+  has: (bin: string) => boolean,
+  icon: string | null = null,
+): { argv: string[]; env: Record<string, string> } | null {
+  // Where the system shows who it's from (arco code, with its icon), the title doesn't say it again.
+  const named = platform === "win32" || platform === "linux" ? title.replace(/^arco · /, "") : title
+  const env: Record<string, string> = { ARCO_NOTIFY_TITLE: named, ARCO_NOTIFY_BODY: body }
   if (platform === "win32") {
-    // Windows PowerShell 5.1 projects the toast API (PowerShell 7 doesn't); its own app id needs no
-    // registration, so the toast shows as from Windows PowerShell.
+    // Windows PowerShell 5.1 projects the toast API (PowerShell 7 doesn't). A toast is shown under
+    // an app id, and Windows names it from the id's key in the user's registry: arco registers its
+    // own (its name and icon) rather than borrowing PowerShell's.
+    if (icon) env.ARCO_NOTIFY_ICON = icon
     const script = [
       "$ErrorActionPreference = 'Stop'",
+      `$id = '${APP_ID}'`,
+      "$k = 'HKCU:\\Software\\Classes\\AppUserModelId\\' + $id",
+      "if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }",
+      `Set-ItemProperty -Path $k -Name DisplayName -Value '${APP_NAME}'`,
+      "if ($env:ARCO_NOTIFY_ICON) { Set-ItemProperty -Path $k -Name IconUri -Value $env:ARCO_NOTIFY_ICON }",
       "[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]",
       "[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]",
       "$t = [System.Security.SecurityElement]::Escape($env:ARCO_NOTIFY_TITLE)",
       "$b = [System.Security.SecurityElement]::Escape($env:ARCO_NOTIFY_BODY)",
       "$x = New-Object Windows.Data.Xml.Dom.XmlDocument",
       "$x.LoadXml(\"<toast><visual><binding template='ToastGeneric'><text>$t</text><text>$b</text></binding></visual></toast>\")",
-      "$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'",
-      "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($x))",
+      "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($x))",
     ].join("; ")
     return { argv: ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script], env }
   }
   if (platform === "darwin") {
+    // macOS names a notification after the app that posts it, and osascript has none of its own:
+    // it shows as Script Editor's, so the title says arco.
     return { argv: ["osascript", "-e", "display notification (system attribute \"ARCO_NOTIFY_BODY\") with title (system attribute \"ARCO_NOTIFY_TITLE\")"], env }
   }
   // notify-send takes the words as arguments: no shell reads them.
-  if (has("notify-send")) return { argv: ["notify-send", "--app-name=arco", title, body], env }
+  if (has("notify-send")) return { argv: ["notify-send", `--app-name=${APP_NAME}`, ...(icon ? [`--icon=${icon}`] : []), named, body], env }
   return null
+}
+
+/** The name notifications show as from, and the id Windows keeps it under. */
+export const APP_NAME = "arco code"
+export const APP_ID = "arcocode.arco"
+
+/** arco's icon as a file the system can show (~/.arco/icon.png), written when missing or changed. */
+export function notifyIcon(file = path.join(paths.home, "icon.png")): string | null {
+  try {
+    const bytes = Buffer.from(ICON_PNG, "base64")
+    if (!existsSync(file) || statSync(file).size !== bytes.length) {
+      mkdirSync(path.dirname(file), { recursive: true })
+      writeFileSync(file, bytes)
+    }
+    return file
+  } catch {
+    return null
+  }
 }
 
 /** An ntfy message: the body is the text, the rest goes in headers. */
