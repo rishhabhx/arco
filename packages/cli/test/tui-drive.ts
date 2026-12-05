@@ -255,6 +255,7 @@ try {
   await key("5", 800)
   await show("settings tab")
   check("5 shows a profile for every task type and review, account included", ["TASK TYPE", "ACCOUNT", "Frontend + backend", "Minor bug fix", "Review"].every((t) => screenText().includes(t)))
+  check("and what every session does after a restart or a usage limit", ["Sessions · what every session does", "continue after arco restarts", "resume when its limit resets"].every((t) => screenText().includes(t)))
   await key("1", 600)
   check("1 goes back to the projects", Boolean(find("› + demo")))
   await key("\r", 600)
@@ -382,6 +383,14 @@ try {
   while (!find("arco code  demo") && Date.now() - demoAt < 10000) await Bun.sleep(100)
   await Bun.sleep(800)
   await key("j", 600)
+  // A session's own settings: e opens them, → changes one at once.
+  await key("e", 600)
+  await show("a session's own settings")
+  check("e opens the session's own settings, each following its default", screenText().includes("Settings for") && /continue after arco restarts\s+default \(on\)/.test(screenText()))
+  await key("\x1b[C", 900)
+  check("→ sets it for the session alone", screenText().includes("continue after arco restarts, on"))
+  await key("\x1b[D", 900)
+  await key("\x1b", 600)
   await show("before the daemon restarts")
   const restart = Bun.spawn([process.execPath, MAIN, "daemon", "restart", "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe", windowsHide: true })
   let sawWait = false

@@ -28,6 +28,7 @@ import { fit, fitKeys, limitRows, right } from "./meters.ts"
 import { Card, FramedCard, type Seg } from "./card.tsx"
 import { fileLead, icon, lead, loadIconStyle, type IconName } from "./icons.ts"
 import { Switcher, SWITCH_H, SWITCH_W, whoIs, type AccountRow } from "./switcher.tsx"
+import { PREFS_H, PREFS_W, SessionPrefs } from "./sessionprefs.tsx"
 import { Accounts } from "./accounts.tsx"
 import { Skills } from "./skills.tsx"
 
@@ -97,6 +98,8 @@ function App(props: {
   const [dialog, setDialog] = createSignal(false)
   /** The session being switched to another account or model (w). */
   const [switching, setSwitching] = createSignal<string | null>(null)
+  /** The session whose own settings are open (e). */
+  const [prefsFor, setPrefsFor] = createSignal<string | null>(null)
   const [diff, setDiff] = createSignal<DiffState | null>(null)
   const [diffIndex, setDiffIndex] = createSignal(0)
   const [events, setEvents] = createSignal<{ ts: number; type: string; data: any }[]>([])
@@ -533,7 +536,7 @@ function App(props: {
       return // everything else goes to the agent
     }
 
-    if (switching()) return // the switch dialog reads the keys
+    if (switching() || prefsFor()) return // the switch and settings dialogs read the keys
     if (dialog()) {
       const f = FIELDS[form.field]
       if (key.name === "escape") setDialog(false)
@@ -684,6 +687,10 @@ function App(props: {
         if (s.kind === "login" || s.agent === "shell") return flash(`${s.id} has no account or model to switch.`, true)
         void refreshAccounts()
         return setSwitching(s.id)
+      case "e":
+        if (s.kind === "external") return flash(`arco didn't start ${s.id}; A adopts it, then e sets what it does.`, true)
+        if (s.kind === "login") return flash(`${s.id} is a sign-in; it has no settings.`, true)
+        return setPrefsFor(s.id)
       case "d":
         return void run("done", async () => upsert(await client.request("session.done", { id: s.id, done: !s.done })))
       case "s":
@@ -1099,8 +1106,9 @@ function App(props: {
     const scopeKey = scope() === "all" ? `f ${props.project.name} only` : "f all projects"
     if (dialog()) return ["tab next field", "←/→ change", "⏎ start", "esc cancel"]
     if (switching()) return ["↑↓ field", "←/→ change", "⏎ switch", "esc cancel"]
+    if (prefsFor()) return ["↑↓ setting", "←/→ change", "esc close"]
     if (selected()?.kind === "external") return ["A adopt into arco", "↑↓ choose", "2 diff", "r review", "n new", scopeKey, "esc projects", "q quit"]
-    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "w switch account/model", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "s stop", resumeKey(), "x remove", scopeKey, "< > sidebar", "esc projects", "q quit"]
+    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "w switch account/model", "e settings", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "s stop", resumeKey(), "x remove", scopeKey, "< > sidebar", "esc projects", "q quit"]
   }
   const footer = () => (mode() === "terminal" ? "typing into the agent · Ctrl+] back to the dashboard" : fitKeys(keys(), dims().width - 2, dialog() ? 1 : 2))
 
@@ -1141,6 +1149,22 @@ function App(props: {
             setSwitching(null)
             upsert(next)
             setSelectedId(next.id)
+            flash(text)
+          }}
+          onError={(text) => flash(text, true)}
+        />
+      </Show>
+
+      {/* one session's own settings */}
+      <Show when={prefsFor() && state.sessions.find((x) => x.id === prefsFor())}>
+        <SessionPrefs
+          client={client}
+          session={state.sessions.find((x) => x.id === prefsFor())!}
+          left={Math.max(2, Math.floor((dims().width - PREFS_W) / 2))}
+          top={Math.max(1, Math.floor((dims().height - PREFS_H) / 2))}
+          onClose={() => setPrefsFor(null)}
+          onChange={(next, text) => {
+            upsert(next)
             flash(text)
           }}
           onError={(text) => flash(text, true)}

@@ -17,6 +17,8 @@ import {
   paths,
   PROFILE_IDS,
   PROFILE_LABELS,
+  saveSessionDefaults,
+  SESSION_PREFS,
   setDefaultType,
   TASK_TYPES,
   updateProfile,
@@ -24,6 +26,7 @@ import {
   type AgentKind,
   type AgentModels,
   type ProfileId,
+  type SessionPref,
   type Settings as SettingsData,
 } from "@arco/core"
 import { AGENT_COLOR, C, shortPath } from "./theme.ts"
@@ -31,6 +34,7 @@ import { Card, CARD_CHROME } from "./card.tsx"
 import { fileLead, icon, iconStyle, lead, setIconStyle, type IconName } from "./icons.ts"
 import { fitHints } from "./meters.ts"
 import { whoIs, type AccountRow } from "./switcher.tsx"
+import { PREF_TEXT } from "./sessionprefs.tsx"
 
 export type HomeTab = "projects" | "accounts" | "skills" | "activity" | "settings"
 export const HOME_TABS: { id: HomeTab; label: string; icon: IconName }[] = [
@@ -105,6 +109,18 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
   const [accounts, setAccounts] = createSignal<AccountRow[]>([])
   onMount(() => void props.client.request("account.list", { status: true }).then(setAccounts, () => {}))
+  /** What every session does unless set for it ([sessions]). */
+  const [defaults, setDefaults] = createSignal(loadUserConfig().sessions)
+  const PREF_KEYS: Record<string, SessionPref> = { c: "continueAfterRestart", u: "resumeAtLimitReset" }
+  const toggleDefault = (k: SessionPref) => {
+    try {
+      const next = saveSessionDefaults({ [k]: !defaults()[k] })
+      setDefaults(next)
+      flash(`Every session: ${PREF_TEXT[k].name}, ${next[k] ? "on" : "off"} (one session's own: e in its dashboard)`)
+    } catch (e: any) {
+      flash(`sessions: ${e?.message ?? e}`, true)
+    }
+  }
 
   const flash = (text: string, error = false) => {
     setToast({ text, error })
@@ -243,6 +259,9 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
         if (id() === "review") return flash("Review isn't a task type; d sets the type new agents start as.")
         setSettings(setDefaultType(id() as Exclude<ProfileId, "review">))
         return flash(`New agents start as ${PROFILE_LABELS[id()]}`)
+      case "c":
+      case "u":
+        return toggleDefault(PREF_KEYS[key.name]!)
       case "i": {
         const next = iconStyle() === "nerd" ? "plain" : "nerd"
         try {
@@ -314,7 +333,7 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       ? "⏎ save  esc cancel"
       : picker()
         ? "↑↓ choose  ⏎ pick  esc cancel"
-        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  i icons  ${TAB_KEYS}  esc back  q quit`
+        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  c u sessions  i icons  ${TAB_KEYS}  esc back  q quit`
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
@@ -342,6 +361,20 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
           </Card>
           <text fg={C.dim}>{` · New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, account, model and effort, and each stays changeable.`.slice(0, width())}</text>
           <text fg={C.faint}>{` · "default" is the agent's own choice. A profile's account, model and effort only apply to the agent they were set for.`.slice(0, width())}</text>
+
+          <Card title="Sessions · what every session does, unless set for it (e in the dashboard)" icon="sessions" hint="c u switch" width={width()}>
+            <For each={SESSION_PREFS}>
+              {(k) => (
+                <text wrapMode="none">
+                  <span style={{ fg: C.dim }}>{`${k === "continueAfterRestart" ? "c" : "u"}  ${PREF_TEXT[k].name}`.padEnd(NAME_W + 12)}</span>
+                  <For each={[true, false]}>
+                    {(o) => <span style={{ fg: defaults()[k] === o ? C.bg : C.text, bg: defaults()[k] === o ? C.accent : undefined }}>{o ? " on " : " off "}</span>}
+                  </For>
+                  <span style={{ fg: C.faint }}>{`  ${PREF_TEXT[k].hint}`.slice(0, Math.max(0, width() - NAME_W - 26))}</span>
+                </text>
+              )}
+            </For>
+          </Card>
 
           <Card title="Display" icon="views" hint="i switches" width={width()}>
             <text wrapMode="none">
