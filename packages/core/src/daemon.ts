@@ -58,6 +58,7 @@ import { resetFromLimits, resetFromText, type LimitReset } from "./limits.ts"
 import { desktopCommand, noticeKind, noticeText, ntfyRequest, summarize, type Notice, type NotifyKind } from "./notify.ts"
 import { holdAwake, type AwakeHold } from "./awake.ts"
 import { prNews, prNotice, prPrompt, PR_FIELDS, readPr, wakesAgent, type PrSnapshot } from "./prwatch.ts"
+import { listTurns, recordTurn, restoreFiles, turnChanges } from "./turns.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { warmWorktree } from "./warm.ts"
 import { runDoctor } from "./doctor.ts"
@@ -1194,6 +1195,34 @@ export class Daemon {
     }
   }
 
+  // ---------------------------------------------------------------- turn checkpoints
+
+  private turnChains = new Map<string, Promise<unknown>>()
+
+  /**
+   * Takes the session's next checkpoint (turn 0 when it has none), one at a time per session.
+   * The number it got, or null for a session that has none (no repository, a shell).
+   */
+  private checkpoint(rt: Runtime, note?: string): Promise<number | null> {
+    const i = rt.info
+    if (!i.repoPath || i.kind === "shell" || i.kind === "login" || i.kind === "external") return Promise.resolve(null)
+    const next = (this.turnChains.get(i.id) ?? Promise.resolve()).then(async () => {
+      if (!existsSync(i.worktreePath) || !this.runtimes.has(i.id)) return null
+      const last = rt.info.meta.lastTurn
+      const n = typeof last === "number" ? last + 1 : 0
+      await recordTurn(i.worktreePath, i.id, n)
+      const notes = (rt.info.meta.turnNotes as Record<string, string> | undefined) ?? {}
+      this.setMeta(rt, { lastTurn: n, ...(note ? { turnNotes: { ...notes, [n]: note } } : {}) })
+      return n
+    })
+    const settled = next.catch((e) => {
+      log(`session ${i.id}: checkpoint: ${(e as Error).message}`)
+      return null
+    })
+    this.turnChains.set(i.id, settled)
+    return settled
+  }
+
   // ---------------------------------------------------------------- putting work away
 
   /** Stops the session's agent, takes its views off it, and removes it (and its worktree, when arco made it). */
@@ -1208,9 +1237,10 @@ export class Daemon {
       await Bun.sleep(300)
       await G.removeWorktree(rt.info.repoPath, rt.info.worktreePath, { deleteBranch: opts.deleteBranch ? rt.info.branch : null })
       await G.git(["update-ref", "-d", `refs/arco/snapshots/${rt.info.id}`], { cwd: rt.info.repoPath, allowFail: true })
-      await G.git(["for-each-ref", "--format=%(refname)", `refs/arco/turns/${rt.info.id}/`], { cwd: rt.info.repoPath, allowFail: true }).then(async (r) => {
-        for (const ref of r.stdout.split("\n").filter(Boolean)) await G.git(["update-ref", "-d", ref], { cwd: rt.info.repoPath!, allowFail: true })
-      })
+    }
+    if (rt.info.repoPath) {
+      const r = await G.git(["for-each-ref", "--format=%(refname)", `refs/arco/turns/${rt.info.id}/`], { cwd: rt.info.repoPath, allowFail: true })
+      for (const ref of r.stdout.split("\n").filter(Boolean)) await G.git(["update-ref", "-d", ref], { cwd: rt.info.repoPath, allowFail: true })
     }
     rt.mirror.dispose()
     this.runtimes.delete(rt.info.id)
@@ -1666,6 +1696,8 @@ export class Daemon {
     }
     for (const n of notes) rt.mirror.write(`\x1b[2m[arco] ${n}\x1b[0m\r\n`)
     const ok = this.startPty(rt, argv, { ...accountEnv(account), ...viaGateway, ...env })
+    // Turn 0: the files as the agent found them.
+    if (ok && typeof rt.info.meta.lastTurn !== "number") void this.checkpoint(rt)
     if (ok) {
       const p: Partial<SessionInfo> = { status: "starting", attention: null, exitCode: null, meta: { ...info.meta, phase: null, notContinued: null } }
       if (assignId) p.agentSessionId = assignId
@@ -2265,6 +2297,7 @@ export class Daemon {
     // When the turn ended, for sub-agents: one that ended after it was last given work has finished.
     // A turn that ends also ends any run of crash recoveries (continueSessions).
     this.setMeta(rt, { turnEndedAt: Date.now(), recoveries: null })
+    void this.checkpoint(rt)
     // News on its pull request that came mid-turn.
     if (typeof rt.info.meta.prPending === "string") setTimeout(() => void this.deliverPr(rt), 1500)
     this.rescanSoon()
@@ -3170,6 +3203,65 @@ export class Daemon {
         }
       }
       return { ...plan, dryRun: Boolean(p?.dryRun), bytes: plan.go.reduce((n, g) => n + (g.bytes ?? 0), 0) }
+    },
+    // Each checkpoint, and what its turn changed.
+    "session.turns": async (_c, p) => {
+      const info = this.infoOf(p.id)
+      if (!info.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
+      await this.turnChains.get(info.id)
+      const turns = await listTurns(info.repoPath, info.id)
+      const notes = (info.meta.turnNotes as Record<string, string> | undefined) ?? {}
+      const out: { n: number; at: number; commit: string; note: string | null; files: number | null; plus: number | null; minus: number | null }[] = []
+      for (const t of turns) {
+        const ch = await turnChanges(info.repoPath, turns, t.n)
+        out.push({
+          n: t.n,
+          at: t.at,
+          commit: t.commit,
+          note: notes[t.n] ?? (t.n === turns[0]?.n ? "as the agent found the files" : null),
+          files: ch ? ch.files.length : null,
+          plus: ch ? ch.files.reduce((s, f) => s + (f.additions ?? 0), 0) : null,
+          minus: ch ? ch.files.reduce((s, f) => s + (f.deletions ?? 0), 0) : null,
+        })
+      }
+      return out
+    },
+    // What one turn changed, as the diff view shows it.
+    "session.turnDiff": async (_c, p) => {
+      const info = this.infoOf(p.id)
+      if (!info.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
+      const turns = await listTurns(info.repoPath, info.id)
+      const ch = await turnChanges(info.repoPath, turns, Number(p.n))
+      if (!ch) throw new ArcoError("not_found", `No turn ${p.n} with one before it to compare.`, `arco turns ${info.id}`)
+      const { patch, truncated } = await G.diffPatch(info.repoPath, ch.from, ch.to, p.file)
+      return { n: Number(p.n), from: ch.from, to: ch.to, files: ch.files, patch, truncated }
+    },
+    // The files back as they were after turn n; what was there first becomes a checkpoint (undo).
+    "session.rewind": async (_c, p) => {
+      const rt = this.rt(p.id)
+      const i = rt.info
+      if (!i.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
+      if (rt.pty && !rt.pty.exited && (i.status === "working" || i.status === "starting")) {
+        throw new ArcoError("busy", `${i.id} is in the middle of a turn: rewind once it's waiting, or stop it first.`, `arco stop ${i.id}`)
+      }
+      const turns = await listTurns(i.repoPath, i.id)
+      const t = turns.find((x) => x.n === Number(p.n))
+      if (!t) throw new ArcoError("not_found", `${i.id} has no turn ${p.n}.`, `arco turns ${i.id}`)
+      const saved = await this.checkpoint(rt, `before going back to turn ${t.n}`)
+      const r = await restoreFiles(i.worktreePath, t.commit)
+      this.store.addEvent(i.id, "rewound", { to: t.n, saved, restored: r.restored.length, deleted: r.deleted.length })
+      let told = false
+      if (p.tell !== false && rt.pty && !rt.pty.exited && i.status === "waiting" && !i.attention && r.restored.length + r.deleted.length) {
+        const n = r.restored.length + r.deleted.length
+        await this.inject(
+          rt,
+          `The user put this worktree's files back to how they were after turn ${t.n}, undoing what came after (${n} ${n === 1 ? "file" : "files"}). Your conversation still remembers the later work, but the files no longer have it: read them again before you go on, and don't redo what was undone unless asked.`,
+          true,
+        )
+          .then(() => (told = true))
+          .catch(() => {})
+      }
+      return { to: t.n, saved, told, ...r }
     },
     "session.diff": async (_c, p) => {
       const info = this.infoOf(p.id)
