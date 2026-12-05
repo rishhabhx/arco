@@ -12,12 +12,12 @@ import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
 import { formatPull, formatReport, formatStarted, formatWait, serveMcp, type ChildReport, type PullResult, type WaitResult } from "@arco/core"
-import { atWork, CHANNELS, checkUpdate, loadUserConfig, restartDaemon, saveSessionDefaults, sessionPref, SESSION_PREFS, updateArco, type DaemonRestart, type SessionPref } from "@arco/core"
+import { atWork, CHANNELS, checkUpdate, loadUserConfig, restartDaemon, saveNotify, savePower, saveSessionDefaults, sessionPref, SESSION_PREFS, updateArco, type DaemonRestart, type SessionPref, type UserConfig } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["continue-after-restart", "resume-at-reset", "agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
+const VALUE_FLAGS = ["continue-after-restart", "resume-at-reset", "notify", "desktop", "bell", "finished", "ntfy", "webhook", "keep-awake", "agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -87,10 +87,15 @@ Usage
   arco settings set <profile> [--agent a|default] [--account x|auto|default] [--model m|default] [--effort e|default]
   arco settings default <type>  the task type new agents start as
   arco settings models <agent>  models and effort levels arco found for an agent
-  arco settings sessions [--continue-after-restart on|off] [--resume-at-reset on|off]
-                                what every session does by default after a restart or a usage limit
-  arco settings session <id> [--continue-after-restart on|off|default] [--resume-at-reset on|off|default]
+  arco settings sessions [--continue-after-restart on|off] [--resume-at-reset on|off] [--notify on|off]
+                                what every session does by default after a restart, at a usage limit,
+                                and whether it tells you when it needs you
+  arco settings session <id> [--continue-after-restart …] [--resume-at-reset …] [--notify on|off|default]
                                 one session's own choices (the dashboard: e)
+  arco settings notify [--desktop on|off] [--bell on|off] [--finished on|off] [--ntfy <url>|off]
+              [--webhook <url>|off] [--test]
+                                how arco tells you an agent needs you; --test sends one now
+  arco settings power [--keep-awake on|off]   keep the computer awake while agents work
   arco hooks status|install|uninstall [--account a | --agent antigravity|grok]
                                 Claude Code hooks for agents started outside arco (exact status);
                                 with --agent, arco's entries in agy's or grok's own config files
@@ -154,8 +159,12 @@ const STATUS_GLYPH: Record<string, string> = {
 }
 
 /** The flag and the words for each session setting. */
-const PREF_FLAGS: Record<SessionPref, string> = { continueAfterRestart: "continue-after-restart", resumeAtLimitReset: "resume-at-reset" }
-const PREF_LABELS: Record<SessionPref, string> = { continueAfterRestart: "continue after arco restarts", resumeAtLimitReset: "resume when its usage limit resets" }
+const PREF_FLAGS: Record<SessionPref, string> = { continueAfterRestart: "continue-after-restart", resumeAtLimitReset: "resume-at-reset", notify: "notify" }
+const PREF_LABELS: Record<SessionPref, string> = {
+  continueAfterRestart: "continue after arco restarts",
+  resumeAtLimitReset: "resume when its usage limit resets",
+  notify: "tell you when it needs you",
+}
 
 /** A time to come as a clock reading: 5:40 AM, or Tue 5:40 AM when it isn't today. */
 function clockAt(at: number) {
@@ -422,7 +431,8 @@ async function main(argv: string[]): Promise<number> {
       const c = await ArcoClient.connect({ autostart: false })
       const info = await c.request("daemon.info")
       c.close()
-      out(json, { running: true, ...info }, () => `running  pid ${info.pid}  sessions ${info.sessions} (${info.live} live)  clients ${info.clients}\nsocket   ${info.socket}\nhome     ${info.home}`)
+      const awake = info.awake ? (info.awake.held ? `held while agents work (${info.awake.how})` : info.awake.error ? `not held: ${info.awake.error}` : "not held (no agent at work)") : "unknown (an older daemon)"
+      out(json, { running: true, ...info }, () => `running  pid ${info.pid}  sessions ${info.sessions} (${info.live} live)  clients ${info.clients}\nsocket   ${info.socket}\nhome     ${info.home}\nawake    ${awake}`)
       return 0
     }
     throw new ArcoError("unknown_command", `Unknown command arco daemon ${sub}.`, "arco --help")
@@ -547,6 +557,53 @@ async function main(argv: string[]): Promise<number> {
       const now = Object.keys(patch).length ? saveSessionDefaults(patch) : loadUserConfig().sessions
       out(json, { sessions: now }, () => `${boxTable(SESSION_PREFS.map((k) => [PREF_LABELS[k], now[k] ? "on" : "off"]), ["EVERY SESSION", "DEFAULT"])}
 One session's own: arco settings session <id>. Saved in ${paths.config}`)
+      return 0
+    }
+    // How arco tells you: config.toml's [notify]; --test asks the daemon to send one.
+    if (sub === "notify") {
+      const patch: Partial<UserConfig["notify"]> = {}
+      for (const k of ["desktop", "bell", "finished"] as const) {
+        const v = flags[k]
+        if (v === undefined) continue
+        if (v !== "on" && v !== "off") throw new ArcoError("invalid_arguments", `--${k} is on or off.`)
+        patch[k] = v === "on"
+      }
+      for (const k of ["ntfy", "webhook"] as const) {
+        const v = flags[k]
+        if (v === undefined) continue
+        if (v === "off") patch[k] = ""
+        else if (typeof v === "string" && /^https?:\/\/\S+$/.test(v)) patch[k] = v
+        else throw new ArcoError("invalid_arguments", `--${k} is a URL (https://…) or off.`)
+      }
+      const now = Object.keys(patch).length ? saveNotify(patch) : loadUserConfig().notify
+      let test: { desktop: boolean; ntfy: string | null; webhook: string | null } | null = null
+      if (flags.test) {
+        const d = await ArcoClient.connect({ client: "cli" })
+        try {
+          test = await d.request("notify.test")
+        } finally {
+          d.close()
+        }
+      }
+      const onOff = (b: boolean) => (b ? "on" : "off")
+      const rows = [
+        ["desktop notification", onOff(now.desktop)],
+        ["the dashboard's bell", onOff(now.bell)],
+        ["when a turn finishes too", onOff(now.finished)],
+        ["phone (ntfy topic)", now.ntfy || "not set"],
+        ["webhook", now.webhook || "not set"],
+      ]
+      const testLine = test
+        ? `\nTest sent: desktop ${test.desktop ? "shown" : "off or unavailable"}${now.ntfy ? `, ntfy ${test.ntfy}` : ""}${now.webhook ? `, webhook ${test.webhook}` : ""}.`
+        : ""
+      out(json, { notify: now, test }, () => `${boxTable(rows, ["TELLS YOU BY", "NOW"])}\nPer session: arco settings session <id> --notify on|off. Saved in ${paths.config}${testLine}`)
+      return 0
+    }
+    if (sub === "power") {
+      const v = flags["keep-awake"]
+      if (v !== undefined && v !== "on" && v !== "off") throw new ArcoError("invalid_arguments", "--keep-awake is on or off.")
+      const now = v === undefined ? loadUserConfig().power : savePower({ keepAwake: v === "on" })
+      out(json, { power: now }, () => `keep the computer awake while agents work: ${now.keepAwake ? "on" : "off"}\nSaved in ${paths.config}`)
       return 0
     }
     if (sub !== "session") throw new ArcoError("invalid_arguments", `Unknown settings command ${sub}.`, "arco settings")

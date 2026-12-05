@@ -14,7 +14,7 @@ each in its own git worktree, from one terminal.
 - **Parallel by default.** Every agent works in its own git worktree and branch, so agents never step on each other.
 - **One dashboard.** See who is working, waiting for you, finished or failed, with live terminals, diffs, tokens, cost and plan limits.
 - **The real agents.** Each agent runs its own interface in a real terminal. Attach from any terminal, as many views as you like; agents keep running when you close them all, and carry on where they were when arco restarts or updates.
-- **Nothing slips past.** Agents started in other terminals and editors show up too, and you can adopt one to continue it in arco.
+- **Nothing slips past.** arco tells you when an agent needs you or finishes: a desktop notification, the terminal's bell, or your phone through ntfy. Agents started in other terminals and editors show up too, and you can adopt one to continue it in arco. The computer stays awake while agents work.
 - **Review, then land.** Agents review each other's work, conflicts are predicted before you merge, and merge, sync, stack and pull requests are one command each.
 - **Your subscriptions, every account.** Keep several logins per provider and move a conversation to another account or model mid-task. An agent that hits its plan's limit picks up again when the limit resets. Usage numbers say where they came from.
 - **Agents that delegate.** Any agent can start sub-agents of any other kind through arco's built-in tools.

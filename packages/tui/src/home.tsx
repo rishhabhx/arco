@@ -17,6 +17,8 @@ import {
   paths,
   PROFILE_IDS,
   PROFILE_LABELS,
+  saveNotify,
+  savePower,
   saveSessionDefaults,
   SESSION_PREFS,
   setDefaultType,
@@ -111,7 +113,30 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   onMount(() => void props.client.request("account.list", { status: true }).then(setAccounts, () => {}))
   /** What every session does unless set for it ([sessions]). */
   const [defaults, setDefaults] = createSignal(loadUserConfig().sessions)
-  const PREF_KEYS: Record<string, SessionPref> = { c: "continueAfterRestart", u: "resumeAtLimitReset" }
+  const PREF_KEYS: Record<string, SessionPref> = { c: "continueAfterRestart", u: "resumeAtLimitReset", n: "notify" }
+  const PREF_KEY_OF: Record<SessionPref, string> = { continueAfterRestart: "c", resumeAtLimitReset: "u", notify: "n" }
+  const [notify, setNotify] = createSignal(loadUserConfig().notify)
+  const [power, setPower] = createSignal(loadUserConfig().power)
+  const NOTIFY_KEYS = { o: "desktop", b: "bell", f: "finished" } as const
+  const toggleNotify = (k: "desktop" | "bell" | "finished") => {
+    try {
+      const next = saveNotify({ [k]: !notify()[k] })
+      setNotify(next)
+      const what = k === "desktop" ? "desktop notifications" : k === "bell" ? "the dashboard's bell" : "also when a turn finishes"
+      flash(`${what}: ${next[k] ? "on" : "off"}`)
+    } catch (e: any) {
+      flash(`notify: ${e?.message ?? e}`, true)
+    }
+  }
+  const toggleAwake = () => {
+    try {
+      const next = savePower({ keepAwake: !power().keepAwake })
+      setPower(next)
+      flash(`keep the computer awake while agents work: ${next.keepAwake ? "on" : "off"}`)
+    } catch (e: any) {
+      flash(`power: ${e?.message ?? e}`, true)
+    }
+  }
   const toggleDefault = (k: SessionPref) => {
     try {
       const next = saveSessionDefaults({ [k]: !defaults()[k] })
@@ -261,7 +286,14 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
         return flash(`New agents start as ${PROFILE_LABELS[id()]}`)
       case "c":
       case "u":
+      case "n":
         return toggleDefault(PREF_KEYS[key.name]!)
+      case "o":
+      case "b":
+      case "f":
+        return toggleNotify(NOTIFY_KEYS[key.name])
+      case "a":
+        return toggleAwake()
       case "i": {
         const next = iconStyle() === "nerd" ? "plain" : "nerd"
         try {
@@ -333,7 +365,7 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       ? "⏎ save  esc cancel"
       : picker()
         ? "↑↓ choose  ⏎ pick  esc cancel"
-        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  c u sessions  i icons  ${TAB_KEYS}  esc back  q quit`
+        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  c u n sessions  o b f a notify/power  i icons  ${TAB_KEYS}  esc back  q quit`
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
@@ -362,11 +394,11 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
           <text fg={C.dim}>{` · New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, account, model and effort, and each stays changeable.`.slice(0, width())}</text>
           <text fg={C.faint}>{` · "default" is the agent's own choice. A profile's account, model and effort only apply to the agent they were set for.`.slice(0, width())}</text>
 
-          <Card title="Sessions · what every session does, unless set for it (e in the dashboard)" icon="sessions" hint="c u switch" width={width()}>
+          <Card title="Sessions · what every session does, unless set for it (e in the dashboard)" icon="sessions" hint="c u n switch" width={width()}>
             <For each={SESSION_PREFS}>
               {(k) => (
                 <text wrapMode="none">
-                  <span style={{ fg: C.dim }}>{`${k === "continueAfterRestart" ? "c" : "u"}  ${PREF_TEXT[k].name}`.padEnd(NAME_W + 12)}</span>
+                  <span style={{ fg: C.dim }}>{`${PREF_KEY_OF[k]}  ${PREF_TEXT[k].name}`.padEnd(NAME_W + 12)}</span>
                   <For each={[true, false]}>
                     {(o) => <span style={{ fg: defaults()[k] === o ? C.bg : C.text, bg: defaults()[k] === o ? C.accent : undefined }}>{o ? " on " : " off "}</span>}
                   </For>
@@ -374,6 +406,28 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
                 </text>
               )}
             </For>
+          </Card>
+
+          <Card title="Notifications and power" icon="alert" hint="o b f a switch" width={width()}>
+            <For
+              each={[
+                { key: "o", name: "desktop notification", on: () => notify().desktop, hint: "when an agent needs you: approval, input, a failure, its usage limit" },
+                { key: "b", name: "the dashboard's bell", on: () => notify().bell, hint: "rings in the terminal the dashboard runs in" },
+                { key: "f", name: "when a turn finishes too", on: () => notify().finished, hint: "not only when it needs you" },
+                { key: "a", name: "keep the computer awake", on: () => power().keepAwake, hint: "while any agent works; the screen may still turn off" },
+              ]}
+            >
+              {(r) => (
+                <text wrapMode="none">
+                  <span style={{ fg: C.dim }}>{`${r.key}  ${r.name}`.padEnd(NAME_W + 12)}</span>
+                  <For each={[true, false]}>{(o) => <span style={{ fg: r.on() === o ? C.bg : C.text, bg: r.on() === o ? C.accent : undefined }}>{o ? " on " : " off "}</span>}</For>
+                  <span style={{ fg: C.faint }}>{`  ${r.hint}`.slice(0, Math.max(0, width() - NAME_W - 26))}</span>
+                </text>
+              )}
+            </For>
+            <text wrapMode="none" fg={C.faint}>
+              {(notify().ntfy ? `   phone: ntfy ${notify().ntfy}` : "   phone: not set. arco settings notify --ntfy https://ntfy.sh/<your topic>  (then --test)").slice(0, width() - 4)}
+            </text>
           </Card>
 
           <Card title="Display" icon="views" hint="i switches" width={width()}>

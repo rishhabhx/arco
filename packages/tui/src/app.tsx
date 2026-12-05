@@ -15,7 +15,7 @@ import { createCliRenderer, EmbeddedTerminalRenderable, RGBA, SyntaxStyle, type 
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, onDaemonGone, reconnectDaemon, type DaemonGone, openInTerminal, samePath, sessionHome, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
+import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, loadUserConfig, noticeKind, onDaemonGone, reconnectDaemon, roleOf, sessionPref, type DaemonGone, openInTerminal, samePath, sessionHome, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
 import { formatCount, paths, ReplyFilter, summarizeUsage } from "@arco/core"
 import { EFFORT_AGENTS, listModels, loadSettings, resolveTask, TASK_TYPES, type AgentModels, type TaskType } from "@arco/core"
 import { AGENT_COLOR, ago, C, filetypeOf, sessionCounts, shortPath, splitPatch, statusLook } from "./theme.ts"
@@ -222,7 +222,11 @@ function App(props: {
     void client.request("conflicts.scan", {}).catch(() => {})
   })
   const offs = [
-    client.on("session.updated", upsert),
+    client.on("session.updated", (s: SessionInfo) => {
+      const prev = state.sessions.find((x) => x.id === s.id)
+      if (prev) ring(prev, s)
+      upsert(s)
+    }),
     client.on("session.removed", (e: { id: string }) => {
       setState("sessions", (l) => l.filter((s) => s.id !== e.id))
       if (selectedId() === e.id) setSelectedId(ordered()[0]?.s.id ?? null)
@@ -231,6 +235,31 @@ function App(props: {
       setState("conflicts", (list) => [...list.filter((x) => x.repoPath !== r.repoPath), r])
     }),
   ]
+  // The terminal's title says how many agents need you; the bell rings when one starts to.
+  let cfgAt = 0
+  let cfg = loadUserConfig()
+  const config = () => {
+    if (Date.now() - cfgAt > 2000) {
+      cfgAt = Date.now()
+      cfg = loadUserConfig()
+    }
+    return cfg
+  }
+  const ring = (prev: SessionInfo, next: SessionInfo) => {
+    const kind = noticeKind(prev, next)
+    if (!kind || roleOf(next)) return
+    const c = config()
+    if (!c.notify.bell || !sessionPref(next.meta, "notify", c) || (kind === "finished" && !c.notify.finished)) return
+    // Typing into it: the user sees it already.
+    if (mode() === "terminal" && selectedId() === next.id) return
+    process.stdout.write("\x07")
+  }
+  createEffect(() => {
+    const n = state.sessions.filter((s) => s.kind !== "external" && s.status === "waiting" && s.attention).length
+    renderer.setTerminalTitle(n ? `arco code · ${n} need${n === 1 ? "s" : ""} you` : `arco code · ${props.project.name}`)
+  })
+  onCleanup(() => renderer.setTerminalTitle("arco code"))
+
   // Not the empty selection it opens with: that would forget the one to select again.
   createEffect(() => {
     const id = selectedId()

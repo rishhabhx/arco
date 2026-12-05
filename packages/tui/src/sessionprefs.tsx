@@ -16,6 +16,7 @@ export const PREFS_H = 4 + SESSION_PREFS.length * 2
 export const PREF_TEXT: Record<SessionPref, { name: string; hint: string }> = {
   continueAfterRestart: { name: "continue after arco restarts", hint: "resumes its conversation; a turn that was cut off is asked to go on" },
   resumeAtLimitReset: { name: "resume when its limit resets", hint: "a minute after the usage limit it hit resets, it's asked to go on" },
+  notify: { name: "tell you when it needs you", hint: "a desktop notification and the bell (how: Settings, Notifications)" },
 }
 
 type Choice = "default" | "on" | "off"
