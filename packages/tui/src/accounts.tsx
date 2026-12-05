@@ -22,6 +22,7 @@ import { useKeyboard, usePaste, useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import {
   ADAPTERS,
+  agentVersions,
   formatLimits,
   GATEWAY_NAMES,
   GATEWAYS,
@@ -110,6 +111,9 @@ export function Accounts(props: {
     }
   }
   onMount(() => void load())
+  // Agents with a newer release, said under their accounts (asked once per visit: it reads the registry).
+  const [versions, setVersions] = createSignal<Awaited<ReturnType<typeof agentVersions>>>([])
+  onMount(() => void agentVersions().then(setVersions, () => {}))
   const timer = setInterval(() => void load(), 60_000)
   onCleanup(() => clearInterval(timer))
 
@@ -351,6 +355,13 @@ export function Accounts(props: {
           <For each={rows()}>{(x) => <Row a={x.a} i={x.i} />}</For>
           <Show when={!many}>
             <text fg={C.faint} wrapMode="none">{`    ${ADAPTERS[p.provider].label} signs in on its own and has no profile setting, so arco runs it with your normal login.`.slice(0, width() - CARD_CHROME)}</text>
+          </Show>
+          <Show when={versions().find((v) => v.agent === p.provider && v.outdated)}>
+            {(v) => (
+              <text fg={C.yellow} wrapMode="none">
+                {`    ${ADAPTERS[p.provider].label} ${v().installed} is installed; ${v().latest} is out: ${v().owner === "manual" ? (v().update ?? "update it the way you installed it") : `arco agents update ${p.provider}`}`.slice(0, width() - CARD_CHROME)}
+              </text>
+            )}
           </Show>
         </Card>
       </Show>

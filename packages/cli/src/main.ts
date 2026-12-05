@@ -12,7 +12,7 @@ import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
 import { formatPull, formatReport, formatStarted, formatWait, serveMcp, type ChildReport, type PullResult, type WaitResult } from "@arco/core"
-import { atWork, CHANNELS, checkUpdate, loadUserConfig, refreshModelManifest, resetFromText, restartDaemon, saveNotify, savePower, saveSessionDefaults, sessionPref, SESSION_PREFS, updateArco, type DaemonRestart, type SessionPref, type UserConfig } from "@arco/core"
+import { agentVersions, atWork, CHANNELS, checkUpdate, loadUserConfig, resolveArgv, updateCommand, AGENT_PACKAGES, refreshModelManifest, resetFromText, restartDaemon, saveNotify, savePower, saveSessionDefaults, sessionPref, SESSION_PREFS, updateArco, type DaemonRestart, type SessionPref, type UserConfig } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
@@ -152,6 +152,9 @@ Usage
   arco daemon run|start|stop|restart|status
                                 restart: a fresh daemon (after an update); its agents continue where they were
   arco doctor                   check agents, git, terminal, and daemon
+  arco agents [update [agent]]  the coding agents installed here, their versions and the latest;
+                                update one (or every outdated one) through the package manager that
+                                installed it (npm, bun, pnpm); others say how to update them
   arco triage ["what went wrong"] [--agent a] [--model m]
                                 your own agent reads arco's logs and state, finds the likely cause and
                                 drafts an issue in ~/.arco; it changes and posts nothing without asking
@@ -555,6 +558,46 @@ async function main(argv: string[]): Promise<number> {
       return `\nThe daemon still runs ${daemon.version}${why}. Restart it when ${n === 1 ? "it finishes" : n ? "they finish" : "you're ready"}, or now (agents continue where they were): arco daemon restart`
     }
     out(json, { ...r, daemon }, () => (!r.updated ? `arco ${r.from} is up to date.` : `Updated arco ${r.from} → ${r.to}.` + daemonText()))
+    return 0
+  }
+
+  // The agents installed here: from their own --version and the npm registry, no daemon needed.
+  if (cmd === "agents") {
+    const all = await agentVersions()
+    if (rest[0] !== "update") {
+      out(json, { agents: all }, () =>
+        all.length
+          ? `${boxTable(
+              all.map((v) => [v.agent, v.installed ?? "?", v.latest ?? "unknown", v.outdated ? "update" : v.latest ? "up to date" : "", v.owner === "manual" ? (v.update ?? "manual") : v.owner]),
+              ["AGENT", "INSTALLED", "LATEST", "", "UPDATES WITH"],
+            )}${all.some((v) => v.outdated) ? "\nUpdate: arco agents update [agent]" : ""}`
+          : "None of the agents arco tracks releases for (Claude Code, Codex, OpenCode) is installed.",
+      )
+      return 0
+    }
+    const named = rest[1] as AgentKind | undefined
+    if (named && !AGENT_PACKAGES[named]) throw new ArcoError("invalid_arguments", `arco tracks releases for ${Object.keys(AGENT_PACKAGES).join(", ")}.`)
+    const targets = all.filter((v) => (named ? v.agent === named : v.outdated))
+    if (named && !targets.length) throw new ArcoError("not_found", `${named} isn't installed here.`)
+    const done: { agent: string; from: string | null; to: string | null; how: string }[] = []
+    for (const v of targets) {
+      if (!v.outdated && named) {
+        done.push({ agent: v.agent, from: v.installed, to: v.installed, how: v.latest ? "up to date" : "latest unknown" })
+        continue
+      }
+      const cmd = updateCommand(v.owner, AGENT_PACKAGES[v.agent]!)
+      if (!cmd) {
+        if (named) throw new ArcoError("not_owned", `${v.agent} wasn't installed with npm, bun or pnpm, so arco leaves updating it to you.`, v.update ?? undefined)
+        done.push({ agent: v.agent, from: v.installed, to: null, how: `yourself: ${v.update ?? "the way you installed it"}` })
+        continue
+      }
+      process.stderr.write(`${cmd.join(" ")}\n`)
+      const p = Bun.spawn(resolveArgv(cmd), { stdin: "ignore", stdout: 2, stderr: 2, windowsHide: true })
+      const code = await p.exited
+      if (code !== 0) throw new ArcoError("update_failed", `${cmd.join(" ")} exited ${code}.`)
+      done.push({ agent: v.agent, from: v.installed, to: v.latest, how: v.owner })
+    }
+    out(json, { updated: done }, () => (done.length ? done.map((d) => `${d.agent}: ${d.to && d.to !== d.from ? `${d.from} → ${d.to} (${d.how})` : d.how}`).join("\n") : "Every agent is up to date."))
     return 0
   }
 

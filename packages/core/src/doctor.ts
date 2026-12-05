@@ -22,6 +22,7 @@ import { antigravitySetupStatus } from "./antigravity.ts"
 import { grokSetupStatus } from "./grok.ts"
 import { codexHome, codexHooksTrust } from "./codexhooks.ts"
 import { projectReadiness } from "./projectsetup.ts"
+import { agentVersions } from "./agentupdates.ts"
 
 export type CheckStatus = "ok" | "warn" | "fail" | "info"
 
@@ -158,6 +159,18 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
     })
   }
   if (!anyAgent) add({ id: "agents", label: "agents", status: "fail", detail: "no coding agent found on PATH", fix: "npm install -g @anthropic-ai/claude-code" })
+  // Agents with a newer release (from the npm registry; unknown offline, and then not said).
+  for (const v of await agentVersions()) {
+    if (!v.outdated) continue
+    const owned = v.owner !== "manual"
+    add({
+      id: `update:${v.agent}`,
+      label: `${ADAPTERS[v.agent].label} update`,
+      status: "warn",
+      detail: `${v.installed} installed; ${v.latest} is out${owned ? "" : ` (installed outside npm, bun and pnpm: update it the way you installed it)`}`,
+      fix: owned ? `arco agents update ${v.agent}` : v.update,
+    })
+  }
 
   // agy and grok read hooks and MCP servers from their own config files only; arco keeps an entry there.
   const globalSetups = [

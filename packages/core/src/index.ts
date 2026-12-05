@@ -9,6 +9,7 @@ export { loadRepoConfig, loadUserConfig, saveDisplay, saveNotify, savePower, sav
 export { noticeKind, noticeText, NOTIFY_KINDS, summarize, type Notice, type NotifyKind } from "./notify.ts"
 export { resetFromText, type LimitReset } from "./limits.ts"
 export { modelManifest, refreshModelManifest, type ModelManifest } from "./manifest.ts"
+export { AGENT_PACKAGES, agentVersions, updateCommand, type AgentVersion, type Owner } from "./agentupdates.ts"
 export {
   EFFORT_AGENTS,
   isProfileId,
@@ -27,7 +28,7 @@ export {
   type ProfileId,
   type Settings,
 } from "./profiles.ts"
-export { ADAPTERS, adapterFor, detectAgents } from "./adapters.ts"
+export { ADAPTERS, adapterFor, detectAgents, resolveArgv } from "./adapters.ts"
 export { AcpConnection, AcpError, ACP_PROTOCOL_VERSION, DEFAULT_ACP_COMMANDS } from "./acp.ts"
 export { ReplyFilter, normalizeColor, type TerminalColors } from "./replies.ts"
 export { ACTIVITY_HISTORY_FILE, ActivityScanner, buildActivity, buildHistory, dayKey, lastDays, type ActivityEvent, type ActivityHistory, type ActivityReport, type ActivitySeries, type ModelUsage, type RecordActivity, type ScannerOptions, type TokenParts } from "./activity.ts"
