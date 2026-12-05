@@ -752,6 +752,18 @@ function App(props: {
   /** Text columns of a session row: the sidebar less its border and the row's padding. */
   const rowW = () => side() - 4
 
+  /** Its pull request at a glance: #12 ✓ passing, ✗ a check failed, ! conflicts, … running. */
+  const prBadge = (s: SessionInfo): { text: string; fg: string } | null => {
+    const snap = (s.meta.pr as { snapshot?: { number: number; state: string; mergeable: string; checks: Record<string, string> } | null } | undefined)?.snapshot
+    if (!snap) return null
+    if (snap.state === "MERGED") return { text: `#${snap.number} merged`, fg: C.purple }
+    if (snap.state === "CLOSED") return { text: `#${snap.number} closed`, fg: C.faint }
+    const c = Object.values(snap.checks)
+    if (snap.mergeable === "CONFLICTING") return { text: `#${snap.number} ${icon("alert")}`, fg: C.yellow }
+    if (c.some((x) => x === "failed")) return { text: `#${snap.number} ${icon("cross")}`, fg: C.red }
+    if (c.length && c.every((x) => x === "passed")) return { text: `#${snap.number} ${icon("check")}`, fg: C.green }
+    return { text: `#${snap.number}${c.length ? " …" : ""}`, fg: C.dim }
+  }
   const SessionRow = (p: { s: SessionInfo; depth: number }) => {
     const look = () => statusLook(p.s, tick())
     const isSel = () => p.s.id === selectedId()
@@ -783,6 +795,9 @@ function App(props: {
           </Show>
           <Show when={flag()}>
             <span style={{ fg: flag() === "cross" ? C.red : C.yellow }}>{` ${icon(flag()!)}`}</span>
+          </Show>
+          <Show when={prBadge(p.s)}>
+            <span style={{ fg: prBadge(p.s)!.fg }}>{` ${prBadge(p.s)!.text}`}</span>
           </Show>
           <Show when={p.s.meta.reviewReadyId || p.s.meta.reviewReady}>
             <span style={{ fg: C.accent }}>{` ${lead("review")}review:${(p.s.meta.reviewVerdict ?? p.s.meta.verdict ?? "ready") as string}`}</span>

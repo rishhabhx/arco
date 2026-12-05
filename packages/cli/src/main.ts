@@ -17,7 +17,7 @@ import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 
-const VALUE_FLAGS = ["continue-after-restart", "resume-at-reset", "notify", "desktop", "bell", "finished", "ntfy", "webhook", "keep-awake", "agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
+const VALUE_FLAGS = ["continue-after-restart", "resume-at-reset", "notify", "watch-pr", "desktop", "bell", "finished", "ntfy", "webhook", "keep-awake", "agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -55,7 +55,10 @@ Usage
                                 order that merges cleanly; the ones that conflict are listed
   arco sync <id> [--from <ref>] [--no-send]
                                 merge the base into the agent's branch; conflicts go back to the agent
-  arco pr <id> [--base b] [--draft] [--dry-run]   push the branch and open a pull request
+  arco pr <id> [--base b] [--draft] [--dry-run]   push the branch and open a pull request; arco then
+                                watches it: a failed check, a conflict or a reviewer's comment wakes
+                                the agent, and a merge marks it done
+  arco pr <id> --watch | --unwatch   watch the pull request of its branch (made elsewhere), or stop
   arco review <id> [--agent a] [--account x] [--auto-apply]
   arco review apply <review-id> send a finished review back to the author
   arco handoff <id> [--agent a|auto] [--account x] [--model m] [--acp] [--message note]
@@ -159,11 +162,21 @@ const STATUS_GLYPH: Record<string, string> = {
 }
 
 /** The flag and the words for each session setting. */
-const PREF_FLAGS: Record<SessionPref, string> = { continueAfterRestart: "continue-after-restart", resumeAtLimitReset: "resume-at-reset", notify: "notify" }
+const PREF_FLAGS: Record<SessionPref, string> = { continueAfterRestart: "continue-after-restart", resumeAtLimitReset: "resume-at-reset", notify: "notify", watchPr: "watch-pr" }
 const PREF_LABELS: Record<SessionPref, string> = {
   continueAfterRestart: "continue after arco restarts",
   resumeAtLimitReset: "resume when its usage limit resets",
   notify: "tell you when it needs you",
+  watchPr: "watch its pull request",
+}
+
+/** A pull request in a few words: "2 checks failed", "checks passed", "merged". */
+function prState(p: { state: string; checks: Record<string, string>; mergeable?: string }) {
+  if (p.state !== "OPEN") return p.state.toLowerCase()
+  const c = Object.values(p.checks)
+  const failed = c.filter((x) => x === "failed").length
+  const state = failed ? `${failed} ${failed === 1 ? "check" : "checks"} failed` : !c.length ? "no checks" : c.every((x) => x === "passed") ? "checks passed" : "checks running"
+  return p.mergeable === "CONFLICTING" ? `${state}, conflicts with its base` : state
 }
 
 /** A time to come as a clock reading: 5:40 AM, or Tue 5:40 AM when it isn't today. */
@@ -1182,6 +1195,17 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         return 0
       }
       case "pr": {
+        if (flags.watch || flags.unwatch) {
+          if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+          const s: SessionInfo = await c.request("session.watchPr", { id: rest[0], on: !flags.unwatch })
+          const w = s.meta.pr as { snapshot: { number: number; url: string; state: string; checks: Record<string, string> } | null } | null
+          out(json, { session: s.id, pr: w ?? null }, () =>
+            flags.unwatch || !w?.snapshot
+              ? `${s.id}: not watching its pull request.`
+              : `Watching #${w.snapshot.number} (${w.snapshot.url}): ${prState(w.snapshot)}. A failed check, a conflict or a reviewer's comment wakes ${s.agent}.`,
+          )
+          return 0
+        }
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
         const r = await c.request("session.pr", { id: rest[0], base: flags.base, title: flags.title, draft: Boolean(flags.draft), dryRun: Boolean(flags["dry-run"]) })
         out(json, r, () =>

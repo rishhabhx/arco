@@ -113,8 +113,8 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   onMount(() => void props.client.request("account.list", { status: true }).then(setAccounts, () => {}))
   /** What every session does unless set for it ([sessions]). */
   const [defaults, setDefaults] = createSignal(loadUserConfig().sessions)
-  const PREF_KEYS: Record<string, SessionPref> = { c: "continueAfterRestart", u: "resumeAtLimitReset", n: "notify" }
-  const PREF_KEY_OF: Record<SessionPref, string> = { continueAfterRestart: "c", resumeAtLimitReset: "u", notify: "n" }
+  const PREF_KEYS: Record<string, SessionPref> = { c: "continueAfterRestart", u: "resumeAtLimitReset", n: "notify", p: "watchPr" }
+  const PREF_KEY_OF: Record<SessionPref, string> = { continueAfterRestart: "c", resumeAtLimitReset: "u", notify: "n", watchPr: "p" }
   const [notify, setNotify] = createSignal(loadUserConfig().notify)
   const [power, setPower] = createSignal(loadUserConfig().power)
   const NOTIFY_KEYS = { o: "desktop", b: "bell", f: "finished" } as const
@@ -287,6 +287,7 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       case "c":
       case "u":
       case "n":
+      case "p":
         return toggleDefault(PREF_KEYS[key.name]!)
       case "o":
       case "b":
@@ -365,7 +366,7 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       ? "⏎ save  esc cancel"
       : picker()
         ? "↑↓ choose  ⏎ pick  esc cancel"
-        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  c u n sessions  o b f a notify/power  i icons  ${TAB_KEYS}  esc back  q quit`
+        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  c u n p sessions  o b f a notify/power  i icons  ${TAB_KEYS}  esc back  q quit`
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
@@ -394,7 +395,7 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
           <text fg={C.dim}>{` · New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, account, model and effort, and each stays changeable.`.slice(0, width())}</text>
           <text fg={C.faint}>{` · "default" is the agent's own choice. A profile's account, model and effort only apply to the agent they were set for.`.slice(0, width())}</text>
 
-          <Card title="Sessions · what every session does, unless set for it (e in the dashboard)" icon="sessions" hint="c u n switch" width={width()}>
+          <Card title="Sessions · what every session does, unless set for it (e in the dashboard)" icon="sessions" hint="c u n p switch" width={width()}>
             <For each={SESSION_PREFS}>
               {(k) => (
                 <text wrapMode="none">
