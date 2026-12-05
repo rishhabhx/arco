@@ -70,8 +70,10 @@ export class PtyProcess {
     const env = { ...cleanInheritedEnv(process.env), ...opts.env, TERM: "xterm-256color", COLORTERM: "truecolor" }
     const backend = ptyBackend()
     if (backend !== "windows-console") {
-      // The mirror's replies to the agent's queries go back to the agent.
-      this.replies = mirror.term.onData((reply) => this.write(reply))
+      // The mirror's replies to the agent's queries go back to the agent (not those to a replayed past).
+      this.replies = mirror.term.onData((reply) => {
+        if (!mirror.replaying) this.write(reply)
+      })
     }
     if (backend === "conpty") {
       const p = new ConptyProcess({ ...opts, env, onData: (d) => this.handleData(d), onExit: (code) => this.handleExit(code) })
@@ -229,6 +231,15 @@ export class Mirror {
 
   write(data: Uint8Array | string) {
     this.term.write(data)
+  }
+
+  /** Replaying a past process's output: its queries were answered then, and none go to the next one. */
+  replaying = false
+
+  /** Restore a screen from output an earlier process wrote (its last log). */
+  replay(data: Uint8Array | string) {
+    this.replaying = true
+    this.term.write(data, () => (this.replaying = false))
   }
 
   resize(cols: number, rows: number) {
