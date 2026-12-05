@@ -85,6 +85,27 @@ export interface UserConfig {
      * minute after the reset. false: only when asked (arco resume <id> --at-reset).
      */
     resumeAtLimitReset: boolean
+    /** Tell the user when it needs them, by the ways in [notify]. */
+    notify: boolean
+  }
+  notify: {
+    /** A desktop notification when an agent needs you (approval, input, a failure, its usage limit). */
+    desktop: boolean
+    /** The dashboard rings the terminal's bell then. */
+    bell: boolean
+    /** Also when an agent finishes its turn, not only when it needs you. */
+    finished: boolean
+    /**
+     * An ntfy topic to send each notification to, for your phone: https://ntfy.sh/<topic> or your
+     * own server. Empty: none. It sends the session's title and what it needs to that address.
+     */
+    ntfy: string
+    /** A URL each notification is POSTed to as JSON. Empty: none. */
+    webhook: string
+  }
+  power: {
+    /** Keep the computer from sleeping while any agent is at work (released a minute after). */
+    keepAwake: boolean
   }
   display: {
     /** "nerd": Nerd Font icons, for a terminal set in a font that has them; "plain": symbols every font has. */
@@ -118,7 +139,9 @@ const USER_DEFAULTS: UserConfig = {
   acp: { commands: {} },
   keys: { detach: "ctrl+]" },
   subagents: { enabled: true },
-  sessions: { continueAfterRestart: true, resumeAtLimitReset: true },
+  sessions: { continueAfterRestart: true, resumeAtLimitReset: true, notify: true },
+  notify: { desktop: true, bell: true, finished: true, ntfy: "", webhook: "" },
+  power: { keepAwake: true },
   display: { icons: "plain" },
   skills: { refresh: true, catalogs: [], hide: [], scout: "off" },
 }
@@ -159,8 +182,8 @@ export function saveDisplay(display: UserConfig["display"], file = paths.config)
 }
 
 /** What a session does on its own; each follows its default in [sessions] unless set for the session. */
-export type SessionPref = "continueAfterRestart" | "resumeAtLimitReset"
-export const SESSION_PREFS: SessionPref[] = ["continueAfterRestart", "resumeAtLimitReset"]
+export type SessionPref = "continueAfterRestart" | "resumeAtLimitReset" | "notify"
+export const SESSION_PREFS: SessionPref[] = ["continueAfterRestart", "resumeAtLimitReset", "notify"]
 
 /** A session's own choice (meta.prefs), else the default. */
 export function sessionPref(meta: Record<string, unknown>, key: SessionPref, cfg: UserConfig = loadUserConfig()): boolean {
@@ -172,6 +195,20 @@ export function sessionPref(meta: Record<string, unknown>, key: SessionPref, cfg
 export function saveSessionDefaults(patch: Partial<UserConfig["sessions"]>, file = paths.config): UserConfig["sessions"] {
   const next = { ...loadUserConfig().sessions, ...patch }
   saveTable("sessions", next, file)
+  return next
+}
+
+/** Change ~/.arco/config.toml's [notify] table, the rest of the file as it was. */
+export function saveNotify(patch: Partial<UserConfig["notify"]>, file = paths.config): UserConfig["notify"] {
+  const next = { ...loadUserConfig().notify, ...patch }
+  saveTable("notify", next, file)
+  return next
+}
+
+/** Change ~/.arco/config.toml's [power] table, the rest of the file as it was. */
+export function savePower(patch: Partial<UserConfig["power"]>, file = paths.config): UserConfig["power"] {
+  const next = { ...loadUserConfig().power, ...patch }
+  saveTable("power", next, file)
   return next
 }
 

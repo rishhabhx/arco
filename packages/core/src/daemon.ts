@@ -55,6 +55,8 @@ import { antigravityPlanLimits, EFFORT_AGENTS, isTaskType, loadSettings, resolve
 import type { ActivityEvent } from "./activity.ts"
 import { summarizeUsage } from "./usage.ts"
 import { resetFromLimits, resetFromText, type LimitReset } from "./limits.ts"
+import { desktopCommand, noticeKind, noticeText, ntfyRequest, summarize, type Notice, type NotifyKind } from "./notify.ts"
+import { holdAwake, type AwakeHold } from "./awake.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { warmWorktree } from "./warm.ts"
 import { runDoctor } from "./doctor.ts"
@@ -167,6 +169,18 @@ const LIMIT_RESUME_GRACE_MS = Number(process.env.ARCO_LIMIT_GRACE_MS) >= 0 && pr
 const LIMIT_RESUME_RETRY_MS = 10 * 60_000
 /** A reset further back than this (the daemon wasn't running) no longer resumes anything by itself. */
 const LIMIT_RESUME_OVERDUE_MS = 24 * 3_600_000
+
+/** Notices that come within this long of each other go out as one notification. */
+const NOTICE_GATHER_MS = 2000
+/** The same news about the same session, again this soon, isn't sent again. */
+const NOTICE_REPEAT_MS = 30_000
+/** Typed into this recently: the user is looking at that session, and needs no notification. */
+const NOTICE_LOOKING_MS = 60_000
+/**
+ * How long the computer stays held awake after the last agent stops working, so one starting
+ * right after finds it awake. ARCO_AWAKE_GRACE_MS shortens it for tests.
+ */
+const AWAKE_GRACE_MS = process.env.ARCO_AWAKE_GRACE_MS ? Number(process.env.ARCO_AWAKE_GRACE_MS) : 60_000
 
 /** Crash recoveries in a row (each within a few minutes of the last) after which a session waits for a person. */
 const CONTINUE_LIMIT = 3
@@ -368,7 +382,11 @@ export class Daemon {
       this.server!.listen(sock, () => resolve())
     })
     writeFileSync(paths.pidFile, String(process.pid))
-    this.persistTimer = setInterval(() => this.persistActivity(), 2000)
+    this.persistTimer = setInterval(() => {
+      this.persistActivity()
+      // Also picks up keepAwake changed in the settings.
+      this.updateAwake()
+    }, 2000)
     this.skillsTimer = setInterval(() => void this.skillsTick(), 3_600_000)
     setTimeout(() => void this.skillsTick(), 90_000)
     // Executables an update moved aside (Windows can't replace a running one) go once nothing runs them.
@@ -916,6 +934,7 @@ export class Daemon {
 
   private patch(rt: Runtime, p: Partial<SessionInfo>, event?: string) {
     const wasActive = ACTIVE.includes(rt.info.status)
+    const before = { status: rt.info.status, attention: rt.info.attention, meta: { blocker: rt.info.meta.blocker } }
     if (p.status === "working" && rt.info.status !== "working") {
       // Working again: a failed turn is behind it, and nothing needs retrying.
       this.cancelRetry(rt)
@@ -929,6 +948,139 @@ export class Daemon {
     this.emit("session.updated", this.view(rt))
     // A slot on this account just freed up.
     if (wasActive && p.status && !ACTIVE.includes(p.status)) this.scheduleDrain()
+    if (p.status !== undefined || p.attention !== undefined || p.meta) {
+      const kind = noticeKind(before, rt.info)
+      if (kind) this.notice(rt, kind)
+    }
+    if (p.status && p.status !== before.status) this.updateAwake()
+  }
+
+  private cfg = { at: 0, value: null as ReturnType<typeof loadUserConfig> | null }
+  /** The user's config, read again at most every two seconds: changes of state ask for it often. */
+  private config() {
+    if (!this.cfg.value || Date.now() - this.cfg.at > 2000) this.cfg = { at: Date.now(), value: loadUserConfig() }
+    return this.cfg.value!
+  }
+
+  // ---------------------------------------------------------------- telling the user
+
+  private notices: Notice[] = []
+  private noticeTimer: ReturnType<typeof setTimeout> | null = null
+  private lastNotice = new Map<string, number>()
+
+  /** Something the user waits on happened in a session: tell them shortly, with whatever else happens meanwhile. */
+  private notice(rt: Runtime, kind: NotifyKind) {
+    // Sub-agents report to the agent that started them, not to the user.
+    if (this.stopping || roleOf(rt.info)) return
+    const cfg = this.config()
+    if (!sessionPref(rt.info.meta, "notify", cfg)) return
+    if (kind === "finished" && !cfg.notify.finished) return
+    const now = Date.now()
+    for (const ch of rt.channels) if (ch.interactive && now - ch.claimedAt < NOTICE_LOOKING_MS) return
+    const key = `${rt.info.id}:${kind}`
+    if (now - (this.lastNotice.get(key) ?? 0) < NOTICE_REPEAT_MS) return
+    this.lastNotice.set(key, now)
+    const n: Notice = {
+      id: rt.info.id,
+      kind,
+      agent: rt.info.agent,
+      title: rt.info.title,
+      project: path.basename(rt.info.repoPath ?? rt.info.worktreePath),
+      text: noticeText(rt.info, kind),
+      at: now,
+    }
+    // The latest news per session.
+    this.notices = [...this.notices.filter((x) => x.id !== n.id), n]
+    this.store.addEvent(rt.info.id, "notified", { kind })
+    if (!this.noticeTimer) this.noticeTimer = setTimeout(() => void this.sendNotices(), NOTICE_GATHER_MS)
+  }
+
+  /** Sends what gathered: a desktop notification, and to the phone topic and webhook the user set. */
+  private async sendNotices(batch = this.notices): Promise<{ desktop: boolean; ntfy: string | null; webhook: string | null }> {
+    if (batch === this.notices) {
+      this.noticeTimer = null
+      this.notices = []
+    }
+    const sent = { desktop: false, ntfy: null as string | null, webhook: null as string | null }
+    if (!batch.length) return sent
+    // Worded now, not when it happened: what came with it (when a limit resets) is known by now.
+    batch = batch.map((n) => {
+      const rt = this.runtimes.get(n.id)
+      return rt ? { ...n, text: noticeText(rt.info, n.kind) } : n
+    })
+    const cfg = this.config().notify
+    const sum = summarize(batch)
+    const urgent = batch.some((n) => n.kind !== "finished")
+    // Tests read what would have been shown instead of a desktop notification.
+    const record = process.env.ARCO_NOTIFY_LOG
+    if (record) {
+      appendFileSync(record, JSON.stringify({ ...sum, kinds: batch.map((n) => n.kind), ids: batch.map((n) => n.id) }) + "\n")
+      sent.desktop = true
+    } else if (cfg.desktop) {
+      const c = desktopCommand(process.platform, sum.title, sum.body, (b) => Boolean(Bun.which(b)))
+      if (c) {
+        try {
+          Bun.spawn(c.argv, { env: { ...process.env, ...c.env }, stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true })
+          sent.desktop = true
+        } catch (e) {
+          log(`desktop notification: ${(e as Error).message}`)
+        }
+      }
+    }
+    const deliver = async (what: "ntfy" | "webhook", url: string, init: RequestInit) => {
+      try {
+        const r = await fetch(url, { ...init, signal: AbortSignal.timeout(8000) })
+        sent[what] = r.ok ? "sent" : `${r.status} ${r.statusText}`
+      } catch (e) {
+        sent[what] = (e as Error).message
+      }
+      if (sent[what] !== "sent") log(`${what} notification: ${sent[what]}`)
+    }
+    const posts: Promise<void>[] = []
+    if (cfg.ntfy) {
+      const r = ntfyRequest(cfg.ntfy, sum, urgent)
+      posts.push(deliver("ntfy", r.url, r.init))
+    }
+    if (cfg.webhook) posts.push(deliver("webhook", cfg.webhook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: sum.title, body: sum.body, notices: batch }) }))
+    await Promise.all(posts)
+    return sent
+  }
+
+  // ---------------------------------------------------------------- keeping the computer awake
+
+  private awake: { hold: AwakeHold | null; release: ReturnType<typeof setTimeout> | null; error: string | null; failedAt: number } = { hold: null, release: null, error: null, failedAt: 0 }
+
+  /** Holds the computer awake while any agent is at work, and lets go a while after the last one stops. */
+  private updateAwake() {
+    if (this.stopping) return
+    const a = this.awake
+    const want = this.config().power.keepAwake !== false && [...this.runtimes.values()].some((r) => ACTIVE.includes(r.info.status) && r.pty && !r.pty.exited)
+    if (want) {
+      if (a.release) clearTimeout(a.release)
+      a.release = null
+      // One that failed waits a while before it's tried again.
+      if (a.hold || Date.now() - a.failedAt < 10 * 60_000) return
+      a.hold = holdAwake({
+        has: (b) => Boolean(Bun.which(b)),
+        onError: (m) => {
+          a.error = m
+          a.hold = null
+          a.failedAt = Date.now()
+          log(`keep awake: ${m}`)
+        },
+      })
+      if (a.hold) {
+        a.error = null
+        log(`keeping the computer awake while agents work (${a.hold.how})`)
+      }
+    } else if (a.hold && !a.release) {
+      a.release = setTimeout(() => {
+        a.release = null
+        a.hold?.release()
+        a.hold = null
+        log("no agent at work: the computer may sleep again")
+      }, AWAKE_GRACE_MS)
+    }
   }
 
   private setMeta(rt: Runtime, meta: Record<string, unknown>) {
@@ -2541,6 +2693,7 @@ export class Daemon {
       clients: this.conns.size,
       pty: ptyBackend(),
       colorsKnown: Boolean(this.colors),
+      awake: { held: Boolean(this.awake.hold), how: this.awake.hold?.how ?? null, error: this.awake.error },
     }),
     // The user's terminal colours, so agents that ask for them get them (merged with what's known).
     "colors.set": (_c, p) => {
@@ -2679,6 +2832,12 @@ export class Daemon {
       rt.mirror.write(`\x1b[2m[arco] resuming…\x1b[0m\r\n`)
       this.spawnAgent(rt, rt.info.agent !== "shell")
       return this.view(rt)
+    },
+    // A notification through every way the user set, now: says which reached them.
+    "notify.test": async () => {
+      // Settings just changed are what's tested.
+      this.cfg.at = 0
+      return this.sendNotices([{ id: "test", kind: "approval", agent: "arco", title: "a test notification", project: null, text: "arco can reach you here", at: Date.now() }])
     },
     // A session's own choices: true or false, or null to follow the default in [sessions].
     "session.prefs": (_c, p) => {
@@ -3464,6 +3623,10 @@ export class Daemon {
     for (const c of this.conns) this.send(c, { t: "evt", event: "daemon.stopping", data: { restart } })
     if (this.watchTimer) clearInterval(this.watchTimer)
     if (this.limitTimer) clearTimeout(this.limitTimer)
+    if (this.noticeTimer) clearTimeout(this.noticeTimer)
+    if (this.awake.release) clearTimeout(this.awake.release)
+    this.awake.hold?.release()
+    this.awake.hold = null
     this.watcher?.close()
     for (const rt of this.runtimes.values()) {
       // As it is before its process goes: the next daemon continues it from here.
