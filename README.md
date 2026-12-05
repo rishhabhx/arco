@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/arco.svg" alt="arco: parallel coding agents, one dashboard" width="600">
+<img src="assets/arco.svg" alt="arco code" width="720">
 
 Run Claude Code, Codex, OpenCode, Antigravity, Grok Build and fx side by side,
 each in its own git worktree, from one terminal.
