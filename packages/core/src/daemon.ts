@@ -151,6 +151,26 @@ const ACTIVE: SessionInfo["status"][] = ["starting", "working"]
 /** What arco types when it asks an agent to go on after a turn failed on a passing error. */
 const RETRY_PROMPT = "Your last turn was cut off by a temporary API error. Please continue where you left off."
 
+/** What arco types into an agent whose turn ended because the arco daemon stopped. */
+const CONTINUE_PROMPT =
+  "arco restarted while you were working, which cut your last turn short. Continue where you left off. A command you started may have finished, failed, or still be running: before you repeat one that changes files or other state, check whether it already took effect, and if you can't tell, say so instead of repeating it."
+
+/** Crash recoveries in a row (each within a few minutes of the last) after which a session waits for a person. */
+const CONTINUE_LIMIT = 3
+const CONTINUE_WINDOW_MS = 5 * 60_000
+
+/** A session that was running when the daemon ended, saved in its meta until the next daemon picks it up. */
+interface Continuation {
+  /** Its status then: "working" means a turn was cut short. */
+  from: SessionInfo["status"]
+  attention: SessionInfo["attention"]
+  /** Still running its setup command: the agent itself never started. */
+  inSetup: boolean
+  at: number
+  /** stopped: the daemon shut down cleanly. lost: it ended without doing so (a crash, a kill, a reboot). */
+  cause: "stopped" | "lost"
+}
+
 interface Launch {
   resume: boolean
   setup: string | null
@@ -341,9 +361,14 @@ export class Daemon {
     // Executables an update moved aside (Windows can't replace a running one) go once nothing runs them.
     if (isCompiled()) cleanupMovedAside()
     log(`arcod ${VERSION} listening on ${sock} (pid ${process.pid})`)
+    // Only once it answers: agents starting again never hold up the clients waiting for it.
+    this.continueSessions()
   }
 
-  /** Sessions from a previous daemon: processes are gone, so mark them detached and restore the last screen. */
+  /**
+   * Sessions from a previous daemon: their processes are gone, so they're detached, with their
+   * last screen. One that was running is marked to continue (continueSessions).
+   */
   private restoreSessions() {
     for (const info of this.store.listSessions()) {
       const mirror = new Mirror(info.cols, info.rows)
@@ -351,13 +376,17 @@ export class Daemon {
       const tail = readTail(logFile, 256 * 1024)
       if (tail) mirror.write(tail)
       if (LIVE_STATUSES.includes(info.status)) {
+        // Still live in the records: that daemon ended without stopping its sessions.
+        const continuation: Continuation = { from: info.status, attention: info.attention, inSetup: info.meta.phase === "setup", at: Date.now(), cause: "lost" }
         info.status = "detached"
         info.pid = null
         info.attention = null
-        this.store.updateSession(info.id, { status: "detached", pid: null, attention: null })
-        this.store.addEvent(info.id, "detached", { reason: "daemon restarted" })
+        info.meta = { ...info.meta, continuation }
+        this.store.updateSession(info.id, { status: "detached", pid: null, attention: null, meta: info.meta })
+        this.store.addEvent(info.id, "detached", { reason: "daemon ended without stopping it" })
       }
-      const note = info.status === "detached" ? "process ended when arco restarted; resume to continue" : `session ${info.status}`
+      // What happens to one marked to continue is said once that's decided.
+      const note = info.status !== "detached" ? `session ${info.status}` : info.meta.continuation ? "process ended when arco restarted" : "process ended when arco restarted; resume to continue"
       mirror.write(`\r\n\x1b[0m\x1b[2m[arco] ${note}\x1b[0m\r\n`)
       const rt = this.newRuntime(info, mirror)
       if (info.status === "queued") {
@@ -367,6 +396,100 @@ export class Daemon {
       this.runtimes.set(info.id, rt)
     }
     this.scheduleDrain()
+  }
+
+  /**
+   * Sessions the last daemon was running when it ended (an update, a restart, a crash, a reboot)
+   * start again where they were: each agent resumes its conversation, and one whose turn was cut
+   * short is asked to go on. One that had asked something comes back waiting, its question gone.
+   * They stay detached when [sessions] continueAfterRestart is false, and so does one whose daemon
+   * keeps ending unexpectedly while it runs.
+   */
+  private continueSessions() {
+    const enabled = loadUserConfig().sessions.continueAfterRestart !== false
+    const now = Date.now()
+    for (const rt of this.runtimes.values()) {
+      const c = rt.info.meta.continuation as Continuation | null | undefined
+      if (!c) continue
+      const info = rt.info
+      const prev = info.meta.recoveries as { count: number; at: number } | null | undefined
+      // Unexpected ends in a row: a clean stop, or a few quiet minutes, start the count again.
+      const recoveries = c.cause === "lost" ? (prev && now - prev.at < CONTINUE_WINDOW_MS ? prev.count : 0) + 1 : 0
+      this.patch(rt, { meta: { ...info.meta, continuation: null, recoveries: recoveries ? { count: recoveries, at: now } : null } })
+      // A sign-in starts again from arco account login.
+      if (info.kind === "login") continue
+      const adapter = adapterFor(info.agent)
+      // Stopped during its setup command: the agent never started, so it starts as it would have.
+      const fresh = c.inSetup && !info.agentSessionId
+      const why = !enabled
+        ? "continuing after a restart is turned off"
+        : info.done
+          ? "it was marked done"
+          : !existsSync(info.worktreePath)
+            ? `${info.worktreePath} no longer exists`
+            : !fresh && !adapter.canResume(info)
+              ? `arco never learned ${adapter.label}'s conversation id`
+              : recoveries > CONTINUE_LIMIT
+                ? `arco ended unexpectedly ${CONTINUE_LIMIT} times in a row while it ran`
+                : null
+      if (why) {
+        rt.mirror.write(`\x1b[2m[arco] not continued: ${why}; resume to continue\x1b[0m\r\n`)
+        this.setMeta(rt, { notContinued: why })
+        this.store.addEvent(info.id, "not_continued", { reason: why, from: c.from, cause: c.cause })
+        continue
+      }
+      const turn = c.from === "working" && !c.attention && info.agent !== "shell" && !fresh
+      const asked = c.attention === "permission" || c.attention === "input"
+      const note = fresh
+        ? "starting it again"
+        : info.agent === "shell"
+          ? "a new shell in the same folder"
+          : turn
+            ? "resuming its conversation; its turn was cut short, so arco will ask it to go on"
+            : asked
+              ? "resuming its conversation; it had asked you something, and the question is gone: tell it how to go on"
+              : "resuming its conversation"
+      rt.mirror.write(`\x1b[2m[arco] ${note}\x1b[0m\r\n`)
+      this.store.addEvent(info.id, "continued", { from: c.from, cause: c.cause, turn })
+      if (fresh) {
+        const cfg = loadRepoConfig(info.repoPath)
+        const own = Boolean(info.meta.ownsWorktree)
+        this.launch(rt, { resume: false, setup: own ? cfg.worktree.setup : null, warm: own && !info.meta.warmed ? cfg.worktree.warm : [] })
+      } else this.launch(rt, { resume: info.agent !== "shell", setup: null, warm: [] })
+      if (turn) void this.continueTurn(rt)
+    }
+  }
+
+  /** Asks an agent whose turn a restart cut short to go on, once it's back at its prompt. */
+  private async continueTurn(rt: Runtime) {
+    if (!(await this.untilReady(rt))) return
+    try {
+      await this.inject(rt, CONTINUE_PROMPT, true)
+      this.setMeta(rt, { askedAt: Date.now() })
+      this.store.addEvent(rt.info.id, "turn_continued", {})
+    } catch (e) {
+      // A dialog is up (a sign-in, a trust prompt): that's for a person.
+      log(`session ${rt.info.id}: not asked to go on: ${(e as Error).message}`)
+    }
+  }
+
+  /**
+   * Until an agent arco just started is at its prompt: it has drawn its screen, then gone quiet (or,
+   * for one whose screen keeps redrawing, had a while to load). One queued for its account's slot
+   * waits for that first. False when it ends or is stopped, or isn't ready within `ms` of starting.
+   */
+  private async untilReady(rt: Runtime, ms = 60_000): Promise<boolean> {
+    let end = Date.now() + ms
+    for (;;) {
+      if (this.stopping || rt.stopRequested || this.runtimes.get(rt.info.id) !== rt) return false
+      const now = Date.now()
+      const up = now - rt.spawnedAt
+      if (rt.info.status === "queued" && !rt.pty) end = now + ms
+      else if (!rt.pty || rt.pty.exited) return false
+      else if (rt.phase === "agent" && rt.info.status !== "starting" && ((up > 3000 && now - (rt.info.lastActivityAt ?? 0) > 1500) || up > 12_000)) return true
+      if (now > end) return false
+      await Bun.sleep(250)
+    }
   }
 
   private newRuntime(info: SessionInfo, mirror = new Mirror(info.cols, info.rows)): Runtime {
@@ -1055,7 +1178,7 @@ export class Daemon {
     for (const n of notes) rt.mirror.write(`\x1b[2m[arco] ${n}\x1b[0m\r\n`)
     const ok = this.startPty(rt, argv, { ...accountEnv(account), ...viaGateway, ...env })
     if (ok) {
-      const p: Partial<SessionInfo> = { status: "starting", attention: null, exitCode: null, meta: { ...info.meta, phase: null } }
+      const p: Partial<SessionInfo> = { status: "starting", attention: null, exitCode: null, meta: { ...info.meta, phase: null, notContinued: null } }
       if (assignId) p.agentSessionId = assignId
       this.patch(rt, p, resume ? "resumed" : "started")
     }
@@ -1649,7 +1772,8 @@ export class Daemon {
   private afterTurn(rt: Runtime) {
     if (!rt.info.meta.turnFailed) rt.autoRetries = 0
     // When the turn ended, for sub-agents: one that ended after it was last given work has finished.
-    this.setMeta(rt, { turnEndedAt: Date.now() })
+    // A turn that ends also ends any run of crash recoveries (continueSessions).
+    this.setMeta(rt, { turnEndedAt: Date.now(), recoveries: null })
     this.rescanSoon()
     // A turn can end because a plan limit was hit; only the screen says so.
     if (rt.pty && !rt.pty.exited) setTimeout(() => void this.probeScreen(rt).catch(() => {}), 600)
@@ -3191,11 +3315,14 @@ export class Daemon {
     if (this.watchTimer) clearInterval(this.watchTimer)
     this.watcher?.close()
     for (const rt of this.runtimes.values()) {
-      if (rt.pty && !rt.pty.exited) rt.pty.kill(true)
+      // As it is before its process goes: the next daemon continues it from here.
       if (LIVE_STATUSES.includes(rt.info.status)) {
-        this.store.updateSession(rt.info.id, { status: "detached", pid: null, attention: null })
+        const continuation: Continuation = { from: rt.info.status, attention: rt.info.attention, inSetup: rt.phase === "setup", at: Date.now(), cause: "stopped" }
+        rt.info.meta = { ...rt.info.meta, continuation }
+        this.store.updateSession(rt.info.id, { status: "detached", pid: null, attention: null, meta: rt.info.meta })
         this.store.addEvent(rt.info.id, "detached", { reason: "daemon stopped" })
       }
+      if (rt.pty && !rt.pty.exited) rt.pty.kill(true)
     }
     this.persistActivity()
     this.releaseGrokSetup(true)

@@ -73,6 +73,14 @@ export interface UserConfig {
     /** Give every agent arco starts the arco tools (arco mcp), so it can start sub-agents. */
     enabled: boolean
   }
+  sessions: {
+    /**
+     * When the daemon starts again after it stopped (an update, a restart, a crash, a reboot), the
+     * agents it ran resume their conversations, and one cut off mid-turn is asked to go on.
+     * false: they wait as "detached" until resumed (arco resume <id>).
+     */
+    continueAfterRestart: boolean
+  }
   display: {
     /** "nerd": Nerd Font icons, for a terminal set in a font that has them; "plain": symbols every font has. */
     icons: "plain" | "nerd"
@@ -105,6 +113,7 @@ const USER_DEFAULTS: UserConfig = {
   acp: { commands: {} },
   keys: { detach: "ctrl+]" },
   subagents: { enabled: true },
+  sessions: { continueAfterRestart: true },
   display: { icons: "plain" },
   skills: { refresh: true, catalogs: [], hide: [], scout: "off" },
 }
