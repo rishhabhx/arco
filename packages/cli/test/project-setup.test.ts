@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "./cleanup.ts"
 import { envWithBin } from "./env.ts"
 
@@ -141,6 +141,21 @@ test("doctor says what agents find here: instructions, uncommitted skills, a bro
   expect(by("project-skills")).toMatchObject({ status: "info", fix: "git add .agents/skills skills-lock.json" })
   expect(by("project-skills").detail).toContain("house-style not committed")
   expect(by("mcp-json")).toMatchObject({ status: "warn" })
+  expect(by("skill-links")).toMatchObject({ status: "info", fix: "arco skills restore" })
+
+  // A copy of the skill where Claude's link belongs, as git on Windows commits a junction: doctor
+  // says so, and restore makes it the link again.
+  const claudeLink = path.join(app, ".claude", "skills", "house-style")
+  cpSync(path.join(app, ".agents", "skills", "house-style"), claudeLink, { recursive: true })
+  expect((await run(["doctor"])).out.checks.find((c: any) => c.id === "skill-links")).toMatchObject({ status: "warn", fix: "arco skills restore" })
+  const restored = await arco(["skills", "restore"])
+  expect(restored.links.changes).toEqual([{ name: "house-style", what: "copy", detail: null }])
+  expect(lstatSync(claudeLink).isSymbolicLink()).toBe(true)
+  expect((await run(["doctor"])).out.checks.find((c: any) => c.id === "skill-links").status).not.toBe("warn")
+  const links = await arco(["skills", "links"])
+  expect(links).toMatchObject({ kind: win ? expect.any(String) : "symlink", opened: false, project: { root: realpathSync(app), changes: [] } })
+  // The next test needs a checkout without a working link.
+  unlinkSync(claudeLink)
 
   writeFileSync(path.join(app, "CLAUDE.md"), "# My notes\n")
   expect((await run(["doctor"])).out.checks.find((c: any) => c.id === "claude-md")).toMatchObject({ status: "warn" })

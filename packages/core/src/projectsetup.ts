@@ -15,9 +15,9 @@
  * doesn't keep them), Codex and OpenCode the servers in .mcp.json.
  */
 import path from "node:path"
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs"
 import { detectStack } from "./stack.ts"
-import { makeLink } from "./skills.ts"
+import { claudeHome, linkKind, makeLink } from "./skills.ts"
 
 /** The checkout `cwd` is in: the nearest folder with a .git (a worktree's is a file). */
 export function checkoutRoot(cwd: string): string | null {
@@ -208,7 +208,9 @@ export function agentsMdDraft(root: string): string {
     "",
     "## Skills",
     "",
-    "Skills for this project live in `.agents/skills/`, pinned in `skills-lock.json`. Add one with `arco skills add <owner/repo>`; a fresh clone gets them with `arco skills restore`.",
+    "Skills for this project live in `.agents/skills/`, pinned in `skills-lock.json`; commit both. Add one with `arco skills add <owner/repo>`; a fresh clone gets them with `arco skills restore`.",
+    "",
+    "`.claude/skills/` holds only links to them, for Claude Code. Never copy skill files there or commit copies: if a link there is missing, broken or a folder, run `arco skills restore` and commit what it changes.",
     "",
   )
   return lines.join("\n")
@@ -294,6 +296,54 @@ export interface Readiness {
   fix: string | null
 }
 
+/**
+ * Claude Code's links to the project's skills: copies of a skill where a link belongs (git on
+ * Windows commits a junction as one), links git checked out as small files, or junctions that stay
+ * out of git because Windows can't make symlinks here.
+ */
+function skillLinksReadiness(root: string, names: string[]): Readiness | null {
+  if (!names.length) return null
+  const kind = linkKind()
+  const what = (n: string) => {
+    const link = path.join(root, ".claude", "skills", n)
+    try {
+      const st = lstatSync(link)
+      if (st.isSymbolicLink()) return path.isAbsolute(readlinkSync(link)) ? "junction" : "link"
+      return st.isDirectory() ? "copy" : "file"
+    } catch {
+      return "none"
+    }
+  }
+  const copies = names.filter((n) => what(n) === "copy")
+  const files = names.filter((n) => what(n) === "file")
+  const missing = names.filter((n) => what(n) === "none")
+  const junctions = names.filter((n) => what(n) === "junction")
+  if (copies.length || files.length) {
+    const parts = [copies.length ? `${copies.join(", ")}: a copy of the skill, not a link` : "", files.length ? `${files.join(", ")}: a link git checked out as a file` : ""].filter(Boolean)
+    return {
+      id: "skill-links",
+      label: "skill links",
+      status: "warn",
+      detail: `in .claude/skills, ${parts.join("; ")}`,
+      fix: kind === "junction" && !copies.length ? "arco skills links --enable" : "arco skills restore",
+    }
+  }
+  if (missing.length && existsSync(claudeHome())) {
+    return { id: "skill-links", label: "skill links", status: "info", detail: `${missing.join(", ")}: no link in .claude/skills, so Claude Code outside arco doesn't see ${missing.length > 1 ? "them" : "it"}`, fix: "arco skills restore" }
+  }
+  if (process.platform === "win32" && junctions.length && kind === "junction") {
+    return {
+      id: "skill-links",
+      label: "skill links",
+      status: "info",
+      detail: "junctions, as Windows Developer Mode is off: git can't share them, so they stay out of git here and a clone makes its own (arco skills restore)",
+      fix: "arco skills links --enable",
+    }
+  }
+  if (junctions.length) return { id: "skill-links", label: "skill links", status: "info", detail: `${junctions.join(", ")}: junctions that can be symlinks git shares now`, fix: "arco skills links" }
+  return { id: "skill-links", label: "skill links", status: "ok", detail: "symlinks in .claude/skills that git shares", fix: null }
+}
+
 /** What an agent working here finds, and what's missing. */
 export function projectReadiness(root: string, committed: Set<string>): Readiness[] {
   const out: Readiness[] = []
@@ -332,6 +382,8 @@ export function projectReadiness(root: string, committed: Set<string>): Readines
       detail: !names.length ? "none yet" : uncommitted.length ? `${uncommitted.join(", ")} not committed: the team and new worktrees don't have ${uncommitted.length > 1 ? "them" : "it"}` : `${names.length} in .agents/skills`,
       fix: !names.length ? "arco skills suggest" : uncommitted.length ? "git add .agents/skills skills-lock.json" : null,
     })
+    const links = skillLinksReadiness(root, names)
+    if (links) out.push(links)
   }
   const mcp = readProjectMcp(root)
   if (mcp.exists) out.push({ id: "mcp-json", label: ".mcp.json", status: mcp.error ? "warn" : "ok", detail: mcp.error ?? `${Object.keys(mcp.servers).length} MCP servers for this project`, fix: null })

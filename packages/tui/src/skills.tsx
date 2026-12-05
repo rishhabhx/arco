@@ -4,7 +4,8 @@
  *   Installed  this project's skills (.agents/skills, shared through git) and this machine's
  *              (~/.agents/skills), where each came from and whether it changed; c checks for
  *              updates, u updates the selected one (U all), r restores the project's from its lock,
- *              x removes (twice).
+ *              x removes (twice). L: the project's links for Claude Code; on Windows without
+ *              Developer Mode they're junctions git can't share, and L opens that setting.
  *   Discover   suggestions for this project from what it's built with, a search (/) of the
  *              catalogs and skills.sh, and what's new (n). ⏎ adds the selected skill to the project,
  *              g to this machine. R reads the catalogs again.
@@ -84,11 +85,25 @@ export function Skills(props: { client: ArcoClient; cwd: string; tab: HomeTab; o
   const [skills, setSkills] = createSignal<SkillRow[]>([])
   const [updates, setUpdates] = createSignal<Map<string, string>>(new Map())
   const [selI, setSelI] = createSignal(0)
+  /** What a project's links are made as here: junctions on Windows without Developer Mode. */
+  const [links, setLinks] = createSignal<"symlink" | "junction">("symlink")
   const loadSkills = async () => {
     const r = await work("reading skills", () => props.client.request("skills.list", { cwd: props.cwd }))
     if (!r) return
     setRoot(r.project?.root ?? null)
     setSkills([...(r.project?.skills ?? []), ...r.global])
+    setLinks(r.links ?? "symlink")
+  }
+  /** L: links put right; on Windows without symlinks, Settings opens where Developer Mode is. */
+  const fixLinks = async () => {
+    const r = await work("putting the project's links right", () => props.client.request("skills.links", { cwd: props.cwd, enable: links() === "junction" }))
+    if (!r) return
+    setLinks(r.kind)
+    const changed = (r.project?.changes ?? []).filter((c: any) => c.what !== "left").length
+    if (r.opened) flash("Windows Settings opened: turn on Developer Mode (Windows asks you to confirm), then press L again")
+    else if (r.kind === "junction") flash("Still junctions: Developer Mode is off, or symlinks are blocked here", true)
+    else flash(changed ? `Links are symlinks git shares: ${changed} put right; commit .claude/skills` : "Links are symlinks git shares; nothing to change")
+    void loadSkills()
   }
   const selSkill = () => skills()[Math.min(selI(), Math.max(0, skills().length - 1))]
 
@@ -132,7 +147,7 @@ export function Skills(props: { client: ArcoClient; cwd: string; tab: HomeTab; o
     if (!global && !root()) return flash("Not in a repository here: g adds it to this machine.", true)
     const r = await work(`adding ${h.name}`, () => props.client.request("skills.add", { spec: h.id, cwd: props.cwd, global, names: [] }))
     if (!r) return
-    if (r.installed.length) flash(`Added ${h.name} to ${global ? "this machine" : "this project"}${r.audits[h.name]?.status === "unknown" ? " (not audited)" : ""}`)
+    if (r.installed.length) flash(`Added ${h.name} to ${global ? "this machine" : "this project"}${r.audits[h.name]?.status === "unknown" ? " (not audited)" : ""}${r.notes?.length ? "; its link is a junction git can't share: L in Installed" : ""}`)
     else flash(r.skipped.map((x: any) => `${x.name}: ${x.reason}`).join("; "), true)
     void loadSkills()
   }
@@ -224,6 +239,7 @@ export function Skills(props: { client: ArcoClient; cwd: string; tab: HomeTab; o
           flash(r.restored.length ? `Restored ${r.restored.join(", ")}` : r.problems.length ? r.problems.map((x: any) => `${x.name}: ${x.reason}`).join("; ") : "Every skill in skills-lock.json is here.", r.problems.length > 0)
           void loadSkills()
         })
+      if (key.sequence === "L") return void fixLinks()
       if (key.name === "x" && s) {
         const k = `${s.scope}:${s.name}`
         if (confirm() !== k) {
@@ -319,7 +335,7 @@ export function Skills(props: { client: ArcoClient; cwd: string; tab: HomeTab; o
     if (typing()) return "type what you're looking for  ⏎ search  esc cancel"
     if (source() !== null) return "owner/repo, a git URL or a folder with plugin manifests  ⏎ install for every agent  esc cancel"
     const common = ["←→ view", TAB_KEYS, "esc back", "q quit"]
-    if (view() === "installed") return ["↑↓ choose", "c check updates", "u update", "U update all", "r restore project's", "x remove", ...common].join("  ")
+    if (view() === "installed") return ["↑↓ choose", "c check updates", "u update", "U update all", "r restore project's", "x remove", "L links", ...common].join("  ")
     if (view() === "discover") return ["↑↓ choose", "⏎ add to project", "g add to machine", "/ search", "s suggestions", "n new", "R read catalogs", ...common].join("  ")
     return ["↑↓ choose", "a add a plugin", "x remove", "r ask again", ...common].join("  ")
   }
@@ -337,6 +353,9 @@ export function Skills(props: { client: ArcoClient; cwd: string; tab: HomeTab; o
             <Card title={root() ? "This project" : "This project (not in a repository here)"} icon="skills" hint={root() ? ".agents/skills · shared through git" : ""} width={width()}>
               <Show when={project().length} fallback={<text fg={C.faint}>{root() ? "    none yet: → Discover suggests some" : "    open the dashboard in a repository to see its skills"}</text>}>
                 <For each={project()}>{(x) => <SkillLine s={x.s} i={x.i} />}</For>
+              </Show>
+              <Show when={root() && links() === "junction"}>
+                <text fg={C.yellow} wrapMode="none">{line("    Claude's links are junctions (Windows Developer Mode is off): kept out of git here · L turns on symlinks")}</text>
               </Show>
             </Card>
             <Card title="This machine" icon="skills" hint="~/.agents/skills · every agent, every project" width={width()}>
