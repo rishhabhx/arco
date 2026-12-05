@@ -40,6 +40,12 @@ jobs:
           bun run build
           bun run smoke
 
+      # The npm packages for this platform: npm accepts them, and `arco` runs through the launcher.
+      - name: npm packages
+        run: |
+          bun scripts/npm.ts pack --allow-missing
+          bun scripts/npm.ts check
+
       - uses: actions/upload-artifact@v4
         with:
           name: arco-${{ runner.os }}

@@ -1,0 +1,197 @@
+/**
+ * The npm packages: `arcocode`, whose `arco` command (scripts/npm/arco.js) runs the executable from
+ * `arcocode-<target>`, one package per platform, each an optional dependency npm installs only on
+ * its platform.
+ *
+ *   bun scripts/npm.ts version <v>          set arco's version (the build reports it) everywhere
+ *   bun scripts/npm.ts pack [--allow-missing]
+ *        dist/<target>/arco[.exe] (dist/arco[.exe] for this machine) → dist/npm/<package>/
+ *   bun scripts/npm.ts check                npm accepts the packed packages; `arco --version` works through them
+ *   bun scripts/npm.ts publish [--tag latest|next] [--dry-run]
+ *        npm publish each platform package, then arcocode (whose optional dependencies they are)
+ *
+ * The release workflow builds every target on its OS and runs pack and publish; publishing needs an
+ * npm token (NODE_AUTH_TOKEN). Install scripts ship in arcocode, so a CDN that serves npm files can
+ * serve them.
+ */
+import path from "node:path"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { NPM_PACKAGE, TARGETS, exeName, isVersion, platformPackage, targetParts, type Target } from "../packages/core/src/release.ts"
+
+const root = path.resolve(import.meta.dir, "..")
+const out = path.join(root, "dist", "npm")
+const versionFile = path.join(root, "packages", "core", "src", "version.ts")
+const readVersion = () => /VERSION = "([^"]+)"/.exec(readFileSync(versionFile, "utf8"))![1]!
+
+const DESCRIPTION = "Run Claude Code, Codex, OpenCode and other coding agents in parallel, one git worktree each, from one terminal dashboard."
+const KEYWORDS = ["coding-agents", "claude-code", "codex", "opencode", "git-worktree", "terminal", "tui", "cli"]
+const OS_NAME = { win32: "Windows", darwin: "macOS", linux: "Linux" } as const
+
+/** The license of the root package.json, when it names one; the packages carry the same. */
+function license(): Record<string, string> {
+  const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"))
+  return typeof pkg.license === "string" ? { license: pkg.license } : {}
+}
+
+function setVersion(v: string) {
+  if (!isVersion(v)) throw new Error(`not a version: ${v}`)
+  writeFileSync(versionFile, readFileSync(versionFile, "utf8").replace(/VERSION = "[^"]+"/, `VERSION = "${v}"`))
+  for (const dir of readdirSync(path.join(root, "packages"))) {
+    const file = path.join(root, "packages", dir, "package.json")
+    if (!existsSync(file)) continue
+    writeFileSync(file, readFileSync(file, "utf8").replace(/"version": "[^"]+"/, `"version": "${v}"`))
+  }
+  // The lockfile records the workspace packages' versions; `bun install --frozen-lockfile` checks them.
+  const lock = path.join(root, "bun.lock")
+  writeFileSync(lock, readFileSync(lock, "utf8").replace(/("name": "@arco\/[a-z]+",\s*"version": ")[^"]+"/g, `$1${v}"`))
+  console.log(`arco ${v}`)
+}
+
+function builtExecutable(t: Target): string | null {
+  const own = path.join(root, "dist", t, exeName(t))
+  if (existsSync(own)) return own
+  // `bun run build` without a target builds this machine's into dist/.
+  const host = `${process.platform}-${process.arch}`
+  const plain = path.join(root, "dist", exeName(t))
+  return existsSync(plain) && (t === host || t === `${host}-musl`) && Bun.spawnSync([plain, "--version"]).stdout.toString().trim().endsWith(readVersion()) ? plain : null
+}
+
+function pack(allowMissing: boolean) {
+  const version = readVersion()
+  rmSync(out, { recursive: true, force: true })
+  const packed: Target[] = []
+  for (const t of TARGETS) {
+    const exe = builtExecutable(t)
+    if (!exe) {
+      if (allowMissing) continue
+      throw new Error(`no executable for ${t}: bun run build --target ${t} (on ${targetParts(t).platform})`)
+    }
+    const p = targetParts(t)
+    const dir = path.join(out, platformPackage(t))
+    mkdirSync(path.join(dir, "bin"), { recursive: true })
+    copyFileSync(exe, path.join(dir, "bin", exeName(t)))
+    if (p.platform !== "win32") chmodSync(path.join(dir, "bin", exeName(t)), 0o755)
+    const label = `${OS_NAME[p.platform]} ${p.arch}${p.platform === "linux" ? (p.musl ? " (musl)" : " (glibc)") : ""}`
+    writeJson(path.join(dir, "package.json"), {
+      name: platformPackage(t),
+      version,
+      description: `The arco executable for ${label}. Install ${NPM_PACKAGE}, which uses it.`,
+      ...license(),
+      os: [p.platform],
+      cpu: [p.arch],
+      ...(p.platform === "linux" ? { libc: [p.musl ? "musl" : "glibc"] } : {}),
+      files: ["bin/"],
+      preferUnplugged: true,
+    })
+    writeFileSync(path.join(dir, "README.md"), `# ${platformPackage(t)}\n\nThe arco executable for ${label}. Install [${NPM_PACKAGE}](https://www.npmjs.com/package/${NPM_PACKAGE}) instead.\n`)
+    packed.push(t)
+  }
+
+  const main = path.join(out, NPM_PACKAGE)
+  mkdirSync(path.join(main, "bin"), { recursive: true })
+  copyFileSync(path.join(import.meta.dir, "npm", "arco.js"), path.join(main, "bin", "arco.js"))
+  chmodSync(path.join(main, "bin", "arco.js"), 0o755)
+  for (const f of ["install.sh", "install.ps1"]) copyFileSync(path.join(import.meta.dir, "npm", f), path.join(main, f))
+  writeJson(path.join(main, "package.json"), {
+    name: NPM_PACKAGE,
+    version,
+    description: DESCRIPTION,
+    keywords: KEYWORDS,
+    ...license(),
+    bin: { arco: "bin/arco.js" },
+    files: ["bin/", "install.sh", "install.ps1"],
+    engines: { node: ">=18" },
+    // Every platform, even one this pack lacks: npm skips the ones it can't install.
+    optionalDependencies: Object.fromEntries(TARGETS.map((t) => [platformPackage(t), version])),
+  })
+  writeFileSync(path.join(main, "README.md"), readme())
+  console.log(`packed ${NPM_PACKAGE} ${version} with ${packed.length} of ${TARGETS.length} platforms in ${path.relative(root, out)}`)
+  if (packed.length < TARGETS.length) console.log(`missing: ${TARGETS.filter((t) => !packed.includes(t)).join(", ")}`)
+}
+
+function readme(): string {
+  return `# arco
+
+${DESCRIPTION}
+
+\`\`\`sh
+npm install --global ${NPM_PACKAGE}     # then: arco
+npx ${NPM_PACKAGE}                      # or try it once
+\`\`\`
+
+Without Node:
+
+\`\`\`sh
+curl -fsSL https://cdn.jsdelivr.net/npm/${NPM_PACKAGE}/install.sh | sh                       # macOS, Linux
+irm https://cdn.jsdelivr.net/npm/${NPM_PACKAGE}/install.ps1 | iex                            # Windows PowerShell
+\`\`\`
+
+\`arco update\` updates it either way. arco needs git and at least one coding agent signed in
+(Claude Code, Codex, OpenCode, Antigravity, Grok Build or any ACP agent); \`arco doctor\` checks.
+`
+}
+
+function writeJson(file: string, value: unknown) {
+  writeFileSync(file, JSON.stringify(value, null, 2) + "\n")
+}
+
+/**
+ * The packed packages work: npm accepts each one, and arcocode's `arco` command, run by node as npm
+ * would, finds this machine's executable among them and reports this version.
+ */
+function check() {
+  const version = readVersion()
+  const dirs = readdirSync(out).filter((d) => existsSync(path.join(out, d, "package.json")))
+  if (!dirs.includes(NPM_PACKAGE)) throw new Error("nothing packed: bun scripts/npm.ts pack")
+  for (const dir of dirs) {
+    const r = Bun.spawnSync(["npm", "pack", "--dry-run", "--json"], { cwd: path.join(out, dir), stdout: "pipe", stderr: "pipe" })
+    if (r.exitCode !== 0) throw new Error(`npm rejects ${dir}: ${r.stderr.toString().trim().split("\n").slice(-3).join(" ")}`)
+    const [info] = JSON.parse(r.stdout.toString())
+    console.log(`✓ ${info.name}@${info.version}: ${info.entryCount} files, ${(info.size / 1024 / 1024).toFixed(1)} MB packed`)
+  }
+  // NODE_PATH stands in for node_modules: the packages sit side by side in dist/npm.
+  const run = Bun.spawnSync(["node", path.join(out, NPM_PACKAGE, "bin", "arco.js"), "--version"], { env: { ...process.env, NODE_PATH: out }, stdout: "pipe", stderr: "pipe" })
+  const reported = run.stdout.toString().trim()
+  if (run.exitCode !== 0 || reported !== version) throw new Error(`arco through the npm launcher: exit ${run.exitCode}, "${reported || run.stderr.toString().trim()}" (expected ${version})`)
+  console.log(`✓ arco --version through the npm launcher: ${reported}`)
+}
+
+function publish(tag: string, dryRun: boolean) {
+  if (!existsSync(path.join(out, NPM_PACKAGE, "package.json"))) throw new Error("nothing packed: bun scripts/npm.ts pack")
+  const missing = TARGETS.filter((t) => !existsSync(path.join(out, platformPackage(t), "package.json")))
+  if (missing.length && !dryRun) throw new Error(`refusing to publish without every platform (missing ${missing.join(", ")})`)
+  // Platforms first: the main package names them, and an install between the two would miss them.
+  const version = readVersion()
+  for (const dir of [...TARGETS.filter((t) => !missing.includes(t)).map(platformPackage), NPM_PACKAGE]) {
+    // A run that stopped part way is run again: what it published stays (npm never takes a version twice).
+    const published = Bun.spawnSync(["npm", "view", `${dir}@${version}`, "version"], { stdout: "pipe", stderr: "ignore" })
+    if (published.exitCode === 0 && published.stdout.toString().trim() === version) {
+      console.log(`${dir}@${version} is already published`)
+      continue
+    }
+    const args = ["npm", "publish", "--access", "public", "--tag", tag, ...(dryRun ? ["--dry-run"] : [])]
+    console.log(`$ ${args.join(" ")}   (${dir})`)
+    const r = Bun.spawnSync(args, { cwd: path.join(out, dir), stdout: "inherit", stderr: "inherit" })
+    if (r.exitCode !== 0) process.exit(r.exitCode || 1)
+  }
+}
+
+const [cmd, ...rest] = process.argv.slice(2)
+const flag = (name: string) => rest.includes(name)
+const option = (name: string) => {
+  const i = rest.indexOf(name)
+  return i >= 0 ? rest[i + 1] : undefined
+}
+try {
+  if (cmd === "version" && rest[0]) setVersion(rest[0])
+  else if (cmd === "pack") pack(flag("--allow-missing"))
+  else if (cmd === "check") check()
+  else if (cmd === "publish") publish(option("--tag") ?? "latest", flag("--dry-run"))
+  else {
+    console.error("usage: bun scripts/npm.ts version <v> | pack [--allow-missing] | check | publish [--tag latest|next] [--dry-run]")
+    process.exit(2)
+  }
+} catch (e: any) {
+  console.error(e.message)
+  process.exit(1)
+}

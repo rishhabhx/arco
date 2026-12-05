@@ -1,0 +1,129 @@
+name: release
+
+# A tag vX.Y.Z (matching packages/core/src/version.ts) publishes that version to npm as "latest"
+# (a prerelease tag such as v0.2.0-beta.1 as "next"). Running the workflow by hand publishes a
+# nightly of the next patch version as "next". Publishing needs the NPM_TOKEN secret.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        shell: bash
+        run: |
+          base=$(sed -n 's/.*VERSION = "\([^"]*\)".*/\1/p' packages/core/src/version.ts)
+          if [ "${{ github.event_name }}" = "push" ]; then
+            if [ "${GITHUB_REF_NAME#v}" != "$base" ]; then
+              echo "::error::tag $GITHUB_REF_NAME doesn't match packages/core/src/version.ts ($base)"
+              exit 1
+            fi
+            version=$base
+            case $base in *-*) tag=next ;; *) tag=latest ;; esac
+          else
+            core=${base%%-*}
+            version="${core%.*}.$(( ${core##*.} + 1 ))-next.$(date -u +%Y%m%d).${{ github.run_number }}"
+            tag=next
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "arco $version → npm $tag"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # Each OS builds its own targets: other archs and libcs are cross-compiled there, and
+          # macOS signs its executables. The first target is this runner's, smoke-tested.
+          - os: ubuntu-latest
+            targets: linux-x64 linux-arm64 linux-x64-musl linux-arm64-musl
+          - os: macos-latest
+            targets: darwin-arm64 darwin-x64
+          - os: windows-latest
+            targets: win32-x64 win32-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: git identity for the smoke test's repository
+        run: |
+          git config --global user.name "arco ci"
+          git config --global user.email "ci@localhost"
+          git config --global init.defaultBranch main
+
+      # Every platform's dashboard renderer, for the cross-compiled targets.
+      - run: bun install --frozen-lockfile "--os=*" "--cpu=*"
+
+      - name: set the version
+        run: bun scripts/npm.ts version ${{ needs.version.outputs.version }}
+
+      - name: build
+        shell: bash
+        run: for t in ${{ matrix.targets }}; do bun scripts/build.ts --target "$t"; done
+
+      - name: smoke-test this runner's executable
+        shell: bash
+        run: |
+          native=$(echo "${{ matrix.targets }}" | cut -d ' ' -f 1)
+          cp dist/$native/arco* dist/
+          bun run smoke
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arco-${{ runner.os }}
+          path: |
+            dist/*/arco
+            dist/*/arco.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: set the version
+        run: bun scripts/npm.ts version ${{ needs.version.outputs.version }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      # Every platform is required here; pack restores the executables' mode, which artifacts lose.
+      - run: bun scripts/npm.ts pack
+
+      - name: publish to npm
+        run: bun scripts/npm.ts publish --tag ${{ needs.version.outputs.tag }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
