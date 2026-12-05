@@ -55,10 +55,21 @@ if (!onPath) {
   if (found && norm(path.dirname(found)) !== norm(dir)) console.log(`note: ${found} comes before it on PATH`)
 }
 
-// A daemon started from an older copy keeps running that copy until it restarts.
-const { ArcoClient } = await import(path.join(root, "packages", "core", "src", "index.ts"))
+// A daemon started from an older copy keeps running that copy until it restarts. With no agent
+// mid-turn it restarts now, from the new copy, and the agents it ran continue in the new daemon.
+const { ArcoClient, atWork } = await import(path.join(root, "packages", "core", "src", "index.ts"))
 const running = await ArcoClient.connect({ autostart: false, timeoutMs: 1500 }).catch(() => null)
 if (running) {
+  const sessions = await running.request("session.list", { external: false }).catch(() => null)
   running.close()
-  console.log("The arco daemon is running the previous version. To switch: arco daemon stop (agents it runs stop too), then any arco command.")
+  const busy: unknown[] | null = sessions ? atWork(sessions) : null
+  if (busy && busy.length === 0) {
+    console.log("")
+    const r = Bun.spawnSync([target, "daemon", "restart"], { stdout: "inherit", stderr: "inherit", windowsHide: true })
+    if (r.exitCode !== 0) console.log("The arco daemon still runs the previous version. To switch: arco daemon restart")
+  } else {
+    const n = busy?.length ?? 0
+    const why = n ? `, and ${n === 1 ? "an agent is" : `${n} agents are`} mid-turn there` : ""
+    console.log(`\nThe arco daemon still runs the previous version${why}. Restart it when ${n ? (n === 1 ? "it finishes" : "they finish") : "you're ready"}, or now (agents continue where they were): arco daemon restart`)
+  }
 }

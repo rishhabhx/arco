@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs"
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs"
 import { removeWhenFree } from "./cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -167,21 +167,40 @@ test("a late attach sees the current screen (snapshot), not an empty terminal", 
   await t.proc.exited
 }, 20000)
 
-test("daemon restart: sessions become detached and can be resumed", async () => {
+test("daemon restart: running sessions continue in the new daemon, or wait to be resumed when that's off", async () => {
   const running = (await arco("ls")).sessions.filter((s: any) => s.pid !== null).map((s: any) => s.id).sort()
   expect(running).toContain(s1.id)
-  // Stopping says which agents were running and stopped with it.
+  // Stopping says which agents were running and stopped with it, and that they continue.
   const stop = await arco("daemon", "stop")
   expect(stop.stopped).toBe(true)
+  expect(stop.continueOnStart).toBe(true)
   expect(stop.sessions.map((s: any) => s.id).sort()).toEqual(running)
   const one = stop.sessions.find((s: any) => s.id === s1.id)
   expect([one.agent, one.title, one.repoPath]).toEqual([s1.agent, s1.title, s1.repoPath])
-  await Bun.sleep(800)
-  const { sessions } = await arco("ls") // autostarts a fresh daemon
-  expect(sessions.every((s: any) => s.status === "detached")).toBe(true)
+  // The next command starts a fresh daemon, which starts them again (a shell: a new one, same folder).
+  await waitFor(async () => {
+    const { sessions } = await arco("ls")
+    return running.every((id: string) => {
+      const s = sessions.find((x: any) => x.id === id)
+      return s?.status === "waiting" && s.pid !== null
+    })
+  })
+
+  // Turned off, a restart leaves them detached, saying why, until resumed.
+  const config = path.join(home, "config.toml")
+  writeFileSync(config, "[sessions]\ncontinueAfterRestart = false\n")
+  try {
+    const r = await arco("daemon", "restart")
+    expect(r.before.stopped.map((s: any) => s.id).sort()).toEqual(running)
+    expect(r.continued).toEqual([])
+    expect(r.detached.map((s: any) => s.id).sort()).toEqual(running)
+    expect(r.detached[0].meta.notContinued).toContain("turned off")
+  } finally {
+    rmSync(config, { force: true })
+  }
   await arco("resume", s1.id)
   await waitFor(async () => (await arco("ls")).sessions.find((s: any) => s.id === s1.id)?.status === "waiting")
-}, 40000)
+}, 60000)
 
 test("rm removes the worktree and branch", async () => {
   await arco("rm", s2.id, "--delete-branch")

@@ -203,6 +203,52 @@ export async function stopDaemon(ms = 10000): Promise<{ pid: number; exited: boo
   return { pid, exited: true, stopped }
 }
 
+/** Agents arco started that are mid-turn (or starting one): a restart would cut that turn short. */
+export function atWork(sessions: SessionInfo[]): SessionInfo[] {
+  return sessions.filter((s) => s.kind !== "external" && s.pid !== null && (s.status === "working" || s.status === "starting"))
+}
+
+export interface DaemonRestart {
+  /** The daemon that was running, and the agents that ran in it; null when none was. */
+  before: { pid: number; version: string | null; stopped: SessionInfo[] } | null
+  pid: number
+  version: string
+  /** Of the agents that were running: those the new daemon continues, and those left detached. */
+  continued: SessionInfo[]
+  detached: SessionInfo[]
+}
+
+/**
+ * Stop the daemon (if one runs) and start a fresh one, from this arco: the agents it ran continue in
+ * the new one unless continuing is turned off ([sessions] continueAfterRestart).
+ */
+export async function restartDaemon(ms = 10000): Promise<DaemonRestart> {
+  let before: DaemonRestart["before"] = null
+  if (await isDaemonRunning()) {
+    const c = await ArcoClient.connect({ autostart: false })
+    const version = await c
+      .request<{ version?: string }>("daemon.info")
+      .then((i) => i.version ?? null)
+      .catch(() => null)
+    c.close()
+    const { pid, exited, stopped } = await stopDaemon(ms)
+    if (!exited) throw new ArcoError("daemon_still_running", `The arco daemon (pid ${pid}) was asked to stop but is still running.`)
+    before = { pid, version, stopped }
+  }
+  const c = await ArcoClient.connect({ client: "cli" })
+  const info = await c.request<{ pid: number; version: string }>("daemon.info")
+  // It decides what continues as it starts, before it answers.
+  const now = await c.request<SessionInfo[]>("session.list", { external: false })
+  c.close()
+  const byId = new Map(now.map((s) => [s.id, s]))
+  const was = before?.stopped ?? []
+  // As the new daemon has them: a detached one says why it wasn't continued.
+  const nowOf = (s: SessionInfo) => byId.get(s.id) ?? []
+  const continued = was.flatMap(nowOf).filter((s) => s.status !== "detached")
+  const detached = was.flatMap(nowOf).filter((s) => s.status === "detached")
+  return { before, pid: info.pid, version: info.version, continued, detached }
+}
+
 export async function isDaemonRunning(): Promise<boolean> {
   const s = await tryConnect(socketPath())
   if (s) s.destroy()

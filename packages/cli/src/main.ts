@@ -12,7 +12,7 @@ import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
 import { formatPull, formatReport, formatStarted, formatWait, serveMcp, type ChildReport, type PullResult, type WaitResult } from "@arco/core"
-import { CHANNELS, checkUpdate, updateArco } from "@arco/core"
+import { atWork, CHANNELS, checkUpdate, loadUserConfig, restartDaemon, updateArco, type DaemonRestart } from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
@@ -115,7 +115,8 @@ Usage
                                 agent plugins through each agent's own plugin command (Claude Code, Codex,
                                 Antigravity, Grok), for every account; --project records it in arco.toml
                                 for the team, and sync installs a project's plugins here
-  arco daemon run|start|stop|status
+  arco daemon run|start|stop|restart|status
+                                restart: a fresh daemon (after an update); its agents continue where they were
   arco doctor                   check agents, git, terminal, and daemon
   arco update [latest|next|<version>] [--check]
                                 install another arco release with whatever installed this one (npm,
@@ -253,6 +254,33 @@ function boxTable(rows: string[][], header: string[]) {
   return [rule("╭", "┬", "╮"), row(header), rule("├", "┼", "┤"), ...rows.map(row), rule("╰", "┴", "╯")].join("\n")
 }
 
+/** Agents a daemon ran, by id, agent, project and task. */
+function agentTable(sessions: SessionInfo[]) {
+  return boxTable(
+    sessions.map((s) => [s.id, agentLabel(s), repoName(s.repoPath ?? s.worktreePath), s.title]),
+    ["ID", "AGENT", "PROJECT", "TASK"],
+  )
+}
+
+/** What a restart did: the version that runs now, and which of the old daemon's agents continue. */
+function restartText(r: DaemonRestart) {
+  const lines = [`arco daemon ${r.before ? "restarted" : "started"} (arco ${r.version}, pid ${r.pid}).`]
+  const c = r.continued.length
+  const d = r.detached.length
+  if (c) lines.push(`${c === 1 ? "This agent continues where it was" : `These ${c} agents continue where they were`}:`, agentTable(r.continued))
+  if (d) {
+    lines.push(
+      `${d === 1 ? "This agent stays" : `These ${d} agents stay`} detached:`,
+      boxTable(
+        r.detached.map((s) => [s.id, agentLabel(s), repoName(s.repoPath ?? s.worktreePath), String(s.meta.notContinued ?? "nothing was saved to continue it")]),
+        ["ID", "AGENT", "PROJECT", "WHY"],
+      ),
+      `Resume ${d === 1 ? "it" : "one"}: arco resume ${d === 1 ? r.detached[0]!.id : "<id>"}`,
+    )
+  }
+  return lines.join("\n")
+}
+
 async function readStdin(): Promise<string> {
   if (process.stdin.isTTY) return ""
   try {
@@ -334,18 +362,24 @@ async function main(argv: string[]): Promise<number> {
       }
       const { pid, exited, stopped } = await stopDaemon()
       if (!exited) throw new ArcoError("daemon_still_running", `The arco daemon (pid ${pid}) was asked to stop but is still running.`)
-      out(json, { stopped: true, sessions: stopped }, () =>
+      const continues = loadUserConfig().sessions.continueAfterRestart !== false
+      const one = stopped.length === 1
+      out(json, { stopped: true, sessions: stopped, continueOnStart: continues }, () =>
         stopped.length
           ? [
-              `arco daemon stopped, and with it ${stopped.length === 1 ? "this agent" : `these ${stopped.length} agents`}:`,
-              boxTable(
-                stopped.map((s) => [s.id, agentLabel(s), repoName(s.repoPath ?? s.worktreePath), s.title]),
-                ["ID", "AGENT", "PROJECT", "TASK"],
-              ),
-              `Resume ${stopped.length === 1 ? "it" : "one"}: arco resume ${stopped.length === 1 ? stopped[0]!.id : "<id>"}`,
+              `arco daemon stopped, and with it ${one ? "this agent" : `these ${stopped.length} agents`}:`,
+              agentTable(stopped),
+              continues
+                ? `${one ? "It continues" : "They continue"} where ${one ? "it was" : "they were"} when the daemon starts again (any arco command starts it).`
+                : `Resume ${one ? "it" : "one"}: arco resume ${one ? stopped[0]!.id : "<id>"}`,
             ].join("\n")
           : "arco daemon stopped (no agents were running)",
       )
+      return 0
+    }
+    if (sub === "restart") {
+      const r = await restartDaemon()
+      out(json, r, () => restartText(r))
       return 0
     }
     if (sub === "status") {
@@ -400,22 +434,29 @@ async function main(argv: string[]): Promise<number> {
       return 0
     }
     const r = await updateArco(spec, (line) => process.stderr.write(line + "\n"))
-    // The daemon keeps running the version it started with, and its agents with it.
-    let daemon: { version: string; live: number } | null = null
+    // The daemon keeps running the version it started with. With no agent mid-turn it restarts on
+    // the new one now, and its agents continue there; otherwise that's for the user to choose.
+    let daemon: { version: string; atWork: number | null; restarted: DaemonRestart | null } | null = null
     if (r.updated) {
       const d = await ArcoClient.connect({ autostart: false, client: "cli", timeoutMs: 1500 }).catch(() => null)
       if (d) {
         const info = await d.request("daemon.info").catch(() => null)
+        const sessions = await d.request<SessionInfo[]>("session.list", { external: false }).catch(() => null)
         d.close()
-        if (info && info.version !== r.to) daemon = { version: info.version, live: info.live }
+        if (info && info.version !== r.to) {
+          const busy = sessions ? atWork(sessions).length : null
+          daemon = { version: info.version, atWork: busy, restarted: busy === 0 ? await restartDaemon() : null }
+        }
       }
     }
-    out(json, { ...r, daemon }, () =>
-      !r.updated
-        ? `arco ${r.from} is up to date.`
-        : `Updated arco ${r.from} → ${r.to}.` +
-          (daemon ? `\nThe daemon still runs ${daemon.version}${daemon.live ? ` with ${daemon.live} agent${daemon.live > 1 ? "s" : ""}` : ""}; it switches when it restarts (stopping it stops its agents): arco daemon stop` : ""),
-    )
+    const daemonText = () => {
+      if (!daemon) return ""
+      if (daemon.restarted) return "\n" + restartText(daemon.restarted)
+      const n = daemon.atWork
+      const why = n ? `, where ${n === 1 ? "an agent is" : `${n} agents are`} mid-turn` : ""
+      return `\nThe daemon still runs ${daemon.version}${why}. Restart it when ${n === 1 ? "it finishes" : n ? "they finish" : "you're ready"}, or now (agents continue where they were): arco daemon restart`
+    }
+    out(json, { ...r, daemon }, () => (!r.updated ? `arco ${r.from} is up to date.` : `Updated arco ${r.from} → ${r.to}.` + daemonText()))
     return 0
   }
 
@@ -1258,8 +1299,8 @@ main(process.argv.slice(2)).then(
     let next = e instanceof ArcoError ? e.next : undefined
     // A daemon started by an older arco keeps running it, and doesn't know newer requests.
     if (reason === "unknown_method") {
-      message += ": the running daemon is from an older arco. Stopping it stops its agents too; the next arco command starts the new one"
-      next ??= "arco daemon stop"
+      message += ": the running daemon is from an older arco. Restart it to run this one: its agents continue where they were if it saved them to, otherwise they wait to be resumed"
+      next ??= "arco daemon restart"
     }
     if (json) process.stderr.write(JSON.stringify({ status: "error", reason, message, next: next ?? null }) + "\n")
     else process.stderr.write(`✗ ${message}${next ? `\n\n    ${next}` : ""}\n`)

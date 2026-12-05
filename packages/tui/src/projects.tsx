@@ -75,7 +75,7 @@ export function Projects(props: {
 
   // A daemon started by an older arco keeps running until it is stopped, and knows no projects.
   const [outdated, setOutdated] = createSignal(false)
-  const OUTDATED = "The running daemon is from an older arco: q, then arco daemon stop (its agents stop too), then arco"
+  const OUTDATED = "The running daemon is from an older arco: q, then arco daemon restart (its agents wait to be resumed), then arco"
 
   const flash = (t: string, error = false) => {
     setToast({ text: t, error })
@@ -336,7 +336,7 @@ export function Projects(props: {
             <Card title="Projects" icon="projects" width={width()}>
             <Show when={outdated()}>
               <text fg={C.red}> The running arco daemon is from an older arco, which can't save or list projects.</text>
-              <text fg={C.dim}> To switch: q, then arco daemon stop (the agents it runs stop too), then arco.</text>
+              <text fg={C.dim}> To switch: q, then arco daemon restart (the agents it runs wait to be resumed), then arco.</text>
               <text> </text>
             </Show>
             <Show when={loaded() && !outdated() && !projects().length}>
