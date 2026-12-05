@@ -40,6 +40,9 @@ test("several at once make one notification", () => {
   expect(two.title).toBe("arco · 1 of 2 agents need you")
   expect(two.body).toBe("claude needs your approval: a\ncodex finished its turn: b")
   expect(summarize([n("finished", "x", "a"), n("finished", "y", "b")]).title).toBe("arco · 2 agents finished their turns")
+  // One session's news: the most pressing leads, whatever came first.
+  const one = (kind: Notice["kind"], text: string): Notice => ({ id: "s1", kind, agent: "claude", title: "fix it", project: "demo", text, at: 0 })
+  expect(summarize([one("finished", "claude finished its turn"), one("pr", "PR #12: checks passed")])).toEqual({ title: "arco · PR #12: checks passed", body: "fix it (demo)\nclaude finished its turn" })
 })
 
 test("the words never reach a command line a shell could read", () => {

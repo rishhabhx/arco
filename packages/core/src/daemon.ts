@@ -57,6 +57,7 @@ import { summarizeUsage } from "./usage.ts"
 import { resetFromLimits, resetFromText, type LimitReset } from "./limits.ts"
 import { desktopCommand, noticeKind, noticeText, ntfyRequest, summarize, type Notice, type NotifyKind } from "./notify.ts"
 import { holdAwake, type AwakeHold } from "./awake.ts"
+import { prNews, prNotice, prPrompt, PR_FIELDS, readPr, wakesAgent, type PrSnapshot } from "./prwatch.ts"
 import { hookStatus, installHooks, uninstallHooks } from "./hooks.ts"
 import { warmWorktree } from "./warm.ts"
 import { runDoctor } from "./doctor.ts"
@@ -181,6 +182,25 @@ const NOTICE_LOOKING_MS = 60_000
  * right after finds it awake. ARCO_AWAKE_GRACE_MS shortens it for tests.
  */
 const AWAKE_GRACE_MS = process.env.ARCO_AWAKE_GRACE_MS ? Number(process.env.ARCO_AWAKE_GRACE_MS) : 60_000
+
+/** How often a watched session's pull request is looked at. ARCO_PR_POLL_MS changes it for tests. */
+const PR_POLL_MS = process.env.ARCO_PR_POLL_MS ? Number(process.env.ARCO_PR_POLL_MS) : 120_000
+/** Wakes for comments alone, with no push between, after which arco stops watching (two bots can talk forever). */
+const PR_MAX_COMMENT_WAKES = 10
+/** Looks that failed in a row after which arco stops watching. */
+const PR_MAX_FAILURES = 8
+
+/** A session's pull request as arco watches it (meta.pr). */
+interface PrWatch {
+  snapshot: PrSnapshot | null
+  watching: boolean
+  /** Wakes for comments alone since the agent last pushed. */
+  wakes: number
+  failures: number
+  /** Why watching stopped, when it did by itself. */
+  note: string | null
+  at: number
+}
 
 /** Crash recoveries in a row (each within a few minutes of the last) after which a session waits for a person. */
 const CONTINUE_LIMIT = 3
@@ -388,6 +408,7 @@ export class Daemon {
       this.updateAwake()
     }, 2000)
     this.skillsTimer = setInterval(() => void this.skillsTick(), 3_600_000)
+    this.prTimer = setInterval(() => void this.watchPrs(), PR_POLL_MS)
     setTimeout(() => void this.skillsTick(), 90_000)
     // Executables an update moved aside (Windows can't replace a running one) go once nothing runs them.
     if (isCompiled()) cleanupMovedAside()
@@ -969,7 +990,7 @@ export class Daemon {
   private lastNotice = new Map<string, number>()
 
   /** Something the user waits on happened in a session: tell them shortly, with whatever else happens meanwhile. */
-  private notice(rt: Runtime, kind: NotifyKind) {
+  private notice(rt: Runtime, kind: NotifyKind, text?: string) {
     // Sub-agents report to the agent that started them, not to the user.
     if (this.stopping || roleOf(rt.info)) return
     const cfg = this.config()
@@ -977,7 +998,8 @@ export class Daemon {
     if (kind === "finished" && !cfg.notify.finished) return
     const now = Date.now()
     for (const ch of rt.channels) if (ch.interactive && now - ch.claimedAt < NOTICE_LOOKING_MS) return
-    const key = `${rt.info.id}:${kind}`
+    // The same news: different news of one kind (two PR events) still goes out.
+    const key = `${rt.info.id}:${kind}:${text ?? ""}`
     if (now - (this.lastNotice.get(key) ?? 0) < NOTICE_REPEAT_MS) return
     this.lastNotice.set(key, now)
     const n: Notice = {
@@ -986,11 +1008,11 @@ export class Daemon {
       agent: rt.info.agent,
       title: rt.info.title,
       project: path.basename(rt.info.repoPath ?? rt.info.worktreePath),
-      text: noticeText(rt.info, kind),
+      text: text ?? noticeText(rt.info, kind),
       at: now,
     }
-    // The latest news per session.
-    this.notices = [...this.notices.filter((x) => x.id !== n.id), n]
+    // The latest of each kind of news per session.
+    this.notices = [...this.notices.filter((x) => x.id !== n.id || x.kind !== n.kind), n]
     this.store.addEvent(rt.info.id, "notified", { kind })
     if (!this.noticeTimer) this.noticeTimer = setTimeout(() => void this.sendNotices(), NOTICE_GATHER_MS)
   }
@@ -1006,7 +1028,7 @@ export class Daemon {
     // Worded now, not when it happened: what came with it (when a limit resets) is known by now.
     batch = batch.map((n) => {
       const rt = this.runtimes.get(n.id)
-      return rt ? { ...n, text: noticeText(rt.info, n.kind) } : n
+      return rt && n.kind !== "pr" ? { ...n, text: noticeText(rt.info, n.kind) } : n
     })
     const cfg = this.config().notify
     const sum = summarize(batch)
@@ -1044,6 +1066,124 @@ export class Daemon {
     if (cfg.webhook) posts.push(deliver("webhook", cfg.webhook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: sum.title, body: sum.body, notices: batch }) }))
     await Promise.all(posts)
     return sent
+  }
+
+  // ---------------------------------------------------------------- watching pull requests
+
+  private prTimer: ReturnType<typeof setInterval> | null = null
+  private prPolling = false
+  private ghLogin: { at: number; login: string | null } | null = null
+
+  /** Looks at each watched session's pull request, and passes on what changed. */
+  private async watchPrs() {
+    if (this.prPolling || this.stopping || !Bun.which("gh")) return
+    this.prPolling = true
+    try {
+      const cfg = this.config()
+      for (const rt of [...this.runtimes.values()]) {
+        const i = rt.info
+        if (i.kind !== "task" || !i.branch || !i.repoPath || roleOf(i) || !existsSync(i.worktreePath)) continue
+        if (!sessionPref(i.meta, "watchPr", cfg)) continue
+        const pr = i.meta.pr as PrWatch | undefined
+        if (pr && !pr.watching) continue
+        // Without a PR seen yet, only a branch pushed somewhere can have one.
+        if (!pr && !(await G.git(["config", "--get", `branch.${i.branch}.remote`], { cwd: i.worktreePath, allowFail: true })).stdout.trim()) continue
+        await this.lookAtPr(rt).catch((e) => log(`session ${i.id}: looking at its pull request: ${(e as Error).message}`))
+      }
+    } finally {
+      this.prPolling = false
+    }
+  }
+
+  private async gh(cwd: string, args: string[]) {
+    const p = Bun.spawn(resolveArgv(["gh", ...args]), { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } })
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
+    return { out, err, code }
+  }
+
+  /** One look at a session's pull request: news goes to the user, and what the agent should act on to it. */
+  private async lookAtPr(rt: Runtime): Promise<PrWatch | null> {
+    const i = rt.info
+    const prev = (i.meta.pr as PrWatch | undefined) ?? null
+    const v = await this.gh(i.worktreePath, ["pr", "view", i.branch!, "--json", PR_FIELDS])
+    if (v.code !== 0) {
+      // No pull request for the branch: nothing to watch, and no failure.
+      if (/no (open )?pull requests? found/i.test(v.err)) return prev
+      if (!prev) return null
+      const failures = prev.failures + 1
+      const stop = failures >= PR_MAX_FAILURES
+      const next: PrWatch = { ...prev, failures, watching: !stop, note: stop ? `stopped watching: gh failed ${failures} times in a row (${v.err.trim().split("\n").pop()})` : prev.note, at: Date.now() }
+      this.setMeta(rt, { pr: next })
+      if (stop && prev.snapshot) this.notice(rt, "pr", `PR #${prev.snapshot.number}: ${next.note}`)
+      return next
+    }
+    const view = JSON.parse(v.out)
+    if (!this.ghLogin || Date.now() - this.ghLogin.at > 3_600_000) {
+      const u = await this.gh(i.worktreePath, ["api", "user", "--jq", ".login"])
+      this.ghLogin = { at: Date.now(), login: u.code === 0 ? u.out.trim() || null : null }
+    }
+    const l = await this.gh(i.worktreePath, ["api", `repos/{owner}/{repo}/pulls/${view.number}/comments`])
+    let lines: any[] = []
+    try {
+      lines = l.code === 0 ? JSON.parse(l.out) : []
+    } catch {}
+    const r = readPr(view, Array.isArray(lines) ? lines : [], this.ghLogin.login)
+    // Another PR on the branch than the one watched: it starts over.
+    const base = prev?.snapshot && prev.snapshot.number === r.snap.number ? prev.snapshot : null
+    const { news, seen } = prNews(base, r.snap, r.feedback)
+    const snapshot: PrSnapshot = { ...r.snap, seen }
+    let wakes = base && snapshot.head !== base.head ? 0 : (prev?.wakes ?? 0)
+    const wake = news.filter(wakesAgent)
+    if (wake.length && wake.every((n) => n.type === "feedback")) wakes++
+    let watching = !news.some((n) => n.type === "merged" || n.type === "closed")
+    let note: string | null = watching ? null : `stopped watching: the pull request was ${news.some((n) => n.type === "merged") ? "merged" : "closed"}`
+    if (wakes > PR_MAX_COMMENT_WAKES) {
+      watching = false
+      note = `stopped watching: ${PR_MAX_COMMENT_WAKES} wakes for comments in a row without a push`
+    }
+    const next: PrWatch = { snapshot, watching, wakes, failures: 0, note, at: Date.now() }
+    this.setMeta(rt, { pr: next })
+    if (!news.length) return next
+    this.store.addEvent(i.id, "pr_news", { number: snapshot.number, news: news.map((n) => n.type) })
+    this.notice(rt, "pr", prNotice(snapshot, news) + (note && !news.some((n) => n.type === "merged" || n.type === "closed") ? `; ${note}` : ""))
+    // Merged: the work landed.
+    if (news.some((n) => n.type === "merged") && !rt.info.done) this.patch(rt, { done: true }, "done")
+    if (wake.length && watching) {
+      this.setMeta(rt, { prPending: prPrompt(snapshot, wake) })
+      void this.deliverPr(rt)
+    }
+    return next
+  }
+
+  /**
+   * Types the news on its pull request into the agent: now if it's waiting, after its turn if it's
+   * working, after resuming its conversation if it isn't running. Not into one the user stopped.
+   */
+  private async deliverPr(rt: Runtime) {
+    const text = rt.info.meta.prPending
+    if (typeof text !== "string" || this.stopping) return
+    const i = rt.info
+    if (i.status === "stopped" || rt.stopRequested || i.done) return this.setMeta(rt, { prPending: null })
+    // Mid-turn, or asking the user something: after that.
+    if (rt.pty && !rt.pty.exited && (i.status === "working" || i.status === "starting" || i.attention)) return
+    if (!rt.pty || rt.pty.exited) {
+      const adapter = adapterFor(i.agent)
+      if (!existsSync(i.worktreePath) || !adapter.canResume(i)) return
+      rt.mirror.write(`\x1b[2m[arco] news on its pull request: resuming its conversation\x1b[0m\r\n`)
+      this.launch(rt, { resume: true, setup: null, warm: [] })
+      if (!(await this.untilReady(rt))) return
+    }
+    if (rt.info.meta.prPending !== text) return
+    this.setMeta(rt, { prPending: null })
+    try {
+      await this.inject(rt, text, true)
+      this.setMeta(rt, { askedAt: Date.now() })
+      this.store.addEvent(i.id, "pr_woke", {})
+    } catch (e) {
+      // A dialog is up: keep it for later.
+      this.setMeta(rt, { prPending: text })
+      log(`session ${i.id}: pull request news not typed: ${(e as Error).message}`)
+    }
   }
 
   // ---------------------------------------------------------------- keeping the computer awake
@@ -2026,6 +2166,8 @@ export class Daemon {
     // When the turn ended, for sub-agents: one that ended after it was last given work has finished.
     // A turn that ends also ends any run of crash recoveries (continueSessions).
     this.setMeta(rt, { turnEndedAt: Date.now(), recoveries: null })
+    // News on its pull request that came mid-turn.
+    if (typeof rt.info.meta.prPending === "string") setTimeout(() => void this.deliverPr(rt), 1500)
     this.rescanSoon()
     // A turn can end because a plan limit was hit; only the screen says so.
     if (rt.pty && !rt.pty.exited) setTimeout(() => void this.probeScreen(rt).catch(() => {}), 600)
@@ -3054,6 +3196,20 @@ export class Daemon {
       if (!p.dryRun) this.store.addEvent(i.id, "pr", r)
       return r
     },
+    // Watch (or stop watching) the pull request of a session's branch; watching looks at it now.
+    "session.watchPr": async (_c, p) => {
+      const rt = this.rt(p.id)
+      const i = rt.info
+      if (!i.branch || !i.repoPath) throw new ArcoError("no_branch", "Only sessions with their own branch have a pull request to watch.")
+      const on = p.on !== false
+      const prefs = { ...((i.meta.prefs as Record<string, boolean> | undefined) ?? {}), watchPr: on }
+      this.setMeta(rt, { prefs, ...(on ? { pr: null } : {}) })
+      if (!on) return this.view(rt)
+      if (!Bun.which("gh")) throw new ArcoError("no_gh", "Watching a pull request needs GitHub's gh, signed in.", "gh auth login")
+      const w = await this.lookAtPr(rt)
+      if (!w?.snapshot) throw new ArcoError("no_pr", `No pull request for ${i.branch} yet: arco watches it once there is one.`, `arco pr ${i.id}`)
+      return this.view(rt)
+    },
     "session.review": (_c, p) => this.startReview(p),
     "session.handoff": (_c, p) => this.handoff(p),
     "session.switch": (_c, p) => this.switchSession(p),
@@ -3624,6 +3780,7 @@ export class Daemon {
     if (this.watchTimer) clearInterval(this.watchTimer)
     if (this.limitTimer) clearTimeout(this.limitTimer)
     if (this.noticeTimer) clearTimeout(this.noticeTimer)
+    if (this.prTimer) clearInterval(this.prTimer)
     if (this.awake.release) clearTimeout(this.awake.release)
     this.awake.hold?.release()
     this.awake.hold = null

@@ -7,8 +7,8 @@
 import type { SessionInfo } from "./types.ts"
 
 /** What happened that needs the user, or that they wait on. */
-export type NotifyKind = "approval" | "input" | "failed" | "finished" | "limit"
-export const NOTIFY_KINDS: NotifyKind[] = ["approval", "input", "failed", "finished", "limit"]
+export type NotifyKind = "approval" | "input" | "failed" | "finished" | "limit" | "pr"
+export const NOTIFY_KINDS: NotifyKind[] = ["approval", "input", "failed", "finished", "limit", "pr"]
 
 export interface Notice {
   id: string
@@ -55,7 +55,9 @@ export function noticeText(s: Pick<SessionInfo, "agent" | "title" | "meta">, kin
           ? "failed"
           : kind === "limit"
             ? `hit its usage limit${r ? (s.meta.resumeAtReset ? `; goes on at ${clock(r.at + 60_000)}` : `; resets ${clock(r.at)}`) : ""}`
-            : "finished its turn"
+            : kind === "pr"
+              ? "has news on its pull request"
+              : "finished its turn"
   return `${s.agent} ${what}`
 }
 
@@ -68,14 +70,19 @@ function defaultClock(at: number) {
  * need. Titles stay out of the heading; they're the body.
  */
 export function summarize(notices: Notice[]): { title: string; body: string } {
-  if (notices.length === 1) {
-    const n = notices[0]!
-    return { title: `arco · ${n.text}`, body: `${n.title}${n.project ? ` (${n.project})` : ""}` }
+  const sessions = [...new Set(notices.map((n) => n.id))]
+  if (sessions.length === 1) {
+    // One session: its most pressing news leads, the rest follows.
+    const [n, ...rest] = [...notices].sort((a, b) => URGENCY.indexOf(a.kind) - URGENCY.indexOf(b.kind))
+    return { title: `arco · ${n!.text}`, body: [`${n!.title}${n!.project ? ` (${n!.project})` : ""}`, ...rest.map((r) => r.text)].join("\n") }
   }
-  const needs = notices.filter((n) => n.kind !== "finished").length
-  const title = needs ? `arco · ${needs === notices.length ? notices.length : `${needs} of ${notices.length}`} agents need you` : `arco · ${notices.length} agents finished their turns`
+  const needs = new Set(notices.filter((n) => n.kind !== "finished").map((n) => n.id)).size
+  const title = needs ? `arco · ${needs === sessions.length ? sessions.length : `${needs} of ${sessions.length}`} agents need you` : `arco · ${sessions.length} agents finished their turns`
   return { title, body: notices.map((n) => `${n.text}: ${n.title}`).join("\n") }
 }
+
+/** Which news leads when one session has several. */
+const URGENCY: NotifyKind[] = ["approval", "input", "failed", "limit", "pr", "finished"]
 
 /**
  * The command that shows a desktop notification, with the words in its environment (never in the

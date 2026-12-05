@@ -87,6 +87,11 @@ export interface UserConfig {
     resumeAtLimitReset: boolean
     /** Tell the user when it needs them, by the ways in [notify]. */
     notify: boolean
+    /**
+     * Watch the pull request of its branch (through gh): a failed check, a conflict, or a review
+     * or comment from someone else wakes the agent; a merge marks it done.
+     */
+    watchPr: boolean
   }
   notify: {
     /** A desktop notification when an agent needs you (approval, input, a failure, its usage limit). */
@@ -139,7 +144,7 @@ const USER_DEFAULTS: UserConfig = {
   acp: { commands: {} },
   keys: { detach: "ctrl+]" },
   subagents: { enabled: true },
-  sessions: { continueAfterRestart: true, resumeAtLimitReset: true, notify: true },
+  sessions: { continueAfterRestart: true, resumeAtLimitReset: true, notify: true, watchPr: true },
   notify: { desktop: true, bell: true, finished: true, ntfy: "", webhook: "" },
   power: { keepAwake: true },
   display: { icons: "plain" },
@@ -182,8 +187,8 @@ export function saveDisplay(display: UserConfig["display"], file = paths.config)
 }
 
 /** What a session does on its own; each follows its default in [sessions] unless set for the session. */
-export type SessionPref = "continueAfterRestart" | "resumeAtLimitReset" | "notify"
-export const SESSION_PREFS: SessionPref[] = ["continueAfterRestart", "resumeAtLimitReset", "notify"]
+export type SessionPref = "continueAfterRestart" | "resumeAtLimitReset" | "notify" | "watchPr"
+export const SESSION_PREFS: SessionPref[] = ["continueAfterRestart", "resumeAtLimitReset", "notify", "watchPr"]
 
 /** A session's own choice (meta.prefs), else the default. */
 export function sessionPref(meta: Record<string, unknown>, key: SessionPref, cfg: UserConfig = loadUserConfig()): boolean {
