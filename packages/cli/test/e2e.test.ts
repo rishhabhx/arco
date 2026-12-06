@@ -78,7 +78,7 @@ beforeAll(async () => {
   writeFileSync(path.join(repo, "a.txt"), "a\n")
   await git("add", "-A")
   await git("commit", "-m", "init")
-})
+}, 30000)
 
 afterAll(async () => {
   try {

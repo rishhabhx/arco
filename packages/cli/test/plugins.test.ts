@@ -96,7 +96,7 @@ beforeAll(async () => {
     }
   }
   profile = (await arco(["account", "add", "claude", "work"])).account.profileDir
-})
+}, 30000)
 
 afterAll(async () => {
   await run(["daemon", "stop"])

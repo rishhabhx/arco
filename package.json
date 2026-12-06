@@ -10,7 +10,7 @@
   "scripts": {
     "arco": "bun packages/cli/src/main.ts",
     "dev": "bun packages/cli/src/main.ts",
-    "test": "bun test packages/cli/test && cd packages/tui && bun test",
+    "test": "bun test --parallel packages/cli/test && cd packages/tui && bun test",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "drive-tui": "bun packages/cli/test/tui-drive.ts",
     "build": "bun scripts/build.ts",
