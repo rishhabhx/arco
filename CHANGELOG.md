@@ -7,6 +7,11 @@ What changed in each release of arco, newest first. The format follows
 
 ### Changed
 
+- Agents' hooks run `arco-hook`, a small native program installed beside `arco`, instead of arco itself: each
+  hook takes about half the time (24 ms instead of 50 on Windows), next to no CPU (31 ms before) and 5 MB of
+  memory instead of 27. Every agent waits on its hooks at each prompt and turn. Codex asks once to trust arco's
+  hooks again, since their command changed: `arco hooks install --agent codex`.
+
 - Claude Code sessions arco didn't start show Claude's own status: working, waiting, or needing you on a permission
   or a question, even without arco's hooks installed. One whose Claude is closed shows as idle at once, instead of
   waiting for up to 45 minutes.
@@ -15,6 +20,7 @@ What changed in each release of arco, newest first. The format follows
 
 - A Grok Build session no longer keeps saying it needs you after its permission prompt was answered, when grok's
   report of the prompt arrives late.
+- The Windows installer (`install.ps1`) works when Git's `tar` comes before Windows' own on the PATH.
 - An OpenCode session no longer shows "starting" through its whole first turn when arco read OpenCode's records
   before the session showed anything (seen on Linux).
 

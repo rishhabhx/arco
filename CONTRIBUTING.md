@@ -28,7 +28,9 @@ Usually not merged:
 ## Setup
 
 You need [Bun](https://bun.com) (the version in `package.json`), git, and Node 22 (some stand-in agents in the tests
-run on it).
+run on it). With Rust ([rustup](https://rustup.rs), which installs the toolchain `rust-toolchain.toml` names;
+on Windows also the Visual Studio Build Tools), `bun run build` also builds `arco-hook`, the small program agents'
+hooks run; without it, hooks run `arco hook` instead.
 
 ```sh
 bun install
@@ -50,7 +52,9 @@ there says how to build it, where it stands and what comes next.
   `src/commands/`. The end-to-end tests are in `packages/cli/test`.
 - `packages/tui`: the terminal UI (OpenTUI and Solid): the home tabs in `src/home/`, a project's dashboard in
   `src/dashboard/`, and the building blocks both use in `src/ui/`. Its tests are in `packages/tui/test`.
-- `crates`: a Rust port of the daemon, paused here; it continues on the `rust-port` branch (`PORTING.md` there).
+- `crates`: `arco-hook`, the native program agents' hooks run, and `arco-protocol`, the wire format it speaks.
+  The other crates are a Rust port of the daemon, paused here; it continues on the `rust-port` branch
+  (`PORTING.md` there).
 - `spec`: the wire protocol between the daemon and its clients, its golden vectors, and the environment arco
   reads.
 - `scripts`: build, smoke test, benchmark, test runner, npm packaging, the spec's vectors.
@@ -89,7 +93,8 @@ there says how to build it, where it stands and what comes next.
   it.
 - `bun run typecheck`, `bun run lint` and `bun run test` pass. CI runs them on Linux, macOS and Windows; say if
   you could only test one OS.
-- Commit messages say what changed, as a sentence: "arco attach follows its session through a daemon restart".
+- Commit messages say what changed, as a sentence starting in lowercase: "arco attach follows its session through a
+  daemon restart". Names, acronyms and identifiers keep their capitals.
 - Comments are in lowercase: a sentence starts small ("// the daemon answers once it's listening"). Names and
   acronyms keep their capitals (Claude Code, Windows, PTY, JSON), and so do identifiers.
 - Windows matters: every child process the daemon starts must not open a console window (see ARCHITECTURE.md).
