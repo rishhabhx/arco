@@ -5,6 +5,8 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-06
+
 ### Changed
 
 - Commands finish about twice as fast (`arco ls` about 45 ms on Windows): a command exits as soon as its output is
