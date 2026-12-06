@@ -86,17 +86,33 @@ function countTurn() {
 // the answer to a permission prompt that is up: the next key typed.
 let asking = null
 
+function ask(then) {
+  process.stdout.write("\x1b[2J\x1b[H  >  Allow (Arco) Wait?\r\n  3 (•) Yes\r\n  4 (○) No, reject (type to add feedback)\r\n")
+  askHook()
+  asking = then
+}
+
+function askHook() {
+  hook("Notification", { message: "Grok needs your permission", notificationType: "permission_prompt", notification_type: "permission_prompt" })
+}
+
 function work(prompt) {
   hook("UserPromptSubmit", { prompt })
-  if (!prompt.includes("[ask]")) return finish(prompt)
+  if (!/\[ask(-late|-again)?\]/.test(prompt)) return finish(prompt)
   // as for a tool its auto-review can't judge: the prompt is drawn and Notification says so; nothing
   // reports the answer, the prompt just goes, and the turn goes on a while before it ends.
-  process.stdout.write("\x1b[2J\x1b[H  >  Allow (Arco) Wait?\r\n  3 (•) Yes\r\n  4 (○) No, reject (type to add feedback)\r\n")
-  hook("Notification", { message: "Grok needs your permission", notificationType: "permission_prompt", notification_type: "permission_prompt" })
-  asking = () => {
+  ask(() => {
     process.stdout.write("\x1b[2J\x1b[H  running it\r\n")
+    // [ask-late]: the answered prompt's report comes again, late (a slow hook).
+    if (prompt.includes("[ask-late]")) askHook()
+    // [ask-again]: another tool, another prompt, moments after the first was answered.
+    if (prompt.includes("[ask-again]"))
+      return setTimeout(() => ask(() => {
+        process.stdout.write("\x1b[2J\x1b[H  running both\r\n")
+        setTimeout(() => finish(prompt), 1000)
+      }), 2000)
     setTimeout(() => finish(prompt), 3000)
-  }
+  })
 }
 
 function finish(prompt) {
@@ -126,7 +142,6 @@ hook("SessionStart", { source: opt("--resume") ? "resume" : "startup" })
 if (positional.length) setTimeout(() => work(positional.join(" ")), 200)
 
 let buf = ""
-let timer = null
 // keys as they are typed, as grok reads them (a line-buffered terminal would hold a lone key).
 if (process.stdin.isTTY) process.stdin.setRawMode(true)
 process.stdin.setEncoding("utf8")
@@ -136,12 +151,12 @@ process.stdin.on("data", (d) => {
     asking = null
     return answer()
   }
+  // what's typed is submitted on Enter, as grok's composer does: a paste comes first, its Enter after.
   buf += d
-  clearTimeout(timer)
-  timer = setTimeout(() => {
-    const text = buf.replace(/\x1b\[20[01]~/g, "").replace(/\r/g, "\n").trim()
-    buf = ""
-    if (text) work(text)
-  }, 400)
+  const end = buf.lastIndexOf("\r")
+  if (end < 0) return
+  const text = buf.slice(0, end).replace(/\x1b\[20[01]~/g, "").replace(/\r/g, "\n").trim()
+  buf = buf.slice(end + 1)
+  if (text) work(text)
 })
 setInterval(() => {}, 1000)
