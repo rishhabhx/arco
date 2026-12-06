@@ -1,13 +1,7 @@
 /**
- * The arco dashboard for a project, in cards like the other screens.
- *
- * Header: the project and its views (1 terminal, 2 diff, 3 activity), what its agents are doing.
- * Left: a card of every session (status, agent@account, changes, views), and one of the files
- * agents share when they do. Right: the selected session in a card whose top edge says which it
- * is: its live terminal (an embedded terminal emulator attached to the daemon's PTY), its diff, or
- * its details, usage, plan limits and events.
- *
- * Sessions live in the daemon, so quitting the dashboard never stops an agent.
+ * The terminal UI's screens: the start screen while the daemon is reached, the home tabs (home/),
+ * and a project's dashboard (dashboard.tsx). When the daemon restarts, the screen that was open
+ * comes back on the new one.
  */
 import { createCliRenderer, type KeyEvent } from "@opentui/core"
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
@@ -34,15 +28,7 @@ import { loadIconStyle } from "./ui/icons.ts"
 import { Accounts } from "./home/accounts.tsx"
 import { Skills } from "./home/skills.tsx"
 import type { Renderer } from "./dashboard/shared.ts"
-import { createDashboard, type AppProps } from "./dashboard/state.tsx"
-import { handleKey } from "./dashboard/keys.tsx"
-import { DashboardView } from "./dashboard/view.tsx"
-
-function App(props: AppProps) {
-  const d = createDashboard(props)
-  useKeyboard((key) => handleKey(d, key))
-  return <DashboardView d={d} />
-}
+import { Dashboard } from "./dashboard.tsx"
 
 /** Shown while the daemon restarts: the screen that was open comes back once the new one answers. */
 function Reconnecting(props: { text: string; onQuit: () => void }) {
@@ -161,7 +147,7 @@ function Root(props: {
       }
     >
       <Match when={screen() === "dashboard" && client() && project()}>
-        <App
+        <Dashboard
           client={client()!}
           project={project()!}
           focus={focus()}

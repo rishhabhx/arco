@@ -1,21 +1,29 @@
-/** The dashboard's keys. */
+/** The dashboard's keys: typing into a terminal, the new-session form, and the keys of the dashboard itself. */
 import path from "node:path"
 import type { KeyEvent } from "@opentui/core"
-import { resetFromText, sessionHome, type SessionInfo, TASK_TYPES } from "@arco/core"
-import { AGENT_COLOR, isSnoozed } from "../ui/theme.ts"
-import { AGENTS, isDetachKey } from "./shared.ts"
-import type { Dashboard } from "./state.tsx"
+import { openInTerminal, resetFromText, sessionHome, type SessionInfo, TASK_TYPES } from "@arco/core"
+import { AGENT_COLOR, clockAt, isSnoozed } from "../ui/theme.ts"
+import { AGENTS, cycle, isDetachKey, limitKnown, live } from "./shared.ts"
+import { FIELDS } from "./form.ts"
+import type { DashboardState } from "./state.ts"
+
+/** o: the session in a terminal window of its own, resumed first if it isn't running. */
+function openExternal(d: DashboardState, s: SessionInfo) {
+  return d.run("open", async () => {
+    let cur = s
+    if (!live(cur)) cur = await d.client.request("session.resume", { id: s.id })
+    const r = openInTerminal(cur.id, cur.title, cur.worktreePath)
+    d.flash(`Opened ${cur.id} in ${r.terminal}${cur.attached > 1 ? ` · ${cur.attached} views attached` : ""}`)
+  })
+}
 
 /** What a key does on the dashboard. */
-export function handleKey(d: Dashboard, key: KeyEvent) {
+export function handleKey(d: DashboardState, key: KeyEvent) {
   const {
-    FIELDS,
     accountChoices,
     applyType,
     client,
-    clockAt,
     confirm,
-    cycle,
     dialog,
     diff,
     diffTurn,
@@ -24,14 +32,12 @@ export function handleKey(d: Dashboard, key: KeyEvent) {
     flash,
     form,
     leaveTerminal,
-    limitKnown,
     loadDiff,
     loadEvents,
     mode,
     modelChoices,
     move,
     openDialog,
-    openExternal,
     pane,
     picking,
     prefsFor,
@@ -253,7 +259,7 @@ export function handleKey(d: Dashboard, key: KeyEvent) {
       setTimeout(enterTerminal, 50)
       return
     case "o":
-      return void openExternal(s)
+      return void openExternal(d, s)
     case "r":
       // Held by its usage limit with a known reset: R has it go on then (or not).
       if (key.shift && limitKnown(s)) {
