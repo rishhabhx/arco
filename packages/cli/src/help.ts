@@ -107,6 +107,10 @@ Usage
   arco switch <id> [--account x] [--model m|default] [--effort e|default] [--force]
                                 go on with the same conversation on another account of the same provider
                                 (Claude Code, Codex), or with another model or effort; between turns
+  arco agent [--new] [--agent a] [--account x] [--model m] [--effort e] | agent stop | agent status
+                                the arco agent: a chat with one of your agents that runs arco for you
+                                (starts sessions, watches them, says what's going on); its agent, account and
+                                model: arco settings set agent …; --new starts a fresh conversation
   arco spawn "<task>" [--build] [--type t] [--agent a] [--account x] [--model m] [--effort e] [--title t] [--parent id]
                                 start a sub-agent under this session (from inside an arco session, or --parent):
                                 research (default) reads your checkout and reports; --build works in its own worktree

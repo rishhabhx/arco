@@ -1,21 +1,22 @@
 /**
  * the screens after the start screen, as tabs: Projects (choose or add one), Accounts (the logins
- * agents run with), Skills, Activity (graphs of what the agents did) and Settings (the agent,
- * account, model and effort each kind of work gets). 1-5 or tab switch between them wherever no
- * text is being typed. each tab is a module of this folder.
+ * agents run with), Skills, Activity (graphs of what the agents did), Settings (the agent,
+ * account, model and effort each kind of work gets) and Agent (the arco agent's chat). 1-6 or
+ * tab switch between them wherever no text is being typed. each tab is a module of this folder.
  */
 import type { KeyEvent } from "@opentui/core"
 import { For } from "solid-js"
 import { C } from "../ui/theme.ts"
 import { lead, type IconName } from "../ui/icons.ts"
 
-export type HomeTab = "projects" | "accounts" | "skills" | "activity" | "settings"
+export type HomeTab = "projects" | "accounts" | "skills" | "activity" | "settings" | "agent"
 export const HOME_TABS: { id: HomeTab; label: string; icon: IconName }[] = [
   { id: "projects", label: "Projects", icon: "projects" },
   { id: "accounts", label: "Accounts", icon: "accounts" },
   { id: "skills", label: "Skills", icon: "skills" },
   { id: "activity", label: "Activity", icon: "activity" },
   { id: "settings", label: "Settings", icon: "settings" },
+  { id: "agent", label: "Agent", icon: "sessions" },
 ]
 
 /** the tab keys, as the footers name them. */

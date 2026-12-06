@@ -7,12 +7,18 @@ import os from "node:os"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { Terminal } from "@xterm/headless"
 import { lockupRows, REST, SWING_MS } from "../../tui/src/ui/art.ts"
+import { installFake } from "./harness.ts"
+import { envWithBin } from "./env.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-tui-"))
 const repo = path.join(tmp, "demo")
+// a stand-in Claude Code, found before any real one: the arco agent's chat runs on it.
+const fakeBin = path.join(tmp, "bin")
+installFake(fakeBin, "claude", "fake-claude.cjs")
 const env: Record<string, string> = {
-  ...(process.env as Record<string, string>),
+  ...envWithBin(fakeBin),
+  ARCO_FRESH_PATH: "0",
   ARCO_HOME: path.join(tmp, "home"),
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   // Grok keeps its login here: the screens show no real account.
@@ -403,6 +409,29 @@ try {
   await key("w", 600)
   check("w turns going on elsewhere on for every session", screenText().includes("go on elsewhere at its limit, on"))
   await key("w", 400)
+  await key("6", 800)
+  await show("agent tab")
+  check(
+    "6 shows the arco agent's chat, ready to start, with the profile it runs on",
+    ["The arco agent runs arco for you", "⏎ start it", "the arco agent row"].every((t) => screenText().includes(t)),
+  )
+  if (Bun.which("node") && (process.platform !== "win32" || Bun.which("bash"))) {
+    await key("\r", 0)
+    const opening = Date.now()
+    while (!screenText().includes("fake agent ready") && Date.now() - opening < 20000) await Bun.sleep(150)
+    await Bun.sleep(600)
+    await show("the arco agent's chat")
+    check(
+      "⏎ starts it: its chat opens in the tab, typing into it",
+      ["fake agent ready", "TYPING", "arco agent  Claude Code"].every((t) => screenText().includes(t)),
+    )
+    await key("\x1d", 500)
+    check(
+      "Ctrl+] goes back to the tab's keys",
+      !screenText().includes("TYPING") && !screenText().includes("typing into the arco agent"),
+    )
+    await key("s", 800)
+  }
   await key("1", 600)
   check("1 goes back to the projects", Boolean(find("› + demo")))
   await key("\r", 600)

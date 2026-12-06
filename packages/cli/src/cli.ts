@@ -25,6 +25,7 @@ const projects = () => import("./commands/projects.ts")
 const accounts = () => import("./commands/accounts.ts")
 const skills = () => import("./commands/skills.ts")
 const system = () => import("./commands/system.ts")
+const agent = () => import("./commands/agent.ts")
 
 const areas: [() => Promise<CommandModule>, string[]][] = [
   [
@@ -53,6 +54,7 @@ const areas: [() => Promise<CommandModule>, string[]][] = [
   [accounts, ["account", "accounts", "usage", "agents", "settings"]],
   [skills, ["skills", "plugins", "hooks"]],
   [system, ["daemon", "update", "doctor", "triage"]],
+  [agent, ["agent"]],
 ]
 /** where each command's code is (aliases included). */
 const COMMANDS = new Map(areas.flatMap(([load, names]) => names.map((n) => [n, load] as const)))

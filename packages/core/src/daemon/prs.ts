@@ -21,6 +21,7 @@ import { notice } from "./notices.ts"
 import { launch } from "./queue.ts"
 import { inject } from "./review.ts"
 import { untilReady } from "./restore.ts"
+import { deliverAgentUpdates, hasAgentUpdates } from "./orchestrator.ts"
 
 /** looks at each watched session's pull request, and passes on what changed. */
 export async function watchPrs(d: Daemon) {
@@ -140,10 +141,14 @@ export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> 
   return next
 }
 
-/** what goes into the agent next, once it's between turns: news on its pull request, else the queue. */
+/**
+ * what goes into the agent next, once it's between turns: news on its pull request, else the queue, else (the arco
+ * agent) news on the sessions it started.
+ */
 export async function nextUp(d: Daemon, rt: Runtime) {
   if (typeof rt.info.meta.prPending === "string") return deliverPr(d, rt)
-  return deliverQueue(d, rt)
+  if (queueOf(rt.info).length || !hasAgentUpdates(rt)) return deliverQueue(d, rt)
+  return deliverAgentUpdates(d, rt)
 }
 
 /** the next queued message, typed in when the agent waits with nothing it asked the user. */

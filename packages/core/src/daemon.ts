@@ -43,6 +43,7 @@ import { projectsHandlers } from "./daemon/handlers/projects.ts"
 import { workHandlers } from "./daemon/handlers/work.ts"
 import { accountsHandlers } from "./daemon/handlers/accounts.ts"
 import { skillsHandlers } from "./daemon/handlers/skills.ts"
+import { agentHandlers } from "./daemon/handlers/agent.ts"
 import {
   LIVE_STATUSES,
   type AccountStatus,
@@ -71,6 +72,7 @@ import { watchPrs } from "./daemon/prs.ts"
 import { runSchedules } from "./daemon/schedules.ts"
 import { scheduleLimitResume } from "./daemon/limits.ts"
 import { notice } from "./daemon/notices.ts"
+import { agentUpdate } from "./daemon/orchestrator.ts"
 import { createSession, scheduleProbe } from "./daemon/processes.ts"
 import { loadGatewayKeys } from "./daemon/accounts.ts"
 import { scheduleDrain } from "./daemon/queue.ts"
@@ -372,7 +374,11 @@ export class Daemon {
     if (wasActive && p.status && !ACTIVE.includes(p.status)) scheduleDrain(this)
     if (p.status !== undefined || p.attention !== undefined || p.meta) {
       const kind = noticeKind(before, rt.info)
-      if (kind) notice(this, rt, kind)
+      if (kind) {
+        notice(this, rt, kind)
+        // the arco agent hears about sessions it started.
+        agentUpdate(this, rt, kind)
+      }
     }
     if (p.status && p.status !== before.status) updateAwake(this)
   }
@@ -563,6 +569,7 @@ export class Daemon {
     ...workHandlers(this),
     ...accountsHandlers(this),
     ...skillsHandlers(this),
+    ...agentHandlers(this),
   } satisfies Record<string, Handler>
 
   /**

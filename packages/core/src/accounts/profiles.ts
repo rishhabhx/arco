@@ -30,7 +30,7 @@ import { modelManifest } from "./manifest.ts"
 import { capture } from "../platform/capture.ts"
 
 export type { TaskType }
-export type ProfileId = TaskType | "review"
+export type ProfileId = TaskType | "review" | "agent"
 
 export const TASK_TYPES: { id: TaskType; label: string; hint: string }[] = [
   { id: "general", label: "General", hint: "anything that fits no other type" },
@@ -41,10 +41,11 @@ export const TASK_TYPES: { id: TaskType; label: string; hint: string }[] = [
   { id: "bugfix", label: "Minor bug fix", hint: "small, contained fixes" },
   { id: "research", label: "Research", hint: "read-only investigation that reports back" },
 ]
-export const PROFILE_IDS: ProfileId[] = [...TASK_TYPES.map((t) => t.id), "review"]
+export const PROFILE_IDS: ProfileId[] = [...TASK_TYPES.map((t) => t.id), "review", "agent"]
 export const PROFILE_LABELS: Record<ProfileId, string> = {
   ...(Object.fromEntries(TASK_TYPES.map((t) => [t.id, t.label])) as Record<TaskType, string>),
   review: "Review",
+  agent: "arco agent",
 }
 
 export interface Profile {

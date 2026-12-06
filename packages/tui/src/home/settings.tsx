@@ -162,7 +162,13 @@ export function Settings(props: {
     const pid = id()
     const agent = agentOf(pid)
     if (c === "agent") {
-      const kinds = pid === "review" ? AGENT_KINDS.filter((k) => k !== "shell") : AGENT_KINDS
+      // the arco agent needs an agent that takes arco's tools.
+      const kinds =
+        pid === "agent"
+          ? AGENT_KINDS.filter((k) => k !== "shell" && k !== "fx")
+          : pid === "review"
+            ? AGENT_KINDS.filter((k) => k !== "shell")
+            : AGENT_KINDS
       const first: Choice =
         pid === "review"
           ? { value: "auto", label: "auto", hint: "a different provider than the author" }
@@ -276,8 +282,9 @@ export function Settings(props: {
       case "delete":
         return void save({ [col()]: "default" })
       case "d":
-        if (id() === "review") return flash("Review isn't a task type; d sets the type new agents start as.")
-        setSettings(setDefaultType(id() as Exclude<ProfileId, "review">))
+        if (id() === "review" || id() === "agent")
+          return flash(`${PROFILE_LABELS[id()]} isn't a task type; d sets the type new agents start as.`)
+        setSettings(setDefaultType(id() as Exclude<ProfileId, "review" | "agent">))
         return flash(`New agents start as ${PROFILE_LABELS[id()]}`)
       case "w":
         // W: the accounts a session at its limit goes on with.
@@ -338,7 +345,11 @@ export function Settings(props: {
     return v ? { text: v, fg: C.text } : { text: "default", fg: C.dim }
   }
   const hintFor = (pid: ProfileId) =>
-    pid === "review" ? "the agent that reviews another's work" : (TASK_TYPES.find((t) => t.id === pid)?.hint ?? "")
+    pid === "review"
+      ? "the agent that reviews another's work"
+      : pid === "agent"
+        ? "the arco agent chat (6): it runs arco for you"
+        : (TASK_TYPES.find((t) => t.id === pid)?.hint ?? "")
   const Row = (p: { pid: ProfileId; i: number }) => {
     const selected = () => row() === p.i
     const cell = (c: Col, w: number) => {

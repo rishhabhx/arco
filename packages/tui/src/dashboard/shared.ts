@@ -1,7 +1,7 @@
 /** what the dashboard's parts share: what it's given, its layout sizes, views and helpers. */
 import path from "node:path"
 import { readFileSync } from "node:fs"
-import type { createCliRenderer, KeyEvent } from "@opentui/core"
+import type { Renderer } from "../ui/terminal.ts"
 import { type AgentKind, type ArcoClient, type ProjectView, type SessionInfo, paths } from "@arco/core"
 import type { IconName } from "../ui/icons.ts"
 
@@ -76,6 +76,4 @@ export interface DiffState {
   error: string | null
 }
 
-export const isDetachKey = (key: KeyEvent) => key.raw === "\x1d" || (key.ctrl && key.name === "]")
-
-export type Renderer = Awaited<ReturnType<typeof createCliRenderer>>
+export { isDetachKey, type Renderer } from "../ui/terminal.ts"

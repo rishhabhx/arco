@@ -7,6 +7,12 @@ What changed in each release of arco, newest first. The format follows
 
 ### Added
 
+- The arco agent: a chat with one of your agents that runs arco for you (the Agent tab, `6`, or `arco agent` in a
+  terminal). Ask it what's going on, to start work in your projects on a chosen agent, account and model, to wait on
+  sessions, send them more, review, hand off or merge them. It's told in its chat when a session it started finishes
+  or needs you, so it can tell you. It runs in arco's own folder with its instructions and notes; its agent, account
+  and model are the "arco agent" row in Settings (`arco settings set agent …`). On Claude Code it asks you before
+  merging, stopping, switching, handing off or running another arco command; `--new` starts a fresh conversation.
 - Auto-continue: a session that hits its plan's usage limit can go on by itself with the next account in a list you
   keep (Settings, "At its usage limit": `w` turns it on, `W` edits the list; or `arco settings continue`). On another
   account of its provider (Claude Code, Codex), or another model, the same conversation resumes there and is told to go
@@ -20,6 +26,8 @@ What changed in each release of arco, newest first. The format follows
 
 ### Changed
 
+- A Claude Code session started without a prompt shows as waiting at its prompt once it has started, instead of
+  starting until its first turn.
 - A hand-off (`arco handoff`, or `w` on the dashboard to another agent) gives the next agent the whole conversation so
   far: every request, answer and tool call, read from the agent's own record (Claude Code, Codex, OpenCode,
   Antigravity) into `.arco/conversations/<id>.md` in the worktree, which git doesn't see. It starts by reading it,

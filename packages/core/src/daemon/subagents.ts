@@ -23,19 +23,23 @@ import {
   type SubagentTask,
 } from "../coordination/subagents.ts"
 import type { AgentKind, SessionInfo } from "../types.ts"
+import { AGENT_TOOLS_UNASKED } from "../agents/mcp/agent.ts"
 import { createSession, spawnAgent } from "./processes.ts"
 import { inject } from "./review.ts"
 import { scheduleConflictScan } from "./conflicts.ts"
 
-/** the arco tools (arco mcp) for an agent arco starts, unless it is as deep as sub-agents go. */
+/**
+ * the arco tools (arco mcp) for an agent arco starts, unless it is as deep as sub-agents go. the arco agent gets its
+ * own set, for running arco; those that only read or start work need no one's approval, the rest ask the user.
+ */
 export function mcpFor(info: SessionInfo): LaunchContext["mcp"] {
   if (info.kind !== "task" || info.agent === "shell") return null
+  const env = { ARCO_SESSION_ID: info.id, ARCO_SOCKET: socketPath(), ARCO_HOME: paths.home }
+  if (info.meta.orchestrator === true)
+    return { argv: [...selfCommand(), "mcp"], env: { ...env, ARCO_MCP_TOOLS: "agent" }, allow: AGENT_TOOLS_UNASKED }
   if (!loadUserConfig().subagents.enabled) return null
   if (Number(info.meta.depth ?? 0) >= SUBAGENT_LIMITS.depth) return null
-  return {
-    argv: [...selfCommand(), "mcp"],
-    env: { ARCO_SESSION_ID: info.id, ARCO_SOCKET: socketPath(), ARCO_HOME: paths.home },
-  }
+  return { argv: [...selfCommand(), "mcp"], env }
 }
 
 /** an account by id (claude:work) or, with the agent given, by label. */

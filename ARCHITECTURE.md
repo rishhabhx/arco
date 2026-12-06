@@ -47,20 +47,21 @@ Everything arco can do. The CLI and the dashboard stay thin.
   - `daemon/processes.ts` starts agents in PTYs and reads their screens. `daemon/hooks.ts` takes what agents'
     hooks report. `daemon/restore.ts` brings sessions back after a restart. The other modules there are named
     for what they do (limits, continue, watching, notices, prs, schedules, queue, review, handoff, subagents,
-    conflicts, cleanup).
+    orchestrator, conflicts, cleanup).
 - `api.ts`: the request contract, as a type. Each method's parameters and result are read from its handler, and
   `ArcoClient.request` is checked against it.
 - `protocol.ts` (the framing), `client.ts` (`ArcoClient`), `types.ts` (sessions, accounts, projects).
 - `agents/`: how each agent is started and heard from. `adapters.ts` has one adapter per agent (its command line,
-  hooks, how to resume); `acp.ts` speaks the Agent Client Protocol; `mcp.ts` gives agents arco's own tools.
+  hooks, how to resume); `acp.ts` speaks the Agent Client Protocol; `mcp.ts` serves arco's own tools over MCP: the sub-agent
+  tools every agent gets (`mcp/subagents.ts`), and the arco agent's, for running arco (`mcp/agent.ts`).
 - `accounts/`: several logins per agent (profiles), gateway accounts, plan limits, usage, models. `status.ts` asks
   who each is signed in as; `carry.ts` moves a conversation to another account.
 - `records/`: agents' own records, read incrementally. `watch.ts` turns them into live sessions (one module per
   agent: `claude.ts`, `codex.ts`, `antigravity.ts`, `opencode.ts`); `activity.ts` counts them for the Activity tab;
   `lines.ts` reads a file a piece at a time.
 - `git/`: worktrees, diffs, merges. `coordination/`: reviews, handoffs (with `conversation.ts`, which reads each
-  agent's record into the conversation the next agent gets), sub-agents, pipelines, schedules, pull requests,
-  projects. `skills/`: skills and plugins. `terminal/`: PTYs, Windows' ConPTY, answers to terminal
+  agent's record into the conversation the next agent gets), sub-agents, the arco agent (`orchestrator.ts`: the chat
+  that runs arco for the user), pipelines, schedules, pull requests, projects. `skills/`: skills and plugins. `terminal/`: PTYs, Windows' ConPTY, answers to terminal
   queries. `platform/`: paths, config, the store, notifications, releases and updates.
 
 ### packages/cli
@@ -73,13 +74,14 @@ skills, system); `attach.ts` (a terminal attached to a session); `acp-bridge.ts`
 `app.tsx` holds the screens (`Root`): the start screen (`splash.tsx`), the home tabs, and a project's dashboard.
 
 - `home/`: the home tabs, one module each (`projects.tsx`, `accounts.tsx`, `skills.tsx`, `activity.tsx`,
-  `settings.tsx`), and the tab bar they share (`tabs.tsx`). The Activity tab's views are in `home/activity/`.
+  `settings.tsx`, `agent.tsx`), and the tab bar they share (`tabs.tsx`). The Activity tab's views are in
+  `home/activity/`, the Settings tab's usage-limit card in `home/settings/`.
 - `dashboard.tsx` and `dashboard/`: a project's dashboard. Its state is made of parts (`screen`, `sessions`,
   `layout`, `changes`, `terminal`, `form`) that `dashboard/state.ts` puts together; `keys.ts` says what each key
   does; `view.tsx` draws it from `header`, `sidebar`, `session` (with `diff` and `details`) and `newsession`, with
   the dialogs over it (`switcher`, `prefs`).
 - `ui/`: what every screen uses: colours and status looks (`theme.ts`), icons, cards, meters and charts, the
-  picker, the wordmark.
+  picker, the wordmark, and what an embedded terminal needs (`terminal.ts`).
 
 A screen with parts follows the daemon's pattern: `x.tsx` is its entry and `x/` holds its parts, each given the
 screen's state and doing one thing. The home tabs and the dashboard share code only through `ui/`.

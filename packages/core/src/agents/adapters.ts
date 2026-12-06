@@ -53,8 +53,11 @@ export interface LaunchContext {
   repoPath: string | null
   /** a sub-agent's role: research agents get no file-editing tools. */
   role?: SubagentRole | null
-  /** the arco tools (arco mcp) this agent gets, with the environment they need. */
-  mcp?: { argv: string[]; env: Record<string, string> } | null
+  /**
+   * the arco tools (arco mcp) this agent gets, with the environment they need. `allow`: the tools it may call without
+   * asking the user, where the agent asks per tool (Claude Code); none given: all of them.
+   */
+  mcp?: { argv: string[]; env: Record<string, string>; allow?: string[] } | null
 }
 
 export interface LaunchSpec {
@@ -79,6 +82,12 @@ export interface AgentAdapter {
   defaultTransport?: "tui" | "acp"
   launch(ctx: LaunchContext): LaunchSpec
   canResume(s: SessionInfo): boolean
+}
+
+/** which arco tools a global MCP entry (agy's, grok's) serves this session: the arco agent's, when it is that. */
+function toolSet(ctx: LaunchContext): Record<string, string> {
+  const set = ctx.mcp?.env.ARCO_MCP_TOOLS
+  return set ? { ARCO_MCP_TOOLS: set } : {}
 }
 
 function hookLine(hookArgv: string[], agent: string, event: string) {
@@ -127,7 +136,7 @@ const claude: AgentAdapter = {
         ),
       })
       argv.push("--mcp-config", mcpPath)
-      permissions.allow = ["mcp__arco"]
+      permissions.allow = ctx.mcp.allow ? ctx.mcp.allow.map((t) => `mcp__arco__${t}`) : ["mcp__arco"]
     }
     if (ctx.role === "research") permissions.deny = ["Edit", "Write", "NotebookEdit"]
     if (ctx.role === "build") argv.push("--permission-mode", "acceptEdits")
@@ -305,8 +314,8 @@ const antigravity: AgentAdapter = {
     if (ctx.role === "build" && !antigravityAutoMode()) argv.push("--mode", "accept-edits")
     if (ctx.resumeId) argv.push("--conversation", ctx.resumeId)
     else if (ctx.prompt) argv.push("-i", ctx.prompt)
-    // the arco tools come from the global MCP entry; this says whether this session may use them.
-    return { argv, env: { ARCO_TOOLS: ctx.mcp ? "1" : "0" }, files, notes }
+    // the arco tools come from the global MCP entry; this says whether this session may use them, and which.
+    return { argv, env: { ARCO_TOOLS: ctx.mcp ? "1" : "0", ...toolSet(ctx) }, files, notes }
   },
   canResume: (s) => Boolean(s.agentSessionId),
 }
@@ -336,7 +345,7 @@ const grok: AgentAdapter = {
     // grok asks for folder trust per repository (a worktree counts as its main checkout, so one
     // grant covers arco's worktrees). a sub-agent works where its parent already does: it skips the
     // question for this run only, instead of a prompt nobody may be watching.
-    const env: Record<string, string> = { ARCO_TOOLS: ctx.mcp ? "1" : "0" }
+    const env: Record<string, string> = { ARCO_TOOLS: ctx.mcp ? "1" : "0", ...toolSet(ctx) }
     if (ctx.role) env.GROK_FOLDER_TRUST = "0"
     return { argv, env, files: [], notes }
   },

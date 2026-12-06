@@ -27,6 +27,7 @@ import { Activity } from "./home/activity.tsx"
 import { loadIconStyle } from "./ui/icons.ts"
 import { Accounts } from "./home/accounts.tsx"
 import { Skills } from "./home/skills.tsx"
+import { AgentTab } from "./home/agent.tsx"
 import type { Renderer } from "./dashboard/shared.ts"
 import { Dashboard } from "./dashboard.tsx"
 
@@ -211,6 +212,16 @@ function Root(props: {
       <Match when={screen() === "projects" && client() && tab() === "activity"}>
         <Activity
           client={client()!}
+          tab={tab()}
+          onTab={setTab}
+          onBack={() => setScreen("start")}
+          onQuit={() => props.quit()}
+        />
+      </Match>
+      <Match when={screen() === "projects" && client() && tab() === "agent"}>
+        <AgentTab
+          client={client()!}
+          renderer={props.renderer}
           tab={tab()}
           onTab={setTab}
           onBack={() => setScreen("start")}

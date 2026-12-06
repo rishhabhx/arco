@@ -28,6 +28,7 @@ import { onLimit } from "./limits.ts"
 import { createSession, probeScreen, scheduleProbe } from "./processes.ts"
 import { codexAccounts, signingIn } from "./accounts.ts"
 import { inject, checkReview } from "./review.ts"
+import { hasAgentUpdates } from "./orchestrator.ts"
 import { scheduleConflictScan } from "./conflicts.ts"
 
 /** a hook from an agent arco did not start (installed globally with `arco hooks install`). */
@@ -123,6 +124,8 @@ export function onHook(d: Daemon, p: { sessionId?: string | null; agent: string;
         d.patch(rt, {
           agentSessionId: pl.session_id ?? rt.info.agentSessionId,
           meta: { ...rt.info.meta, transcriptPath: pl.transcript_path ?? null },
+          // started with nothing to do: it waits at its prompt (with a prompt, its first turn starts next).
+          ...(rt.info.status === "starting" && !rt.info.prompt && !rt.resumed ? { status: "waiting" as const } : {}),
         })
         break
       case "UserPromptSubmit":
@@ -518,7 +521,8 @@ export function afterTurn(d: Daemon, rt: Runtime) {
   d.setMeta(rt, { turnEndedAt: Date.now(), recoveries: null })
   void d.checkpoint(rt)
   // news on its pull request that came mid-turn, else the next queued message.
-  if (typeof rt.info.meta.prPending === "string" || queueOf(rt.info).length) setTimeout(() => void nextUp(d, rt), 1500)
+  if (typeof rt.info.meta.prPending === "string" || queueOf(rt.info).length || hasAgentUpdates(rt))
+    setTimeout(() => void nextUp(d, rt), 1500)
   rescanSoon(d)
   // a turn can end because a plan limit was hit; only the screen says so.
   if (rt.pty && !rt.pty.exited) setTimeout(() => void probeScreen(d, rt).catch(() => {}), 600)

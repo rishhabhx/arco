@@ -27,7 +27,15 @@ async function mcpCommand(_: OfflineCtx): Promise<number> {
   }
   // ARCO_TOOLS=0: an agent whose MCP servers are global (agy, grok) runs this in sessions without the tools.
   const parentId = process.env.ARCO_TOOLS === "0" ? null : process.env.ARCO_SESSION_ID || null
-  await serveMcp({ parentId, request, input: Bun.stdin.stream(), write: (line) => void process.stdout.write(line) })
+  // ARCO_MCP_TOOLS=agent: the arco agent's session, which gets the tools for running arco.
+  const tools = process.env.ARCO_MCP_TOOLS === "agent" ? "agent" : "subagents"
+  await serveMcp({
+    parentId,
+    request,
+    tools,
+    input: Bun.stdin.stream(),
+    write: (line) => void process.stdout.write(line),
+  })
   ;(client as ArcoClient | null)?.close()
   return 0
 }

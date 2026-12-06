@@ -26,6 +26,10 @@ export const paths = {
   get pidFile() {
     return path.join(arcoHome(), "arcod.pid")
   },
+  /** the arco agent's own folder: where it runs, with its instructions and notes. */
+  get agent() {
+    return path.join(arcoHome(), "agent")
+  },
   sessionDir(sessionId: string) {
     return path.join(arcoHome(), "sessions", sessionId)
   },
