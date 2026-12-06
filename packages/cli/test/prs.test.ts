@@ -247,6 +247,9 @@ test.skipIf(!canRun)(
   "a merge marks the session done and ends the watching",
   async () => {
     await waitFor(async () => (await session(s.id))?.status === "waiting")
+    // arco records a wake once it's done typing, which is after the agent has the message: count every one first.
+    const typed = () => asked(s.agentSessionId).filter((m) => m.includes("Your pull request #12")).length
+    await waitFor(async () => wakes(s.id) === typed())
     const before = wakes(s.id)
     setGh(pr({ state: "MERGED" }))
     const done = await waitFor(async () => {
