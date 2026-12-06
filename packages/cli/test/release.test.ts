@@ -44,6 +44,24 @@ test("versions in semver order, prereleases before their release", () => {
   expect(compareVersions("v1.2.3", "1.2.3")).toBe(0)
 })
 
+test("every crate is at arco's version in Cargo.lock, as `cargo build --locked` (the release) needs", () => {
+  const repo = path.resolve(import.meta.dir, "../../..")
+  const lock = readFileSync(path.join(repo, "Cargo.lock"), "utf8")
+  const workspace = /\[workspace\.package\][^[]*?\nversion = "([^"]+)"/.exec(
+    readFileSync(path.join(repo, "Cargo.toml"), "utf8"),
+  )?.[1]
+  expect(workspace).toBe(VERSION)
+  const crates = readdirSync(path.join(repo, "crates")).filter((d) =>
+    existsSync(path.join(repo, "crates", d, "Cargo.toml")),
+  )
+  expect(crates.length).toBeGreaterThan(0)
+  for (const dir of crates) {
+    const name = /^name = "([^"]+)"/m.exec(readFileSync(path.join(repo, "crates", dir, "Cargo.toml"), "utf8"))![1]
+    const locked = new RegExp(`^name = "${name}"\\nversion = "([^"]+)"`, "m").exec(lock)?.[1]
+    expect({ name, version: locked }).toEqual({ name, version: VERSION })
+  }
+})
+
 test("how arco was installed, from where its executable is", () => {
   const kind = (p: string, root: string | null = null) => installKind(p, true, root)
   const win = "C:/Users/me/AppData/Roaming/npm/node_modules/arcocode/node_modules/@arcocode/win32-x64/bin/arco.exe"

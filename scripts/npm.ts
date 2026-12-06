@@ -68,12 +68,14 @@ function setVersion(v: string) {
   const cargo = path.join(root, "Cargo.toml")
   const workspace = readFileSync(cargo, "utf8").replace(/(\[workspace\.package\][^[]*?\nversion = ")[^"]+"/, `$1${v}"`)
   writeFileSync(cargo, workspace)
+  // the workspace's own crates are the lockfile's packages that come from no source (arcod's name included).
   const cargoLock = path.join(root, "Cargo.lock")
-  if (existsSync(cargoLock))
-    writeFileSync(
-      cargoLock,
-      readFileSync(cargoLock, "utf8").replace(/(name = "arco(?:-[a-z]+)*"\nversion = ")[^"]+"/g, `$1${v}"`),
-    )
+  if (existsSync(cargoLock)) {
+    const blocks = readFileSync(cargoLock, "utf8").split(/(?=^\[\[package\]\]$)/m)
+    const own = (b: string) => b.startsWith("[[package]]") && !/^source = /m.test(b)
+    const set = (b: string) => (own(b) ? b.replace(/^version = "[^"]+"/m, `version = "${v}"`) : b)
+    writeFileSync(cargoLock, blocks.map(set).join(""))
+  }
   console.log(`arco ${v}`)
 }
 
