@@ -20,6 +20,7 @@ import {
 } from "@arco/core"
 import { C, sessionCounts } from "./ui/theme.ts"
 import { sessionsLine, Splash, type Step } from "./splash.tsx"
+import { accountsLine } from "./ui/accounts.ts"
 import { Projects } from "./home/projects.tsx"
 import { Settings } from "./home/settings.tsx"
 import type { HomeTab } from "./home/tabs.tsx"
@@ -30,6 +31,7 @@ import { Skills } from "./home/skills.tsx"
 import { AgentTab } from "./home/agent.tsx"
 import type { Renderer } from "./dashboard/shared.ts"
 import { Dashboard } from "./dashboard.tsx"
+import { Ambient } from "./ambient.tsx"
 
 /** shown while the daemon restarts: the screen that was open comes back once the new one answers. */
 function Reconnecting(props: { text: string; onQuit: () => void }) {
@@ -61,7 +63,8 @@ function Root(props: {
 }) {
   const [steps, setSteps] = createStore<Step[]>([])
   const [client, setClient] = createSignal<ArcoClient | null>(null)
-  const [screen, setScreen] = createSignal<"start" | "projects" | "dashboard">("start")
+  /** ambient: what Esc opens on the home tabs (the start screen is only for starting). */
+  const [screen, setScreen] = createSignal<"start" | "projects" | "dashboard" | "ambient">("start")
   const [tab, setTab] = createSignal<HomeTab>("projects")
   const [project, setProject] = createSignal<ProjectView | null>(null)
   /** the session the dashboard opens on (a sign-in started from the Accounts tab). */
@@ -99,15 +102,23 @@ function Root(props: {
     })
   }
 
+  /** a step of the start screen's boot: its line while it runs, then what it found. */
+  const begin = (label: string) => {
+    const i = steps.length
+    setSteps(i, { label, state: "running", at: Date.now() })
+    return i
+  }
+  const done = (i: number, label: string) => setSteps(i, { state: "done", label, at: Date.now() })
+
   onMount(async () => {
     const running = await isDaemonRunning()
-    setSteps([{ label: running ? "connecting to the daemon" : "starting the daemon", state: "running" }])
+    let i = begin(running ? "connecting to the daemon" : "starting the daemon")
     let c: ArcoClient
     try {
       c = await ArcoClient.connect({ client: "tui" })
     } catch (e) {
       failure = e
-      setSteps(0, {
+      setSteps(i, {
         state: "failed",
         label: running ? "couldn't reach the daemon" : "couldn't start the daemon",
         detail: (e as Error).message,
@@ -115,16 +126,40 @@ function Root(props: {
       return
     }
     if (!keep(c)) return
-    setSteps(0, { state: "done", label: running ? "daemon running" : "daemon started" })
-    setSteps(1, { label: "loading sessions", state: "running" })
+    const info = await c.request("daemon.info").catch(() => null)
+    done(i, `daemon ${running ? "running" : "started"}${info ? ` · pid ${info.pid} · ${info.version}` : ""}`)
+    i = begin("loading sessions")
     try {
       const list: SessionInfo[] = await c.request("session.list")
-      setSteps(1, { state: "done", label: sessionsLine({ total: list.length, ...sessionCounts(list) }) })
+      done(i, sessionsLine({ total: list.length, ...sessionCounts(list) }))
     } catch (e) {
       failure = e
-      setSteps(1, { state: "failed", label: "couldn't load the sessions", detail: (e as Error).message })
+      setSteps(i, { state: "failed", label: "couldn't load the sessions", detail: (e as Error).message })
       return
     }
+    // what else there is: each line says what it found, and none of them holds the dashboard back by failing.
+    const look = async (label: string, read: () => Promise<string>) => {
+      const k = begin(label)
+      done(k, await read().catch(() => `${label}: couldn't read`))
+    }
+    await look("reading accounts", async () => accountsLine(await c.request("account.list", {})))
+    await look("finding agents", async () => {
+      // asked of the daemon: finding them can block for a moment (Windows reads its PATH from the registry).
+      const found = Object.entries(await c.request("agents.detect"))
+        .filter(([k, v]) => v.installed && k !== "shell")
+        .map(([k]) => k)
+      return found.length ? `agents: ${found.join(" · ")}` : "no agents installed yet: arco doctor says how"
+    })
+    await look("opening projects", async () => {
+      const n = (await c.request("project.list")).length
+      return n ? `${n} project${n === 1 ? "" : "s"} saved` : "no projects saved yet"
+    })
+    await look("waking the arco agent", async () => {
+      const a: SessionInfo | null = await c.request("agent.get")
+      return a
+        ? `arco agent ${a.status === "waiting" ? "ready" : a.status} on ${a.agent}`
+        : "arco agent standing by (6 opens its chat)"
+    })
     setClient(c)
   })
 
@@ -147,6 +182,9 @@ function Root(props: {
         </Show>
       }
     >
+      <Match when={screen() === "ambient" && client()}>
+        <Ambient version={VERSION} onBack={() => setScreen("projects")} onQuit={() => props.quit()} />
+      </Match>
       <Match when={screen() === "dashboard" && client() && project()}>
         <Dashboard
           client={client()!}
@@ -172,7 +210,7 @@ function Root(props: {
             setScreen("dashboard")
           }}
           onTab={setTab}
-          onBack={() => setScreen("start")}
+          onBack={() => setScreen("ambient")}
           onQuit={() => props.quit()}
         />
       </Match>
@@ -195,7 +233,7 @@ function Root(props: {
             setFocus(s.id)
             setScreen("dashboard")
           }}
-          onBack={() => setScreen("start")}
+          onBack={() => setScreen("ambient")}
           onQuit={() => props.quit()}
         />
       </Match>
@@ -205,7 +243,7 @@ function Root(props: {
           cwd={props.cwd}
           tab={tab()}
           onTab={setTab}
-          onBack={() => setScreen("start")}
+          onBack={() => setScreen("ambient")}
           onQuit={() => props.quit()}
         />
       </Match>
@@ -214,7 +252,7 @@ function Root(props: {
           client={client()!}
           tab={tab()}
           onTab={setTab}
-          onBack={() => setScreen("start")}
+          onBack={() => setScreen("ambient")}
           onQuit={() => props.quit()}
         />
       </Match>
@@ -224,7 +262,7 @@ function Root(props: {
           renderer={props.renderer}
           tab={tab()}
           onTab={setTab}
-          onBack={() => setScreen("start")}
+          onBack={() => setScreen("ambient")}
           onQuit={() => props.quit()}
         />
       </Match>
@@ -233,7 +271,7 @@ function Root(props: {
           client={client()!}
           tab={tab()}
           onTab={setTab}
-          onBack={() => setScreen("start")}
+          onBack={() => setScreen("ambient")}
           onQuit={() => props.quit()}
         />
       </Match>

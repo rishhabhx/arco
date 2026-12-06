@@ -6,7 +6,8 @@ names modules rather than linking to them; search for the names.
 ## Bird's-eye view
 
 arco runs coding agents (Claude Code, Codex, OpenCode, Antigravity, Grok Build, any ACP agent, or a plain shell)
-side by side, usually each in its own git worktree, and shows them in one dashboard.
+side by side, usually each in its own git worktree, and orchestrates them: a dashboard to watch them, and an agent
+of their own (the arco agent) to run them.
 
 One process per user, the **daemon**, owns every agent's terminal (a PTY). Everything else is a client of it: the
 `arco` command, the dashboard, `arco attach` in another terminal, and the hooks agents run. Closing a client never
@@ -71,7 +72,8 @@ skills, system); `attach.ts` (a terminal attached to a session); `acp-bridge.ts`
 
 ### packages/tui
 
-`app.tsx` holds the screens (`Root`): the start screen (`splash.tsx`), the home tabs, and a project's dashboard.
+`app.tsx` holds the screens (`Root`): the start screen (`splash.tsx`), the home tabs, a project's dashboard, and
+the arco code screen Esc opens on the home tabs (`ambient.tsx`).
 
 - `home/`: the home tabs, one module each (`projects.tsx`, `accounts.tsx`, `skills.tsx`, `activity.tsx`,
   `settings.tsx`, `agent.tsx`), and the tab bar they share (`tabs.tsx`). The Activity tab's views are in
@@ -81,7 +83,8 @@ skills, system); `attach.ts` (a terminal attached to a session); `acp-bridge.ts`
   does; `view.tsx` draws it from `header`, `sidebar`, `session` (with `diff` and `details`) and `newsession`, with
   the dialogs over it (`switcher`, `prefs`).
 - `ui/`: what every screen uses: colours and status looks (`theme.ts`), icons, cards, meters and charts, the
-  picker, the wordmark, and what an embedded terminal needs (`terminal.ts`).
+  picker, the wordmark and the shuffling pixel field behind it (`art.ts`, `field.ts`), and what an embedded terminal
+  needs (`terminal.ts`).
 
 A screen with parts follows the daemon's pattern: `x.tsx` is its entry and `x/` holds its parts, each given the
 screen's state and doing one thing. The home tabs and the dashboard share code only through `ui/`.

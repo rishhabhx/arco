@@ -26,6 +26,11 @@ What changed in each release of arco, newest first. The format follows
 
 ### Changed
 
+- arco's line is now "parallel coding agents, orchestrated": on the start screen, in `arco help`, the README and npm.
+- The start screen boots like a terminal: each step types out with when it happened (the daemon, sessions, accounts,
+  agents installed, projects, the arco agent), then Enter starts.
+- Esc on the home tabs no longer goes back to the start screen: it shows arco code over a field of shuffling pixels,
+  the pickaxe swinging now and then; any key goes back.
 - A Claude Code session started without a prompt shows as waiting at its prompt once it has started, instead of
   starting until its first turn, and no longer as needing your input once a dialog before it (folder trust, first-run
   setup) is answered.

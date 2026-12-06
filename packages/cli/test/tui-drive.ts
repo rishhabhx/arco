@@ -235,7 +235,7 @@ try {
   const artShown = (s: string) => restRows.every((row) => s.includes(row))
   check(
     "start screen shows the wordmark and pickaxe",
-    artShown(splash) && splash.includes("parallel coding agents, one dashboard"),
+    artShown(splash) && splash.includes("parallel coding agents, orchestrated"),
   )
   check(
     "start screen reports the real steps",
@@ -246,6 +246,14 @@ try {
       .match(/✓ .*/g)
       ?.map((l) => l.trim())
       .join(" | ") ?? "no steps",
+  )
+  check(
+    "and the rest of the boot, each line with when it happened",
+    /\[ +\d+\.\d{3}\] ✓ daemon/.test(splash) &&
+      /✓ (\d+ accounts? ·|no accounts yet)/.test(splash) &&
+      /✓ (agents: |no agents installed)/.test(splash) &&
+      /✓ (\d+ projects? saved|no projects saved yet)/.test(splash) &&
+      /✓ arco agent/.test(splash),
   )
   const entered = Date.now()
   await key("\r", 0)
@@ -434,6 +442,21 @@ try {
   }
   await key("1", 600)
   check("1 goes back to the projects", Boolean(find("› + demo")))
+  // Esc on the home tabs: arco code over its shuffling pixels, not the start screen again.
+  await key("\x1b", 900)
+  await show("esc on the home tabs")
+  const ambient = screenText()
+  check(
+    "esc on the home tabs shows arco code over shuffling pixels",
+    ambient.includes("parallel coding agents, orchestrated") &&
+      ambient.includes("any key to go back") &&
+      !ambient.includes("enter to start") &&
+      /[▀▄█]/.test(ambient.split("\n").slice(0, 3).join("")),
+  )
+  await Bun.sleep(400)
+  check("and the pixels keep moving", screenText() !== ambient)
+  await key(" ", 700)
+  check("any key goes back to the tab it came from", Boolean(find("› + demo")))
   await key("\r", 600)
   await show("naming the new project")
   check(

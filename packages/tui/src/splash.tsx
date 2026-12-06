@@ -1,8 +1,9 @@
 /**
  * the start screen: the ARCO wordmark with its pickaxe, what is happening while the dashboard gets
- * ready, then Enter to start. each step line is a real step, shown as it happens (the daemon
- * starting or already running, the sessions loaded). Enter swings the pickaxe while a short
- * "starting arco code" bar fills, then the dashboard opens; Enter again skips the swing.
+ * ready, then Enter to start. each line of the boot is a real step, typed out as it happens, with when
+ * it happened (the daemon, the sessions, accounts, agents, projects, the arco agent). Enter swings the
+ * pickaxe while a short "starting arco code" bar fills, then the dashboard opens; Enter again skips the
+ * swing.
  */
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
@@ -18,7 +19,12 @@ export interface Step {
   state: "running" | "done" | "failed"
   /** more about the step: why it failed, where to look. */
   detail?: string
+  /** when it started, or finished (epoch ms): the time its line shows. */
+  at?: number
 }
+
+/** how fast a boot line types out. */
+const CHAR_MS = 6
 
 export function Splash(props: {
   version: string
@@ -39,6 +45,29 @@ export function Splash(props: {
   const tick = () => Math.floor((now() - t0) / 100)
 
   const failed = () => props.steps.some((s) => s.state === "failed")
+  // each line types out once the one before it has: from when it appeared, or when that one finished typing.
+  const seen: number[] = []
+  const lines = createMemo(() => {
+    const at = now()
+    let prevEnd = t0
+    return props.steps.map((s, i) => {
+      seen[i] ??= at
+      const text = `${s.label}${s.state === "running" ? "…" : ""}`
+      const start = Math.max(seen[i]!, prevEnd)
+      const shown = Math.max(0, Math.min(text.length, Math.floor((at - start) / CHAR_MS)))
+      prevEnd = start + text.length * CHAR_MS
+      return {
+        s,
+        text: text.slice(0, shown),
+        started: at >= start,
+        typing: shown < text.length,
+        time: ((s.at ?? seen[i]!) - t0) / 1000,
+      }
+    })
+  })
+  const typed = () => lines().every((l) => !l.typing)
+  /** a block cursor that blinks at the end of the line being typed. */
+  const cursor = () => (tick() % 6 < 3 ? "█" : " ")
   const [wanted, setWanted] = createSignal(false)
   const [launchedAt, setLaunchedAt] = createSignal<number | null>(null)
   const elapsed = () => {
@@ -120,19 +149,21 @@ export function Splash(props: {
           </text>
         </Show>
         <text> </text>
-        <For each={props.steps}>
-          {(s) => (
-            <>
-              <text>
-                <span style={{ fg: glyph(s).color }}>{glyph(s).text}</span>
+        <For each={lines()}>
+          {(l) => (
+            <Show when={l.started}>
+              <text wrapMode="none">
+                <span style={{ fg: C.faint }}>{`[${l.time.toFixed(3).padStart(7)}] `}</span>
+                <span style={{ fg: glyph(l.s).color }}>{glyph(l.s).text}</span>
                 <span
-                  style={{ fg: s.state === "failed" ? C.red : s.state === "done" ? C.text : C.dim }}
-                >{` ${s.label}${s.state === "running" ? "…" : ""}`}</span>
+                  style={{ fg: l.s.state === "failed" ? C.red : l.s.state === "done" ? C.text : C.dim }}
+                >{` ${l.text}`}</span>
+                <span style={{ fg: C.accent }}>{l.typing ? cursor() : ""}</span>
               </text>
-              <Show when={s.detail}>
-                <text fg={C.dim}>{`  ${s.detail}`}</text>
+              <Show when={l.s.detail && !l.typing}>
+                <text fg={C.dim}>{`            ${l.s.detail}`}</text>
               </Show>
-            </>
+            </Show>
           )}
         </For>
         <text> </text>
@@ -140,7 +171,7 @@ export function Splash(props: {
           when={launchedAt() !== null}
           fallback={
             <Show
-              when={props.ready}
+              when={props.ready && typed()}
               fallback={
                 <Show when={failed()}>
                   <text fg={C.dim}>q to quit</text>
