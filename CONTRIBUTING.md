@@ -39,6 +39,15 @@ bun run test         # every test, in parallel
 
 `bun run format` fixes formatting and the lint findings that are safe to fix. `bun run arco` runs arco from source.
 
+The Rust crates in `crates/` (the daemon, moving from TypeScript) need [rustup](https://rustup.rs); it installs the
+toolchain `rust-toolchain.toml` names. On Windows, Rust also needs the Visual Studio Build Tools (C++ workload).
+
+```sh
+cargo fmt --all                                   # rustfmt.toml
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
 ## Where things are
 
 - `packages/core`: everything arco can do. The daemon that owns every agent's terminal, the agents, accounts,
@@ -47,6 +56,7 @@ bun run test         # every test, in parallel
   `src/commands/`. The end-to-end tests are in `packages/cli/test`.
 - `packages/tui`: the terminal UI (OpenTUI and Solid): the home tabs in `src/home/`, a project's dashboard in
   `src/dashboard/`, and the building blocks both use in `src/ui/`. Its tests are in `packages/tui/test`.
+- `crates`: the Rust side. The daemon is moving here area by area, held to the same protocol and the same tests.
 - `spec`: the wire protocol between the daemon and its clients, its golden vectors, and the environment arco
   reads.
 - `scripts`: build, smoke test, benchmark, test runner, npm packaging, the spec's vectors.

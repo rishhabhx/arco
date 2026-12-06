@@ -80,6 +80,12 @@ skills, system); `attach.ts` (a terminal attached to a session); `acp-bridge.ts`
 A screen with parts follows the daemon's pattern: `x.tsx` is its entry and `x/` holds its parts, each given the
 screen's state and doing one thing. The home tabs and the dashboard share code only through `ui/`.
 
+### crates
+
+The Rust side, a Cargo workspace (the root `Cargo.toml`). The daemon is moving here from `packages/core`, held to
+`spec/protocol.md` and to the same end-to-end tests (`ARCO_DAEMON_COMMAND`). So far: `arco-protocol`, the frames,
+messages and Windows pipe name, tested against `spec/vectors/`.
+
 ### Tests and scripts
 
 `packages/core/test` checks core logic directly. `packages/cli/test` runs the CLI against a real daemon, with real

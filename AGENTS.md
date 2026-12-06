@@ -11,6 +11,10 @@ bun run lint                       # Biome; bun run format fixes what it safely 
 bun run test                       # all tests, in parallel (real daemon, PTYs, git)
 bun run drive-tui                  # dashboard in a hidden PTY; prints screens to check UI changes
 bun run bench                      # start times and memory against this machine's baseline
+bun run spec                       # regenerate spec/vectors and spec/methods.json after a protocol change
+cargo fmt --all                    # Rust crates in crates/
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 ```
 
 Tests isolate themselves (`isolatedEnv` in packages/cli/test/harness.ts sets `ARCO_HOME`, `ARCO_SOCKET` and every
@@ -42,4 +46,10 @@ agent's home). Never point a test at the real `~/.arco` or the default pipe/sock
   `bun run bench` before and after.
 - When an invariant in ARCHITECTURE.md changes, update ARCHITECTURE.md in the same change. A user-visible change gets
   a line under `[Unreleased]` in CHANGELOG.md.
+- Rust (`crates/`): the daemon is being ported from `packages/core`, behaviour for behaviour. Port, don't redesign:
+  keep names, error reasons and messages; improvements wait until the Rust daemon passes the whole suite. No
+  `unwrap`/`expect`/`panic` outside tests (nothing a client sends may panic the daemon); `unsafe` only in the one OS
+  crate, each block with a `// SAFETY:` comment; processes only through that crate (hidden window, cleaned env,
+  tree kill); environment read once, at startup. Every dependency is added in the root `Cargo.toml` and must pass
+  `deny.toml`.
 - Don't open issues or pull requests unless you're asked to.
