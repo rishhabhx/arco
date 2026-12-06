@@ -1,0 +1,316 @@
+/** What the daemon's modules share: the session runtime, its limits and timings, and small helpers. */
+import net from "node:net"
+import path from "node:path"
+import { existsSync, openSync, readdirSync, readFileSync, readSync, closeSync, statSync, appendFileSync } from "node:fs"
+import { paths } from "../paths.ts"
+import { ArcoError, FrameDecoder } from "../protocol.ts"
+import { Mirror, PtyProcess } from "../pty.ts"
+import { parseColors, ReplyGate, type TerminalColors } from "../replies.ts"
+import type { PrSnapshot } from "../prwatch.ts"
+import { antigravitySetupStatus, ensureAntigravitySetup, removeAntigravitySetup } from "../antigravity.ts"
+import { ensureGrokSetup, grokSetupStatus, removeGrokSetup } from "../grok.ts"
+import type { AccountStatus, AgentKind, SessionInfo, UsageInfo } from "../types.ts"
+
+export interface Conn {
+  socket: net.Socket
+  decoder: FrameDecoder
+  channels: Map<number, Channel>
+  subscribed: boolean
+  client: string
+}
+
+export interface Channel {
+  id: number
+  conn: Conn
+  rt: Runtime
+  interactive: boolean
+  cols: number
+  rows: number
+  claimedAt: number
+  /** Live output buffered while the attach snapshot is in flight. */
+  pending: Uint8Array[] | null
+}
+
+export interface Runtime {
+  info: SessionInfo
+  mirror: Mirror
+  pty: PtyProcess | null
+  channels: Set<Channel>
+  /** Whose answers to terminal queries reach the agent, when the daemon can't give them itself. */
+  replyGate: ReplyGate
+  stopRequested: boolean
+  phase: "setup" | "agent" | null
+  resumed: boolean
+  /** Command to run instead of the adapter's (login flows). */
+  argvOverride: string[] | null
+  idleTimer: ReturnType<typeof setTimeout> | null
+  /** Asks the agent to go on after a turn failed on a passing error (meta.turnFailed.retryAt). */
+  retryTimer: ReturnType<typeof setTimeout> | null
+  /** Times arco asked it to go on since a turn last went through: once is enough. */
+  autoRetries: number
+  activityDirty: boolean
+  /** The agent's own records drive status (replaces the PTY-activity guess once seen). */
+  recordsStatus: boolean
+  /** The agent itself reported in (hook, plugin, records): screen guesses stop here. */
+  heardFromAgent: boolean
+  spawnedAt: number
+  probeTimer: ReturnType<typeof setTimeout> | null
+  lastProbeAt: number
+  /**
+   * A permission prompt mid-turn: reported by the agent's hook and not yet drawn, or shown on
+   * screen. Once one that was shown is gone, it has been answered.
+   */
+  turnPrompt: "reported" | "shown" | null
+  /** Codex's own hooks report for this run: they say when turns start and end. */
+  codexHooks: boolean
+  /** Codex turns already counted as ended: hooks run in the background, so one can come late. */
+  codexEndedTurns: string[]
+  /** Codex turns that asked for permission: their start, reported late, doesn't take that back. */
+  codexAskedTurns: string[]
+  /** How to start it once its account has a free slot (set while queued). */
+  pendingLaunch: Launch | null
+  /** Set while the agent is stopped to start again at once (a switch): its exit ends nothing. */
+  restart: (() => void) | null
+  /** Set while arco types PR news or a queued message in: another waits for the turn this starts. */
+  delivering: boolean
+  /** Something to type in came while it was typing, and waits. */
+  deliverMissed: boolean
+}
+
+/** Statuses that hold one of an account's slots. */
+export const ACTIVE: SessionInfo["status"][] = ["starting", "working"]
+
+/** What arco types when it asks an agent to go on after a turn failed on a passing error. */
+export const RETRY_PROMPT = "Your last turn was cut off by a temporary API error. Please continue where you left off."
+
+/** What arco types into an agent whose turn ended because the arco daemon stopped. */
+export const CONTINUE_PROMPT =
+  "arco restarted while you were working, which cut your last turn short. Continue where you left off. A command you started may have finished, failed, or still be running: before you repeat one that changes files or other state, check whether it already took effect, and if you can't tell, say so instead of repeating it."
+
+/** What arco types into an agent once the usage limit it hit has reset. */
+export const LIMIT_RESUME_PROMPT = "Your usage limit has reset. Continue where you left off."
+
+/**
+ * How long after the reset arco waits: a provider's window can lag its own reset time a little.
+ * ARCO_LIMIT_GRACE_MS shortens it for tests.
+ */
+export const LIMIT_RESUME_GRACE_MS = Number(process.env.ARCO_LIMIT_GRACE_MS) >= 0 && process.env.ARCO_LIMIT_GRACE_MS ? Number(process.env.ARCO_LIMIT_GRACE_MS) : 60_000
+
+/** Hit the limit again this soon after arco resumed it: the reset was wrong, or the plan is still out. */
+export const LIMIT_RESUME_RETRY_MS = 10 * 60_000
+
+/** A reset further back than this (the daemon wasn't running) no longer resumes anything by itself. */
+export const LIMIT_RESUME_OVERDUE_MS = 24 * 3_600_000
+
+/** Notices that come within this long of each other go out as one notification. */
+export const NOTICE_GATHER_MS = 2000
+
+/** The same news about the same session, again this soon, isn't sent again. */
+export const NOTICE_REPEAT_MS = 30_000
+
+/** Typed into this recently: the user is looking at that session, and needs no notification. */
+export const NOTICE_LOOKING_MS = 60_000
+
+/**
+ * How long the computer stays held awake after the last agent stops working, so one starting
+ * right after finds it awake. ARCO_AWAKE_GRACE_MS shortens it for tests.
+ */
+export const AWAKE_GRACE_MS = process.env.ARCO_AWAKE_GRACE_MS ? Number(process.env.ARCO_AWAKE_GRACE_MS) : 60_000
+
+/** How often a watched session's pull request is looked at. ARCO_PR_POLL_MS changes it for tests. */
+export const PR_POLL_MS = process.env.ARCO_PR_POLL_MS ? Number(process.env.ARCO_PR_POLL_MS) : 120_000
+
+/** Wakes for comments alone, with no push between, after which arco stops watching (two bots can talk forever). */
+export const PR_MAX_COMMENT_WAKES = 10
+
+/** Looks that failed in a row after which arco stops watching. */
+export const PR_MAX_FAILURES = 8
+
+/** A session's pull request as arco watches it (meta.pr). */
+export interface PrWatch {
+  snapshot: PrSnapshot | null
+  watching: boolean
+  /** Wakes for comments alone since the agent last pushed. */
+  wakes: number
+  failures: number
+  /** Why watching stopped, when it did by itself. */
+  note: string | null
+  at: number
+}
+
+/** How often schedules are checked. ARCO_SCHEDULE_TICK_MS changes it for tests. */
+export const SCHEDULE_TICK_MS = process.env.ARCO_SCHEDULE_TICK_MS ? Number(process.env.ARCO_SCHEDULE_TICK_MS) : 60_000
+
+/** Crash recoveries in a row (each within a few minutes of the last) after which a session waits for a person. */
+export const CONTINUE_LIMIT = 3
+
+export const CONTINUE_WINDOW_MS = 5 * 60_000
+
+/** A session that was running when the daemon ended, saved in its meta until the next daemon picks it up. */
+export interface Continuation {
+  /** Its status then: "working" means a turn was cut short. */
+  from: SessionInfo["status"]
+  attention: SessionInfo["attention"]
+  /** Still running its setup command: the agent itself never started. */
+  inSetup: boolean
+  at: number
+  /** stopped: the daemon shut down cleanly. lost: it ended without doing so (a crash, a kill, a reboot). */
+  cause: "stopped" | "lost"
+}
+
+export interface Launch {
+  resume: boolean
+  setup: string | null
+  /** Ignored directories to copy from the main checkout first. */
+  warm?: string[]
+}
+
+/**
+ * Dialogs that block an agent before it can work. Nothing reports them (hooks start later), so the
+ * screen is the only evidence; without this a background session would look busy while it waits.
+ */
+export const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = [
+  { agent: "claude", what: "folder trust", re: /Is this a project you created or one you trust|Do you trust the files in this folder/i },
+  // A profile Claude Code hasn't run in yet (a new account) starts with its theme, then its security notes.
+  { agent: "claude", what: "first-run setup", re: /Choose the text style that looks best with your terminal|Security notes:[\s\S]*Press Enter to continue/i },
+  { agent: "codex", what: "folder trust", re: /Trust this folder\?|Do you trust the contents of this directory/i },
+  // Hooks it hasn't been told to trust (arco gives its own only where they are, but for their review):
+  // the question as it starts, or the list of hooks /hooks opens.
+  { agent: "codex", what: "hooks review", re: /hooks? needs? review|\d+ hooks? (is|are) new or changed/i },
+  { agent: "antigravity", what: "folder trust", re: /Do you trust the contents of this project\?|Antigravity CLI requires permission to read, edit, and execute files here/i },
+  { agent: "grok", what: "folder trust", re: /Do you trust the contents of this directory\?|Grok Build may run or modify contents in this directory/i },
+  { agent: "*", what: "update prompt", re: /Update available!|Update now \(|Skip until next version/i },
+  // Only the agents' own limit notices, so an agent writing about rate limiting doesn't trip it.
+  { agent: "*", what: "usage limit", re: /You['’]ve hit your ([\w-]+ )?limit|usage limit (reached|exceeded)|Free limit reached|used today['’]s free messages/i },
+  { agent: "*", what: "sign in", re: /Select login method|Please (log|sign) in|run \/login|Not logged in/i },
+]
+
+/**
+ * Permission prompts in the middle of a turn. For agents whose hooks don't report them, the screen
+ * is watched while they work, so a session waiting on one shows it instead of looking busy. For
+ * those whose hooks do (`reported`) but say nothing once it is answered, the screen says when it's gone.
+ */
+export const TURN_PROMPTS: { agent: AgentKind; re: RegExp; reported?: true }[] = [
+  { agent: "antigravity", re: /Requesting permission for:[\s\S]*?(No, cancel|Yes, )/ },
+  { agent: "grok", re: /No, reject \(type to add feedback\)|Yes, and don['’]t ask again for anything/, reported: true },
+  // A command, edits, permissions or input to a terminal, with its answers. Its hooks report one (once
+  // trusted); without them the screen is all there is.
+  {
+    agent: "codex",
+    re: /Would you like to (run the following command|make the following edits|grant these permissions|send input to)[\s\S]*?(Yes, proceed|Yes, and don['’]t ask again|No, and tell Codex what to do differently)/,
+  },
+]
+
+/** The agents whose hooks and MCP servers arco sets in their own config files. */
+export function globalSetup(agent: unknown) {
+  if (agent === "antigravity") return { ensure: ensureAntigravitySetup, remove: removeAntigravitySetup, status: antigravitySetupStatus }
+  if (agent === "grok") return { ensure: ensureGrokSetup, remove: removeGrokSetup, status: grokSetupStatus }
+  throw new ArcoError("invalid_arguments", "--agent takes antigravity, grok or codex here; Claude Code's hooks are per account (no --agent).")
+}
+
+/** Claude's notifications: a permission prompt or a question needs the user; the idle reminder doesn't. */
+export function notificationAttention(pl: any): SessionInfo["attention"] {
+  const type = String(pl?.notification_type ?? "")
+  const msg = String(pl?.message ?? "")
+  if (type === "idle_prompt" || /waiting for your input/i.test(msg)) return null
+  if (type === "permission_prompt" || /permission|approve/i.test(msg)) return "permission"
+  return "input"
+}
+
+export function externalId(key: string): string {
+  return Bun.hash(key).toString(36).slice(-6).padStart(6, "0")
+}
+
+export function usageChanged(a: UsageInfo | undefined | null, b: UsageInfo | null) {
+  if (!b) return false
+  if (!a) return true
+  return JSON.stringify([a.tokens, a.costUSD, a.limits, a.model]) !== JSON.stringify([b.tokens, b.costUSD, b.limits, b.model])
+}
+
+export type Handler = (conn: Conn, params: any) => Promise<unknown> | unknown
+
+export const enc = new TextEncoder()
+
+export function log(...args: unknown[]) {
+  const line = `[${new Date().toISOString()}] ${args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ")}\n`
+  try {
+    appendFileSync(paths.daemonLog, line)
+  } catch {}
+  if (process.env.ARCO_DAEMON_FOREGROUND) process.stderr.write(line)
+}
+
+export function shortId(): string {
+  return Math.random().toString(36).slice(2, 8)
+}
+
+export const colorsFile = () => path.join(paths.home, "colors.json")
+
+/** Present once the user installed arco's grok entries themselves: then they stay. */
+export const grokKeepFile = () => path.join(paths.home, "grok-setup-kept")
+
+export function loadColors(): TerminalColors | null {
+  try {
+    return parseColors(JSON.parse(readFileSync(colorsFile(), "utf8")))
+  } catch {
+    return null
+  }
+}
+
+/** Whether a path is a folder or inside it. */
+export function isInsidePath(p: string, dir: string): boolean {
+  const rel = path.relative(path.resolve(dir), path.resolve(p))
+  return !rel.startsWith("..") && !path.isAbsolute(rel)
+}
+
+/** Messages queued for a session's next turns. */
+export function queueOf(info: SessionInfo): string[] {
+  return Array.isArray(info.meta.queue) ? (info.meta.queue as unknown[]).filter((x): x is string => typeof x === "string") : []
+}
+
+/** Bytes in a folder, links not followed; null if it can't be read (or holds more than 500,000 entries). */
+export function dirSize(dir: string): number | null {
+  let total = 0
+  let entries = 0
+  const stack = [dir]
+  try {
+    while (stack.length) {
+      const d = stack.pop()!
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (++entries > 500_000) return null
+        const p = path.join(d, e.name)
+        if (e.isDirectory()) stack.push(p)
+        else if (e.isFile()) total += statSync(p).size
+      }
+    }
+    return total
+  } catch {
+    return null
+  }
+}
+
+export function readTail(file: string, bytes: number): Uint8Array | null {
+  if (!existsSync(file)) return null
+  try {
+    const size = statSync(file).size
+    const len = Math.min(size, bytes)
+    const fd = openSync(file, "r")
+    const buf = new Uint8Array(len)
+    readSync(fd, buf, 0, len, size - len)
+    closeSync(fd)
+    return buf
+  } catch {
+    return null
+  }
+}
+
+export function summarizePayload(pl: any) {
+  if (!pl || typeof pl !== "object") return {}
+  const out: Record<string, unknown> = {}
+  for (const k of ["session_id", "hook_event_name", "message", "type", "thread-id", "notification_type", "stop_hook_active"]) if (k in pl) out[k] = pl[k]
+  return out
+}
+
+/** Who an account is signed in as, said in a few words for messages. */
+export function who(st: AccountStatus): string {
+  return st.email ? ` as ${st.email}` : st.method ? ` (${st.method})` : ""
+}
