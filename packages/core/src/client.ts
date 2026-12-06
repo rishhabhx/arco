@@ -1,6 +1,6 @@
 import net from "node:net"
 import { existsSync, openSync } from "node:fs"
-import { cleanInheritedEnv, ensureDir, paths, selfCommand, socketPath } from "./platform/paths.ts"
+import { cleanInheritedEnv, daemonCommand, ensureDir, paths, socketPath } from "./platform/paths.ts"
 import {
   ArcoError,
   encodeData,
@@ -170,7 +170,7 @@ function tryConnect(path: string): Promise<net.Socket | null> {
 }
 
 /**
- * Start arcod in the background, detached from this terminal so it outlives it.
+ * Start arcod (daemonCommand) in the background, detached from this terminal so it outlives it.
  * windowsHide matters on Windows: without it the daemon (and every console program it starts)
  * would open its own visible console window, which Windows 11 shows as a Windows Terminal window.
  * It runs in the arco home, not wherever arco was first run: on Windows a long-lived process's
@@ -179,7 +179,7 @@ function tryConnect(path: string): Promise<net.Socket | null> {
 export function startDaemonDetached() {
   ensureDir(paths.logs)
   const logFd = openSync(paths.daemonLog, "a")
-  const child = Bun.spawn([...selfCommand(), "daemon", "run"], {
+  const child = Bun.spawn(daemonCommand(), {
     cwd: paths.home,
     detached: true,
     windowsHide: true,

@@ -6,10 +6,15 @@
  *   type 2 DATA  body = u32 channel + raw terminal bytes (PTY output to client, input to daemon)
  *
  * Terminal bytes never go through JSON, so agent TUIs stream without base64 or parse cost.
+ *
+ * spec/protocol.md is the normative description, and spec/vectors/ its golden vectors; another implementation of
+ * the daemon or a client is held to both.
  */
 
 export const FRAME_JSON = 1
 export const FRAME_DATA = 2
+/** In `hello`'s answer. Raised only by a change that an older client or daemon can't safely ignore. */
+export const PROTOCOL_VERSION = 1
 const MAX_FRAME = 64 * 1024 * 1024
 
 export type Request = { t: "req"; id: number; method: string; params?: unknown }

@@ -34,15 +34,17 @@ export const paths = {
   },
 }
 
-/** The daemon's IPC endpoint: a named pipe on Windows, a unix socket elsewhere. */
+/** The daemon's IPC endpoint: a named pipe on Windows, a unix socket elsewhere (spec/protocol.md, Transport). */
 export function socketPath(): string {
   if (process.env.ARCO_SOCKET) return process.env.ARCO_SOCKET
-  if (process.platform === "win32") {
-    const user = os.userInfo().username.replace(/[^A-Za-z0-9_-]/g, "_")
-    const h = Bun.hash(arcoHome()).toString(16).slice(0, 8)
-    return `\\\\.\\pipe\\arco-${user}-${h}`
-  }
+  if (process.platform === "win32") return pipeName(os.userInfo().username, arcoHome())
   return path.join(arcoHome(), "arcod.sock")
+}
+
+/** The Windows pipe for a user and an arco home: one per home, so test daemons never meet the real one. */
+export function pipeName(user: string, home: string): string {
+  const h = Bun.hash(home).toString(16).slice(0, 8)
+  return `\\\\.\\pipe\\arco-${user.replace(/[^A-Za-z0-9_-]/g, "_")}-${h}`
 }
 
 export function ensureDir(dir: string): string {
@@ -61,6 +63,15 @@ export function selfCommand(): string[] {
   if (compiled) return [process.execPath]
   const cliMain = path.resolve(import.meta.dir, "../../../cli/src/main.ts")
   return [process.execPath, cliMain]
+}
+
+/**
+ * The command that runs the daemon in the foreground: `arco daemon run`, or another daemon build given as a JSON
+ * argv in ARCO_DAEMON_COMMAND (the test suite runs against a daemon under development this way).
+ */
+export function daemonCommand(): string[] {
+  if (process.env.ARCO_DAEMON_COMMAND) return JSON.parse(process.env.ARCO_DAEMON_COMMAND)
+  return [...selfCommand(), "daemon", "run"]
 }
 
 /** Quote one argv element for a POSIX-ish shell command string (also fine for cmd.exe paths). */

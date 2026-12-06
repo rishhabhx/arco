@@ -15,7 +15,15 @@ import net from "node:net"
 import { existsSync, mkdirSync, statSync, writeFileSync, rmSync } from "node:fs"
 import { Store } from "./platform/store.ts"
 import { ensureDir, paths, socketPath } from "./platform/paths.ts"
-import { ArcoError, encodeJson, FRAME_DATA, FrameDecoder, type Message, type Request } from "./protocol.ts"
+import {
+  ArcoError,
+  encodeJson,
+  FRAME_DATA,
+  FrameDecoder,
+  type Message,
+  PROTOCOL_VERSION,
+  type Request,
+} from "./protocol.ts"
 import { VERSION } from "./version.ts"
 import { isCompiled } from "./platform/release.ts"
 import { cleanupMovedAside } from "./platform/update.ts"
@@ -508,7 +516,7 @@ export class Daemon {
   handlers = {
     hello: (conn, p: { client?: string; pid?: number }) => {
       conn.client = String(p.client ?? "unknown")
-      return { version: VERSION, pid: process.pid, startedAt: this.startedAt }
+      return { version: VERSION, protocol: PROTOCOL_VERSION, pid: process.pid, startedAt: this.startedAt }
     },
     "daemon.info": () => ({
       version: VERSION,
