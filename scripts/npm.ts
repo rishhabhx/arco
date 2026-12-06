@@ -63,6 +63,16 @@ function setVersion(v: string) {
   // The lockfile records the workspace packages' versions; `bun install --frozen-lockfile` checks them.
   const lock = path.join(root, "bun.lock")
   writeFileSync(lock, readFileSync(lock, "utf8").replace(/("name": "@arco\/[a-z]+",\s*"version": ")[^"]+"/g, `$1${v}"`))
+  // The Rust crates share the workspace's version; Cargo.lock records it too (`cargo build --locked` checks it).
+  const cargo = path.join(root, "Cargo.toml")
+  const workspace = readFileSync(cargo, "utf8").replace(/(\[workspace\.package\][^[]*?\nversion = ")[^"]+"/, `$1${v}"`)
+  writeFileSync(cargo, workspace)
+  const cargoLock = path.join(root, "Cargo.lock")
+  if (existsSync(cargoLock))
+    writeFileSync(
+      cargoLock,
+      readFileSync(cargoLock, "utf8").replace(/(name = "arco(?:-[a-z]+)*"\nversion = ")[^"]+"/g, `$1${v}"`),
+    )
   console.log(`arco ${v}`)
 }
 

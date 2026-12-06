@@ -1,0 +1,11 @@
+allow-dbg-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+allow-unwrap-in-tests = true
+
+disallowed-methods = [
+  { path = "std::env::var", reason = "read the environment once, at startup, where the daemon's configuration is made" },
+  { path = "std::env::var_os", reason = "read the environment once, at startup, where the daemon's configuration is made" },
+  { path = "std::process::Command::new", reason = "start processes through arco-os: no console window on Windows, a cleaned environment, and time limits that end the whole process tree" },
+]
