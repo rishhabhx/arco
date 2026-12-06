@@ -13,11 +13,6 @@ bun run drive-tui                  # dashboard in a hidden PTY; prints screens t
 bun run bench                      # start times and memory against this machine's baseline
 bun run build && bun run load      # the daemon under 1-30 stand-in agents: cpu, memory, lag, attach, hook latency
 bun run spec                       # regenerate spec/vectors and spec/methods.json after a protocol change
-cargo fmt --all                    # Rust crates in crates/
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo build -p arcod && bun test packages/cli/test/arcod.test.ts   # the TypeScript CLI against the Rust daemon
-bun scripts/parity.ts --tests      # the requests arcod answers, and which test files pass with it
 ```
 
 Tests isolate themselves (`isolatedEnv` in packages/cli/test/harness.ts sets `ARCO_HOME`, `ARCO_SOCKET` and every
@@ -51,11 +46,8 @@ agent's home). Never point a test at the real `~/.arco` or the default pipe/sock
   a line under `[Unreleased]` in CHANGELOG.md.
 - The store's schema is the files in `spec/store/` (one per migration, never edited once released); both daemons
   apply them (`spec/store.md`).
-- Rust (`crates/`): the daemon is being ported from `packages/core`, behaviour for behaviour. Port, don't redesign:
-  keep names, error reasons and messages; improvements wait until the Rust daemon passes the whole suite. No
-  `unwrap`/`expect`/`panic` outside tests (nothing a client sends may panic the daemon); `unsafe` only in the one OS
-  crate, each block with a `// SAFETY:` comment; processes only through that crate (hidden window, cleaned env,
-  tree kill); environment read once, at startup. Every dependency is added in the root `Cargo.toml` and must pass
-  `deny.toml`.
+- Rust (`crates/`): a port of the daemon to Rust, paused on `main` and continued, slowly, on the `rust-port`
+  branch. On `main`, leave `crates/` as it is. On `rust-port`, read `PORTING.md` first (where the port stands, its
+  rules, what to do next) and keep it current.
 - Comments in lowercase: sentences start small; names, acronyms and identifiers keep their capitals.
 - Don't open issues or pull requests unless you're asked to.

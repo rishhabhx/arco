@@ -1,7 +1,8 @@
 /**
  * the Rust daemon (crates/arcod) behind the TypeScript CLI: started by `arco` itself through ARCO_DAEMON_COMMAND,
- * reading the store the TypeScript daemon writes, stopping and restarting the same way. skipped until it's built
- * (`cargo build -p arcod`).
+ * reading the store the TypeScript daemon writes, stopping and restarting the same way. it runs with
+ * ARCO_TEST_ARCOD=1 once arcod is built (`cargo build -p arcod`): on the rust-port branch, where the port continues
+ * (PORTING.md); main keeps the port as it paused and doesn't test it.
  */
 import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
@@ -19,7 +20,7 @@ const ARCOD = path.resolve(
   "../../../target/debug",
   process.platform === "win32" ? "arcod.exe" : "arcod",
 )
-const built = existsSync(ARCOD)
+const built = process.env.ARCO_TEST_ARCOD === "1" && existsSync(ARCOD)
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-arcod-")))
 afterAll(() => removeWhenFree(tmp))
 

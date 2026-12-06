@@ -82,30 +82,10 @@ screen's state and doing one thing. The home tabs and the dashboard share code o
 
 ### crates
 
-The Rust side, a Cargo workspace (the root `Cargo.toml`). The daemon is moving here from `packages/core`, held to
-`spec/protocol.md` and to the same end-to-end tests (`ARCO_DAEMON_COMMAND`). So far:
-
-- `arco-protocol`: the frames, messages and Windows pipe name, tested against `spec/vectors/`.
-- `arco-store`: the store, migrated with the shared files in `spec/store/` as `spec/store.md` says.
-- `arco-os`: how processes start: no console window on Windows, the environment cleaned as
-  `cleanInheritedEnv` cleans it, `capture` (a command's output with a time limit that ends its whole process
-  tree), `which`, and signals on Unix. Every other crate starts processes through it. It is the one crate with
-  `unsafe` code: on Windows, pointing DLL loading at Microsoft's ConPTY (`SetDllDirectoryW`).
-- `arco-terminal`: a session's terminal. The mirror is alacritty_terminal's emulator, which matched xterm.js
-  cell for cell on recorded agent output; a scan of the same bytes keeps what xterm.js reports (modes, cursor
-  style, scroll region) and answers the agent's queries at the point it asked, held to
-  `spec/vectors/replies.json`. Snapshots write the normal screen with its scrollback, the alternate screen when
-  it is shown, and the modes, as `spec/terminal.md` says. Its `PtyProcess` runs one process in a terminal
-  (portable-pty: ConPTY on Windows, with a `conpty.dll` beside the executable when there is one) with exactly
-  the environment given, logs its output, and reports its end after its output.
-- `arco-daemon` and its executable `arcod`: listens where the TypeScript daemon would and answers, so far, the
-  daemon's own requests, `project.*` (finding the repositories in a project folder as `coordination/projects.ts`
-  does), `account.list`, `colors.set`, and shell sessions: made, attached to (DATA channels, a snapshot first),
-  typed into, sized by the client that claimed them, read, stopped, kept as detached when the daemon stops and
-  restored from their logs when it starts. Its layout follows the TypeScript daemon's: `handlers/<area>.rs`, and
-  modules named after the ones they port. `packages/cli/test/arcod.test.ts` runs the TypeScript CLI against it,
-  and against the TypeScript daemon side by side; `bun scripts/parity.ts [--tests] [--strict]` says which
-  requests it answers and which end-to-end test files pass with it (CI requires `terminal.test.ts`).
+A Rust port of the daemon (a Cargo workspace, the root `Cargo.toml`), held to `spec/` and to the same end-to-end
+tests. It is paused on `main` at its third phase of eight (the daemon's own requests, projects, accounts, and
+shell sessions in their terminals) and continues on the `rust-port` branch, where `PORTING.md` has its layout,
+status and plan. The daemon arco runs is the TypeScript one in `packages/core`.
 
 ### Tests and scripts
 

@@ -2,9 +2,10 @@ name: ci
 
 # every push and pull request is tested on Linux, macOS and Windows (a public repository's runners cost
 # nothing). the workflow can also be started by hand: Actions → ci → Run workflow, or `gh workflow run ci`.
+# the Rust port is tested by rust.yml, on its own branch.
 on:
   push:
-    branches: [main]
+    branches: [main, rust-port]
   pull_request:
   workflow_dispatch:
 
@@ -65,42 +66,3 @@ jobs:
           name: arco-${{ runner.os }}
           path: dist/arco*
           if-no-files-found: error
-
-  # the Rust crates: formatting, lints, tests, and what they may depend on (deny.toml), on every OS.
-  rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    env:
-      CARGO_INCREMENTAL: 0
-      CARGO_TERM_COLOR: always
-    steps:
-      - uses: actions/checkout@v4
-
-      # installs the toolchain rust-toolchain.toml names.
-      - run: rustup toolchain install
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-
-      # arcod behind the TypeScript CLI: its own end-to-end tests, then the suite's files it passes.
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-      - run: bun install --frozen-lockfile
-      - run: cargo build -p arcod --locked
-      - run: bun test --timeout=60000 packages/cli/test/arcod.test.ts
-      # the TypeScript suite's files arcod passes in full: they must keep passing with it as the daemon.
-      - run: bun scripts/parity.ts --tests --strict terminal
-
-      - name: dependency policy
-        if: runner.os == 'Linux'
-        uses: EmbarkStudios/cargo-deny-action@v2
