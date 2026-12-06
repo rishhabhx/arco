@@ -1,14 +1,14 @@
 /**
- * The start screen's art: the ARCO CODE wordmark with a pickaxe beside it, drawn as pixels and shown two
+ * the start screen's art: the ARCO CODE wordmark with a pickaxe beside it, drawn as pixels and shown two
  * per terminal cell with half blocks (a cell is about twice as tall as it is wide, so each half is
- * close to square). The pickaxe is drawn from its shape at any angle, so its swing is the same
+ * close to square). the pickaxe is drawn from its shape at any angle, so its swing is the same
  * pickaxe turning about its grip.
  */
 
-/** The line under the art. */
+/** the line under the art. */
 export const TAGLINE = "parallel coding agents, one dashboard"
 
-/** A pixel's colour, or null where the background shows. */
+/** a pixel's colour, or null where the background shows. */
 export type Pixel = string | null
 export type Pixels = Pixel[][]
 
@@ -22,7 +22,7 @@ export const ART = {
   sparkHot: "#ffffff",
 }
 
-// Caps on a 7×8 grid with two-pixel strokes, in the shapes of the small wordmark.
+// caps on a 7×8 grid with two-pixel strokes, in the shapes of the small wordmark.
 const GLYPHS: Record<string, string[]> = {
   A: ["..#####", ".######", "##...##", "##...##", "#######", "#######", "##...##", "##...##"],
   R: ["#######", "#######", "##...##", "##...##", "######.", "##.##..", "##..##.", "##...##"],
@@ -34,7 +34,7 @@ const GLYPHS: Record<string, string[]> = {
 const WORDS = ["ARCO", "CODE"]
 const LETTER_GAP = 2
 const WORD_GAP = 6
-/** Each letter of the wordmark and where it starts. */
+/** each letter of the wordmark and where it starts. */
 const PLACED: { rows: string[]; x: number }[] = []
 for (const [i, word] of WORDS.entries()) {
   let x = i === 0 ? 0 : PLACED.at(-1)!.x + 7 + WORD_GAP
@@ -45,16 +45,16 @@ for (const [i, word] of WORDS.entries()) {
 }
 const WORD_W = PLACED.at(-1)!.x + 7
 
-/** The pickaxe's canvas and grip: room for every angle of the swing. */
+/** the pickaxe's canvas and grip: room for every angle of the swing. */
 const PICK = { w: 18, h: 16, gx: 14.5, gy: 13.5, handle: 10.5, radius: 6.2, thick: 2.8, span: 64 }
 const PICK_X = WORD_W + 1
-/** The wordmark sits level with the pickaxe's middle; an even row, so cells hold whole letter rows. */
+/** the wordmark sits level with the pickaxe's middle; an even row, so cells hold whole letter rows. */
 const WORD_Y = 4
 
-/** The lockup's size in pixels; in cells it is as wide and half as tall. */
+/** the lockup's size in pixels; in cells it is as wide and half as tall. */
 export const LOCKUP = { width: PICK_X + PICK.w, height: PICK.h }
 
-/** The pickaxe at rest, leaning toward the wordmark. 90 is upright; larger angles lean left. */
+/** the pickaxe at rest, leaning toward the wordmark. 90 is upright; larger angles lean left. */
 export const REST = 135
 
 function pickaxe(deg: number): { pixels: Pixels; point: { x: number; y: number } } {
@@ -62,7 +62,7 @@ function pickaxe(deg: number): { pixels: Pixels; point: { x: number; y: number }
   const dx = Math.cos(a)
   const dy = -Math.sin(a) // rows grow downward
   const tip = { x: PICK.gx + dx * PICK.handle, y: PICK.gy + dy * PICK.handle }
-  // The head is a crescent across the handle's top, its curve centred back along the handle.
+  // the head is a crescent across the handle's top, its curve centred back along the handle.
   const c = { x: tip.x - dx * (PICK.radius - 1.4), y: tip.y - dy * (PICK.radius - 1.4) }
   const span = (PICK.span * Math.PI) / 180
   const S = 5 // samples per pixel side
@@ -103,7 +103,7 @@ function pickaxe(deg: number): { pixels: Pixels; point: { x: number; y: number }
     }
     pixels.push(row)
   }
-  // The point that strikes: the head's lower end.
+  // the point that strikes: the head's lower end.
   const ends = [-span, span].map((s) => {
     const ca = Math.atan2(dy, dx) + s
     return { x: c.x + PICK.radius * Math.cos(ca), y: c.y + PICK.radius * Math.sin(ca) }
@@ -112,12 +112,12 @@ function pickaxe(deg: number): { pixels: Pixels; point: { x: number; y: number }
   return { pixels, point }
 }
 
-/** The pickaxe alone at `deg`, on its own canvas (the notification icon is drawn from it). */
+/** the pickaxe alone at `deg`, on its own canvas (the notification icon is drawn from it). */
 export function pickaxePixels(deg = REST): Pixels {
   return pickaxe(deg).pixels
 }
 
-// Sparks thrown up and back from the point, across the letter it strikes: a burst, then what's left.
+// sparks thrown up and back from the point, across the letter it strikes: a burst, then what's left.
 const SPARKS: [number, number, string][][] = [
   [],
   [
@@ -139,7 +139,7 @@ const SPARKS: [number, number, string][][] = [
 ]
 const frames = new Map<string, Pixels>()
 
-/** The wordmark and the pickaxe at `deg`, with sparks at `sparks` (0 none, 1 fading, 2 burst). */
+/** the wordmark and the pickaxe at `deg`, with sparks at `sparks` (0 none, 1 fading, 2 burst). */
 export function lockup(deg: number, sparks = 0): Pixels {
   const key = `${deg}:${sparks}`
   const cached = frames.get(key)
@@ -161,14 +161,14 @@ export function lockup(deg: number, sparks = 0): Pixels {
   for (const [ox, oy, color] of SPARKS[sparks] ?? []) {
     const x = Math.round(pick.point.x + ox)
     const y = Math.round(pick.point.y + oy)
-    // Over the letters, never over the pickaxe.
+    // over the letters, never over the pickaxe.
     if (y >= 0 && y < LOCKUP.height && PICK_X + x >= 0 && !pick.pixels[y]?.[x]) out[y]![PICK_X + x] = color
   }
   frames.set(key, out)
   return out
 }
 
-/** One swing: wind up, strike toward the wordmark (sparks), recover. Played SWINGS times on Enter. */
+/** one swing: wind up, strike toward the wordmark (sparks), recover. played SWINGS times on Enter. */
 const SWING: { deg: number; ms: number; sparks?: number }[] = [
   { deg: 135, ms: 70 },
   { deg: 118, ms: 60 },
@@ -181,10 +181,10 @@ const SWING: { deg: number; ms: number; sparks?: number }[] = [
 ]
 const SWINGS = 2
 const ONE_SWING_MS = SWING.reduce((n, f) => n + f.ms, 0)
-/** How long the swing on Enter lasts. */
+/** how long the swing on Enter lasts. */
 export const SWING_MS = ONE_SWING_MS * SWINGS
 
-/** The pickaxe's pose `ms` into the swing (at rest once it's over). */
+/** the pickaxe's pose `ms` into the swing (at rest once it's over). */
 export function swingAt(ms: number): { deg: number; sparks: number } {
   if (ms >= SWING_MS) return { deg: REST, sparks: 0 }
   let t = ms % ONE_SWING_MS
@@ -195,14 +195,14 @@ export function swingAt(ms: number): { deg: number; sparks: number } {
   return { deg: REST, sparks: 0 }
 }
 
-/** A run of cells that share colours, ready to print. */
+/** a run of cells that share colours, ready to print. */
 export interface Run {
   text: string
   fg?: string
   bg?: string
 }
 
-/** Pixels to rows of half-block runs: each cell shows the pixel above in fg and the one below in bg. */
+/** pixels to rows of half-block runs: each cell shows the pixel above in fg and the one below in bg. */
 export function toRuns(p: Pixels): Run[][] {
   const rows: Run[][] = []
   for (let y = 0; y < p.length; y += 2) {
@@ -232,7 +232,7 @@ export function toRuns(p: Pixels): Run[][] {
 
 const rowsCache = new Map<string, Run[][]>()
 
-/** The lockup at a pose as printable rows; the same pose gives the same array. */
+/** the lockup at a pose as printable rows; the same pose gives the same array. */
 export function lockupRows(pose: { deg: number; sparks: number }): Run[][] {
   const key = `${pose.deg}:${pose.sparks}`
   let rows = rowsCache.get(key)

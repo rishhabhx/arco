@@ -1,7 +1,7 @@
 /**
- * Whether the coding agents installed here are up to date, and updating one the only way that's
+ * whether the coding agents installed here are up to date, and updating one the only way that's
  * safe: through the package manager that provably owns its files, judged from where its command
- * really leads (through npm's shims and symlinks). Anything else (a native installer, Homebrew,
+ * really leads (through npm's shims and symlinks). anything else (a native installer, Homebrew,
  * Nix, a pinned or read-only install) is left to the user, with the agent's own way named.
  */
 import { realpathSync } from "node:fs"
@@ -11,14 +11,14 @@ import { registryUrl } from "../platform/update.ts"
 import type { AgentKind } from "../types.ts"
 import { capture } from "../platform/capture.ts"
 
-/** The npm package each agent ships as, where it does. */
+/** the npm package each agent ships as, where it does. */
 export const AGENT_PACKAGES: Partial<Record<AgentKind, string>> = {
   claude: "@anthropic-ai/claude-code",
   codex: "@openai/codex",
   opencode: "opencode-ai",
 }
 
-/** The agent's own way to update itself, for installs no package manager owns. */
+/** the agent's own way to update itself, for installs no package manager owns. */
 const OWN_UPDATE: Partial<Record<AgentKind, string>> = {
   claude: "claude update",
   opencode: "opencode upgrade",
@@ -32,18 +32,18 @@ export interface AgentVersion {
   latest: string | null
   outdated: boolean
   owner: Owner
-  /** Where its command leads. */
+  /** where its command leads. */
   path: string | null
-  /** What updates it: arco agents update runs it for an owned install; otherwise it's for the user. */
+  /** what updates it: arco agents update runs it for an owned install; otherwise it's for the user. */
   update: string | null
 }
 
-/** The first version number in an agent's --version output. */
+/** the first version number in an agent's --version output. */
 export function parseVersion(out: string): string | null {
   return /(\d+\.\d+\.\d+(?:-[\w.]+)?)/.exec(out)?.[1] ?? null
 }
 
-/** Who owns an install, from the paths its command leads to. */
+/** who owns an install, from the paths its command leads to. */
 export function ownerOf(paths: string[], pkg: string): Owner {
   const at = `/node_modules/${pkg}/`
   for (const raw of paths) {
@@ -58,7 +58,7 @@ export function ownerOf(paths: string[], pkg: string): Owner {
   return "manual"
 }
 
-/** The command that updates an owned install. */
+/** the command that updates an owned install. */
 export function updateCommand(owner: Owner, pkg: string): string[] | null {
   if (owner === "npm") return ["npm", "install", "--global", `${pkg}@latest`]
   if (owner === "bun") return ["bun", "add", "--global", `${pkg}@latest`]
@@ -86,7 +86,7 @@ async function versionOf(argv: string[]): Promise<string | null> {
   }
 }
 
-/** Each installed agent that ships on npm: its version, the latest, and who owns the install. */
+/** each installed agent that ships on npm: its version, the latest, and who owns the install. */
 export async function agentVersions(): Promise<AgentVersion[]> {
   const out: AgentVersion[] = []
   await Promise.all(
@@ -109,7 +109,7 @@ export async function agentVersions(): Promise<AgentVersion[]> {
       }
       const owner = ownerOf([real(bin), ...argv.map(real)], pkg)
       const [installed, registryLatest] = await Promise.all([versionOf(argv), latestOf(pkg)])
-      // Newer than the package's latest: it isn't (or no longer is) what this agent ships as, so
+      // newer than the package's latest: it isn't (or no longer is) what this agent ships as, so
       // its latest release is unknown.
       const latest =
         installed && registryLatest && compareVersions(installed, registryLatest) > 0 ? null : registryLatest

@@ -1,5 +1,5 @@
 /**
- * Agent Skills (SKILL.md folders, agentskills.io) for every agent, machine-wide and per project, laid
+ * agent Skills (SKILL.md folders, agentskills.io) for every agent, machine-wide and per project, laid
  * out and locked the way the `skills` tool behind skills.sh does it, so both manage the same installs:
  *
  *   global   ~/.agents/skills/<name>                  read by Codex, OpenCode, Gemini CLI, fx, Grok
@@ -10,8 +10,8 @@
  *            <root>/.claude/skills/<name>   → link   Claude Code (Grok reads Claude's folders too)
  *            <root>/skills-lock.json                 committed: source, commit and content hash
  *
- * Links are junctions on Windows and relative symlinks elsewhere; only links arco or the skills tool
- * would make are ever replaced or removed, never a folder of the user's own. Fetching, the security
+ * links are junctions on Windows and relative symlinks elsewhere; only links arco or the skills tool
+ * would make are ever replaced or removed, never a folder of the user's own. fetching, the security
  * audits and the sources themselves are in skillsource.ts.
  */
 import path from "node:path"
@@ -126,7 +126,7 @@ export function listSkills(ref: ScopeRef): InstalledSkill[] {
 }
 
 /**
- * Makes the links a skill should have; returns them with how each went. A project's are made to be
+ * makes the links a skill should have; returns them with how each went. a project's are made to be
  * shared through git: a relative symlink where it can be, else a junction kept out of git here.
  */
 export function linkSkill(ref: ScopeRef, name: string): SkillLink[] {
@@ -135,7 +135,7 @@ export function linkSkill(ref: ScopeRef, name: string): SkillLink[] {
   const kind = shared ? linkKind() : null
   return linkTargets(ref.scope, ref.root, ref.claudeProfiles).map((t) => {
     const link = path.join(t.dir, name)
-    // On Windows a project's junction becomes a symlink once symlinks can be made.
+    // on Windows a project's junction becomes a symlink once symlinks can be made.
     const right = linkState(link, sdir) && (!shared || kind === "junction" || isShareableLink(link))
     const r = right ? { ok: true } : makeLink(sdir, link, { shared: ref.scope === "project" })
     if (shared && r.ok) keepOutOfGit(ref.root!, path.relative(ref.root!, link), !isShareableLink(link))
@@ -144,9 +144,9 @@ export function linkSkill(ref: ScopeRef, name: string): SkillLink[] {
 }
 
 /**
- * Puts each of a project's skill links right, as a clone or another tool can leave them: missing,
+ * puts each of a project's skill links right, as a clone or another tool can leave them: missing,
  * broken, a junction where a symlink can be made now, a committed copy of the skill (the same files)
- * instead of a link, or a symlink git checked out as a small file (core.symlinks off). On Windows
+ * instead of a link, or a symlink git checked out as a small file (core.symlinks off). on Windows
  * with symlinks, git is set to check symlinks out as symlinks in this repository.
  */
 export function repairProjectLinks(ref: ScopeRef): {
@@ -234,7 +234,7 @@ export function repairProjectLinks(ref: ScopeRef): {
   return { kind, changes, gitSymlinks }
 }
 
-/** Installs one skill folder under `name` and records where it came from. */
+/** installs one skill folder under `name` and records where it came from. */
 export async function installSkill(
   ref: ScopeRef,
   skill: SkillMeta,
@@ -270,7 +270,7 @@ export async function installSkill(
       }
     })
   } else {
-    // A github source is its owner/repo; the URL is kept only for other git hosts.
+    // a github source is its owner/repo; the URL is kept only for other git hosts.
     const sourceUrl = from.sourceType === "git" ? { sourceUrl: from.sourceUrl } : {}
     const source = from.sourceType === "local" ? portableLocal(from.source, ref.root!) : from.source
     await updateLock<ProjectLockEntry, void>(projectLockPath(ref.root!), 2, (lock) => {
@@ -281,7 +281,7 @@ export async function installSkill(
   return listSkills(ref).find((s) => s.name === skill.name)!
 }
 
-/** A local source as the project lock keeps it: relative to the project, `/`-separated. */
+/** a local source as the project lock keeps it: relative to the project, `/`-separated. */
 function portableLocal(source: string, root: string): string {
   const rel = path.relative(root, path.resolve(source))
   if (path.isAbsolute(rel)) return path.resolve(source).split(path.sep).join("/")
@@ -289,7 +289,7 @@ function portableLocal(source: string, root: string): string {
   return !p ? "." : p === ".." || p.startsWith("../") ? p : `./${p}`
 }
 
-/** Removes a skill: its folder, its links and its lock entry. */
+/** removes a skill: its folder, its links and its lock entry. */
 export async function removeSkill(ref: ScopeRef, name: string): Promise<{ removed: boolean; links: number }> {
   const dir = skillsDirOf(ref)
   const sdir = path.join(dir, path.basename(name))
@@ -316,7 +316,7 @@ export async function removeSkill(ref: ScopeRef, name: string): Promise<{ remove
 }
 
 /**
- * Links each of the machine's skills into a Claude profile folder (an arco account's) that lacks it:
+ * links each of the machine's skills into a Claude profile folder (an arco account's) that lacks it:
  * one added since by another tool, or a profile made since.
  */
 export function linkGlobalSkillsInto(profileDir: string): number {
@@ -333,7 +333,7 @@ export function linkGlobalSkillsInto(profileDir: string): number {
   return made
 }
 
-/** Copies a skills folder's own skills (not links to shared ones) into a new profile. */
+/** copies a skills folder's own skills (not links to shared ones) into a new profile. */
 export function copyOwnSkills(from: string, to: string) {
   if (!existsSync(from)) return
   for (const e of readdirSync(from, { withFileTypes: true })) {

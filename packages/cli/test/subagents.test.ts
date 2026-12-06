@@ -1,8 +1,8 @@
 /**
- * Sub-agents end to end, with the stand-in Claude Code (fake-claude.cjs) running the real hooks:
+ * sub-agents end to end, with the stand-in Claude Code (fake-claude.cjs) running the real hooks:
  * research sub-agents work in the parent's checkout and report back; build sub-agents get their own
  * worktree branched from the parent's current files, and their changes are pulled back with a
- * three-way merge (conflicts left marked). The `arco mcp` server is driven over stdio the way an
+ * three-way merge (conflicts left marked). the `arco mcp` server is driven over stdio the way an
  * agent drives it.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
@@ -126,7 +126,7 @@ test.skipIf(!canRun)(
   async () => {
     parent = (await arco("new", "--agent", "claude", "plan the release")).session
     await idle(parent.id)
-    // The parent's MCP config points the arco tools at its own session.
+    // the parent's MCP config points the arco tools at its own session.
     const cfg = JSON.parse(readFileSync(sessionFile(parent.id, "arco-mcp.json"), "utf8"))
     expect(cfg.mcpServers.arco.args.at(-1)).toBe("mcp")
     expect(cfg.mcpServers.arco.env.ARCO_SESSION_ID).toBe(parent.id)
@@ -134,7 +134,7 @@ test.skipIf(!canRun)(
       JSON.parse(readFileSync(sessionFile(parent.id, "claude-settings.json"), "utf8")).permissions.allow,
     ).toContain("mcp__arco")
 
-    // An uncommitted change in the parent's checkout: build sub-agents start from it.
+    // an uncommitted change in the parent's checkout: build sub-agents start from it.
     writeFileSync(path.join(parent.worktreePath, "draft.txt"), "draft\n")
     research = (await arco("spawn", "--parent", parent.id, "--title", "survey", "look at a.txt and report")).sessions[0]
     build = (await arco("spawn", "--parent", parent.id, "--build", "--title", "maker", "write c.txt")).sessions[0]
@@ -149,7 +149,7 @@ test.skipIf(!canRun)(
     expect(existsSync(path.join(build.worktreePath, "draft.txt"))).toBe(true)
     expect(read(sessionFile(build.id, "claude-settings.json"))).not.toContain('"deny"')
 
-    // The prompt says who started it and how its answer is used.
+    // the prompt says who started it and how its answer is used.
     expect(build.prompt).toContain(`arco session ${parent.id}`)
     expect(build.prompt).toContain("write c.txt")
   },
@@ -173,9 +173,9 @@ test.skipIf(!canRun)(
       message: { text: "Report: wrote c.txt", source: "hook" },
     })
     expect(byId[build.id].changes.files.map((f: any) => f.path)).toEqual(["c.txt"])
-    // Reported once: a second wait has nothing new.
+    // reported once: a second wait has nothing new.
     expect((await arco("wait", "--parent", parent.id, "--timeout", "5")).agents).toEqual([])
-    // Research sub-agents don't count as a second agent editing the parent's checkout.
+    // research sub-agents don't count as a second agent editing the parent's checkout.
     const conflicts = await arco("conflicts")
     expect(JSON.stringify(conflicts.reports.map((r: any) => r.shared))).not.toContain(research.id)
   },
@@ -191,11 +191,11 @@ test.skipIf(!canRun)(
     expect(r.files.map((f: any) => f.path)).toEqual(["c.txt"])
     expect(read(parent.worktreePath, "c.txt")).toBe("c.txt\n")
     expect(read(parent.worktreePath, "draft.txt")).toBe("draft\n")
-    // Nothing committed or staged in the parent: c.txt is just a new untracked file.
+    // nothing committed or staged in the parent: c.txt is just a new untracked file.
     expect(git(parent.worktreePath, "diff", "--cached", "--name-only")).toBe("")
     expect(git(parent.worktreePath, "status", "--porcelain")).toContain("?? c.txt")
     expect(before).not.toContain("c.txt")
-    // Pulling again brings only what changed since: nothing.
+    // pulling again brings only what changed since: nothing.
     expect((await arco("pull", build.id)).status).toBe("nothing")
     const research = await run("pull", (await arco("ls")).sessions.find((s: any) => s.meta.role === "research").id)
     expect(research.code).toBe(1)
@@ -234,7 +234,7 @@ test.skipIf(!canRun)(
     expect(list.text).toContain(`${build.id} · build · claude`)
     expect((await m.tool("get_result", { id: build.id })).text).toContain("Report: wrote c.txt")
 
-    // The parent edits a.txt; the build sub-agent is asked to rewrite it too.
+    // the parent edits a.txt; the build sub-agent is asked to rewrite it too.
     writeFileSync(path.join(parent.worktreePath, "a.txt"), "parent\n")
     const sent = await m.tool("send_message", { id: build.id, message: "write a.txt" })
     expect(sent.isError).toBe(false)
@@ -248,7 +248,7 @@ test.skipIf(!canRun)(
     expect(merged).toContain("parent")
     expect(merged).toContain("a.txt")
 
-    // Someone else's session isn't yours to drive; errors come back as tool errors.
+    // someone else's session isn't yours to drive; errors come back as tool errors.
     const other = await m.tool("get_result", { id: parent.id })
     expect(other.isError).toBe(true)
     expect(m.stray).toEqual([])
@@ -268,7 +268,7 @@ test.skipIf(!canRun)(
     const deeper = await run("spawn", "--parent", child.id, "look further")
     expect(deeper.code).toBe(1)
     expect(deeper.err.reason).toBe("too_deep")
-    // Not in a session and no parent: a usage error.
+    // not in a session and no parent: a usage error.
     const lost = await run("spawn", "anything")
     expect(lost.code).toBe(2)
     expect(lost.err.reason).toBe("missing_argument")
@@ -290,7 +290,7 @@ test.skipIf(!canRun)(
     ]
     const session = async (id: string) => (await arco("ls")).sessions.find((s: any) => s.id === id)
 
-    // An overloaded server: arco says when it'll ask the agent to go on, and meanwhile it's running.
+    // an overloaded server: arco says when it'll ask the agent to go on, and meanwhile it's running.
     const pending = await (async () => {
       for (const end = Date.now() + 20000; Date.now() < end; await Bun.sleep(300)) {
         const s = await session(passing.id)
@@ -307,21 +307,21 @@ test.skipIf(!canRun)(
 
     const w = await arco("wait", "--parent", other.id, passing.id, broken.id, spent.id, "--timeout", "60")
     const state = (id: string) => w.agents.find((a: any) => a.id === id)
-    // Tried again once, and that turn went through.
+    // tried again once, and that turn went through.
     expect(state(passing.id)).toMatchObject({
       state: "finished",
       error: null,
       message: { text: "Report: looked around, changed nothing", source: "hook" },
     })
     expect((await session(passing.id)).meta.turnFailed).toBeNull()
-    // A bad key isn't tried again: it needs a person.
+    // a bad key isn't tried again: it needs a person.
     expect(state(broken.id)).toMatchObject({ state: "failed", error: "API Error: Invalid API key · Please run /login" })
     expect((await session(broken.id)).attention).toBe("error")
-    // The plan's limit: limited, as the agent said it.
+    // the plan's limit: limited, as the agent said it.
     expect(state(spent.id).state).toBe("limited")
     expect((await session(spent.id)).meta.lastError).toContain("5-hour limit")
 
-    // Asked again, a failed one takes the work and the failure is behind it.
+    // asked again, a failed one takes the work and the failure is behind it.
     const before = Number((await session(broken.id)).meta.turnEndedAt)
     await arco("send", broken.id, "look around")
     let again: any
@@ -362,7 +362,7 @@ test("Codex and OpenCode get the arco tools and their role's limits in their own
   expect(JSON.stringify(winHome)).toContain(String.fromCharCode(92, 92))
   expect(codex).toContain('mcp_servers.arco.default_tools_approval_mode="approve"')
   expect(codex.join(" ")).toContain("-s read-only")
-  // A sub-agent works where its parent already does: no trust prompt.
+  // a sub-agent works where its parent already does: no trust prompt.
   expect(codex.some((a) => a.startsWith("projects="))).toBe(true)
   expect(ADAPTERS.codex.launch({ ...base, role: "build", mcp: null }).argv.join(" ")).not.toContain("read-only")
   const oc = JSON.parse(

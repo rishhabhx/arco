@@ -1,4 +1,4 @@
-/** Where skills live: the machine's skills, a project's, their lock files, and the agents' own skill folders. */
+/** where skills live: the machine's skills, a project's, their lock files, and the agents' own skill folders. */
 import path from "node:path"
 import os from "node:os"
 import { existsSync } from "node:fs"
@@ -33,14 +33,14 @@ export function claudeHome(): string {
   return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude")
 }
 
-/** Folders that get a link to each skill, for agents that don't read the shared folder there. */
+/** folders that get a link to each skill, for agents that don't read the shared folder there. */
 export function linkTargets(
   scope: SkillScope,
   root: string | null,
   claudeProfiles: { account: string; dir: string }[],
 ): { agent: SkillLink["agent"]; account: string | null; dir: string }[] {
   const out: { agent: SkillLink["agent"]; account: string | null; dir: string }[] = []
-  // Only for an agent that's set up here: a folder arco would otherwise create for nothing.
+  // only for an agent that's set up here: a folder arco would otherwise create for nothing.
   const claudeHere = existsSync(claudeHome())
   if (scope === "project") {
     if (root && claudeHere) out.push({ agent: "claude", account: null, dir: path.join(root, ".claude", "skills") })

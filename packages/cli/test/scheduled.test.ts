@@ -1,5 +1,5 @@
 /**
- * Schedules in a saved project's arco.toml start on time: a stand-in Claude Code (fake-claude.cjs)
+ * schedules in a saved project's arco.toml start on time: a stand-in Claude Code (fake-claude.cjs)
  * writes the file the scheduled prompt names. arco checks every 300 ms here, and the state that
  * says when each was first seen is written by the test so one is due at once.
  */
@@ -79,7 +79,7 @@ beforeAll(() => {
   makeRepo(loose)
   mkdirSync(fakeBin, { recursive: true })
   installFake(fakeBin, "claude", "fake-claude.cjs")
-  // Both first seen ten minutes ago: a 5-minute schedule is due.
+  // both first seen ten minutes ago: a 5-minute schedule is due.
   mkdirSync(home, { recursive: true })
   const seen = { seen: Date.now() - 10 * 60_000, last: null, started: null }
   writeFileSync(
@@ -105,7 +105,7 @@ test.skipIf(!canRun)(
     expect(s.title).toBe("tick (scheduled)")
     expect(s.branch).toBeTruthy()
     await waitFor(async () => existsSync(path.join(s.worktreePath, "sched.txt")))
-    // Not due again for five minutes; and a repository that isn't a saved project never runs by itself.
+    // not due again for five minutes; and a repository that isn't a saved project never runs by itself.
     await Bun.sleep(1500)
     expect((await scheduled()).length).toBe(1)
     expect(

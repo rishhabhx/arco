@@ -18,7 +18,7 @@ export function scheduleConflictScan(d: Daemon, repoPath: string, delay = 1500) 
   )
 }
 
-/** Sessions whose files count for conflicts, grouped by the checkout they edit. */
+/** sessions whose files count for conflicts, grouped by the checkout they edit. */
 export function checkouts(
   d: Daemon,
   repoPath: string,
@@ -26,7 +26,7 @@ export function checkouts(
   const all: SessionInfo[] = []
   for (const r of d.runtimes.values()) {
     const i = r.info
-    // Review worktrees are detached snapshots and never merge; logins have no code.
+    // review worktrees are detached snapshots and never merge; logins have no code.
     if (i.repoPath !== repoPath || (i.kind !== "task" && i.kind !== "shell") || !existsSync(i.worktreePath)) continue
     if (roleOf(i) === "research") continue
     all.push(d.view(r))
@@ -67,7 +67,7 @@ export async function scanConflicts(d: Daemon, repoPath: string): Promise<Confli
     baseConflicts: [],
     errors: [],
   }
-  // Two live agents in one checkout edit the same files on disk with no isolation at all.
+  // two live agents in one checkout edit the same files on disk with no isolation at all.
   for (const g of groups) {
     const live = g.sessions.filter((s) => LIVE_STATUSES.includes(s.status))
     if (live.length > 1) report.shared.push({ path: g.path, sessions: live.map((s) => s.id) })

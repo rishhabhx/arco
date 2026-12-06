@@ -1,5 +1,5 @@
 /**
- * Pipelines end to end: build → review → apply findings / merge, driven by a stand-in Claude Code
+ * pipelines end to end: build → review → apply findings / merge, driven by a stand-in Claude Code
  * (fake-claude.cjs) that runs the real hooks, so status, turn ends and reviews flow exactly as with
  * the real agent, without spending tokens.
  */

@@ -1,4 +1,4 @@
-/** The Activity view (3): the selected session's details, its usage and plan limits, and its events. */
+/** the Activity view (3): the selected session's details, its usage and plan limits, and its events. */
 import { For, Show } from "solid-js"
 import { ADAPTERS, formatCount, summarizeUsage } from "@arco/core"
 import { ago, C, statusLook } from "../ui/theme.ts"
@@ -6,7 +6,7 @@ import { limitRows } from "../ui/meters.ts"
 import { lead, type IconName } from "../ui/icons.ts"
 import type { DashboardState } from "./state.ts"
 
-/** A section inside the main card: its title, a note, and a rule to the card's edge. */
+/** a section inside the main card: its title, a note, and a rule to the card's edge. */
 function Section(p: { d: DashboardState; icon: IconName; title: string; note?: string }) {
   const text = () => `${lead(p.icon)}${p.title}`
   const rule = () => Math.max(2, p.d.mainW() - 4 - text().length - (p.note ? p.note.length + 2 : 0) - 1)
@@ -39,7 +39,7 @@ export function Details(p: { d: DashboardState }) {
               ["last activity", s.lastActivityAt ? `${ago(s.lastActivityAt)} ago` : "-"],
             ]
             const u = summarizeUsage([s]).sessions[0]
-            // Usage in columns: labels on the left, numbers right-aligned in one column, a
+            // usage in columns: labels on the left, numbers right-aligned in one column, a
             // meter per plan-limit window.
             const NUM = 9
             const tokenRows: [string, number][] = u?.tokens
@@ -71,7 +71,7 @@ export function Details(p: { d: DashboardState }) {
               : ""
             const meterW = Math.max(10, Math.min(24, pane().cols - 16 - NUM - 24))
             return (
-              // Never squeezed by the events below (shrunk one-line rows round to zero height).
+              // never squeezed by the events below (shrunk one-line rows round to zero height).
               <box flexDirection="column" flexShrink={0}>
                 <Section d={d} icon="sessions" title="Session" />
                 <For each={rows}>

@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { Database } from "bun:sqlite"
 
-/** A varint, as protobuf writes lengths. */
+/** a varint, as protobuf writes lengths. */
 function varint(n: number): number[] {
   const out: number[] = []
   while (n >= 0x80) {
@@ -17,12 +17,12 @@ function varint(n: number): number[] {
   return [...out, n]
 }
 
-/** The transcript's path for a conversation under agy's home (<gemini>/antigravity-cli). */
+/** the transcript's path for a conversation under agy's home (<gemini>/antigravity-cli). */
 export function agyTranscriptPath(home: string, id: string): string {
   return path.join(home, "brain", id, ".system_generated", "logs", "transcript_full.jsonl")
 }
 
-/** Writes a conversation; with `cwd` null its store isn't written, so its folder is unknown. */
+/** writes a conversation; with `cwd` null its store isn't written, so its folder is unknown. */
 export function writeAgyConversation(home: string, id: string, cwd: string | null, steps: object[]) {
   const file = agyTranscriptPath(home, id)
   mkdirSync(path.dirname(file), { recursive: true })
@@ -39,7 +39,7 @@ export function writeAgyConversation(home: string, id: string, cwd: string | nul
   db.close()
 }
 
-/** A step the user typed, wrapped the way agy writes it. */
+/** a step the user typed, wrapped the way agy writes it. */
 export function agyAsk(text: string, at: string, source = "USER_EXPLICIT") {
   return {
     step_index: 0,
@@ -51,7 +51,7 @@ export function agyAsk(text: string, at: string, source = "USER_EXPLICIT") {
   }
 }
 
-/** A model step: its token counts (input without cache reads) and the tools it called. */
+/** a model step: its token counts (input without cache reads) and the tools it called. */
 export function agyReply(
   at: string,
   tokens: { input: number; cacheRead: number; output: number },

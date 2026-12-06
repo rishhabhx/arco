@@ -1,4 +1,4 @@
-/** Tiny argument parser: positionals plus --flag, --flag=value, --flag value, and -x short flags. */
+/** tiny argument parser: positionals plus --flag, --flag=value, --flag value, and -x short flags. */
 export interface Parsed {
   positionals: string[]
   flags: Record<string, string | boolean>

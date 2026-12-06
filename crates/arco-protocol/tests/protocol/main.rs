@@ -7,7 +7,7 @@ mod vectors;
 use arco_protocol::Frame;
 use serde_json::{Value, json};
 
-/// A file of `spec/vectors/`.
+/// a file of `spec/vectors/`.
 pub(crate) fn spec(file: &str) -> Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/vectors").join(file);
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
@@ -21,7 +21,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A decoded frame as the vectors write it.
+/// a decoded frame as the vectors write it.
 pub(crate) fn plain(f: &Frame) -> Value {
     match f {
         Frame::Json(m) => json!({ "message": m }),

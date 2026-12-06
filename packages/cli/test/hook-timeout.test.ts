@@ -1,5 +1,5 @@
 /**
- * An agent hook never holds its agent up: a daemon that takes the connection and never answers, or
+ * an agent hook never holds its agent up: a daemon that takes the connection and never answers, or
  * input that never ends, still lets `arco hook` return quietly within a few seconds.
  */
 import { afterAll, expect, test } from "bun:test"
@@ -15,7 +15,7 @@ const sock =
 const env = {
   ...process.env,
   ARCO_HOME: path.join(tmp, "home"),
-  // Skills of the machine's own stay out of it (Claude launches link them).
+  // skills of the machine's own stay out of it (Claude launches link them).
   ARCO_AGENTS_DIR: path.join(tmp, "agents"),
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: sock,
@@ -23,7 +23,7 @@ const env = {
 }
 delete (env as Record<string, unknown>).ARCO_SESSION_ID
 
-// Takes every connection, reads what it's sent, and never replies.
+// takes every connection, reads what it's sent, and never replies.
 const held: net.Socket[] = []
 const server = net.createServer((s) => {
   held.push(s)

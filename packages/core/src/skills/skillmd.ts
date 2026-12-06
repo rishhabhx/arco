@@ -5,7 +5,7 @@ import type { SkillMeta } from "./skill-model.ts"
 
 // ---------------------------------------------------------------- SKILL.md
 
-/** The folder name the skills tool gives a skill name. */
+/** the folder name the skills tool gives a skill name. */
 export function sanitizeName(name: string): string {
   const s = name
     .toLowerCase()
@@ -17,7 +17,7 @@ export function sanitizeName(name: string): string {
 export const ESCAPES =
   /\x1b\][\s\S]*?(?:\x07|\x1b\\)|\x1b[P^_][\s\S]*?\x1b\\|\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\x1b[\x20-\x7e]|[\x80-\x9f]|[\x00-\x08\x0b-\x1f\x7f]/g
 
-/** Text from a skill shown in a terminal: no escape sequences, one line. */
+/** text from a skill shown in a terminal: no escape sequences, one line. */
 export function cleanText(s: string): string {
   return s
     .replace(ESCAPES, "")
@@ -36,7 +36,7 @@ export function parseFrontmatter(raw: string): Record<string, unknown> {
 }
 
 /**
- * Top-level `key: value` lines, for frontmatter strict YAML rejects (an unquoted description with
+ * top-level `key: value` lines, for frontmatter strict YAML rejects (an unquoted description with
  * ": " in it, which many skills have): the rest of the line is the value, a `>` or `|` block its
  * indented lines, and quotes around it are dropped.
  */
@@ -59,7 +59,7 @@ export function looseFrontmatter(text: string): Record<string, unknown> {
   return out
 }
 
-/** The skill in `dir`, or null when it has no SKILL.md, or one without a name or description. */
+/** the skill in `dir`, or null when it has no SKILL.md, or one without a name or description. */
 export function readSkill(dir: string, root: string): SkillMeta | null {
   const file = path.join(dir, "SKILL.md")
   let raw: string
@@ -86,9 +86,9 @@ export function readSkill(dir: string, root: string): SkillMeta | null {
 export const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "__pycache__"])
 
 /**
- * The skills in a source checkout: a SKILL.md at its root, under skills/ (and its .curated,
+ * the skills in a source checkout: a SKILL.md at its root, under skills/ (and its .curated,
  * .experimental and .system folders), in agents' skill folders, anywhere up to five levels down.
- * A skill's own subfolders aren't searched; the first of two skills with one name wins.
+ * a skill's own subfolders aren't searched; the first of two skills with one name wins.
  */
 export function discoverSkills(root: string, subpath: string | null = null): SkillMeta[] {
   const start = subpath ? path.join(root, subpath) : root

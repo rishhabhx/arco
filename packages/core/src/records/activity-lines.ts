@@ -1,4 +1,4 @@
-/** How each agent's records count as activity: which files hold them, and what a line of each adds. */
+/** how each agent's records count as activity: which files hold them, and what a line of each adds. */
 import path from "node:path"
 import { existsSync, readdirSync } from "node:fs"
 import { antigravityTranscript, parseAgyStep } from "../agents/antigravity.ts"
@@ -6,7 +6,7 @@ import { type TokenParts, dayKey, textOfUserMessage, type FileState, addModel, b
 
 export function claudeLine(s: FileState, line: string, since: number, count = true) {
   if (!line) return
-  // Tool results are most of a transcript's bytes and never a typed prompt or a turn's end.
+  // tool results are most of a transcript's bytes and never a typed prompt or a turn's end.
   if (line.includes('"tool_use_id"') && !line.includes('"type":"assistant"')) return
   let j: any
   try {
@@ -56,17 +56,17 @@ export function codexLine(s: FileState, line: string, since: number, count = tru
     s.rec.cwd = p.cwd ?? s.rec.cwd
     return
   }
-  // Each turn names the model it runs with.
+  // each turn names the model it runs with.
   if (j.type === "turn_context") {
     if (typeof p.model === "string" && p.model) s.model = p.model
     return
   }
   if (j.type !== "event_msg") return
   const ts = Date.parse(j.timestamp ?? "")
-  // Carried lines move the running totals on without counting them here.
+  // carried lines move the running totals on without counting them here.
   const inWindow = count && Number.isFinite(ts) && ts >= since
   const day = inWindow ? dayKey(ts) : null
-  // Every prompt starts a task (current Codex writes no user_message event).
+  // every prompt starts a task (current Codex writes no user_message event).
   if (p.type === "task_started" && day) bump(s.rec, day).prompts++
   else if (p.type === "task_complete" && day) bump(s.rec, day).turns++
   else if (p.type === "token_count" && p.info?.total_token_usage) {
@@ -117,7 +117,7 @@ export function agyLine(s: FileState, line: string, since: number) {
         cacheWrite: null,
       })
     }
-    // A reply that calls no tool ends the turn.
+    // a reply that calls no tool ends the turn.
     if (!step.toolCalls) bump(s.rec, day).turns++
   }
 }
@@ -149,7 +149,7 @@ export function codexFiles(dir: string, days: number, now: number): string[] {
   const base = path.join(dir, "sessions")
   if (!existsSync(base)) return []
   const out: string[] = []
-  // Rollouts are filed by the day they started.
+  // rollouts are filed by the day they started.
   for (let i = 0; i <= days + 1; i++) {
     const d = new Date(now - i * 86_400_000)
     const folder = path.join(

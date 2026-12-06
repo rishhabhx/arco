@@ -23,7 +23,7 @@ export interface CodexState extends FileCursor {
   model: string | null
   tokens: ReturnType<typeof EMPTY_TOKENS> | null
   limits: UsageInfo["limits"]
-  /** When the limits were reported (the reading's own time). */
+  /** when the limits were reported (the reading's own time). */
   limitsAt: number | null
   plan: string | null
 }
@@ -42,7 +42,7 @@ export function codexFiles(watcher: AgentWatcher, root: WatchRoot, full: boolean
   if (!full) return [...watcher.codex.keys()].filter((f) => f.startsWith(base))
   if (!existsSync(base)) return []
   const files: string[] = []
-  // Rollouts are filed by start date; a long session keeps writing to its start day's folder.
+  // rollouts are filed by start date; a long session keeps writing to its start day's folder.
   const days = Math.ceil(watcher.opts.windowMs / 86_400_000) + 1
   for (let i = 0; i <= days; i++) {
     const d = new Date(now - i * 86_400_000)

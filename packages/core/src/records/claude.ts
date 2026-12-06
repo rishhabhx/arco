@@ -26,7 +26,7 @@ export interface ClaudeState extends FileCursor {
   startedAt: number | null
   model: string | null
   perMessage: Map<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>
-  /** Cost per run of Claude Code (a resumed session counts again from zero). */
+  /** cost per run of Claude Code (a resumed session counts again from zero). */
   costRuns: Map<string, number>
   cost: number | null
 }
@@ -114,7 +114,7 @@ function readProc(file: string): ClaudeProc | null {
 }
 
 /**
- * The Claude Code processes running now with a config dir, by conversation: only those still running on this
+ * the Claude Code processes running now with a config dir, by conversation: only those still running on this
  * machine as the process their record names (a file left by one that crashed doesn't count).
  */
 export function claudeProcs(watcher: AgentWatcher, root: WatchRoot): Map<string, ClaudeProc> {
@@ -147,7 +147,7 @@ export function claudeProcs(watcher: AgentWatcher, root: WatchRoot): Map<string,
 }
 
 /**
- * A conversation with Claude Code's own status where its process gives it: exact where the transcript only lets
+ * a conversation with Claude Code's own status where its process gives it: exact where the transcript only lets
  * arco guess (a permission prompt mid-turn, a turn still running after minutes of quiet, a closed window).
  */
 export function withProcess(watcher: AgentWatcher, o: Observed, proc: ClaudeProc | undefined): Observed {
@@ -164,7 +164,7 @@ export function withProcess(watcher: AgentWatcher, o: Observed, proc: ClaudeProc
       where: o.where ?? whereFromClaude(proc.entrypoint),
     }
   }
-  // Seen running here, and its process has ended: it was closed.
+  // seen running here, and its process has ended: it was closed.
   if (watcher.claudeRan.has(o.nativeId)) return { ...o, status: "idle", running: false }
   return o
 }
@@ -211,7 +211,7 @@ export async function claudeFile(
     s.size = st.size
     s.mtimeMs = st.mtimeMs
   }
-  // A transcript with no turn at all is a session opened and closed without use.
+  // a transcript with no turn at all is a session opened and closed without use.
   if (!s.nativeId || !s.cwd || (s.perMessage.size === 0 && !s.title)) return null
   const t = EMPTY_TOKENS()
   for (const u of s.perMessage.values()) {
@@ -250,7 +250,7 @@ export async function claudeFile(
 
 export function claudeLine(s: ClaudeState, line: string) {
   if (!line.trim()) return
-  // Tool results are most of a transcript's bytes and change nothing here: the turn is already
+  // tool results are most of a transcript's bytes and change nothing here: the turn is already
   // working (since the prompt), and every line carries the session's id and folder.
   if (line.includes('"tool_use_id"') && !line.includes('"type":"assistant"')) return
   let j: any
@@ -273,7 +273,7 @@ export function claudeLine(s: ClaudeState, line: string) {
       if (j.summary && !s.title) s.title = String(j.summary)
       return
     case "cost-state": {
-      // One record per run of Claude Code, kept up to date during the run. A run that recorded no
+      // one record per run of Claude Code, kept up to date during the run. a run that recorded no
       // model usage says nothing about cost (its zero isn't a price).
       const used = j.modelUsage && typeof j.modelUsage === "object" && Object.keys(j.modelUsage).length > 0
       if (typeof j.totalCostUSD === "number" && (used || j.totalCostUSD > 0)) {

@@ -1,5 +1,5 @@
 /**
- * The npm packages: `arcocode`, whose `arco` command (scripts/npm/arco.js) runs the executable from
+ * the npm packages: `arcocode`, whose `arco` command (scripts/npm/arco.js) runs the executable from
  * `@arcocode/<target>`, one package per platform, each an optional dependency npm installs only on
  * its platform.
  *
@@ -11,8 +11,8 @@
  *        stage each platform package, then arcocode (whose optional dependencies they are), for a
  *        maintainer to approve with 2FA; --direct publishes them at once instead
  *
- * The release workflow builds every target on its OS and runs pack and publish; publishing needs an
- * npm token (NODE_AUTH_TOKEN) and npm 11.15 or later. The README and LICENSE ship in the packages;
+ * the release workflow builds every target on its OS and runs pack and publish; publishing needs an
+ * npm token (NODE_AUTH_TOKEN) and npm 11.15 or later. the README and LICENSE ship in the packages;
  * so do the install scripts, so a CDN that serves npm files can serve them.
  */
 import path from "node:path"
@@ -46,7 +46,7 @@ const DESCRIPTION =
 const KEYWORDS = ["coding-agents", "claude-code", "codex", "opencode", "git-worktree", "terminal", "tui", "cli"]
 const OS_NAME = { win32: "Windows", darwin: "macOS", linux: "Linux" } as const
 
-/** The license of the root package.json, when it names one; the packages carry the same. */
+/** the license of the root package.json, when it names one; the packages carry the same. */
 function license(): Record<string, string> {
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"))
   return typeof pkg.license === "string" ? { license: pkg.license } : {}
@@ -60,10 +60,10 @@ function setVersion(v: string) {
     if (!existsSync(file)) continue
     writeFileSync(file, readFileSync(file, "utf8").replace(/"version": "[^"]+"/, `"version": "${v}"`))
   }
-  // The lockfile records the workspace packages' versions; `bun install --frozen-lockfile` checks them.
+  // the lockfile records the workspace packages' versions; `bun install --frozen-lockfile` checks them.
   const lock = path.join(root, "bun.lock")
   writeFileSync(lock, readFileSync(lock, "utf8").replace(/("name": "@arco\/[a-z]+",\s*"version": ")[^"]+"/g, `$1${v}"`))
-  // The Rust crates share the workspace's version; Cargo.lock records it too (`cargo build --locked` checks it).
+  // the Rust crates share the workspace's version; Cargo.lock records it too (`cargo build --locked` checks it).
   const cargo = path.join(root, "Cargo.toml")
   const workspace = readFileSync(cargo, "utf8").replace(/(\[workspace\.package\][^[]*?\nversion = ")[^"]+"/, `$1${v}"`)
   writeFileSync(cargo, workspace)
@@ -138,12 +138,12 @@ function pack(allowMissing: boolean) {
     bin: { arco: "bin/arco.js" },
     files: ["bin/", "assets/", "install.sh", "install.ps1"],
     engines: { node: ">=18" },
-    // Every platform, even one this pack lacks: npm skips the ones it can't install.
+    // every platform, even one this pack lacks: npm skips the ones it can't install.
     optionalDependencies: Object.fromEntries(TARGETS.map((t) => [platformPackage(t), version])),
   })
   mkdirSync(path.join(main, "assets"), { recursive: true })
   copyFileSync(path.join(root, "assets", "arco.svg"), path.join(main, "assets", "arco.svg"))
-  // The model list arco refreshes from (jsDelivr serves it from the published package).
+  // the model list arco refreshes from (jsDelivr serves it from the published package).
   copyFileSync(path.join(root, "assets", "models.json"), path.join(main, "assets", "models.json"))
   writeFileSync(path.join(main, "README.md"), readme(version))
   copyLicense(main)
@@ -154,7 +154,7 @@ function pack(allowMissing: boolean) {
 }
 
 /**
- * The repository's README, as arcocode's page on npm. The packages have no repository to resolve
+ * the repository's README, as arcocode's page on npm. the packages have no repository to resolve
  * relative links against: the picture comes from this version's package through jsDelivr, and the
  * link to the license points at its text.
  */
@@ -163,12 +163,12 @@ function readme(version: string): string {
     readFileSync(path.join(root, "README.md"), "utf8")
       .replaceAll('src="assets/', `src="https://cdn.jsdelivr.net/npm/${NPM_PACKAGE}@${version}/assets/`)
       .replaceAll("](LICENSE)", "](https://opensource.org/license/mit)")
-      // The contributor docs are in the repository, not the package.
+      // the contributor docs are in the repository, not the package.
       .replace(/^.*\]\(CONTRIBUTING\.md\).*\n\n?/m, "")
   )
 }
 
-/** The repository's LICENSE, in a package (npm always ships it). */
+/** the repository's LICENSE, in a package (npm always ships it). */
 function copyLicense(dir: string) {
   const file = path.join(root, "LICENSE")
   if (existsSync(file)) copyFileSync(file, path.join(dir, "LICENSE"))
@@ -179,12 +179,12 @@ function writeJson(file: string, value: unknown) {
 }
 
 /**
- * The packed packages work: npm accepts each one, and arcocode's `arco` command, run by node as npm
+ * the packed packages work: npm accepts each one, and arcocode's `arco` command, run by node as npm
  * would, finds this machine's executable among them and reports this version.
  */
 function check() {
   const version = readVersion()
-  // Packages by name: arcocode, and the platform packages in their scope's folder.
+  // packages by name: arcocode, and the platform packages in their scope's folder.
   const dirs = readdirSync(out)
     .flatMap((d) => (d.startsWith("@") ? readdirSync(path.join(out, d)).map((p) => `${d}/${p}`) : [d]))
     .filter((d) => existsSync(path.join(out, d, "package.json")))
@@ -217,7 +217,7 @@ function check() {
 }
 
 /**
- * Staged (the default): each package waits on npm until a maintainer approves it with 2FA, on
+ * staged (the default): each package waits on npm until a maintainer approves it with 2FA, on
  * npmjs.com (Staged Packages) or with `npm stage approve <id>`; tokens that publish directly lose
  * that right in January 2027. --direct publishes at once, while the token still may.
  */
@@ -227,13 +227,13 @@ function publish(tag: string, dryRun: boolean, direct: boolean) {
   const missing = TARGETS.filter((t) => !existsSync(path.join(out, platformPackage(t), "package.json")))
   if (missing.length && !dryRun)
     throw new Error(`refusing to publish without every platform (missing ${missing.join(", ")})`)
-  // Published directly, platforms go first: arcocode names them, and an install between the two would
-  // miss them. Staged, nothing is public until it's approved, so arcocode goes first: a name the
+  // published directly, platforms go first: arcocode names them, and an install between the two would
+  // miss them. staged, nothing is public until it's approved, so arcocode goes first: a name the
   // registry refuses shows before eight platform packages are staged.
   const version = readVersion()
   const platforms = TARGETS.filter((t) => !missing.includes(t)).map(platformPackage)
   for (const dir of direct ? [...platforms, NPM_PACKAGE] : [NPM_PACKAGE, ...platforms]) {
-    // A run that stopped part way is run again: what it published stays (npm never takes a version twice).
+    // a run that stopped part way is run again: what it published stays (npm never takes a version twice).
     const published = Bun.spawnSync(["npm", "view", `${dir}@${version}`, "version"], {
       stdout: "pipe",
       stderr: "ignore",
@@ -256,7 +256,7 @@ function publish(tag: string, dryRun: boolean, direct: boolean) {
     const err = r.stderr.toString()
     process.stderr.write(err)
     if (r.exitCode !== 0) {
-      // Staging answers a refused package name with this generic 400; publishing says what it is.
+      // staging answers a refused package name with this generic 400; publishing says what it is.
       if (err.includes("Version uniqueness check failed"))
         console.error(
           `\nnpm usually means by this that it refused the name ${dir} (too similar to another package, or flagged as spam); a scoped name avoids that.`,

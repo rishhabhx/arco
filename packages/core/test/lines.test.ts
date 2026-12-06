@@ -1,5 +1,5 @@
 /**
- * Agents' record files read a piece (1 MB) at a time: lines and characters cut by a piece are
+ * agents' record files read a piece (1 MB) at a time: lines and characters cut by a piece are
  * joined, a line still being written waits for the next read, and a budget stops at a line end.
  */
 import { afterAll, expect, test } from "bun:test"

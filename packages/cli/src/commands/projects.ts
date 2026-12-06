@@ -1,4 +1,4 @@
-/** Commands for projects: saved folders, setup, schedules, scripts and pipelines. */
+/** commands for projects: saved folders, setup, schedules, scripts and pipelines. */
 import path from "node:path"
 import { ArcoError } from "@arco/core/protocol"
 import { isInside, sessionHome } from "@arco/core/coordination/projects"

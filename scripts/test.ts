@@ -1,7 +1,7 @@
 /**
- * The test suite: the core's and the CLI's tests run their files in parallel, one worker per core but at most 8
+ * the test suite: the core's and the CLI's tests run their files in parallel, one worker per core but at most 8
  * (each test starts daemons, terminals and stand-in agents; more workers than that overload the
- * machine and its timings), then the dashboard's tests. A test or setup hook that gives no time
+ * machine and its timings), then the dashboard's tests. a test or setup hook that gives no time
  * limit of its own gets 30 seconds, not bun's 5: on a busy machine making a few repositories and
  * starting a daemon can take longer than 5.
  *   bun run test

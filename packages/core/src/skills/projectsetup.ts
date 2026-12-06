@@ -1,5 +1,5 @@
 /**
- * An agent-ready repository, laid out the way well-kept repositories are for coding agents:
+ * an agent-ready repository, laid out the way well-kept repositories are for coding agents:
  *
  *   AGENTS.md            the one set of instructions (Codex, OpenCode, Antigravity, Grok, Copilot,
  *                        Cursor... read it); CLAUDE.md holds `@AGENTS.md` so Claude Code does too
@@ -10,7 +10,7 @@
  *   arco.toml            how arco works here: worktree setup, review, pipelines
  *
  * `arco init` lays that out without replacing anything that's there, and the readiness checks say
- * what's missing. In arco's sessions each agent gets what it doesn't read itself: Claude Code the
+ * what's missing. in arco's sessions each agent gets what it doesn't read itself: Claude Code the
  * project's skills through --add-dir when a worktree has no working links (as on Windows, where git
  * doesn't keep them), Codex and OpenCode the servers in .mcp.json.
  */
@@ -30,7 +30,7 @@ import {
 import { detectStack } from "./stack.ts"
 import { claudeHome, linkKind, makeLink } from "./skills.ts"
 
-/** The checkout `cwd` is in: the nearest folder with a .git (a worktree's is a file). */
+/** the checkout `cwd` is in: the nearest folder with a .git (a worktree's is a file). */
 export function checkoutRoot(cwd: string): string | null {
   let dir = path.resolve(cwd)
   for (;;) {
@@ -50,9 +50,9 @@ function hasWorkingSkill(dir: string): boolean {
 }
 
 /**
- * For Claude Code in an arco session: the project's skills it wouldn't find (no working link in the
+ * for Claude Code in an arco session: the project's skills it wouldn't find (no working link in the
  * checkout's .claude/skills), linked into a folder of the session's own to pass with --add-dir.
- * Null when there are none.
+ * null when there are none.
  */
 export function claudeSkillsView(cwd: string, sessionDir: string): string | null {
   const root = checkoutRoot(cwd)
@@ -80,7 +80,7 @@ export interface McpServer {
   headers?: Record<string, string>
 }
 
-/** The project's MCP servers from its .mcp.json; an error when the file can't be read. */
+/** the project's MCP servers from its .mcp.json; an error when the file can't be read. */
 export function readProjectMcp(root: string): {
   servers: Record<string, McpServer>
   error: string | null
@@ -116,7 +116,7 @@ export function readProjectMcp(root: string): {
 }
 
 /**
- * Whether a server can be handed on as written. One whose settings use ${VAR} (a key, a token) is
+ * whether a server can be handed on as written. one whose settings use ${VAR} (a key, a token) is
  * left to the agent's own config: expanding it would put the secret on a command line.
  */
 function handOnProblem(s: McpServer): string | null {
@@ -195,7 +195,7 @@ export function opencodeMcp(servers: Record<string, McpServer>): {
 
 const SCRIPT_ORDER = ["dev", "start", "build", "test", "lint", "typecheck", "format"]
 
-/** How dependencies are installed here, from the lock file present. */
+/** how dependencies are installed here, from the lock file present. */
 function installCommand(root: string): string | null {
   if (existsSync(path.join(root, "bun.lock")) || existsSync(path.join(root, "bun.lockb"))) return "bun install"
   if (existsSync(path.join(root, "pnpm-lock.yaml"))) return "pnpm install"
@@ -215,7 +215,7 @@ function runner(root: string): string {
   return "npm run"
 }
 
-/** A first AGENTS.md: what arco can tell about the project, and plain markers for the rest. */
+/** a first AGENTS.md: what arco can tell about the project, and plain markers for the rest. */
 export function agentsMdDraft(root: string): string {
   let pkg: any = null
   try {
@@ -271,7 +271,7 @@ export interface InitResult {
   notes: string[]
 }
 
-/** Lays out an agent-ready repository; nothing that's there is replaced. */
+/** lays out an agent-ready repository; nothing that's there is replaced. */
 export function initProject(root: string): InitResult {
   const created: string[] = []
   const kept: string[] = []
@@ -299,7 +299,7 @@ export function initProject(root: string): InitResult {
     )
   }
   const skills = at(path.join(".agents", "skills"))
-  // An empty folder isn't one git keeps: it gets the .gitkeep too.
+  // an empty folder isn't one git keeps: it gets the .gitkeep too.
   if (existsSync(skills) && readdirSync(skills).length) kept.push(".agents/skills/")
   else {
     mkdirSync(skills, { recursive: true })
@@ -425,7 +425,7 @@ function skillLinksReadiness(root: string, names: string[]): Readiness | null {
   }
 }
 
-/** What an agent working here finds, and what's missing. */
+/** what an agent working here finds, and what's missing. */
 export function projectReadiness(root: string, committed: Set<string>): Readiness[] {
   const out: Readiness[] = []
   const at = (f: string) => path.join(root, f)

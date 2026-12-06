@@ -2,9 +2,9 @@
  * `arco acp-bridge [--prompt p] [--resume id] [--model m] [--approve ask|auto] [--mcp json]
  *                  [--deny-edits] -- <agent acp command>`
  *
- * Runs inside an arco session's terminal and drives an agent over the Agent Client Protocol: the
+ * runs inside an arco session's terminal and drives an agent over the Agent Client Protocol: the
  * conversation is printed as a readable transcript, typed lines become prompts, and permission
- * requests are answered in the terminal (or approved automatically with --approve auto). Turn
+ * requests are answered in the terminal (or approved automatically with --approve auto). turn
  * start, turn end (with the turn's reply) and permission waits are reported to the daemon exactly,
  * as hook events, so everything else in arco (attach, send, stop, resume, queue, pipelines,
  * sub-agents) works unchanged.
@@ -54,7 +54,7 @@ export async function acpBridge(argv: string[]): Promise<number> {
     }
   }
 
-  // Status goes to the daemon as hook events; without a daemon the bridge still works.
+  // status goes to the daemon as hook events; without a daemon the bridge still works.
   const sessionId = process.env.ARCO_SESSION_ID ?? null
   let client: ArcoClient | null = null
   if (sessionId)
@@ -62,7 +62,7 @@ export async function acpBridge(argv: string[]): Promise<number> {
   const hook = (event: string, payload: Record<string, unknown> = {}) =>
     client?.request("hook", { sessionId, agent: "acp", event, payload }).catch(() => {})
 
-  // Typed input: lines, folded together when they arrive in one burst (a pasted or sent message).
+  // typed input: lines, folded together when they arrive in one burst (a pasted or sent message).
   const waiters: ((line: string) => void)[] = []
   const queued: string[] = []
   let partial = ""
@@ -87,7 +87,7 @@ export async function acpBridge(argv: string[]): Promise<number> {
   const nextInput = () =>
     new Promise<string>((resolve) => (queued.length ? resolve(queued.shift()!) : waiters.push(resolve)))
 
-  // The transcript: chunks of one kind (the user's words, the reply, the agent's thinking) continue
+  // the transcript: chunks of one kind (the user's words, the reply, the agent's thinking) continue
   // a line; a change of kind, and every whole line (tool calls, status), starts a fresh one.
   let midLine = false
   let stream: "user" | "reply" | "thought" | null = null
@@ -241,7 +241,7 @@ export async function acpBridge(argv: string[]): Promise<number> {
     const turn = async (text: string) => {
       inTurn = true
       reply = ""
-      // The terminal echoed the typed line and its Enter, so the cursor is at a line start.
+      // the terminal echoed the typed line and its Enter, so the cursor is at a line start.
       midLine = false
       stream = null
       void hook("UserPromptSubmit", { prompt: text.slice(0, 2000) })
@@ -254,7 +254,7 @@ export async function acpBridge(argv: string[]): Promise<number> {
         line(red(`✗ ${(e as Error).message}`))
       }
       inTurn = false
-      // The turn's reply is its last message, as Claude Code's Stop hook gives it.
+      // the turn's reply is its last message, as Claude Code's Stop hook gives it.
       void hook("Stop", { stop_reason: stopReason, ...(reply.trim() ? { last_assistant_message: reply.trim() } : {}) })
     }
 

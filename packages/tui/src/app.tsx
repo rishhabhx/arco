@@ -1,6 +1,6 @@
 /**
- * The terminal UI's screens: the start screen while the daemon is reached, the home tabs (home/),
- * and a project's dashboard (dashboard.tsx). When the daemon restarts, the screen that was open
+ * the terminal UI's screens: the start screen while the daemon is reached, the home tabs (home/),
+ * and a project's dashboard (dashboard.tsx). when the daemon restarts, the screen that was open
  * comes back on the new one.
  */
 import { createCliRenderer, type KeyEvent } from "@opentui/core"
@@ -30,7 +30,7 @@ import { Skills } from "./home/skills.tsx"
 import type { Renderer } from "./dashboard/shared.ts"
 import { Dashboard } from "./dashboard.tsx"
 
-/** Shown while the daemon restarts: the screen that was open comes back once the new one answers. */
+/** shown while the daemon restarts: the screen that was open comes back once the new one answers. */
 function Reconnecting(props: { text: string; onQuit: () => void }) {
   const dims = useTerminalDimensions()
   useKeyboard((key: KeyEvent) => {
@@ -45,17 +45,17 @@ function Reconnecting(props: { text: string; onQuit: () => void }) {
 }
 
 /**
- * The start screen while the daemon is reached and the sessions load; Enter leads to the projects,
- * and a project to its dashboard. Esc goes back a screen. When the daemon restarts, the screen
+ * the start screen while the daemon is reached and the sessions load; Enter leads to the projects,
+ * and a project to its dashboard. Esc goes back a screen. when the daemon restarts, the screen
  * that was open comes back on the new one.
  */
 function Root(props: {
   cwd: string
   renderer: Renderer
   quit: (error?: unknown) => void
-  /** Takes a new connection; false once quitting, when it is closed instead. */
+  /** takes a new connection; false once quitting, when it is closed instead. */
   onClient: (c: ArcoClient) => boolean
-  /** The daemon went for good: quit, saying so. */
+  /** the daemon went for good: quit, saying so. */
   lost: (message: string) => void
 }) {
   const [steps, setSteps] = createStore<Step[]>([])
@@ -63,9 +63,9 @@ function Root(props: {
   const [screen, setScreen] = createSignal<"start" | "projects" | "dashboard">("start")
   const [tab, setTab] = createSignal<HomeTab>("projects")
   const [project, setProject] = createSignal<ProjectView | null>(null)
-  /** The session the dashboard opens on (a sign-in started from the Accounts tab). */
+  /** the session the dashboard opens on (a sign-in started from the Accounts tab). */
   const [focus, setFocus] = createSignal<string | null>(null)
-  /** What the dashboard had selected, to select again after a restart. */
+  /** what the dashboard had selected, to select again after a restart. */
   const [selected, setSelected] = createSignal<string | null>(null)
   const [reconnecting, setReconnecting] = createSignal<string | null>(null)
   let failure: unknown = null
@@ -75,7 +75,7 @@ function Root(props: {
     onDaemonGone(c, (why) => void comeBack(why))
     return true
   }
-  /** The daemon went away: after a restart, wait for the new one and carry on there. */
+  /** the daemon went away: after a restart, wait for the new one and carry on there. */
   const comeBack = async (why: DaemonGone) => {
     if (why === "stopped")
       return props.lost("The arco daemon was stopped. Its agents continue when it starts again: arco")
@@ -181,7 +181,7 @@ function Root(props: {
           tab={tab()}
           onTab={setTab}
           onSignIn={(s) => {
-            // Sign-ins run in arco's own folder: a dashboard of that folder shows them.
+            // sign-ins run in arco's own folder: a dashboard of that folder shows them.
             setProject({
               id: "",
               name: "sign in",
@@ -246,7 +246,7 @@ export async function startApp(opts: { cwd: string }): Promise<void> {
   }
   let lostMessage: string | null = null
   const onClient = (c: ArcoClient) => {
-    // Quit while the daemon was still starting (or restarting): this client is no longer wanted.
+    // quit while the daemon was still starting (or restarting): this client is no longer wanted.
     if (finished) {
       c.close()
       return false
@@ -263,10 +263,10 @@ export async function startApp(opts: { cwd: string }): Promise<void> {
   }
   await render(() => <Root cwd={opts.cwd} renderer={renderer} quit={quit} onClient={onClient} lost={lost} />, renderer)
   const error = await quitP
-  // The renderer restores the terminal asynchronously; anything written before that lands on the
+  // the renderer restores the terminal asynchronously; anything written before that lands on the
   // alternate screen and vanishes with it.
   await renderer.closed.catch(() => {})
-  // A daemon that couldn't be reached is reported like any other failed command.
+  // a daemon that couldn't be reached is reported like any other failed command.
   if (error) throw error
   if (lostMessage) process.stderr.write(lostMessage + "\n")
   else if (client)

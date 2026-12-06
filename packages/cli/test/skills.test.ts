@@ -1,5 +1,5 @@
 /**
- * Skills end to end: from a source to a project's .agents/skills (and the machine's ~/.agents/skills),
+ * skills end to end: from a source to a project's .agents/skills (and the machine's ~/.agents/skills),
  * with the links, lock files and security audits the skills tool behind skills.sh uses. "GitHub" is a
  * folder of local repositories (ARCO_GITHUB_ORIGIN) and skills.sh's audits a stand-in here; every
  * agent folder is a temp one.
@@ -122,7 +122,7 @@ beforeAll(() => {
   mkdirSync(path.join(gh, "acme"), { recursive: true })
   git(tmp, "clone", "-q", "--bare", work, path.join(gh, "acme", "skills.git"))
   git(work, "remote", "add", "origin", path.join(gh, "acme", "skills.git"))
-  // The project, and agent folders that exist here (as when the agents are set up).
+  // the project, and agent folders that exist here (as when the agents are set up).
   mkdirSync(proj, { recursive: true })
   git(proj, "init", "-q", "-b", "main")
   git(proj, "commit", "-q", "--allow-empty", "-m", "init")
@@ -166,7 +166,7 @@ test("sources read the way skills.sh and GitHub name them; hashes ignore line en
   })
   expect(parseSkillSource(work, tmp)).toMatchObject({ type: "local", source: work })
 
-  // Frontmatter strict YAML rejects (": " in an unquoted description) still reads.
+  // frontmatter strict YAML rejects (": " in an unquoted description) still reads.
   expect(
     parseFrontmatter("---\nname: db\ndescription: Use for Supabase: auth, storage.\nlicense: 'MIT'\n---\nbody"),
   ).toEqual({ name: "db", description: "Use for Supabase: auth, storage.", license: "MIT" })
@@ -198,7 +198,7 @@ test("a project's skills go in .agents/skills with a lock to commit, a link for 
       ["web-guide", "unknown"],
     ]),
   )
-  // Several skills: which ones is the user's call.
+  // several skills: which ones is the user's call.
   const vague = await run(["skills", "add", "acme/skills"])
   expect([vague.code, vague.err.reason]).toEqual([1, "choose_skills"])
   expect(vague.err.next).toContain("--skill")
@@ -218,7 +218,7 @@ test("a project's skills go in .agents/skills with a lock to commit, a link for 
     skillPath: "skills/pdf-tools/SKILL.md",
     computedHash: skillHash(path.join(dir, "pdf-tools")),
   })
-  // Keys sorted, as the skills tool writes them.
+  // keys sorted, as the skills tool writes them.
   expect(Object.keys(l.skills)).toEqual(["pdf-tools", "web-guide"])
   expect(isLinkTo(path.join(proj, ".claude", "skills", "pdf-tools"), path.join(dir, "pdf-tools"))).toBe(true)
   // Antigravity reads a project's .agents/skills itself.
@@ -257,16 +257,16 @@ test("the machine's skills go in ~/.agents/skills, linked for Claude, each Claud
     sourceUrl: expect.stringContaining("acme/skills.git"),
     skillPath: "skills/pdf-tools/SKILL.md",
   })
-  // The folder's git tree id, as the skills tool records it.
+  // the folder's git tree id, as the skills tool records it.
   expect(l.skills["pdf-tools"].skillFolderHash).toBe(git(work, "rev-parse", "HEAD:skills/pdf-tools"))
 
-  // A folder of the user's own is never replaced by a link.
+  // a folder of the user's own is never replaced by a link.
   mkdirSync(path.join(claude, "skills", "web-guide"), { recursive: true })
   const mine = await arco(["skills", "add", "acme/skills/web-guide", "-g"])
   expect(mine.installed[0].links.find((x: any) => x.agent === "claude" && !x.account).ok).toBe(false)
   expect(lstatSync(path.join(claude, "skills", "web-guide")).isSymbolicLink()).toBe(false)
 
-  // An account made later links the machine's skills, and copies only the user's own folders.
+  // an account made later links the machine's skills, and copies only the user's own folders.
   writeFileSync(path.join(claude, "skills", "web-guide", "SKILL.md"), "---\nname: web-guide\ndescription: mine\n---\n")
   const later = (await arco(["account", "add", "claude", "later"])).account
   expect(isLinkTo(path.join(later.profileDir, "skills", "pdf-tools"), dir)).toBe(true)
@@ -312,7 +312,7 @@ test("check and update follow the source; restore brings a clone's skills back a
   expect(l.skills["web-guide"].commit).toBe(git(work, "rev-parse", "HEAD"))
   expect(readFileSync(path.join(proj, ".agents", "skills", "web-guide", "SKILL.md"), "utf8")).toContain("New advice.")
 
-  // A clone without the skills' folders: restore installs them as the lock pins them.
+  // a clone without the skills' folders: restore installs them as the lock pins them.
   rmSync(path.join(proj, ".agents", "skills", "web-guide"), { recursive: true, force: true })
   rmSync(path.join(proj, ".claude", "skills", "web-guide"), { force: true })
   // pdf-tools was changed here: restore leaves it (and says so, exit 1) until forced.
@@ -347,7 +347,7 @@ test("a skill folder something holds open for a moment is still replaced; a half
   writeFileSync(path.join(src, "SKILL.md"), "---\nname: held\ndescription: New.\n---\nnew\n")
   mkdirSync(path.join(dest, "sub"), { recursive: true })
   writeFileSync(path.join(dest, "SKILL.md"), "---\nname: held\ndescription: Old.\n---\nold\n")
-  // A process working in the folder: Windows refuses to remove or rename it until that one exits.
+  // a process working in the folder: Windows refuses to remove or rename it until that one exits.
   const holder = Bun.spawn([process.execPath, "-e", "console.log('ready'); setTimeout(() => {}, 700)"], {
     cwd: path.join(dest, "sub"),
     stdin: "ignore",

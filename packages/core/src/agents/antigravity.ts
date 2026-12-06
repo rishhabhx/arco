@@ -44,7 +44,7 @@ export function antigravityHookCommand(selfArgv: string[], event: string) {
 
 function hooksEntry(selfArgv: string[]) {
   const entry: Record<string, unknown> = {}
-  // These events take a flat list of handlers (only the tool events group them under a matcher).
+  // these events take a flat list of handlers (only the tool events group them under a matcher).
   for (const e of ANTIGRAVITY_HOOK_EVENTS)
     entry[e] = [{ type: "command", command: antigravityHookCommand(selfArgv, e), timeout: 10 }]
   return entry
@@ -52,11 +52,11 @@ function hooksEntry(selfArgv: string[]) {
 
 function mcpEntry(selfArgv: string[]) {
   const [command, ...args] = selfArgv
-  // A wait for sub-agents can take as long as they do.
+  // a wait for sub-agents can take as long as they do.
   return { command, args: [...args, "mcp"], timeoutSeconds: 3600 }
 }
 
-/** Make sure arco's entries are in agy's global files, pointing at this arco. */
+/** make sure arco's entries are in agy's global files, pointing at this arco. */
 export function ensureAntigravitySetup(selfArgv: string[]): { hooks: EntryResult; mcp: EntryResult } {
   const f = antigravityFiles()
   return {
@@ -73,7 +73,7 @@ export function removeAntigravitySetup(): { hooks: EntryResult; mcp: EntryResult
   }
 }
 
-/** Whether arco's entries are present, and whether they run this arco. */
+/** whether arco's entries are present, and whether they run this arco. */
 export function antigravitySetupStatus(selfArgv: string[]): { file: string; state: EntryState; error?: string }[] {
   const f = antigravityFiles()
   return [
@@ -96,7 +96,7 @@ function userSettings(): Record<string, any> {
 }
 
 /**
- * Whether agy starts in its auto mode: the user's agentMode is "auto", or unset (agy then picks auto
+ * whether agy starts in its auto mode: the user's agentMode is "auto", or unset (agy then picks auto
  * where the account has it).
  */
 export function antigravityAutoMode(): boolean {
@@ -104,7 +104,7 @@ export function antigravityAutoMode(): boolean {
   return mode === undefined || mode === "auto"
 }
 
-/** A folder as the file system knows it: symlinks (macOS /var is /private/var) and short names resolved. */
+/** a folder as the file system knows it: symlinks (macOS /var is /private/var) and short names resolved. */
 function realFolder(p: string): string {
   try {
     return realpathSync.native(p)
@@ -113,11 +113,11 @@ function realFolder(p: string): string {
   }
 }
 
-/** The same folder, however each was written (agy keeps the path the user trusted it under). */
+/** the same folder, however each was written (agy keeps the path the user trusted it under). */
 const samePath = (a: string, b: string) => realFolder(a).toLowerCase() === realFolder(b).toLowerCase()
 
 /**
- * Settings for one session (`agy --settings`, never saved). A key given here replaces the user's
+ * settings for one session (`agy --settings`, never saved). a key given here replaces the user's
  * for the session, so the user's own entries are carried in:
  *  - trust: a worktree of a repository the user trusts, and a sub-agent's folder (its parent already
  *    works there), are trusted too, instead of a prompt nobody may be watching.
@@ -152,7 +152,7 @@ export function antigravitySessionSettings(o: {
   return Object.keys(out).length ? out : null
 }
 
-/** The tail of a file, without reading all of a long transcript. */
+/** the tail of a file, without reading all of a long transcript. */
 function tail(file: string, max = 4 * 1024 * 1024): string {
   const fd = openSync(file, "r")
   try {
@@ -167,7 +167,7 @@ function tail(file: string, max = 4 * 1024 * 1024): string {
 }
 
 /**
- * The agent's last reply in its latest turn, from an agy transcript: one JSON step per line, the
+ * the agent's last reply in its latest turn, from an agy transcript: one JSON step per line, the
  * user's input as USER_INPUT and the model's text as PLANNER_RESPONSE (a step that only calls tools
  * has no content). null when the turn has no reply, rather than an earlier turn's.
  */
@@ -194,7 +194,7 @@ export function antigravityLastText(transcriptPath: string): string | null {
 }
 
 /**
- * Tokens and model from an agy transcript: each model step reports its own input (cache reads
+ * tokens and model from an agy transcript: each model step reports its own input (cache reads
  * apart), output and cache-read counts. null when the transcript has none or can't be read.
  */
 export function antigravityTranscriptUsage(
@@ -224,7 +224,7 @@ export function antigravityTranscriptUsage(
   return steps ? { model, tokens } : null
 }
 
-/** One step of an agy transcript, as far as arco reads it. */
+/** one step of an agy transcript, as far as arco reads it. */
 export interface AgyStep {
   type: string
   source: string | null
@@ -232,7 +232,7 @@ export interface AgyStep {
   content: string | null
   toolCalls: number
   model: string | null
-  /** The model's own counts for this step (input leaves out cache reads); null when it gave none. */
+  /** the model's own counts for this step (input leaves out cache reads); null when it gave none. */
   tokens: { input: number; output: number; cacheRead: number } | null
 }
 
@@ -261,14 +261,14 @@ export function parseAgyStep(line: string): AgyStep | null {
   }
 }
 
-/** What the user typed, from a USER_INPUT step (agy wraps it in tags with metadata). */
+/** what the user typed, from a USER_INPUT step (agy wraps it in tags with metadata). */
 export function agyUserRequest(content: string | null): string | null {
   if (!content) return null
   const m = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(content)
   return (m ? m[1]! : content).trim() || null
 }
 
-/** A conversation's transcript (agy writes a full one beside a shorter copy); null when there is none. */
+/** a conversation's transcript (agy writes a full one beside a shorter copy); null when there is none. */
 export function antigravityTranscript(home: string, conversationId: string): string | null {
   const logs = path.join(home, "brain", conversationId, ".system_generated", "logs")
   for (const f of ["transcript_full.jsonl", "transcript.jsonl"]) {
@@ -279,7 +279,7 @@ export function antigravityTranscript(home: string, conversationId: string): str
 
 const URI = /^file:\/\/\/[A-Za-z0-9%/._~:!$&'()*+,;=@-]*$/
 
-/** The first file URI in a protobuf message, read with its length prefix (one or two bytes). */
+/** the first file URI in a protobuf message, read with its length prefix (one or two bytes). */
 function firstFileUri(b: Buffer): string | null {
   for (let at = b.indexOf("file:///"); at >= 1; at = b.indexOf("file:///", at + 1)) {
     const lengths: number[] = []
@@ -297,7 +297,7 @@ function firstFileUri(b: Buffer): string | null {
 }
 
 /**
- * The folder a conversation works in: the workspace in its store's metadata, the only place agy
+ * the folder a conversation works in: the workspace in its store's metadata, the only place agy
  * writes it down. null when the store can't be read.
  */
 export function antigravityConversationCwd(home: string, conversationId: string): string | null {
@@ -319,7 +319,7 @@ export function antigravityConversationCwd(home: string, conversationId: string)
 }
 
 /**
- * Plan limits from `agy usage`, one line per model group: "<group>\t<Weekly Limit Remaining>\t<n>%\t<reset time>".
+ * plan limits from `agy usage`, one line per model group: "<group>\t<Weekly Limit Remaining>\t<n>%\t<reset time>".
  * null when no line reads that way.
  */
 export function parseAntigravityUsage(text: string): UsageInfo["limits"] {

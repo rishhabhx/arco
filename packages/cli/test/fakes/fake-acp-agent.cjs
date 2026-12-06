@@ -1,9 +1,9 @@
-// A stand-in ACP agent for tests: JSON-RPC over stdio, no model. Each prompt:
+// a stand-in ACP agent for tests: JSON-RPC over stdio, no model. each prompt:
 //   - "write <name>.txt" creates the file (as a tool call); with "ask before writing" it asks the
 //     client's permission for the edit first
 //   - "needs permission" asks the client first and reports what was chosen
 //   - anything else is echoed back
-// Sessions are saved in FAKE_ACP_HOME so session/load can replay them after a restart.
+// sessions are saved in FAKE_ACP_HOME so session/load can replay them after a restart.
 const fs = require("node:fs")
 const path = require("node:path")
 
@@ -34,7 +34,7 @@ async function prompt(params) {
   s.history.push(text)
   save(s)
   const r = await answer(s, text)
-  // Keep the turn's text so session/load can replay it.
+  // keep the turn's text so session/load can replay it.
   s.replies = s.replies || []
   s.replies[s.history.length - 1] = r.said
   save(s)
@@ -74,7 +74,7 @@ async function answer(s, text) {
     return reply(ok ? `wrote ${m[1]}` : `not allowed to write ${m[1]}`)
   }
   if (m) {
-    // Thinking that ends mid-line, then a tool call: they must not share a line on screen.
+    // thinking that ends mid-line, then a tool call: they must not share a line on screen.
     think(s.id, "I will write ")
     think(s.id, "the file.")
     update(s.id, { sessionUpdate: "tool_call", toolCallId: "w1", title: `Write ${m[1]}`, kind: "edit", status: "pending" })

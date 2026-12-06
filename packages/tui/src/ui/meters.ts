@@ -1,5 +1,5 @@
 /**
- * Small text graphics shared by the dashboard and the Activity tab: usage meters for plan limits,
+ * small text graphics shared by the dashboard and the Activity tab: usage meters for plan limits,
  * sparklines that stand on one baseline, and fixed-width number columns.
  */
 import { C, until } from "./theme.ts"
@@ -12,7 +12,7 @@ export interface Cell {
 const EIGHTHS = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"]
 const BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
 
-/** A horizontal meter: the used part in eighths of a cell, the rest as a faint track. */
+/** a horizontal meter: the used part in eighths of a cell, the rest as a faint track. */
 export function meter(usedPercent: number, width: number): { fill: string; track: string } {
   const eighths = Math.round((Math.max(0, Math.min(100, usedPercent)) / 100) * width * 8)
   const full = Math.floor(eighths / 8)
@@ -21,7 +21,7 @@ export function meter(usedPercent: number, width: number): { fill: string; track
   return { fill, track: "░".repeat(Math.max(0, width - full - (part ? 1 : 0))) }
 }
 
-/** How full a limit is, as a colour: calm, then a warning, then red near the end. */
+/** how full a limit is, as a colour: calm, then a warning, then red near the end. */
 export function limitColor(usedPercent: number): string {
   return usedPercent >= 90 ? C.red : usedPercent >= 75 ? C.yellow : C.accent
 }
@@ -33,16 +33,16 @@ export function untilText(at: number | null, now = Date.now()): string | null {
 
 export interface LimitRow {
   name: string
-  /** The meter, or null for a window that has reset since it was read (its usage is gone). */
+  /** the meter, or null for a window that has reset since it was read (its usage is gone). */
   bar: { fill: string; track: string; color: string } | null
   used: string
   reset: string
-  /** The same, short, for a narrow column: "13%", "in 3h 05m". */
+  /** the same, short, for a narrow column: "13%", "in 3h 05m". */
   pct: string
   until: string
 }
 
-/** Plan-limit windows as aligned rows: name, meter, "N% used", when it resets. */
+/** plan-limit windows as aligned rows: name, meter, "N% used", when it resets. */
 export function limitRows(
   limits: { name: string; usedPercent: number; resetsAt: number | null }[] | null | undefined,
   barW: number,
@@ -66,7 +66,7 @@ export function limitRows(
 }
 
 /**
- * One cell per day, every bar standing on the same baseline: a day without work is a faint floor
+ * one cell per day, every bar standing on the same baseline: a day without work is a faint floor
  * block, a day that isn't known is a faint gap.
  */
 export function sparkCells(
@@ -81,7 +81,7 @@ export function sparkCells(
   })
 }
 
-/** Runs of cells with one colour, so a line needs few spans. */
+/** runs of cells with one colour, so a line needs few spans. */
 export function runs(cells: Cell[]): Cell[] {
   const out: Cell[] = []
   for (const c of cells) {
@@ -93,7 +93,7 @@ export function runs(cells: Cell[]): Cell[] {
 }
 
 /**
- * Key hints for a footer `width` cells wide, two spaces apart: the last `keep` always (back and
+ * key hints for a footer `width` cells wide, two spaces apart: the last `keep` always (back and
  * quit), the others in order, most useful first, as long as they fit.
  */
 export function fitKeys(keys: string[], width: number, keep = 2): string {
@@ -112,12 +112,12 @@ export function fitKeys(keys: string[], width: number, keep = 2): string {
 export const fitHints = (hints: string, width: number, keep = 2) =>
   fitKeys(hints.split("  ").filter(Boolean), width, keep)
 
-/** Pads or cuts text to exactly `w` cells. */
+/** pads or cuts text to exactly `w` cells. */
 export const fit = (s: string, w: number) =>
   s.length > w ? (w > 1 ? s.slice(0, w - 1) + "…" : s.slice(0, w)) : s.padEnd(w)
 export const right = (s: string, w: number) => (s.length > w ? s.slice(0, w) : s.padStart(w))
 
-/** Text in lines of at most `w` cells, broken between words (a word longer than a line is cut). */
+/** text in lines of at most `w` cells, broken between words (a word longer than a line is cut). */
 export function wrapWords(text: string, w: number): string[] {
   const lines: string[] = []
   let line = ""
@@ -136,7 +136,7 @@ export function wrapWords(text: string, w: number): string[] {
   return line || !lines.length ? [...lines, line] : lines
 }
 
-/** A count in at most five characters: 812, 1.2k, 45k, 3.4M, 9.9B; a small fraction keeps one decimal. */
+/** a count in at most five characters: 812, 1.2k, 45k, 3.4M, 9.9B; a small fraction keeps one decimal. */
 export function compact(n: number): string {
   const unit = (v: number, s: string) => `${v < 10 ? v.toFixed(1).replace(/\.0$/, "") : Math.round(v)}${s}`
   if (n >= 1e9) return unit(n / 1e9, "B")
@@ -146,10 +146,10 @@ export function compact(n: number): string {
 }
 
 /**
- * A line chart in box-drawing lines, one line per series: each day is `step` columns, flat across
+ * a line chart in box-drawing lines, one line per series: each day is `step` columns, flat across
  * its value, and the turn to the next day's value is a corner and a vertical in the day's last
- * column. Lines are whole cells, so they stay straight in any font. Rows top to bottom; the bottom
- * row is zero and the top `max`. The first series is drawn last, on top where lines cross; a day
+ * column. lines are whole cells, so they stay straight in any font. rows top to bottom; the bottom
+ * row is zero and the top `max`. the first series is drawn last, on top where lines cross; a day
  * that isn't known is left blank.
  */
 export function lineChart(
@@ -188,8 +188,8 @@ export function lineChart(
 }
 
 /**
- * The value beside each chart row of counts, "" for rows left unlabelled: the top, the bottom, and
- * every other row between (never the row just under the top). Labels are whole numbers: from 10 up
+ * the value beside each chart row of counts, "" for rows left unlabelled: the top, the bottom, and
+ * every other row between (never the row just under the top). labels are whole numbers: from 10 up
  * a row's value is rounded, below 10 a row that falls between two whole numbers stays bare.
  */
 export function axisLabels(max: number, height: number): string[] {
@@ -205,7 +205,7 @@ export function axisLabels(max: number, height: number): string[] {
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 /**
- * Dates under a chart whose days are `step` columns: each label starts at its day's column, the
+ * dates under a chart whose days are `step` columns: each label starts at its day's column, the
  * month named on the first and where it changes, the last day as "today"; labels that would run
  * into the one before are left out.
  */
@@ -220,7 +220,7 @@ export function dayLabels(days: string[], step: number): string {
     return true
   }
   const every = Math.max(1, Math.ceil(3 / step))
-  // Today first from the right, so it always shows; then the rest left to right before it.
+  // today first from the right, so it always shows; then the rest left to right before it.
   const today = days.length - 1
   const todayAt = Math.max(0, width - 5)
   days.forEach((d, i) => {
@@ -237,11 +237,11 @@ export function dayLabels(days: string[], step: number): string {
 /** "Dec 3" for 2026-12-03. */
 export const shortDate = (day: string) => `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8))}`
 
-/** A calendar cell by level: no work, then four strengths. */
+/** a calendar cell by level: no work, then four strengths. */
 export const HEAT = ["·", "░", "▒", "▓", "█"]
 
 /**
- * How strong each day's cell is: 0 for no work, 1 to 4 by where the day falls among the days with
+ * how strong each day's cell is: 0 for no work, 1 to 4 by where the day falls among the days with
  * work (the busiest is always 4), null for a day that isn't known.
  */
 export function heatLevels(values: (number | null)[]): (number | null)[] {
@@ -257,8 +257,8 @@ export function heatLevels(values: (number | null)[]): (number | null)[] {
 }
 
 /**
- * A calendar of the days, the last of which is today: `weeks` columns ending with this week, rows
- * Sunday to Saturday, each cell the day's index in `days` or null outside them. Each month is
+ * a calendar of the days, the last of which is today: `weeks` columns ending with this week, rows
+ * Sunday to Saturday, each cell the day's index in `days` or null outside them. each month is
  * named over the first column that starts in it, `cellW` columns to a week, where there's room.
  */
 export function calendar(days: string[], weeks: number, cellW: number): { cells: (number | null)[][]; months: string } {
@@ -279,7 +279,7 @@ export function calendar(days: string[], weeks: number, cellW: number): { cells:
     if (sunday.getMonth() !== last) starts.push({ at: c * cellW, name: MONTHS[sunday.getMonth()]! })
     last = sunday.getMonth()
   }
-  // The first column's month is only a tail: it gives way when the next month starts right after.
+  // the first column's month is only a tail: it gives way when the next month starts right after.
   if (starts.length > 1 && starts[1]!.at <= starts[0]!.name.length) starts.shift()
   let months = ""
   for (const m of starts) {
@@ -289,7 +289,7 @@ export function calendar(days: string[], weeks: number, cellW: number): { cells:
   return { cells, months: months.padEnd(weeks * cellW) }
 }
 
-/** A model id as people say it: claude-opus-5-5 is "Opus 5.5"; other agents' ids as they are. */
+/** a model id as people say it: claude-opus-5-5 is "Opus 5.5"; other agents' ids as they are. */
 export function modelName(model: string): string {
   if (model === "unknown") return "model not recorded"
   const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/i.exec(model)

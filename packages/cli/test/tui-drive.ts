@@ -1,6 +1,6 @@
 /**
- * Drives the real dashboard inside a PTY against an isolated daemon and prints what a user would see.
- * Run: bun packages/cli/test/tui-drive.ts
+ * drives the real dashboard inside a PTY against an isolated daemon and prints what a user would see.
+ * run: bun packages/cli/test/tui-drive.ts
  */
 import path from "node:path"
 import os from "node:os"
@@ -22,18 +22,18 @@ const env: Record<string, string> = {
   CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
   CODEX_HOME: path.join(tmp, "codex"),
   XDG_DATA_HOME: path.join(tmp, "xdg"),
-  // The Skills tab: no skills of the machine's own.
+  // the Skills tab: no skills of the machine's own.
   ARCO_AGENTS_DIR: path.join(tmp, "agents"),
   XDG_STATE_HOME: "",
 }
 delete env.ARCO_SESSION_ID
-// The dashboard runs in a normal colour terminal...
+// the dashboard runs in a normal colour terminal...
 delete env.NO_COLOR
 Object.assign(process.env, env)
 // ...but the daemon is started from somewhere that turned colour off; agents must not inherit that.
 process.env.NO_COLOR = "1"
 
-// An agent arco did not start, in another repository (as if running in an editor window).
+// an agent arco did not start, in another repository (as if running in an editor window).
 const blog = path.join(tmp, "blog")
 mkdirSync(blog, { recursive: true })
 Bun.spawnSync(["git", "init", "-q", "-b", "main"], { cwd: blog, windowsHide: true })
@@ -92,7 +92,7 @@ await c.request("conflicts.scan", {})
 const COLS = 150
 const ROWS = 36
 const screen = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true })
-// The outer terminal's theme. xterm.js headless has no theme, so it doesn't answer colour queries;
+// the outer terminal's theme. xterm.js headless has no theme, so it doesn't answer colour queries;
 // they are answered here the way a terminal with this theme would.
 const OUTER_PALETTE = [
   "2e3436",
@@ -136,7 +136,7 @@ function answerColorQueries(chunk: Uint8Array | string, reply: (s: string) => vo
   }
   pendingOut = pendingOut.slice(consumed)
 }
-/** Whether an OSC reply written to a PTY reaches the program inside it. */
+/** whether an OSC reply written to a PTY reaches the program inside it. */
 async function probeOscReplies(): Promise<boolean> {
   const listener = path.join(tmp, "osc-probe.cjs")
   writeFileSync(
@@ -172,7 +172,7 @@ const tui = Bun.spawn([process.execPath, MAIN], {
     },
   },
 })
-// Like a real terminal, the screen answers the dashboard's other queries.
+// like a real terminal, the screen answers the dashboard's other queries.
 screen.onData((d) => tui.terminal?.write(d))
 const show = async (label: string) => {
   await new Promise<void>((r) => screen.write("", r))
@@ -192,7 +192,7 @@ const check = (name: string, ok: boolean | "skip", detail = "") => {
   checks.push([name, ok, detail])
   console.log(`${ok === "skip" ? "skip" : ok ? "ok  " : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`)
 }
-/** Row and column of the first match on screen. */
+/** row and column of the first match on screen. */
 const find = (needle: string) => {
   const buf = screen.buffer.active
   for (let y = 0; y < ROWS; y++) {
@@ -214,12 +214,12 @@ const screenText = () => {
 
 try {
   const started = Date.now()
-  // The start screen: the wordmark, what happened while loading, then Enter to start.
+  // the start screen: the wordmark, what happened while loading, then Enter to start.
   while (!screenText().includes("enter to start") && Date.now() - started < 20000) await Bun.sleep(100)
   console.log(`start screen ready after ${Date.now() - started} ms`)
   await show("start screen")
   const splash = screenText()
-  // The wordmark and pickaxe at rest, row by row, as the art module draws them.
+  // the wordmark and pickaxe at rest, row by row, as the art module draws them.
   const restRows = lockupRows({ deg: REST, sparks: 0 }).map((runs) =>
     runs
       .map((r) => r.text)
@@ -264,12 +264,12 @@ try {
   )
   await Bun.sleep(300)
   await show("projects")
-  // Nothing is saved yet: the repo arco was started in is offered, and selected.
+  // nothing is saved yet: the repo arco was started in is offered, and selected.
   check(
     "the repo arco started in is offered",
     Boolean(find("› + demo")) && screenText().includes("this folder · not saved yet"),
   )
-  // The other tabs: the logins agents run with, graphs of what the agents did, and the profile for
+  // the other tabs: the logins agents run with, graphs of what the agents did, and the profile for
   // each kind of work.
   await key("2", 0)
   const listing = Date.now()
@@ -283,7 +283,7 @@ try {
     "2 shows each provider's logins, the default starred",
     ["Claude Code", "Codex", "★ default", "your normal login"].every((t) => screenText().includes(t)),
   )
-  // Once the agents answer, the keys offered fit the account: sign in, or sign in again / out.
+  // once the agents answer, the keys offered fit the account: sign in, or sign in again / out.
   const asking = Date.now()
   while (screenText().includes("checking…") && Date.now() - asking < 30000) await Bun.sleep(200)
   await show("accounts: who each is signed in as")
@@ -402,7 +402,7 @@ try {
     2000,
   )
   await show("typing into the selected session")
-  // An agent that draws in truecolor, in palette colours and in its default colours. The words are
+  // an agent that draws in truecolor, in palette colours and in its default colours. the words are
   // joined at run time so that only the output, not the typed command, contains them.
   await key(
     `node -e "console.log(process.env.NO_COLOR === undefined ? '\\x1b[38;2;255;0;0m' + 'truecolor' + '-red\\x1b[0m \\x1b[36m' + 'palette' + '-cyan\\x1b[0m ' + 'default' + '-text' : 'NO_COLOR' + ' is set')"\r`,
@@ -427,7 +427,7 @@ try {
     !find("NO_COLOR is set") && Boolean(find("truecolor-red")),
   )
   check("truecolor reaches the dashboard exactly", fgAt("truecolor-red") === 0xff0000, hexOf(fgAt("truecolor-red")))
-  // The dashboard learns the outer terminal's colours from its replies to OSC 4/10/11 queries.
+  // the dashboard learns the outer terminal's colours from its replies to OSC 4/10/11 queries.
   // Windows' built-in console host drops OSC on input (Windows Terminal passes it), so under it the
   // dashboard can't learn them and these two can't be checked here.
   const unanswerable = oscRepliesDropped ? "skip" : null
@@ -447,8 +447,8 @@ try {
   )
   await key("\x1d") // Ctrl+] back to the dashboard
 
-  // Resizing the sidebar: keys, then dragging its edge; the main card follows and the width is kept.
-  // The main card starts at the second card corner on the row under the header.
+  // resizing the sidebar: keys, then dragging its edge; the main card follows and the width is kept.
+  // the main card starts at the second card corner on the row under the header.
   const tabX = () => {
     const buf = screen.buffer.active
     return (buf.getLine(buf.viewportY + 1)?.translateToString(true) ?? "").indexOf("╭", 1)
@@ -497,7 +497,7 @@ try {
   )
   await key("\x1b")
   await key("1", 600)
-  // The outside agent works in another folder: f shows every project's sessions.
+  // the outside agent works in another folder: f shows every project's sessions.
   check("the dashboard shows only the project's sessions", !find("write the launch post"))
   await key("f", 600)
   check("f shows every project", Boolean(find("write the launch post")))
@@ -513,7 +513,7 @@ try {
     "esc goes back to the saved project",
     Boolean(find("› demo")) && /› demo\s+1 repo · \d+ (working|waiting)/.test(screenText()),
   )
-  // Another project from a folder: n browses from where arco started; ← goes up, typing filters.
+  // another project from a folder: n browses from where arco started; ← goes up, typing filters.
   await key("n", 600)
   await key("\x1b[D", 600) // ←
   for (const ch of "blo") await key(ch, 150)
@@ -540,14 +540,14 @@ try {
   await key("\x1b", 1200)
   await show("two projects, most recent first")
   check("the list starts with the most recently opened", (find("› blog")?.y ?? 99) < (find("demo ")?.y ?? -1))
-  // An update restarts the daemon: the dashboard waits for the new one and comes back where it was.
+  // an update restarts the daemon: the dashboard waits for the new one and comes back where it was.
   await key("j", 300)
   await key("\r", 0)
   const demoAt = Date.now()
   while (!find("arco code  demo") && Date.now() - demoAt < 10000) await Bun.sleep(100)
   await Bun.sleep(800)
   await key("j", 600)
-  // A session's own settings: e opens them, → changes one at once.
+  // a session's own settings: e opens them, → changes one at once.
   await key("e", 600)
   await show("a session's own settings")
   check(
@@ -583,7 +583,7 @@ try {
     `${restarted?.continued?.length ?? "?"} continued`,
   )
   check("with the same session selected", Boolean(find("╭─ refactor hello")))
-  // The old screen is replayed, but the replies to its queries never reach the new shell as typing.
+  // the old screen is replayed, but the replies to its queries never reach the new shell as typing.
   await Bun.sleep(2500)
   check("the new shell gets no stray terminal replies", !screenText().includes("?1;2c"))
   // Ctrl+K: any session by its words; Enter goes to it.

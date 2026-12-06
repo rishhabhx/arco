@@ -1,7 +1,7 @@
 /**
- * Keeping the computer from sleeping while agents work. Windows: the daemon's own thread asks the
+ * keeping the computer from sleeping while agents work. Windows: the daemon's own thread asks the
  * system to stay up (SetThreadExecutionState). macOS and Linux: a helper holds it (caffeinate,
- * systemd-inhibit), and lets go when it is stopped or when the daemon is gone. The screen may
+ * systemd-inhibit), and lets go when it is stopped or when the daemon is gone. the screen may
  * still turn off; only sleep is held off.
  */
 import type { Subprocess } from "bun"
@@ -11,12 +11,12 @@ const ES_CONTINUOUS = 0x80000000
 const ES_SYSTEM_REQUIRED = 0x00000001
 
 export interface AwakeHold {
-  /** How the computer is held awake. */
+  /** how the computer is held awake. */
   how: string
   release(): void
 }
 
-/** The helper that holds sleep off until it's stopped or the daemon (pid) is gone; null where there is none. */
+/** the helper that holds sleep off until it's stopped or the daemon (pid) is gone; null where there is none. */
 export function holderCommand(platform: NodeJS.Platform, pid: number, has: (bin: string) => boolean): string[] | null {
   if (platform === "darwin") return ["caffeinate", "-i", "-w", String(pid)]
   if (platform === "linux" && has("systemd-inhibit")) {
@@ -35,7 +35,7 @@ export function holderCommand(platform: NodeJS.Platform, pid: number, has: (bin:
   return null
 }
 
-/** Hold the computer awake; null when this platform offers no way (or it failed: `onError` says why). */
+/** hold the computer awake; null when this platform offers no way (or it failed: `onError` says why). */
 export function holdAwake(opts: {
   has: (bin: string) => boolean
   onError: (message: string) => void

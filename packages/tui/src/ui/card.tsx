@@ -1,12 +1,12 @@
-/** The dashboard's framed sections: a rounded border with the title in it, a key hint at the bottom. */
+/** the dashboard's framed sections: a rounded border with the title in it, a key hint at the bottom. */
 import { createMemo, For } from "solid-js"
 import { C } from "./theme.ts"
 import { nerdLead, type IconName } from "./icons.ts"
 
-/** Columns a card takes beyond its contents: the border and one cell of padding on each side. */
+/** columns a card takes beyond its contents: the border and one cell of padding on each side. */
 export const CARD_CHROME = 4
 
-/** A card that grows takes the room left in its column, and gives it back to the cards after it when there's too little. */
+/** a card that grows takes the room left in its column, and gives it back to the cards after it when there's too little. */
 export function Card(p: {
   title: string
   icon?: IconName
@@ -40,7 +40,7 @@ export function Card(p: {
   )
 }
 
-/** A run of text in one colour, for a card's top edge. */
+/** a run of text in one colour, for a card's top edge. */
 export interface Seg {
   text: string
   fg: string
@@ -49,7 +49,7 @@ export interface Seg {
 
 const segsLen = (segs: Seg[]) => segs.reduce((n, s) => n + s.text.length, 0)
 
-/** Segments cut to `max` cells, the last one kept ending in "…" when anything was cut. */
+/** segments cut to `max` cells, the last one kept ending in "…" when anything was cut. */
 export function clipSegs(segs: Seg[], max: number): Seg[] {
   if (segsLen(segs) <= max) return segs
   const out: Seg[] = []
@@ -64,8 +64,8 @@ export function clipSegs(segs: Seg[], max: number): Seg[] {
 }
 
 /**
- * A card like Card whose top edge carries coloured text: the title on the left, more on the right
- * (a badge). The title gives way first when the edge is too narrow for both.
+ * a card like Card whose top edge carries coloured text: the title on the left, more on the right
+ * (a badge). the title gives way first when the edge is too narrow for both.
  *
  *   ╭─ title ──────────────── right ─╮
  */

@@ -1,4 +1,4 @@
-/** Sessions' processes: creating a session, starting its agent in a PTY, reading its screen, and its exit. */
+/** sessions' processes: creating a session, starting its agent in a PTY, reading its screen, and its exit. */
 import path from "node:path"
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
@@ -36,7 +36,7 @@ export async function createSession(
       `Unknown task type ${p.taskType}; one of ${TASK_TYPES.map((t) => t.id).join(", ")}.`,
     )
   }
-  // The task type's profile fills in what wasn't chosen explicitly.
+  // the task type's profile fills in what wasn't chosen explicitly.
   const task = resolveTask(p.taskType ?? null, {
     agent: p.agent,
     account: p.accountId,
@@ -67,7 +67,7 @@ export async function createSession(
   let worktreePath = (await G.worktreeRoot(cwd)) ?? cwd
   let branch = repoRoot ? await G.currentBranch(worktreePath) : null
   let baseRef: string | null = p.baseRef ?? null
-  // Agents without hooks run over ACP unless asked otherwise: that's where exact status comes from.
+  // agents without hooks run over ACP unless asked otherwise: that's where exact status comes from.
   const acp = p.transport === "acp" || (p.transport === undefined && adapter.defaultTransport === "acp")
   if (acp && agent === "shell") throw new ArcoError("invalid_arguments", "A shell has no ACP mode.")
   const meta: Record<string, unknown> = { statusSource: acp ? "hooks" : adapter.statusSource }
@@ -85,7 +85,7 @@ export async function createSession(
     branch = wt.branch
     baseRef = wt.baseRef
     meta.ownsWorktree = true
-    // Where its branch started: what it made is what came after (arco clean's "merged").
+    // where its branch started: what it made is what came after (arco clean's "merged").
     meta.startCommit = (await G.git(["rev-parse", "HEAD"], { cwd: wt.path, allowFail: true })).stdout.trim() || null
     meta.copied = G.copyIntoWorktree(repoRoot, wt.path, repoCfg.worktree.copy)
   } else if (repoRoot && !baseRef) {
@@ -131,7 +131,7 @@ export async function createSession(
     setup: wantWorktree ? repoCfg.worktree.setup : null,
     warm: wantWorktree ? (repoCfg.worktree.warm ?? []) : [],
   })
-  // Named by a cheap model, when the user asked for that, and it was given a task but no title.
+  // named by a cheap model, when the user asked for that, and it was given a task but no title.
   if (
     d.config().naming.auto &&
     info.kind === "task" &&
@@ -158,7 +158,7 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
   const account = info.accountId ? d.store.getAccount(info.accountId) : null
   const sessionDir = ensureDir(paths.sessionDir(info.id))
   const acp = info.meta.transport === "acp"
-  // Over ACP the agent picks the session id and reports it when the session starts.
+  // over ACP the agent picks the session id and reports it when the session starts.
   const assignId = !resume && !rt.argvOverride && !acp && adapter.preassignsId ? newAgentSessionId(info.agent) : null
   let argv: string[]
   let env: Record<string, string> = {}
@@ -245,9 +245,9 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
   }
   for (const n of notes) rt.mirror.write(`\x1b[2m[arco] ${n}\x1b[0m\r\n`)
   const ok = startPty(d, rt, argv, { ...accountEnv(account), ...viaGateway, ...env })
-  // Turn 0: the files as the agent found them.
+  // turn 0: the files as the agent found them.
   if (ok && typeof rt.info.meta.lastTurn !== "number") void d.checkpoint(rt)
-  // Resumed with messages queued while it was stopped: the next goes in once it's ready.
+  // resumed with messages queued while it was stopped: the next goes in once it's ready.
   if (ok && resume && queueOf(info).length) {
     void untilReady(d, rt).then((ready) => {
       if (ready) void nextUp(d, rt)
@@ -316,7 +316,7 @@ export function onOutput(d: Daemon, rt: Runtime, data: Uint8Array) {
   const source = rt.info.meta.transport === "acp" ? "hooks" : adapterFor(rt.info.agent).statusSource
   scheduleProbe(d, rt)
   if (rt.info.status === "starting") {
-    // First sign of life. Agents with hooks say when they start working, so they stay "starting"
+    // first sign of life. agents with hooks say when they start working, so they stay "starting"
     // until they do (a dialog may be up first); a fallback covers hooks that never arrive.
     if (source === "none") d.patch(rt, { status: "waiting" })
     else if (source === "notify") d.patch(rt, { status: rt.info.prompt && !rt.resumed ? "working" : "waiting" })
@@ -363,12 +363,12 @@ export async function probeScreen(d: Daemon, rt: Runtime) {
     d.patch(rt, { status: "waiting", attention: "input", meta: { ...rt.info.meta, blocker: hit.what } }, "blocked")
     if (hit.what === "usage limit") onLimit(d, rt, [text])
   } else if (!hit && current && !rt.info.meta.blockerFrom) {
-    // A blocker the agent's records or hooks reported isn't the screen's to lift.
+    // a blocker the agent's records or hooks reported isn't the screen's to lift.
     const status = rt.heardFromAgent ? rt.info.status : rt.info.prompt && !rt.resumed ? "working" : "waiting"
     d.patch(rt, { status, attention: null, meta: { ...rt.info.meta, blocker: null } }, "unblocked")
   }
   const turn = TURN_PROMPTS.find((p) => p.agent === rt.info.agent)
-  // Mid-turn: the agent has reported in, or it's working on the prompt it started with (Codex
+  // mid-turn: the agent has reported in, or it's working on the prompt it started with (Codex
   // with neither hooks nor records says nothing until its first turn ends).
   if (!turn || (!rt.heardFromAgent && rt.info.status !== "working")) return
   const asking = turn.re.test(text)
@@ -392,7 +392,7 @@ export function onExit(d: Daemon, rt: Runtime, code: number) {
   rt.probeTimer = null
   if (rt.idleTimer) clearTimeout(rt.idleTimer)
   if (rt.restart) {
-    // Stopped to start again (a switch): attached views stay, and nothing has ended.
+    // stopped to start again (a switch): attached views stay, and nothing has ended.
     const again = rt.restart
     rt.restart = null
     d.patch(rt, { pid: null })
@@ -410,7 +410,7 @@ export function onExit(d: Daemon, rt: Runtime, code: number) {
     }
     rt.mirror.write(`\r\n\x1b[31m[arco] setup exited with ${code}\x1b[0m\r\n`)
   }
-  // A daemon shutdown is not the user stopping this session: keep it resumable as "detached".
+  // a daemon shutdown is not the user stopping this session: keep it resumable as "detached".
   const status = d.stopping ? "detached" : rt.stopRequested ? "stopped" : code === 0 ? "exited" : "failed"
   rt.mirror.write(`\r\n\x1b[0m\x1b[2m[arco] process exited (${code})\x1b[0m\r\n`)
   d.patch(rt, { status, exitCode: code, pid: null, attention: null }, "exited")

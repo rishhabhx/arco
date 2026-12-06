@@ -1,5 +1,5 @@
 /**
- * Messages queued for an agent's next turns, and one task given to several agents at once, with a
+ * messages queued for an agent's next turns, and one task given to several agents at once, with a
  * stand-in Claude Code (fake-claude.cjs) that writes the files its prompts name.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
@@ -47,7 +47,7 @@ beforeAll(() => {
   git(repo, "config", "user.email", "t@example.com")
   git(repo, "config", "user.name", "t")
   writeFileSync(path.join(repo, "a.txt"), "a\n")
-  // A script that leaves a mark where it ran.
+  // a script that leaves a mark where it ran.
   writeFileSync(
     path.join(repo, "arco.toml"),
     `[scripts]\nmark = "node -e \\"require('fs').writeFileSync('mark.txt', process.cwd())\\""\n`,
@@ -176,7 +176,7 @@ test.skipIf(!canRun)(
       })
       expect(named.branch).toBe("fix/flaky-login-test")
       expect(git(named.worktreePath, "rev-parse", "--abbrev-ref", "HEAD")).toBe("fix/flaky-login-test")
-      // A title given is kept, and nothing is asked.
+      // a title given is kept, and nothing is asked.
       const t = (await arco("new", "--agent", "claude", "--worktree", "--title", "my own title", "do something"))
         .session
       await Bun.sleep(2500)

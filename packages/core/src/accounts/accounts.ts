@@ -1,7 +1,7 @@
 /**
- * Multiple accounts per provider.
+ * multiple accounts per provider.
  *
- * arco never handles provider tokens. An account is a profile directory, and the agent CLI is
+ * arco never handles provider tokens. an account is a profile directory, and the agent CLI is
  * pointed at it with the environment variable it already supports:
  *
  *   Claude Code  CLAUDE_CONFIG_DIR=<profile>   (credentials, settings, transcripts, history)
@@ -12,15 +12,15 @@
  *   Grok Build   none yet: only the user's normal login.
  *   fx           none yet: only the user's normal login (Vercel AI Gateway or a plan it signs in to).
  *
- * A gateway account (Claude Code, Codex or OpenCode through Vercel AI Gateway or OpenRouter) is a
+ * a gateway account (Claude Code, Codex or OpenCode through Vercel AI Gateway or OpenRouter) is a
  * profile like the others whose agent uses the gateway with an API key instead of signing in: the
  * one secret arco keeps (gateways.ts).
  *
- * Login runs the agent's own login flow inside an arco session, so the user signs in exactly as
- * they normally would. Each provider also has an implicit "default" account (profileDir = null)
+ * login runs the agent's own login flow inside an arco session, so the user signs in exactly as
+ * they normally would. each provider also has an implicit "default" account (profileDir = null)
  * that uses whatever the user is already logged in with.
  *
- * Who an account is signed in as is in status.ts; moving a conversation to another account, in
+ * who an account is signed in as is in status.ts; moving a conversation to another account, in
  * carry.ts.
  */
 import os from "node:os"
@@ -38,7 +38,7 @@ import { capture as runCaptured } from "../platform/capture.ts"
 
 export const PROVIDERS: AccountProvider[] = ["claude", "codex", "opencode", "antigravity", "grok", "fx"]
 
-/** Providers whose agent can be pointed at a profile folder, so they can have more than one account. */
+/** providers whose agent can be pointed at a profile folder, so they can have more than one account. */
 export const PROFILE_PROVIDERS: AccountProvider[] = ["claude", "codex", "opencode"]
 
 export function defaultAccountId(provider: AccountProvider) {
@@ -80,7 +80,7 @@ export function accountEnv(account: AccountInfo | null): Record<string, string> 
   }
 }
 
-/** The command that signs a profile in, run inside an arco session so the user can complete it. */
+/** the command that signs a profile in, run inside an arco session so the user can complete it. */
 export function loginArgv(provider: AccountProvider): string[] {
   switch (provider) {
     case "claude":
@@ -90,7 +90,7 @@ export function loginArgv(provider: AccountProvider): string[] {
     case "opencode":
       return ["opencode", "auth", "login"]
     case "antigravity":
-      // No login command: starting it signs in.
+      // no login command: starting it signs in.
       return ["agy"]
     case "grok":
       return ["grok", "login"]
@@ -100,7 +100,7 @@ export function loginArgv(provider: AccountProvider): string[] {
 }
 
 /**
- * The command that signs an account out, and whether it asks anything (then it runs in a session,
+ * the command that signs an account out, and whether it asks anything (then it runs in a session,
  * like a sign-in). null: arco can't sign this provider out.
  */
 export function logoutArgv(provider: AccountProvider): { argv: string[]; interactive: boolean } | null {
@@ -110,7 +110,7 @@ export function logoutArgv(provider: AccountProvider): { argv: string[]; interac
     case "codex":
       return { argv: ["codex", "logout"], interactive: false }
     case "opencode":
-      // Without arguments it asks which saved sign-in to remove.
+      // without arguments it asks which saved sign-in to remove.
       return { argv: ["opencode", "auth", "logout"], interactive: true }
     case "grok":
       return { argv: ["grok", "logout"], interactive: false }
@@ -119,21 +119,21 @@ export function logoutArgv(provider: AccountProvider): { argv: string[]; interac
   }
 }
 
-/** What signing in again does to the login an account already has. */
+/** what signing in again does to the login an account already has. */
 export function signInAgainNote(provider: AccountProvider): string {
   return provider === "codex"
     ? "Codex signs the current login out as soon as its sign-in starts, even if you don't finish it."
     : "The current login stays until the new sign-in finishes."
 }
 
-/** Run a provider's non-interactive sign-out with the account's profile: its output, or null when it didn't run. */
+/** run a provider's non-interactive sign-out with the account's profile: its output, or null when it didn't run. */
 export async function signOut(acc: AccountInfo): Promise<{ code: number; out: string } | null> {
   const cmd = logoutArgv(acc.provider)
   if (!cmd || cmd.interactive) return null
   return runAndRead(cmd.argv, accountEnv(acc), 30_000)
 }
 
-/** Settings worth carrying into a new profile. Credentials are never copied. */
+/** settings worth carrying into a new profile. credentials are never copied. */
 const INHERIT: Record<AccountProvider, { from: () => string; entries: string[] }> = {
   claude: {
     from: () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"),
@@ -193,7 +193,7 @@ export function addAccount(
     for (const entry of src.entries) {
       const s = path.join(from, entry)
       if (!from || !existsSync(s)) continue
-      // Skills linked from the machine's shared folder are linked again below, not copied.
+      // skills linked from the machine's shared folder are linked again below, not copied.
       if (entry === "skills") copyOwnSkills(s, path.join(profileDir, entry))
       else cpSync(s, path.join(profileDir, entry), { recursive: true, errorOnExist: false })
     }
@@ -209,7 +209,7 @@ export function providerForAgent(agent: AgentKind): AccountProvider | null {
 }
 
 /**
- * Pick an account for a new session: explicit id, else the provider's default.
+ * pick an account for a new session: explicit id, else the provider's default.
  * `prefer` lets the reviewer auto-pick avoid the author's account.
  */
 export function resolveAccount(
@@ -233,7 +233,7 @@ export function resolveAccount(
     return exact
   }
   if (requested === "auto") {
-    // A gateway account bills per token: auto picks it only when it is the default.
+    // a gateway account bills per token: auto picks it only when it is the default.
     const ranked = accounts
       .filter((a) => !avoid.includes(a.id) && (!a.gateway || a.isDefault))
       .sort((a, b) => (busy.get(a.id) ?? 0) - (busy.get(b.id) ?? 0) || Number(b.isDefault) - Number(a.isDefault))
@@ -243,7 +243,7 @@ export function resolveAccount(
 }
 
 /**
- * The folder where an account's agent keeps its own files: Claude Code's config folder, Codex's
+ * the folder where an account's agent keeps its own files: Claude Code's config folder, Codex's
  * home, OpenCode's data folder, agy's home. null for agents arco doesn't read.
  */
 export function agentHome(acc: AccountInfo): string | null {
@@ -267,7 +267,7 @@ export function agentHome(acc: AccountInfo): string | null {
   }
 }
 
-/** The directories where each account's agent keeps its session records (for the watcher). */
+/** the directories where each account's agent keeps its session records (for the watcher). */
 export function watchRoots(store: {
   listAccounts(): AccountInfo[]
 }): { provider: AccountProvider; accountId: string; dir: string }[] {
@@ -280,7 +280,7 @@ export function watchRoots(store: {
   return roots
 }
 
-/** Runs an agent's command with an account's profile: its exit code and both streams, or null. */
+/** runs an agent's command with an account's profile: its exit code and both streams, or null. */
 export async function runAndRead(
   argv: string[],
   env: Record<string, string>,

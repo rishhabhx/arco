@@ -1,8 +1,8 @@
 /**
- * The screens after the start screen, as tabs: Projects (choose or add one), Accounts (the logins
+ * the screens after the start screen, as tabs: Projects (choose or add one), Accounts (the logins
  * agents run with), Skills, Activity (graphs of what the agents did) and Settings (the agent,
  * account, model and effort each kind of work gets). 1-5 or tab switch between them wherever no
- * text is being typed. Each tab is a module of this folder.
+ * text is being typed. each tab is a module of this folder.
  */
 import type { KeyEvent } from "@opentui/core"
 import { For } from "solid-js"
@@ -18,10 +18,10 @@ export const HOME_TABS: { id: HomeTab; label: string; icon: IconName }[] = [
   { id: "settings", label: "Settings", icon: "settings" },
 ]
 
-/** The tab keys, as the footers name them. */
+/** the tab keys, as the footers name them. */
 export const TAB_KEYS = `1-${HOME_TABS.length} tabs`
 
-/** 1 2 3 4 jump to a tab, tab and shift+tab cycle. True when the key switched tabs. */
+/** 1 2 3 4 jump to a tab, tab and shift+tab cycle. true when the key switched tabs. */
 export function tabKey(key: KeyEvent, current: HomeTab, go: (t: HomeTab) => void): boolean {
   const i = HOME_TABS.findIndex((t) => t.id === current)
   const n = HOME_TABS.length

@@ -1,5 +1,5 @@
 /**
- * The Skills tab: skills and plugins for every agent, in three views (←→):
+ * the Skills tab: skills and plugins for every agent, in three views (←→):
  *
  *   Installed  this project's skills (.agents/skills, shared through git) and this machine's
  *              (~/.agents/skills), where each came from and whether it changed; c checks for
@@ -12,7 +12,7 @@
  *   Plugins    each agent's plugins, for its own login and each account; a adds one from a
  *              repository (owner/repo), x removes the selected one (twice).
  *
- * Everything runs in the daemon (the same as `arco skills` and `arco plugins`); this only shows it.
+ * everything runs in the daemon (the same as `arco skills` and `arco plugins`); this only shows it.
  */
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, onMount, Show } from "solid-js"
@@ -79,7 +79,7 @@ export function Skills(props: {
     setTimeout(() => setToast((x) => (x?.text === text ? null : x)), 6000)
   }
   const fail = (what: string, e: any) => flash(`${what}: ${e?.message ?? e}${e?.next ? `  (${e.next})` : ""}`, true)
-  /** Runs a daemon request with a busy line; errors become a toast. */
+  /** runs a daemon request with a busy line; errors become a toast. */
   const work = async <T,>(label: string, f: () => Promise<T>): Promise<T | null> => {
     setBusy(label)
     try {
@@ -97,7 +97,7 @@ export function Skills(props: {
   const [skills, setSkills] = createSignal<SkillRow[]>([])
   const [updates, setUpdates] = createSignal<Map<string, string>>(new Map())
   const [selI, setSelI] = createSignal(0)
-  /** What a project's links are made as here: junctions on Windows without Developer Mode. */
+  /** what a project's links are made as here: junctions on Windows without Developer Mode. */
   const [links, setLinks] = createSignal<"symlink" | "junction">("symlink")
   const loadSkills = async () => {
     const r = await work("reading skills", () => props.client.request("skills.list", { cwd: props.cwd }))
@@ -226,7 +226,7 @@ export function Skills(props: {
   }
 
   useKeyboard((key) => {
-    // Typing a search or a plugin source.
+    // typing a search or a plugin source.
     if (typing() || source() !== null) {
       if (key.name === "escape") {
         setTyping(false)

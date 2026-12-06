@@ -1,6 +1,6 @@
 /**
  * ACP sessions end to end: arco runs a stand-in ACP agent (fake-acp-agent.cjs) through
- * `arco acp-bridge` in a real PTY. Status comes from protocol turns, permission requests are
+ * `arco acp-bridge` in a real PTY. status comes from protocol turns, permission requests are
  * answered from arco, and stop + resume reloads the conversation.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
@@ -74,7 +74,7 @@ test.skipIf(!canRun)(
     const get = async () => (await c.request("session.get", { id: session.id })) as any
     const screen = async () => ((await c.request("session.screen", { id: session.id })) as any).text as string
 
-    // First turn: exact status from the protocol, the agent's own session id, the file it wrote.
+    // first turn: exact status from the protocol, the agent's own session id, the file it wrote.
     let s = await until("first turn", async () => {
       const x = await get()
       return (
@@ -83,13 +83,13 @@ test.skipIf(!canRun)(
     })
     expect(existsSync(path.join(s.worktreePath, "hello.txt"))).toBe(true)
     const lines = (await screen()).split("\n").map((l) => l.trimEnd())
-    // Thinking, tool calls and replies each start their own line.
+    // thinking, tool calls and replies each start their own line.
     expect(lines).toContain("I will write the file.")
     expect(lines.some((l) => l.includes("▸ Write hello.txt"))).toBe(true)
     expect(lines).toContain("wrote hello.txt")
     expect(await screen()).toContain("model big")
 
-    // A permission request shows up as attention, and is answered by typing its number.
+    // a permission request shows up as attention, and is answered by typing its number.
     await c.request("session.send", { id: session.id, text: "this one needs permission" })
     await until("permission prompt", async () => (await get()).attention === "permission")
     expect(await screen()).toContain("1. Allow once")
@@ -99,7 +99,7 @@ test.skipIf(!canRun)(
       async () => (await get()).status === "waiting" && (await screen()).includes("permission granted"),
     )
 
-    // Stop, resume: the conversation is loaded back and continues.
+    // stop, resume: the conversation is loaded back and continues.
     await c.request("session.stop", { id: session.id })
     await until("stopped", async () => (await get()).status === "stopped")
     await c.request("session.resume", { id: session.id })
@@ -190,13 +190,13 @@ test.skipIf(!canRun)(
       async () => (await get(b.id)).status === "waiting" && (await screen(b.id)).includes("turn ended"),
     )
 
-    // A chain keeps the original task instead of nesting hand-off prompts.
+    // a chain keeps the original task instead of nesting hand-off prompts.
     const { session: d } = await arco("handoff", b.id, "--agent", "opencode", "--acp")
     expect(d.meta.task).toBe("write hello.txt")
     expect(d.prompt.split("\n\n")[1]).toBe("The task:\nwrite hello.txt")
     expect(d.prompt).toContain("another agent (Codex)")
 
-    // Each session is handed off once; the worktree survives removing the earlier ones.
+    // each session is handed off once; the worktree survives removing the earlier ones.
     const again = Bun.spawn([process.execPath, MAIN, "handoff", a.id, "--agent", "codex", "--json"], {
       env,
       cwd: repo,

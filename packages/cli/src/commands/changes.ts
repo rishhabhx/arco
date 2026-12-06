@@ -1,4 +1,4 @@
-/** Commands for what sessions changed: diffs, turns, conflicts, merging, pull requests, clean-up. */
+/** commands for what sessions changed: diffs, turns, conflicts, merging, pull requests, clean-up. */
 import { ArcoError } from "@arco/core/protocol"
 import type { SessionInfo } from "@arco/core/types"
 import { flagText, out, prState, ago, boxTable } from "./shared.ts"

@@ -1,19 +1,19 @@
-//! Where the daemon keeps its state and listens, read from the environment once, at startup
+//! where the daemon keeps its state and listens, read from the environment once, at startup
 //! (spec/environment.md).
 
 use std::path::{Path, PathBuf};
 
-/// What the daemon needs to know about where it runs.
+/// what the daemon needs to know about where it runs.
 #[derive(Debug, Clone)]
 pub struct Config {
     /// `ARCO_HOME`: the store, sessions, logs.
     pub home: PathBuf,
-    /// The endpoint clients connect to: `ARCO_SOCKET`, else the pipe or socket for `home`.
+    /// the endpoint clients connect to: `ARCO_SOCKET`, else the pipe or socket for `home`.
     pub socket: String,
 }
 
 impl Config {
-    /// From the environment, as the TypeScript daemon reads it.
+    /// from the environment, as the TypeScript daemon reads it.
     #[expect(clippy::disallowed_methods, reason = "the environment is read here, once, at startup")]
     pub fn from_env() -> Config {
         let set = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
@@ -25,18 +25,18 @@ impl Config {
         Config { home, socket }
     }
 
-    /// The store's file.
+    /// the store's file.
     pub fn db(&self) -> PathBuf {
         self.home.join("arco.db")
     }
 
-    /// Where the daemon writes its process id.
+    /// where the daemon writes its process id.
     pub fn pid_file(&self) -> PathBuf {
         self.home.join("arcod.pid")
     }
 }
 
-/// A named pipe on Windows, a Unix socket in the home elsewhere (spec/protocol.md, Transport).
+/// a named pipe on Windows, a Unix socket in the home elsewhere (spec/protocol.md, Transport).
 fn default_socket(home: &Path, user: &str) -> String {
     if cfg!(windows) {
         arco_protocol::pipe_name(user, &home.to_string_lossy())

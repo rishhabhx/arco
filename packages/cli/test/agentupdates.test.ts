@@ -1,6 +1,6 @@
 /**
- * Whether installed agents are up to date, and who may update them: judged from where the command
- * leads. A stand-in Claude Code on PATH (version 0.0.0) and a local registry that says 9.9.9.
+ * whether installed agents are up to date, and who may update them: judged from where the command
+ * leads. a stand-in Claude Code on PATH (version 0.0.0) and a local registry that says 9.9.9.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
@@ -34,11 +34,11 @@ test("who owns an install, from where its command leads", () => {
   expect(ownerOf(["/home/me/.local/share/pnpm/global/5/node_modules/@anthropic-ai/claude-code/cli.js"], pkg)).toBe(
     "pnpm",
   )
-  // A native installer, Homebrew or Nix: not a package manager arco may run.
+  // a native installer, Homebrew or Nix: not a package manager arco may run.
   expect(ownerOf(["/home/me/.local/share/claude/versions/2.1.31"], pkg)).toBe("manual")
   expect(ownerOf(["/opt/homebrew/Cellar/claude-code/2.1.31/bin/claude"], pkg)).toBe("manual")
   expect(ownerOf(["/nix/store/abc-claude-code/lib/node_modules/@anthropic-ai/claude-code/cli.js"], pkg)).toBe("manual")
-  // Another package's node_modules isn't this one.
+  // another package's node_modules isn't this one.
   expect(ownerOf(["/usr/local/lib/node_modules/@openai/codex/bin/codex.js"], pkg)).toBe("manual")
   expect(updateCommand("npm", pkg)).toEqual(["npm", "install", "--global", `${pkg}@latest`])
   expect(updateCommand("manual", pkg)).toBeNull()

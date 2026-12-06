@@ -1,4 +1,4 @@
-/** The Diff view (2): the files the session changed on the left, the selected file's patch on the right. */
+/** the Diff view (2): the files the session changed on the left, the selected file's patch on the right. */
 import { For, Show } from "solid-js"
 import { C, filetypeOf } from "../ui/theme.ts"
 import { fileLead } from "../ui/icons.ts"

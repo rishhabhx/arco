@@ -1,14 +1,14 @@
 /**
- * The daemon is each session's terminal: it answers what agents ask the terminal (pty.ts). Its
+ * the daemon is each session's terminal: it answers what agents ask the terminal (pty.ts). its
  * screen mirror answers the standard reports, and colour queries are answered here with the user's
  * terminal colours, as the dashboard (or an attached terminal) reported them.
  *
- * Clients that show a session in a real terminal must not forward that terminal's own answers to
+ * clients that show a session in a real terminal must not forward that terminal's own answers to
  * the same questions, or the agent gets two and reads the second as typing. `ReplyFilter` removes
  * exactly the kinds of replies the daemon gives and keeps everything else.
  */
 
-/** The user's terminal colours as "#rrggbb", null where unknown. */
+/** the user's terminal colours as "#rrggbb", null where unknown. */
 export interface TerminalColors {
   palette: (string | null)[]
   foreground: string | null
@@ -32,7 +32,7 @@ export function normalizeColor(spec: unknown): string | null {
   return "#" + scale(m[1]!) + scale(m[2]!) + scale(m[3]!)
 }
 
-/** Known colours from an untrusted report; null when it names none. */
+/** known colours from an untrusted report; null when it names none. */
 export function parseColors(p: any): TerminalColors | null {
   const palette = Array.isArray(p?.palette) ? p.palette.slice(0, 256).map(normalizeColor) : []
   const colors = { palette, foreground: normalizeColor(p?.foreground), background: normalizeColor(p?.background) }
@@ -52,7 +52,7 @@ export function mergeColors(prev: TerminalColors | null, next: TerminalColors): 
   }
 }
 
-/** Whether a chunk has an OSC start (ESC ]) or ends in an ESC that may begin one. */
+/** whether a chunk has an OSC start (ESC ]) or ends in an ESC that may begin one. */
 function mayHoldOsc(b: Uint8Array): boolean {
   for (let i = b.indexOf(0x1b); i >= 0; i = b.indexOf(0x1b, i + 1))
     if (i === b.length - 1 || b[i + 1] === 0x5d) return true
@@ -64,9 +64,9 @@ const xtermSpec = (hex: string) =>
   `rgb:${hex.slice(1, 3).repeat(2)}/${hex.slice(3, 5).repeat(2)}/${hex.slice(5, 7).repeat(2)}`
 
 /**
- * Colour queries in a session's output (OSC 4 palette entries, OSC 10/11 default text and
- * background), answered with the known colours. Unknown colours get no answer, as from a terminal
- * that doesn't report them. A query split across chunks is answered when it completes.
+ * colour queries in a session's output (OSC 4 palette entries, OSC 10/11 default text and
+ * background), answered with the known colours. unknown colours get no answer, as from a terminal
+ * that doesn't report them. a query split across chunks is answered when it completes.
  */
 export class ColorQueries {
   private carry = ""
@@ -85,7 +85,7 @@ export class ColorQueries {
       end = re.lastIndex
       if (colors) replies += this.reply(Number(m[1]), m[2]!.split(";"), m[3]!, colors)
     }
-    // An OSC still open at the end of the chunk may be a query that continues in the next one.
+    // an OSC still open at the end of the chunk may be a query that continues in the next one.
     const open = text.lastIndexOf("\x1b]")
     if (open >= end && text.length - open < 512) this.carry = text.slice(open)
     return replies
@@ -112,20 +112,20 @@ export class ColorQueries {
 }
 
 /**
- * Replies the daemon gives for a session, as a terminal sends them back:
+ * replies the daemon gives for a session, as a terminal sends them back:
  * device attributes (DA1, DA2), status (DSR), mode reports (DECRPM), setting reports (DECRQSS),
  * extended cursor position (DECXCPR) and colour reports (OSC 4/10/11).
  */
 const ALWAYS =
   /\x1b\[\?[\d;]*c|\x1b\[>[\d;]*c|\x1b\[[03]n|\x1b\[\??\d+;\d+\$y|\x1bP[01]\$r[^\x1b]*\x1b\\|\x1b\[\?\d+;\d+(?:;\d+)?R|\x1b\](?:4;\d+|1[01]);(?:rgb:[0-9a-fA-F/]+|#[0-9a-fA-F]+)(?:\x07|\x1b\\)/g
-/** A cursor position report, which looks like Shift/Ctrl/Alt+F3 in some keyboards' encoding. */
+/** a cursor position report, which looks like Shift/Ctrl/Alt+F3 in some keyboards' encoding. */
 const CPR = /\x1b\[\d+;\d+R/
 
 export class ReplyFilter {
   private cprAsked = 0
   private cprAt = 0
 
-  /** Watch the session's output: a cursor position request makes the next report a reply. */
+  /** watch the session's output: a cursor position request makes the next report a reply. */
   noteOutput(data: Uint8Array | string) {
     const s = typeof data === "string" ? data : Buffer.from(data).toString("latin1")
     const asks = s.split("\x1b[6n").length - 1
@@ -135,7 +135,7 @@ export class ReplyFilter {
     }
   }
 
-  /** Input without the replies the daemon gives, and the colours any colour reports in it carried. */
+  /** input without the replies the daemon gives, and the colours any colour reports in it carried. */
   filter(data: Uint8Array): { data: Uint8Array; colors: TerminalColors | null } {
     if (!data.includes(0x1b)) return { data, colors: null }
     let text = Buffer.from(data).toString("latin1")
@@ -163,15 +163,15 @@ export class ReplyFilter {
 }
 
 /**
- * For sessions whose terminal queries the daemon can't answer (Bun's Windows console), every
- * attached terminal answers them itself. Only the answers of the terminal that owns the session go
- * through; another's would reach the agent as a second reply, read as typing. Input that is only
+ * for sessions whose terminal queries the daemon can't answer (Bun's Windows console), every
+ * attached terminal answers them itself. only the answers of the terminal that owns the session go
+ * through; another's would reach the agent as a second reply, read as typing. input that is only
  * answers is not typing, so it doesn't make a terminal the owner.
  */
 export class ReplyGate {
   private filters = new Map<number, ReplyFilter>()
 
-  /** A terminal attached: it starts watching for cursor position requests from now on. */
+  /** a terminal attached: it starts watching for cursor position requests from now on. */
   add(channel: number) {
     if (!this.filters.has(channel)) this.filters.set(channel, new ReplyFilter())
   }
@@ -185,7 +185,7 @@ export class ReplyGate {
   }
 
   /**
-   * What of a terminal's input goes to the agent, and whether any of it was typing. `owner` is the
+   * what of a terminal's input goes to the agent, and whether any of it was typing. `owner` is the
    * terminal that owns the session (null: none does, so this one answers).
    */
   input(channel: number, data: Uint8Array, owner: number | null): { data: Uint8Array; typed: boolean } {

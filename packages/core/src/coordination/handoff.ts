@@ -1,13 +1,13 @@
 /**
- * Handing a task to another agent: the new agent starts in the same worktree, on the same branch,
+ * handing a task to another agent: the new agent starts in the same worktree, on the same branch,
  * with a prompt that tells it what the task is, what was already changed, and where the previous
- * agent stopped. Nothing is summarized by a model; the prompt only carries facts arco has.
+ * agent stopped. nothing is summarized by a model; the prompt only carries facts arco has.
  */
 
-/** Lines that are only terminal chrome (box drawing, rules, blank). */
+/** lines that are only terminal chrome (box drawing, rules, blank). */
 const CHROME = /^[\s│┃╹╻▀▄─━═║╭╮╰╯┌┐└┘├┤┬┴┼|·•]*$/
 
-/** The end of a terminal screen, without empty lines and chrome, capped in lines and characters. */
+/** the end of a terminal screen, without empty lines and chrome, capped in lines and characters. */
 export function screenTail(screen: string, maxLines = 30, maxChars = 2500): string {
   const lines = screen
     .split("\n")
@@ -19,12 +19,12 @@ export function screenTail(screen: string, maxLines = 30, maxChars = 2500): stri
 }
 
 export interface HandoffFacts {
-  /** The previous agent, as people know it ("Claude Code"). */
+  /** the previous agent, as people know it ("Claude Code"). */
   fromLabel: string
   task: string
-  /** Why it stopped, if arco knows ("it hit its usage limit"). */
+  /** why it stopped, if arco knows ("it hit its usage limit"). */
   reason: string | null
-  /** The commit the changes are measured from, and the changed files ("M src/a.ts"). */
+  /** the commit the changes are measured from, and the changed files ("M src/a.ts"). */
   base: string | null
   changes: string[]
   screen: string

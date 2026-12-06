@@ -1,9 +1,9 @@
-//! The 64-bit hash `Bun.hash` computes: wyhash, final version 4, as Zig's standard library implements it. The
+//! the 64-bit hash `Bun.hash` computes: wyhash, final version 4, as Zig's standard library implements it. the
 //! Windows pipe name depends on it, so it must match bit for bit (spec/vectors/pipes.json).
 
 const SECRET: [u64; 4] = [0xa076_1d64_78bd_642f, 0xe703_7ed1_a0b4_28db, 0x8ebc_6af0_9c88_c6e3, 0x5899_65cc_7537_4cc3];
 
-/// The 128-bit product of `a` and `b`, as its low and high halves.
+/// the 128-bit product of `a` and `b`, as its low and high halves.
 fn mum(a: u64, b: u64) -> (u64, u64) {
     let x = u128::from(a) * u128::from(b);
     (x as u64, (x >> 64) as u64)
@@ -14,7 +14,7 @@ fn mix(a: u64, b: u64) -> u64 {
     lo ^ hi
 }
 
-/// `n` (4 or 8) little-endian bytes of `input` from `at`. Every caller reads inside the input.
+/// `n` (4 or 8) little-endian bytes of `input` from `at`. every caller reads inside the input.
 fn read(input: &[u8], at: usize, n: usize) -> u64 {
     let mut buf = [0u8; 8];
     if let (Some(dst), Some(src)) = (buf.get_mut(..n), input.get(at..at + n)) {
@@ -23,7 +23,7 @@ fn read(input: &[u8], at: usize, n: usize) -> u64 {
     u64::from_le_bytes(buf)
 }
 
-/// The hash of `input` with `seed`.
+/// the hash of `input` with `seed`.
 pub fn hash(seed: u64, input: &[u8]) -> u64 {
     let len = input.len();
     let mut s0 = seed ^ mix(seed ^ SECRET[0], SECRET[1]);

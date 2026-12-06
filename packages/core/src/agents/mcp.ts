@@ -3,8 +3,8 @@
  * JSON-RPC). arco gives it to every agent it starts, so Claude Code, Codex and OpenCode can start
  * sub-agents of any kind, wait for them, read what they found, and pull in what they built.
  *
- * The parent is the session the agent runs in (ARCO_SESSION_ID); the work goes through the daemon,
- * so every sub-agent is a real session the user sees nested under its parent. Nothing but protocol
+ * the parent is the session the agent runs in (ARCO_SESSION_ID); the work goes through the daemon,
+ * so every sub-agent is a real session the user sees nested under its parent. nothing but protocol
  * messages is ever written to stdout.
  */
 import { ArcoError } from "../protocol.ts"
@@ -24,7 +24,7 @@ import {
 import type { SessionInfo } from "../types.ts"
 import type { Method, ParamsArg, Result } from "../api.ts"
 
-/** A daemon request, as ArcoClient.request makes it. */
+/** a daemon request, as ArcoClient.request makes it. */
 export type Requester = <M extends Method>(method: M, ...params: ParamsArg<M>) => Promise<Result<M>>
 
 const INSTRUCTIONS = `arco runs coding agents side by side. These tools start sub-agents (Claude Code, Codex, OpenCode, Antigravity, Grok Build or fx) that work in parallel with you, each as its own session the user can watch in arco, nested under yours.
@@ -135,7 +135,7 @@ export const MCP_TOOLS = [
   },
 ]
 
-/** Run one tool call; returns the text for the agent, or throws ArcoError. */
+/** run one tool call; returns the text for the agent, or throws ArcoError. */
 export async function callTool(request: Requester, parentId: string, name: string, args: any): Promise<string> {
   const a = args && typeof args === "object" ? args : {}
   const id = () => {
@@ -207,7 +207,7 @@ interface RpcMessage {
 }
 
 /**
- * Serve MCP on the given streams until input ends. Requests are answered concurrently, so a long
+ * serve MCP on the given streams until input ends. requests are answered concurrently, so a long
  * wait doesn't hold up a list call.
  */
 export async function serveMcp(opts: {
@@ -223,7 +223,7 @@ export async function serveMcp(opts: {
 
   const handle = async (m: RpcMessage) => {
     if (!m || typeof m !== "object" || typeof m.method !== "string") return
-    // Notifications (initialized, cancelled) need no answer.
+    // notifications (initialized, cancelled) need no answer.
     if (m.id === undefined || m.id === null) return
     switch (m.method) {
       case "initialize":
@@ -236,7 +236,7 @@ export async function serveMcp(opts: {
       case "ping":
         return reply(m.id, {})
       case "tools/list":
-        // Outside a session that has them (an agent whose MCP config is global), there are no tools.
+        // outside a session that has them (an agent whose MCP config is global), there are no tools.
         return reply(m.id, { tools: opts.parentId ? MCP_TOOLS : [] })
       case "tools/call": {
         const name = String(m.params?.name ?? "")

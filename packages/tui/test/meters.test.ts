@@ -72,7 +72,7 @@ test("sparklines stand on one baseline: no work is a floor block, unknown is a g
   expect(cells[0]!.fg).toBe(C.faint)
   expect(cells[1]!.fg).toBe(C.border)
   expect(cells[4]!.fg).toBe("#fff")
-  // One span per colour run.
+  // one span per colour run.
   expect(runs(cells).map((r) => r.ch)).toEqual([" ", "▁", "▁▄█"])
 })
 
@@ -84,7 +84,7 @@ test("columns: text is padded or cut to its width, numbers sit on the right", ()
   expect(wrapWords("tokens leave out cache reads", 12)).toEqual(["tokens leave", "out cache", "reads"])
   expect(wrapWords("abcdefghij", 4)).toEqual(["abcd", "efgh", "ij"])
   expect(wrapWords("", 4)).toEqual([""])
-  // Footer keys: the first ones that fit, then back and quit whatever the width.
+  // footer keys: the first ones that fit, then back and quit whatever the width.
   const keys = ["n new", "⏎ type", "r review", "m merge", "esc back", "q quit"]
   expect(fitKeys(keys, 80)).toBe("n new  ⏎ type  r review  m merge  esc back  q quit")
   expect(fitKeys(keys, 34)).toBe("n new  ⏎ type  esc back  q quit")
@@ -94,7 +94,7 @@ test("columns: text is padded or cut to its width, numbers sit on the right", ()
 const text = (rows: { ch: string }[][]) => rows.map((r) => r.map((c) => c.ch).join(""))
 
 test("a line chart is box-drawing lines: flat across each day, a corner and a vertical between days", () => {
-  // Three days, three columns each, five rows: 0, then 4 (the top), then 2.
+  // three days, three columns each, five rows: 0, then 4 (the top), then 2.
   const { rows, max } = lineChart([{ values: [0, 4, 2], color: "#fff" }], 3, 5)
   expect(max).toBe(4)
   expect(text(rows)).toEqual([
@@ -104,7 +104,7 @@ test("a line chart is box-drawing lines: flat across each day, a corner and a ve
     "  │      ",
     "──╯      ", // 0
   ])
-  // Every cell of a line is one whole box-drawing character: nothing partial to look ragged.
+  // every cell of a line is one whole box-drawing character: nothing partial to look ragged.
   expect(rows.every((r) => r.length === 9)).toBe(true)
   expect(rows.flat().every((c) => " ─│╭╮╰╯".includes(c.ch))).toBe(true)
 })
@@ -120,15 +120,15 @@ test("a line chart leaves unknown days blank, and the first series lies on top",
   )
   expect(text(rows)[0]).toBe("────")
   expect(rows[0]!.every((c) => c.fg === "#a")).toBe(true)
-  // One column per day still joins the days: just the corners.
+  // one column per day still joins the days: just the corners.
   expect(text(lineChart([{ values: [0, 1, 0], color: "#fff" }], 1, 2).rows)).toEqual(["╭╮ ", "╯╰─"])
 })
 
 test("chart labels: values at the top, bottom and every other row; dates fit under their days", () => {
   expect(axisLabels(139, 5)).toEqual(["139", "", "70", "", "0"])
-  // The row under the top stays bare, so two labels never touch.
+  // the row under the top stays bare, so two labels never touch.
   expect(axisLabels(122, 6)).toEqual(["122", "", "", "49", "", "0"])
-  // Counts: no "1.5 prompts" between whole numbers.
+  // counts: no "1.5 prompts" between whole numbers.
   expect(axisLabels(3, 5)).toEqual(["3", "", "", "", "0"])
   expect(axisLabels(4, 5)).toEqual(["4", "", "2", "", "0"])
   expect(axisLabels(1, 16).filter(Boolean)).toEqual(["1", "0"])
@@ -139,7 +139,7 @@ test("chart labels: values at the top, bottom and every other row; dates fit und
   // "Nov 28" takes the 29th's room.
   expect(wide.trim().split(/\s+/)).toEqual(["Nov", "28", "30", "Dec", "1", "2", "3", "today"])
   expect(wide.indexOf("Dec 1")).toBe(18)
-  // Narrow days: fewer labels, never overlapping, today still last.
+  // narrow days: fewer labels, never overlapping, today still last.
   const narrow = dayLabels(days, 2)
   expect(narrow).toHaveLength(14)
   expect(narrow.endsWith("today")).toBe(true)
@@ -173,7 +173,7 @@ test("a calendar of days: weeks across ending with today's, Sunday to Saturday d
   expect(cells[6]![0]).toBe(2) // Saturday Nov 7
   // Sundays Nov 1, 8, 15, 22, 29: November from the first column; no other month starts.
   expect(months).toBe("Nov".padEnd(10))
-  // A month that starts right after the first column takes the label from it.
+  // a month that starts right after the first column takes the label from it.
   expect(calendar(lastDaysTo("2026-12-04", 30), 3, 1).months.trim()).toBe("Nov")
   expect(calendar(lastDaysTo("2026-12-19", 30), 4, 2).months).toBe("Nov Dec ")
   // October's tail in the first column gives way to November starting in the second.

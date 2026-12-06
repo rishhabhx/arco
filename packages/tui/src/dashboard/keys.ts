@@ -1,4 +1,4 @@
-/** The dashboard's keys: typing into a terminal, the new-session form, and the keys of the dashboard itself. */
+/** the dashboard's keys: typing into a terminal, the new-session form, and the keys of the dashboard itself. */
 import path from "node:path"
 import type { KeyEvent } from "@opentui/core"
 import { openInTerminal, resetFromText, sessionHome, type SessionInfo, TASK_TYPES } from "@arco/core"
@@ -17,7 +17,7 @@ function openExternal(d: DashboardState, s: SessionInfo) {
   })
 }
 
-/** What a key does on the dashboard. */
+/** what a key does on the dashboard. */
 export function handleKey(d: DashboardState, key: KeyEvent) {
   const {
     accountChoices,
@@ -122,7 +122,7 @@ export function handleKey(d: DashboardState, key: KeyEvent) {
       applyType(form.type, cycle(AGENTS, form.agent, key.name === "left" ? -1 : 1))
     } else if (f === "model" && (key.name === "left" || key.name === "right")) {
       setForm("model", cycle(modelChoices(), form.model, key.name === "left" ? -1 : 1))
-      // An effort the new model doesn't take goes back to the default.
+      // an effort the new model doesn't take goes back to the default.
       if (!effortChoices().includes(form.effort)) setForm("effort", "default")
     } else if (f === "effort" && effortChoices().length && (key.name === "left" || key.name === "right")) {
       setForm("effort", cycle(effortChoices(), form.effort, key.name === "left" ? -1 : 1))
@@ -137,7 +137,7 @@ export function handleKey(d: DashboardState, key: KeyEvent) {
     return
   }
 
-  // Navigation mode owns the keyboard: no key may also reach a renderable that gains focus
+  // navigation mode owns the keyboard: no key may also reach a renderable that gains focus
   // during this handler (e.g. the dialog's prompt input opened by "n").
   key.stopPropagation()
   key.preventDefault()
@@ -261,7 +261,7 @@ export function handleKey(d: DashboardState, key: KeyEvent) {
     case "o":
       return void openExternal(d, s)
     case "r":
-      // Held by its usage limit with a known reset: R has it go on then (or not).
+      // held by its usage limit with a known reset: R has it go on then (or not).
       if (key.shift && limitKnown(s)) {
         const on = !s.meta.resumeAtReset
         return void run(on ? "resume at reset" : "cancel the resume", async () => {

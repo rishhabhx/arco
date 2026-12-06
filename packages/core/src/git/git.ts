@@ -41,7 +41,7 @@ export async function git(
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",
-    // The daemon has no console; without this every git call would open a console window on Windows.
+    // the daemon has no console; without this every git call would open a console window on Windows.
     windowsHide: true,
   })
   const [stdout, stderr, code] = await Promise.all([
@@ -62,13 +62,13 @@ async function out(args: string[], cwd: string, env?: Record<string, string>) {
   return (await git(args, { cwd, env })).stdout.trim()
 }
 
-/** Top level of the worktree containing `cwd`, or null if it is not in a git repo. */
+/** top level of the worktree containing `cwd`, or null if it is not in a git repo. */
 export async function worktreeRoot(cwd: string): Promise<string | null> {
   const r = await git(["rev-parse", "--show-toplevel"], { cwd, allowFail: true })
   return r.code === 0 ? path.resolve(r.stdout.trim()) : null
 }
 
-/** The main repository root (the checkout that owns .git), even when `cwd` is a linked worktree. */
+/** the main repository root (the checkout that owns .git), even when `cwd` is a linked worktree. */
 export async function mainRepoRoot(cwd: string): Promise<string | null> {
   const r = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, allowFail: true })
   if (r.code !== 0) return null
@@ -97,7 +97,7 @@ export function slugify(text: string, max = 40): string {
 }
 
 /**
- * Where worktrees go: a sibling of the repo, `<repo>.arco/<slug>`. Outside the main checkout so
+ * where worktrees go: a sibling of the repo, `<repo>.arco/<slug>`. outside the main checkout so
  * watchers, tsc and test runners in the main tree never see them, and short enough for Windows paths.
  */
 export function worktreeBase(repoRoot: string, location = "beside"): string {
@@ -110,7 +110,7 @@ export function worktreeBase(repoRoot: string, location = "beside"): string {
   return path.join(path.dirname(repoRoot), `${path.basename(repoRoot)}.arco`)
 }
 
-/** Keep worktrees placed inside the repo out of its status, without touching tracked files. */
+/** keep worktrees placed inside the repo out of its status, without touching tracked files. */
 async function excludeInside(repoRoot: string) {
   const common = path.resolve(repoRoot, await out(["rev-parse", "--git-common-dir"], repoRoot))
   const file = path.join(common, "info", "exclude")
@@ -164,7 +164,7 @@ export async function removeWorktree(repoRoot: string, dir: string, opts: { dele
   if (opts.deleteBranch) await git(["branch", "-D", opts.deleteBranch], { cwd: repoRoot, allowFail: true })
 }
 
-/** Copy untracked-but-needed files (.env and friends) from the main checkout into a new worktree. */
+/** copy untracked-but-needed files (.env and friends) from the main checkout into a new worktree. */
 export function copyIntoWorktree(repoRoot: string, worktree: string, entries: string[]) {
   const copied: string[] = []
   for (const entry of entries) {
@@ -183,7 +183,7 @@ export interface Snapshot {
 }
 
 /**
- * Capture everything in a worktree (committed + staged + unstaged + untracked, minus ignored) as a
+ * capture everything in a worktree (committed + staged + unstaged + untracked, minus ignored) as a
  * hidden commit, without touching the real index or files.
  */
 export async function snapshot(worktree: string, refName?: string): Promise<Snapshot> {
@@ -193,7 +193,7 @@ export async function snapshot(worktree: string, refName?: string): Promise<Snap
     if (existsSync(realIndex)) {
       copyFileSync(realIndex, tmpIndex)
       // Git re-reads a file whose timestamp isn't older than the index's own ("racily clean"), so a
-      // same-size edit within the second of its last check isn't missed. A fresh timestamp on the
+      // same-size edit within the second of its last check isn't missed. a fresh timestamp on the
       // copy would switch that off; keep the original's (ms precision rounds down: only safer).
       const st = statSync(realIndex)
       utimesSync(tmpIndex, st.atime, st.mtime)
@@ -263,7 +263,7 @@ export async function diffPatch(
   return patch.length > MAX_PATCH ? { patch: patch.slice(0, MAX_PATCH), truncated: true } : { patch, truncated: false }
 }
 
-/** Would merging these two commits conflict? Exact, via git's merge machinery, with no checkout. */
+/** would merging these two commits conflict? exact, via git's merge machinery, with no checkout. */
 export async function predictMerge(cwd: string, a: string, b: string): Promise<{ clean: boolean; files: string[] }> {
   const r = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", a, b], { cwd, allowFail: true })
   if (r.code === 0) return { clean: true, files: [] }
@@ -283,7 +283,7 @@ export async function resolveRef(cwd: string, ref: string): Promise<string | nul
 }
 
 /**
- * The ref a checkout arco did not create should be compared with: the repository's default branch
+ * the ref a checkout arco did not create should be compared with: the repository's default branch
  * when working on another branch, otherwise the branch's upstream; null means "uncommitted only".
  */
 export async function inferBaseRef(cwd: string, branch: string | null): Promise<string | null> {

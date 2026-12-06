@@ -1,5 +1,5 @@
 /**
- * Agents arco did not start: fake Claude Code transcripts, a Codex rollout, an OpenCode database and
+ * agents arco did not start: fake Claude Code transcripts, a Codex rollout, an OpenCode database and
  * an Antigravity conversation, written where those tools keep them, show up as sessions with status,
  * usage, diffs and conflicts.
  */
@@ -12,7 +12,7 @@ import { agyAsk, agyReply, agyTranscriptPath, writeAgyConversation } from "../..
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { windowsStartTime } from "../../core/src/platform/pids.ts"
 import { MAIN, isolatedEnv } from "./harness.ts"
-// The real path, as git reports it (macOS: /private/var/..., Windows: no 8.3 short names).
+// the real path, as git reports it (macOS: /private/var/..., Windows: no 8.3 short names).
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-watch-")))
 const repo = path.join(tmp, "shop")
 const other = path.join(tmp, "blog")
@@ -148,13 +148,13 @@ beforeAll(() => {
   }
   git(repo, "worktree", "add", "-q", "-b", "feature", wt)
 
-  // Two editor windows on the same checkout, both editing cart.ts; a Codex session in another
+  // two editor windows on the same checkout, both editing cart.ts; a Codex session in another
   // worktree of the same repo editing the same line; an OpenCode session in an unrelated repo.
   writeFileSync(path.join(repo, "cart.ts"), "export const total = (a: number, b: number) => a + b + 1\n")
   writeFileSync(path.join(wt, "cart.ts"), "export const total = (a: number, b: number) => (a + b) * 2\n")
   claudeTranscript("11111111-1111-4111-8111-111111111111", repo, "fix cart rounding", "claude-vscode")
   claudeTranscript("22222222-2222-4222-8222-222222222222", repo, "add cart tests", "cli")
-  // Recent, but its folder is gone (a removed worktree): nothing to show, so not listed.
+  // recent, but its folder is gone (a removed worktree): nothing to show, so not listed.
   claudeTranscript(
     "33333333-3333-4333-8333-333333333333",
     path.join(tmp, "removed-worktree"),
@@ -232,7 +232,7 @@ test("agents started outside arco appear, across checkouts and repos, with statu
   expect(vscode.status).toBe("waiting")
   expect(cli.meta.where).toBe("terminal")
   expect(path.resolve(vscode.repoPath).toLowerCase()).toBe(path.resolve(repo).toLowerCase())
-  // Usage: streamed duplicates of one message count once; the cost is labeled as an estimate.
+  // usage: streamed duplicates of one message count once; the cost is labeled as an estimate.
   expect(vscode.meta.usage.tokens).toEqual({ input: 110, output: 30, cacheRead: 1000, cacheWrite: 50, reasoning: 0 })
   expect(vscode.meta.usage.tokensSource).toBe("counted")
   expect(vscode.meta.usage.costSource).toBe("estimated")
@@ -265,7 +265,7 @@ test("usage totals keep each number's source and never count missing data as zer
   })
   expect(claude.tokens).toEqual({ input: 220, output: 60, cacheRead: 2000, cacheWrite: 100, reasoning: 0 })
   expect(claude.costUSD).toBeCloseTo(0.0246, 6)
-  // Codex reports tokens but no cost: unknown, not $0. Its plan limits belong to the account.
+  // Codex reports tokens but no cost: unknown, not $0. its plan limits belong to the account.
   const codex = u.providers.find((p: any) => p.key === "codex")
   expect(codex).toMatchObject({ tokensSource: "reported", costUSD: null, costSource: "unknown", limits: null })
   const codexAccount = u.accounts.find((a: any) => a.key.startsWith("codex"))
@@ -274,7 +274,7 @@ test("usage totals keep each number's source and never count missing data as zer
     ["5h", 12.5],
     ["weekly", 40],
   ])
-  // The total is as good as its weakest part, and a lower bound where data is missing.
+  // the total is as good as its weakest part, and a lower bound where data is missing.
   expect(u.total).toMatchObject({
     sessions: 4,
     withTokens: 4,
@@ -298,7 +298,7 @@ test("conflicts: same checkout flagged, cross-worktree overlap predicted exactly
   expect(r.overlaps.map((o: any) => o.path)).toEqual(["cart.ts"])
   expect(r.conflicts.length).toBe(2) // codex vs each of the two sessions in the main checkout
   expect(r.conflicts[0].files).toEqual(["cart.ts"])
-  // Snapshots of every session's changes: seconds on a loaded Windows runner.
+  // snapshots of every session's changes: seconds on a loaded Windows runner.
 }, 30_000)
 
 test("diff works for an outside session; attaching explains why it can't", async () => {
@@ -339,7 +339,7 @@ test("records and global hooks update status live", async () => {
 test("Claude Code's own status, from its running process: working, needing you, and closed", async () => {
   const id = "44444444-4444-4444-8444-444444444444"
   claudeTranscript(id, repo, "tidy the checkout", "cli")
-  // A running Claude Code process: this test's own, so the id is alive (and on Windows, started when it says).
+  // a running Claude Code process: this test's own, so the id is alive (and on Windows, started when it says).
   const procFile = path.join(claudeDir, "sessions", `${process.pid}.json`)
   mkdirSync(path.dirname(procFile), { recursive: true })
   const started = windowsStartTime(process.pid)
@@ -360,7 +360,7 @@ test("Claude Code's own status, from its running process: working, needing you, 
         statusUpdatedAt: Date.now(),
       }),
     )
-  // The transcript's last turn ended, so it alone would read as waiting; the process says a turn is running.
+  // the transcript's last turn ended, so it alone would read as waiting; the process says a turn is running.
   proc("busy")
   const working = await waitFor(async () => {
     const s = byTitle((await arco("ls")).sessions, "tidy the checkout")
@@ -375,7 +375,7 @@ test("Claude Code's own status, from its running process: working, needing you, 
     return s?.status === "waiting" && s.attention === "input"
   })
 
-  // Its process ends: the conversation was closed.
+  // its process ends: the conversation was closed.
   rmSync(procFile)
   await waitFor(async () => byTitle((await arco("ls")).sessions, "tidy the checkout")?.status === "idle")
 })
@@ -396,7 +396,7 @@ test("an Antigravity conversation started outside arco shows with its folder, st
     },
     agyReply(iso(20_000), { input: 200, cacheRead: 800, output: 14 }),
   ])
-  // Its folder isn't recorded: nothing to place it in, so it isn't listed.
+  // its folder isn't recorded: nothing to place it in, so it isn't listed.
   writeAgyConversation(home, "7c0ffee0-0000-4000-8000-00000000a6e2", null, [agyAsk("lost conversation", iso(10_000))])
 
   const agy = await waitFor(async () => (await arco("ls")).sessions.find((s: any) => s.agent === "antigravity"), 30_000)
@@ -404,7 +404,7 @@ test("an Antigravity conversation started outside arco shows with its folder, st
   expect(agy.title).toBe("write the changelog")
   expect(path.resolve(agy.repoPath).toLowerCase()).toBe(path.resolve(other).toLowerCase())
   expect(agy.meta.where).toBe("terminal")
-  // A reply that called no tool ended the turn.
+  // a reply that called no tool ended the turn.
   expect(agy.status).toBe("waiting")
   // agy's own counts per step, input without cache reads; no cost, and no limits read for a home
   // that may not be the signed-in account's.
@@ -422,7 +422,7 @@ test("an Antigravity conversation started outside arco shows with its folder, st
   await waitFor(
     async () => (await arco("ls")).sessions.find((s: any) => s.agent === "antigravity")?.status === "working",
   )
-  // New conversations turn up on the watcher's next folder listing, up to 15 s away.
+  // new conversations turn up on the watcher's next folder listing, up to 15 s away.
 }, 45_000)
 
 test("Claude Code's cost adds up its runs and ignores a run's empty record", async () => {
@@ -430,11 +430,11 @@ test("Claude Code's cost adds up its runs and ignores a run's empty record", asy
   const file = path.join(claudeDir, "projects", repo.replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`)
   const cost = async () => byTitle((await arco("ls")).sessions, "add cart tests")?.meta.usage.costUSD
   await waitFor(async () => (await cost()) !== undefined)
-  // A resumed session starts a new run: its first record, before any use, says $0 and is no reading.
+  // a resumed session starts a new run: its first record, before any use, says $0 and is no reading.
   appendFileSync(file, jsonl([{ type: "cost-state", sessionId: id, startTime: 2, totalCostUSD: 0, modelUsage: {} }]))
   await Bun.sleep(1500)
   expect(await cost()).toBeCloseTo(0.0123, 6)
-  // Each run reports its own total: the session's cost is their sum, the latest record per run.
+  // each run reports its own total: the session's cost is their sum, the latest record per run.
   appendFileSync(
     file,
     jsonl([

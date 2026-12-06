@@ -1,4 +1,4 @@
-// A stand-in for Antigravity's CLI (`agy`) in tests: no model, no tokens. It takes the same
+// a stand-in for Antigravity's CLI (`agy`) in tests: no model, no tokens. it takes the same
 // arguments, runs the hooks from ~/.gemini/config/hooks.json the way agy does (every named entry,
 // a flat list of handlers per event, each command through cmd /c on Windows, camelCase payloads on
 // stdin; a handler without a command makes agy drop the whole file), keeps a transcript in agy's
@@ -97,14 +97,14 @@ function work(prompt) {
 
 function finish(prompt) {
   const written = []
-  // Plan mode doesn't edit, nor does a session whose settings deny writes.
+  // plan mode doesn't edit, nor does a session whose settings deny writes.
   for (const m of opt("--mode") === "plan" || writesDenied ? [] : prompt.matchAll(/write ([\w.-]+\.txt)/g)) {
     fs.writeFileSync(m[1], `${m[1]}\n`)
     written.push(m[1])
   }
   process.stdout.write(`done: ${prompt.split(/\r?\n/)[0].slice(0, 60)}\r\n`)
   const report = written.length ? `Report: wrote ${written.join(", ")}` : "Report: looked around, changed nothing"
-  // Each model step reports its tokens: 1000 in and 20 out to call the tools, then 200 in (800 from
+  // each model step reports its tokens: 1000 in and 20 out to call the tools, then 200 in (800 from
   // the cache) and 14 out for the reply.
   const model = opt("--model") || "gemini-4-pro"
   if (written.length) say({ source: "MODEL", type: "PLANNER_RESPONSE", model, input_tokens: 1000, cache_read_tokens: 0, output_tokens: 20, tool_calls: written.map((f) => ({ name: "write_file", args: { Path: f } })) })

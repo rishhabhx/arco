@@ -1,4 +1,4 @@
-/** Commands for arco itself: the daemon, updates, the doctor and triage. */
+/** commands for arco itself: the daemon, updates, the doctor and triage. */
 import { ArcoClient, isDaemonRunning, stopDaemon, atWork, restartDaemon, type DaemonRestart } from "@arco/core/client"
 import { ArcoError } from "@arco/core/protocol"
 import { paths } from "@arco/core/platform/paths"
@@ -94,7 +94,7 @@ async function selfUpdateCommand({ rest, flags, json }: OfflineCtx): Promise<num
     return 0
   }
   const r = await updateArco(spec, (line) => process.stderr.write(line + "\n"))
-  // The daemon keeps running the version it started with. With no agent mid-turn it restarts on
+  // the daemon keeps running the version it started with. with no agent mid-turn it restarts on
   // the new one now, and its agents continue there; otherwise that's for the user to choose.
   let daemon: { version: string; atWork: number | null; restarted: DaemonRestart | null } | null = null
   if (r.updated) {

@@ -1,7 +1,7 @@
 /**
- * The dashboard's layout: the sidebar's width and the room it leaves the selected session. The
+ * the dashboard's layout: the sidebar's width and the room it leaves the selected session. the
  * sidebar is resized by dragging its edge or with < and >; it always leaves the pane PANE_MIN
- * columns, and the width is remembered. One column between them is the drag handle.
+ * columns, and the width is remembered. one column between them is the drag handle.
  */
 import { mkdirSync, writeFileSync } from "node:fs"
 import { createMemo, createSignal } from "solid-js"
@@ -26,9 +26,9 @@ export function createLayout(screen: Screen) {
       } catch {}
     }, 400)
   }
-  /** The main card, right of the sidebar and its edge. */
+  /** the main card, right of the sidebar and its edge. */
   const mainW = createMemo(() => Math.max(24, dims().width - side() - 1))
-  /** The embedded terminal: the main card less its border and a column of room each side; the rows the header, the footer and the card's edges leave. */
+  /** the embedded terminal: the main card less its border and a column of room each side; the rows the header, the footer and the card's edges leave. */
   const pane = createMemo(() => ({ cols: Math.max(20, mainW() - 4), rows: Math.max(5, dims().height - 4) }))
   return { side, dragging, setDragging, resizeSidebar, mainW, pane }
 }

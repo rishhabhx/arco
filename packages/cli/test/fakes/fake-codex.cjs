@@ -1,10 +1,10 @@
-// A stand-in for Codex's terminal UI as arco runs it, for its hooks. It takes hooks as -c flags
+// a stand-in for Codex's terminal UI as arco runs it, for its hooks. it takes hooks as -c flags
 // (hooks.<Event>=[{ hooks = [{ type = "command", command = "...", ... }] }]) and, as Codex does, runs
 // only those trusted in $CODEX_HOME/config.toml: with any it doesn't, it opens on "Hooks need review",
-// and "2" then Enter (Trust all and continue) records them there as Codex would. Hook commands run through
+// and "2" then Enter (Trust all and continue) records them there as Codex would. hook commands run through
 // PowerShell on Windows and sh elsewhere, with the event's JSON on stdin; notify (-c notify=[...])
-// gets the turn's JSON as its last argument. A prompt with [ask] waits on an approval until a key is
-// typed; one with [interrupt] is cut short (Interrupt, no Stop). Each launch is a line in FAKE_CODEX_LOG.
+// gets the turn's JSON as its last argument. a prompt with [ask] waits on an approval until a key is
+// typed; one with [interrupt] is cut short (Interrupt, no Stop). each launch is a line in FAKE_CODEX_LOG.
 const fs = require("node:fs")
 const path = require("node:path")
 const crypto = require("node:crypto")
@@ -138,12 +138,12 @@ if (process.stdin.isTTY) process.stdin.setRawMode(true)
 process.stdin.setEncoding("utf8")
 process.stdin.on("data", (d) => {
   if (reviewing) {
-    // A number picks an answer; Enter gives it.
+    // a number picks an answer; Enter gives it.
     const picked = /[123]/.exec(d)
     if (picked) choice = picked[0]
     if (!d.includes("\r")) return
     if (choice === "2") {
-      // As Codex records trust: one table per hook, keyed by its source, event, group and handler.
+      // as Codex records trust: one table per hook, keyed by its source, event, group and handler.
       const lines = waiting.map(([e, h]) => `\n[hooks.state.'${source}:${snake(e)}:0:0']\ntrusted_hash = "${hashOf(e, h)}"\n`)
       fs.mkdirSync(home, { recursive: true })
       fs.appendFileSync(configFile, lines.join(""))

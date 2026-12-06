@@ -1,7 +1,7 @@
 /**
- * Golden vectors for spec/protocol.md, made from the TypeScript implementation itself: frames as encodeJson and
+ * golden vectors for spec/protocol.md, made from the TypeScript implementation itself: frames as encodeJson and
  * encodeData write them, Windows pipe names as pipeName computes them, and the methods the daemon answers.
- * Another implementation of the daemon or a client replays them; packages/core/test/spec.test.ts checks the TS
+ * another implementation of the daemon or a client replays them; packages/core/test/spec.test.ts checks the TS
  * side still matches them.
  *
  *   bun scripts/spec-vectors.ts      write spec/vectors/*.json and spec/methods.json
@@ -47,7 +47,7 @@ const DATA: [string, number, Uint8Array][] = [
   ["bytes that aren't UTF-8", 3, new Uint8Array([0xff, 0xfe, 0x00, 0x80])],
 ]
 
-/** A frame of any type, as a decoder would meet it. */
+/** a frame of any type, as a decoder would meet it. */
 function rawFrame(type: number, body: Uint8Array): Uint8Array {
   const out = new Uint8Array(5 + body.length)
   new DataView(out.buffer).setUint32(0, body.length + 1)
@@ -122,7 +122,7 @@ function pipes() {
   }
 }
 
-/** The methods the daemon answers, by the module that answers them. */
+/** the methods the daemon answers, by the module that answers them. */
 function methods() {
   const src = path.join(root, "packages/core/src")
   const tables: [string, string][] = [["daemon", path.join(src, "daemon.ts")]]
@@ -144,7 +144,7 @@ function methods() {
   }
 }
 
-/** Every generated file, by its path from the repository root. */
+/** every generated file, by its path from the repository root. */
 export function specFiles(): Record<string, string> {
   const json = (v: unknown) => JSON.stringify(v, null, 2) + "\n"
   return {

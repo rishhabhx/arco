@@ -1,4 +1,4 @@
-/** When a usage limit resets, read from an agent's records or its limit message. */
+/** when a usage limit resets, read from an agent's records or its limit message. */
 import { expect, test } from "bun:test"
 import { resetFromLimits, resetFromText } from "../src/accounts/limits.ts"
 
@@ -30,7 +30,7 @@ test("an epoch after the message, as older Claude Code gave it", () => {
   expect(resetFromText("Claude AI usage limit reached|1796500000", at("2026-12-05T10:00:00Z"))?.at).toBe(
     1796500000 * 1000,
   )
-  // One already past says nothing about the next reset.
+  // one already past says nothing about the next reset.
   expect(resetFromText("Claude AI usage limit reached|1700000000", at("2026-12-05T10:00:00Z"))).toBeNull()
 })
 

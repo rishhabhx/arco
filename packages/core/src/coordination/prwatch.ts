@@ -1,6 +1,6 @@
 /**
- * Watching a session's pull request: what `gh` says about it, what changed since the last look,
- * and what to tell the agent and the user. The first look only records; news is what changes after.
+ * watching a session's pull request: what `gh` says about it, what changed since the last look,
+ * and what to tell the agent and the user. the first look only records; news is what changes after.
  */
 
 /** A PR as one look saw it. */
@@ -12,9 +12,9 @@ export interface PrSnapshot {
   /** MERGEABLE, CONFLICTING or UNKNOWN (GitHub is still working it out). */
   mergeable: string
   head: string
-  /** Each check by name: "pending", "passed" or "failed". */
+  /** each check by name: "pending", "passed" or "failed". */
   checks: Record<string, CheckState>
-  /** Reviews and comments by others, by id, seen so far. */
+  /** reviews and comments by others, by id, seen so far. */
   seen: string[]
 }
 
@@ -24,10 +24,10 @@ export interface Feedback {
   id: string
   author: string
   kind: "review" | "comment" | "line"
-  /** For a review: APPROVED, CHANGES_REQUESTED or COMMENTED. */
+  /** for a review: APPROVED, CHANGES_REQUESTED or COMMENTED. */
   state?: string
   body: string
-  /** For a line comment: where. */
+  /** for a line comment: where. */
   where?: string
   url?: string
 }
@@ -43,10 +43,10 @@ export type PrNews =
 const FAILED = new Set(["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"])
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"])
 
-/** The JSON fields `gh pr view` is asked for. */
+/** the JSON fields `gh pr view` is asked for. */
 export const PR_FIELDS = "number,url,state,isDraft,mergeable,headRefOid,statusCheckRollup,reviews,comments"
 
-/** A check from `gh pr view`'s statusCheckRollup: a check run or a commit status. */
+/** a check from `gh pr view`'s statusCheckRollup: a check run or a commit status. */
 export function checkState(c: { status?: string; conclusion?: string; state?: string }): CheckState {
   if (c.state)
     return c.state === "SUCCESS" ? "passed" : c.state === "FAILURE" || c.state === "ERROR" ? "failed" : "pending"
@@ -56,7 +56,7 @@ export function checkState(c: { status?: string; conclusion?: string; state?: st
   return "pending"
 }
 
-/** One look: the snapshot, and the reviews and comments by others it holds. */
+/** one look: the snapshot, and the reviews and comments by others it holds. */
 export function readPr(
   view: any,
   lineComments: any[],
@@ -70,7 +70,7 @@ export function readPr(
   const others = (login: unknown) => typeof login === "string" && login !== me && !/^\s*$/.test(login)
   const feedback: Feedback[] = []
   for (const r of view.reviews ?? []) {
-    // An approval with nothing to say needs nothing; one with words, or changes asked, does.
+    // an approval with nothing to say needs nothing; one with words, or changes asked, does.
     if (!others(r.author?.login) || (r.state === "APPROVED" && !String(r.body ?? "").trim()) || r.state === "PENDING")
       continue
     if (r.state === "COMMENTED" && !String(r.body ?? "").trim()) continue
@@ -117,7 +117,7 @@ export function readPr(
   }
 }
 
-/** What changed between two looks; the first look (no `prev`) is no news. */
+/** what changed between two looks; the first look (no `prev`) is no news. */
 export function prNews(
   prev: PrSnapshot | null,
   snap: Omit<PrSnapshot, "seen">,
@@ -142,14 +142,14 @@ export function prNews(
   return { news, seen }
 }
 
-/** News the agent acts on (the rest is only for the user). */
+/** news the agent acts on (the rest is only for the user). */
 export function wakesAgent(n: PrNews): boolean {
   return n.type === "checks_failed" || n.type === "conflict" || n.type === "feedback"
 }
 
 /**
- * News still waiting for the agent (it was mid-turn) with what a later look found: nothing is
- * dropped. The latest failed checks replace earlier ones, and checks that pass since clear them.
+ * news still waiting for the agent (it was mid-turn) with what a later look found: nothing is
+ * dropped. the latest failed checks replace earlier ones, and checks that pass since clear them.
  */
 export function mergePrNews(pending: PrNews[], fresh: PrNews[]): PrNews[] {
   const failed =
@@ -164,7 +164,7 @@ export function mergePrNews(pending: PrNews[], fresh: PrNews[]): PrNews[] {
   return out
 }
 
-/** What arco types into the agent about its PR's news. */
+/** what arco types into the agent about its PR's news. */
 export function prPrompt(pr: Pick<PrSnapshot, "number" | "url">, news: PrNews[]): string {
   const lines: string[] = [`Your pull request #${pr.number} (${pr.url}) has news:`]
   for (const n of news) {
@@ -195,7 +195,7 @@ export function prPrompt(pr: Pick<PrSnapshot, "number" | "url">, news: PrNews[])
   return lines.join("\n")
 }
 
-/** One line for the user: "PR #12: 2 checks failed". */
+/** one line for the user: "PR #12: 2 checks failed". */
 export function prNotice(pr: Pick<PrSnapshot, "number">, news: PrNews[]): string {
   const parts = news.map((n) =>
     n.type === "checks_failed"

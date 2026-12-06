@@ -21,7 +21,7 @@ const env: Record<string, string> = isolatedEnv(tmp, "opencode", {
   bin: fakeBin,
   watch: true,
   extra: {
-    // Records are read for arco's own sessions only.
+    // records are read for arco's own sessions only.
     ARCO_WATCH: "managed",
   },
 })
@@ -74,7 +74,7 @@ afterAll(async () => {
   await removeWhenFree(tmp)
 }, 30000)
 
-// Each test waits on a daemon, the stand-in's turns and the records being read.
+// each test waits on a daemon, the stand-in's turns and the records being read.
 setDefaultTimeout(90_000)
 
 let parent: any
@@ -85,7 +85,7 @@ test.skipIf(!canRun)(
     parent = (await arco("new", "look around", "--agent", "opencode", "--no-worktree", "--title", "lead")).session
     const child = (await arco("spawn", "--parent", parent.id, "--agent", "opencode", "--build", "write b.txt"))
       .sessions[0]
-    // Before the turn is recorded the screen has been quiet for seconds: that alone isn't the end.
+    // before the turn is recorded the screen has been quiet for seconds: that alone isn't the end.
     await until("the screen to go quiet", async () => (await session(child.id))?.status === "waiting")
     expect((await arco("result", child.id)).state).toBe("running")
 
@@ -110,11 +110,11 @@ test.skipIf(!canRun)(
     expect(s.meta).toMatchObject({ blocker: "usage limit", blockerFrom: "records" })
     expect(s.meta.lastError).toContain("Free usage limit reached")
     expect(s.attention).toBe("input")
-    // The screen never showed it; looking at the screen again doesn't clear it.
+    // the screen never showed it; looking at the screen again doesn't clear it.
     await Bun.sleep(3500)
     expect((await session(child.id)).meta.blocker).toBe("usage limit")
 
-    // Asked again (after a switch to another model, say), it is working on it until the records say
+    // asked again (after a switch to another model, say), it is working on it until the records say
     // how that turn went: here it goes through, and it is no longer limited.
     const { ArcoClient } = await import("@arco/core")
     Object.assign(process.env, { ARCO_HOME: home, ARCO_SOCKET: env.ARCO_SOCKET })

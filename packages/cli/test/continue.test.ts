@@ -1,7 +1,7 @@
 /**
- * Sessions across a daemon restart, and past a usage limit, driven by a stand-in Claude Code
+ * sessions across a daemon restart, and past a usage limit, driven by a stand-in Claude Code
  * (fake-claude.cjs) that runs the real hooks and keeps its conversation's record, so resuming and
- * the prompts arco types can be checked without spending tokens. A crash is staged in the database
+ * the prompts arco types can be checked without spending tokens. a crash is staged in the database
  * between two daemons; limits reset within seconds, and arco waits a third of a second past them.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
@@ -50,7 +50,7 @@ const git = (cwd: string, ...a: string[]) =>
     .stdout.toString()
     .trim()
 
-/** What the stand-in was asked, in order, from its conversation's record. */
+/** what the stand-in was asked, in order, from its conversation's record. */
 function asked(agentSessionId: string): string[] {
   const files = [
     ...new Bun.Glob(`projects/*/${agentSessionId}.jsonl`).scanSync({ cwd: path.join(tmp, "claude"), absolute: true }),
@@ -66,7 +66,7 @@ function asked(agentSessionId: string): string[] {
   return out
 }
 
-/** The session's events, read from the database (the daemon keeps writing it meanwhile). */
+/** the session's events, read from the database (the daemon keeps writing it meanwhile). */
 function events(id: string) {
   const store = new Store(path.join(home, "arco.db"))
   try {
@@ -76,7 +76,7 @@ function events(id: string) {
   }
 }
 
-/** Changes the session's record while no daemon runs, as a daemon that ended mid-turn leaves it. */
+/** changes the session's record while no daemon runs, as a daemon that ended mid-turn leaves it. */
 function stage(id: string, change: (s: any) => Record<string, unknown>) {
   const store = new Store(path.join(home, "arco.db"))
   try {
@@ -134,7 +134,7 @@ test.skipIf(!canRun)(
     expect(r.before.stopped.map((x: any) => x.id)).toEqual([s.id])
     expect(r.continued.map((x: any) => x.id)).toEqual([s.id])
     expect(r.detached).toEqual([])
-    // Its conversation goes on: the same record gets arco's prompt, and that turn ends.
+    // its conversation goes on: the same record gets arco's prompt, and that turn ends.
     await waitFor(async () => asked(s.agentSessionId).some((m) => m.includes(CUT_SHORT)))
     expect(asked(s.agentSessionId)[0]).toContain("take your time")
     await waitFor(async () => (await session(s.id))?.status === "waiting")
@@ -159,7 +159,7 @@ test.skipIf(!canRun)(
       const now = await session(s.id)
       return now?.status === "waiting" && now.pid !== null
     })
-    // Past when arco would have typed into it (it waits for the agent to settle first).
+    // past when arco would have typed into it (it waits for the agent to settle first).
     await Bun.sleep(5000)
     expect(asked(s.agentSessionId).length).toBe(before)
     const last = events(s.id)
@@ -173,7 +173,7 @@ test.skipIf(!canRun)(
 test.skipIf(!canRun)(
   "after a crash a cut-off turn continues, until crashes come too often in a row",
   async () => {
-    // Three recoveries in a row already: this one leaves it for a person.
+    // three recoveries in a row already: this one leaves it for a person.
     await arco("daemon", "stop")
     stage(s.id, (x) => ({
       status: "working",
@@ -185,7 +185,7 @@ test.skipIf(!canRun)(
     expect(held.pid).toBeNull()
     expect(held.meta.notContinued).toContain("3 times in a row")
 
-    // The first crash in a while continues it, and asks it to go on.
+    // the first crash in a while continues it, and asks it to go on.
     const before = asked(s.agentSessionId).filter((m) => m.includes(CUT_SHORT)).length
     await arco("daemon", "stop")
     stage(s.id, (x) => ({ status: "working", pid: 1, meta: { ...x.meta, continuation: null, recoveries: null } }))
@@ -197,7 +197,7 @@ test.skipIf(!canRun)(
         .filter((e) => e.type === "continued")
         .pop()?.data,
     ).toMatchObject({ from: "working", cause: "lost", turn: true })
-    // Its turn ends, and with it the run of recoveries.
+    // its turn ends, and with it the run of recoveries.
     await waitFor(async () => {
       const now = await session(s.id)
       return now?.status === "waiting" && !now.meta.recoveries
@@ -253,20 +253,20 @@ test.skipIf(!canRun)(
       const h = await held(l.id)
       expect(h.meta.limitReset).toBeTruthy()
       expect(h.meta.resumeAtReset).toBe(false)
-      // Past the reset: nothing is typed.
+      // past the reset: nothing is typed.
       await Bun.sleep(3500)
       expect(asked(l.agentSessionId).filter((m) => m.includes(RESET))).toEqual([])
-      // Asked to, it goes on: the reset is behind it, so at once.
+      // asked to, it goes on: the reset is behind it, so at once.
       expect((await arco("resume", l.id, "--at-reset")).session.meta.resumeAtReset).toBe(true)
       await waitFor(async () => asked(l.agentSessionId).filter((m) => m.includes(RESET)).length === 1)
 
-      // Scheduled, then cancelled.
+      // scheduled, then cancelled.
       await arco("send", l.id, "go on [limit try again in 30 seconds]")
       await waitFor(async () => (await session(l.id))?.meta.limitReset?.at > Date.now() + 10_000)
       expect((await arco("resume", l.id, "--at-reset")).session.meta.resumeAtReset).toBe(true)
       expect((await arco("resume", l.id, "--cancel")).session.meta.resumeAtReset).toBe(false)
 
-      // A limit message with no reset in it: --at-reset says so, and a plain resume goes on now.
+      // a limit message with no reset in it: --at-reset says so, and a plain resume goes on now.
       await arco("send", l.id, "go on [limit and that is all]")
       await waitFor(async () => {
         const x = await session(l.id)
@@ -307,7 +307,7 @@ test.skipIf(!canRun)(
   "a session's own settings win over the defaults",
   async () => {
     try {
-      // Off for every session; on for this one, while it's limited: it goes on at the reset.
+      // off for every session; on for this one, while it's limited: it goes on at the reset.
       expect((await arco("settings", "sessions", "--resume-at-reset", "off")).sessions.resumeAtLimitReset).toBe(false)
       const l = (
         await arco(
@@ -328,7 +328,7 @@ test.skipIf(!canRun)(
         (await arco("settings", "session", l.id, "--resume-at-reset", "default")).prefs.resumeAtLimitReset,
       ).toEqual({ on: false, own: false })
 
-      // Not continued after a restart, by its own choice; another one still is.
+      // not continued after a restart, by its own choice; another one still is.
       const other = (
         await arco("new", "--agent", "claude", "--no-worktree", "--title", "default settings", "write six.txt")
       ).session

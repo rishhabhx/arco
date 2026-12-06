@@ -1,4 +1,4 @@
-/** Review and coordination: switching accounts, handing off, reviews, and typing into an agent. */
+/** review and coordination: switching accounts, handing off, reviews, and typing into an agent. */
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, log, shortId } from "./shared.ts"
@@ -26,9 +26,9 @@ import { launch } from "./queue.ts"
 import { cancelRetry } from "./hooks.ts"
 
 /**
- * Go on with the same conversation on another account of the same provider, or with another model
- * or effort: between turns the agent is stopped and resumed by its conversation id. For another
- * account, the conversation's record is copied into that account's profile first. Another provider
+ * go on with the same conversation on another account of the same provider, or with another model
+ * or effort: between turns the agent is stopped and resumed by its conversation id. for another
+ * account, the conversation's record is copied into that account's profile first. another provider
  * can't take over a conversation; that is a hand-off.
  */
 export async function switchSession(
@@ -141,7 +141,7 @@ export async function switchSession(
       `${again} --force`,
     )
   }
-  // Find the record before anything stops, so a conversation that can't move keeps running.
+  // find the record before anything stops, so a conversation that can't move keeps running.
   let fromHome: string | null = null
   let toHome: string | null = null
   if (accountChanged) {
@@ -193,10 +193,10 @@ export async function switchSession(
   else delete meta.model
   if (effort) meta.effort = effort
   else delete meta.effort
-  // The conversation's totals so far: what the account it leaves took (usage.ts splits them).
+  // the conversation's totals so far: what the account it leaves took (usage.ts splits them).
   let before: UsageInfo | null = null
   if (accountChanged) {
-    // Copied after the agent stopped, so the copy has every last line.
+    // copied after the agent stopped, so the copy has every last line.
     const source = findConversation(provider, fromHome!, a.agentSessionId)!
     before =
       (await AgentWatcher.readRecord({ provider, accountId: current!.id, dir: fromHome! }, source))?.usage ?? null
@@ -234,8 +234,8 @@ export async function switchSession(
 }
 
 /**
- * Continue a task with another agent (or account) in the same worktree and branch, e.g. when one
- * hits its usage limit. The old agent is stopped first so two agents never edit the files at once,
+ * continue a task with another agent (or account) in the same worktree and branch, e.g. when one
+ * hits its usage limit. the old agent is stopped first so two agents never edit the files at once,
  * and the worktree moves to the new session, so removing the old one keeps it.
  */
 export async function handoff(
@@ -263,7 +263,7 @@ export async function handoff(
   if (!agent || !(PROVIDERS as string[]).includes(agent)) {
     throw new ArcoError("invalid_arguments", "Hand off to an agent with --agent claude|codex|opencode|auto.")
   }
-  // Staying with the same provider only helps on another login: limits are per account.
+  // staying with the same provider only helps on another login: limits are per account.
   const account = resolveAccount(
     d.store,
     agent,
@@ -295,7 +295,7 @@ export async function handoff(
   }
   if (!existsSync(a.worktreePath)) throw new ArcoError("not_found", `Worktree ${a.worktreePath} no longer exists.`)
 
-  // What the next agent needs to know, read before the old session stops.
+  // what the next agent needs to know, read before the old session stops.
   await from.mirror.snapshot(0)
   const screen = from.mirror.screenText()
   let base: string | null = null
@@ -305,13 +305,13 @@ export async function handoff(
     base = (a.baseRef && (await G.mergeBase(a.worktreePath, a.baseRef, snap.commit))) ?? snap.head
     if (base) changes = (await G.changedFiles(a.worktreePath, base, snap.commit)).map((f) => `${f.status} ${f.path}`)
   }
-  // A chain of hand-offs keeps the original task, not the previous hand-off prompt.
+  // a chain of hand-offs keeps the original task, not the previous hand-off prompt.
   const task = String(a.meta.task ?? a.prompt ?? a.title)
   const reason = a.meta.blocker === "usage limit" ? "it hit its usage limit" : null
 
   from.stopRequested = true
   from.pendingLaunch = null
-  // The runtime drops its pty when the process exits.
+  // the runtime drops its pty when the process exits.
   const alive = () => Boolean(from.pty && !from.pty.exited)
   if (alive()) {
     from.pty!.kill(false)
@@ -371,12 +371,12 @@ export async function startReview(
     .filter(([k, v]) => v.installed && k !== "shell")
     .map(([k]) => k as AgentKind)
   const cfg = loadRepoConfig(a.repoPath)
-  // An explicit reviewer, then the repo's arco.toml, then the user's review profile, then auto.
+  // an explicit reviewer, then the repo's arco.toml, then the user's review profile, then auto.
   const prof = loadSettings().profiles.review
   const profAgent = prof.agent && prof.agent !== "auto" ? prof.agent : null
   const requested = p.agent && p.agent !== "auto" ? p.agent : cfg.review.agent !== "auto" ? cfg.review.agent : profAgent
   const agent = requested ?? pickReviewer(a.agent, installed)
-  // The profile's model and effort were chosen for its agent.
+  // the profile's model and effort were chosen for its agent.
   const model = p.model ?? (profAgent === agent ? prof.model : null)
   const effort = profAgent === agent ? prof.effort : null
   const account = resolveAccount(
@@ -482,13 +482,13 @@ export async function applyReview(d: Daemon, reviewId: string) {
   return { ok: true }
 }
 
-/** Type text into a session as if pasted, then optionally press Enter. */
+/** type text into a session as if pasted, then optionally press Enter. */
 export async function inject(d: Daemon, rt: Runtime, text: string, submit: boolean) {
   if (!rt.pty || rt.pty.exited)
     throw new ArcoError("not_running", `Session ${rt.info.id} is not running.`, `arco resume ${rt.info.id}`)
-  // Given something to do: a retry arco was about to send isn't needed.
+  // given something to do: a retry arco was about to send isn't needed.
   cancelRetry(rt)
-  // Typing into a dialog answers it (Enter picks its default), so wait until the user has.
+  // typing into a dialog answers it (Enter picks its default), so wait until the user has.
   await probeScreen(d, rt).catch(() => {})
   if (rt.info.meta.blocker && rt.info.meta.blocker !== "usage limit") {
     throw new ArcoError(
@@ -502,7 +502,7 @@ export async function inject(d: Daemon, rt: Runtime, text: string, submit: boole
   else rt.pty.write(body)
   if (submit) {
     // Codex takes an Enter that closely follows pasted text as part of the paste (at 150 ms it
-    // never submits); 800 ms after, it does. Other agents don't mind the wait.
+    // never submits); 800 ms after, it does. other agents don't mind the wait.
     await Bun.sleep(800)
     if (!rt.pty || rt.pty.exited) return
     rt.pty.write("\r")

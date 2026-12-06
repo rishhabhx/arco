@@ -6,11 +6,11 @@
  * is written to the user's config. Codex runs a hook only once the user has reviewed and trusted
  * that exact definition, and keeps that in the config.toml of its home, under
  * [hooks.state."<source>:<event>:<group>:<handler>"] with `trusted_hash`, a sha256 of the
- * definition. arco never writes that trust. It reads it, and gives its hooks only to an account that
+ * definition. arco never writes that trust. it reads it, and gives its hooks only to an account that
  * trusts them, so no session stops on Codex's review; trusting them is one review per account, in
  * Codex itself (`arco hooks install --agent codex` opens it).
  *
- * Codex runs hook commands with PowerShell on Windows and sh elsewhere. They run in the background
+ * Codex runs hook commands with PowerShell on Windows and sh elsewhere. they run in the background
  * (`async`): Codex never waits on arco. Esc ends a turn with Interrupt instead of Stop, and a turn
  * that fails on an API error ends with neither (the records say so).
  */
@@ -33,7 +33,7 @@ const SNAKE: Record<CodexHookEvent, string> = {
   Stop: "stop",
   Interrupt: "interrupt",
 }
-// Seconds. Codex caps Interrupt's at 3, and the hash is of the capped value.
+// seconds. Codex caps Interrupt's at 3, and the hash is of the capped value.
 const TIMEOUT: Record<CodexHookEvent, number> = {
   SessionStart: 30,
   UserPromptSubmit: 30,
@@ -49,7 +49,7 @@ interface Handler {
   async: boolean
 }
 
-/** The shell command Codex runs for one event: `arco hook codex <event>`, quoted for its shell. */
+/** the shell command Codex runs for one event: `arco hook codex <event>`, quoted for its shell. */
 export function codexHookCommand(
   selfArgv: string[],
   event: CodexHookEvent,
@@ -64,7 +64,7 @@ function handler(selfArgv: string[], event: CodexHookEvent): Handler {
   return { type: "command", command: codexHookCommand(selfArgv, event), timeout: TIMEOUT[event], async: true }
 }
 
-/** The -c flags that give Codex arco's hooks. */
+/** the -c flags that give Codex arco's hooks. */
 export function codexHookArgs(selfArgv: string[]): string[] {
   const out: string[] = []
   for (const e of CODEX_HOOK_EVENTS) {
@@ -80,7 +80,7 @@ export function codexHookArgs(selfArgv: string[]): string[] {
 
 /**
  * Codex with arco's hooks and nothing to do: it opens on its review of them, for the user to trust
- * them. Its folder (arco's home) is trusted for this run only, so the review is all it asks.
+ * them. its folder (arco's home) is trusted for this run only, so the review is all it asks.
  */
 export function codexReviewArgv(selfArgv: string[], cwd: string, gateway: Gateway | null): string[] {
   const folder = process.platform === "win32" ? cwd.toLowerCase() : cwd
@@ -107,7 +107,7 @@ function canonical(v: unknown): unknown {
   return v
 }
 
-/** The hash Codex keeps for a trusted hook: sha256 of its definition as compact JSON, keys sorted. */
+/** the hash Codex keeps for a trusted hook: sha256 of its definition as compact JSON, keys sorted. */
 export function codexHookHash(event: CodexHookEvent, h: Handler): string {
   return (
     "sha256:" +
@@ -117,7 +117,7 @@ export function codexHookHash(event: CodexHookEvent, h: Handler): string {
   )
 }
 
-/** The Codex home an account uses: its own profile, else the user's. */
+/** the Codex home an account uses: its own profile, else the user's. */
 export function codexHome(profileDir: string | null): string {
   return profileDir ?? process.env.CODEX_HOME ?? path.join(os.homedir(), ".codex")
 }
@@ -139,7 +139,7 @@ export interface CodexHooksTrust {
   error: string | null
 }
 
-/** Whether a Codex home trusts arco's hooks as this arco would give them. Reads only. */
+/** whether a Codex home trusts arco's hooks as this arco would give them. reads only. */
 export function codexHooksTrust(home: string, selfArgv: string[]): CodexHooksTrust {
   const file = path.join(home, "config.toml")
   const total = CODEX_HOOK_EVENTS.length
@@ -162,7 +162,7 @@ export function codexHooksTrust(home: string, selfArgv: string[]): CodexHooksTru
   let changed = false
   for (const e of CODEX_HOOK_EVENTS) {
     const want = codexHookHash(e, handler(selfArgv, e))
-    // Hooks given as -c flags have "<root><session-flags>/config.toml" as their source.
+    // hooks given as -c flags have "<root><session-flags>/config.toml" as their source.
     const mine = Object.entries(table).filter(
       ([k]) => k.endsWith(`config.toml:${SNAKE[e]}:0:0`) && /[\\/]<session-flags>[\\/]config\.toml:/.test(k),
     )

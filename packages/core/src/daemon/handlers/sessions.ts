@@ -1,4 +1,4 @@
-/** The daemon's requests about sessions: starting, listing, typing into, changing, handing off and putting them away. */
+/** the daemon's requests about sessions: starting, listing, typing into, changing, handing off and putting them away. */
 import path from "node:path"
 import { existsSync } from "node:fs"
 import type { Daemon } from "../../daemon.ts"
@@ -123,20 +123,20 @@ export function sessionsHandlers(d: Daemon) {
       const rt = d.rt(p.id)
       rt.stopRequested = true
       rt.pty?.kill(Boolean(p.force))
-      // A queued session keeps how it would have started, for resume.
+      // a queued session keeps how it would have started, for resume.
       if (!rt.pty) d.patch(rt, { status: "stopped" })
       return { ok: true }
     },
     "session.resume": async (_c, p: { id: string }) => {
       const rt = d.rt(p.id)
-      // Running, held by its usage limit: the user says it has reset, so it goes on now.
+      // running, held by its usage limit: the user says it has reset, so it goes on now.
       if (rt.pty && !rt.pty.exited && rt.info.meta.blocker === "usage limit") {
         await resumeAfterLimit(d, rt)
         scheduleLimitResume(d)
         return d.view(rt)
       }
       if (rt.pty && !rt.pty.exited) return d.view(rt)
-      // Stopped before it ever started (it was queued): start it now, or queue it again.
+      // stopped before it ever started (it was queued): start it now, or queue it again.
       if (rt.pendingLaunch && !rt.info.pid && rt.info.exitCode === null) {
         launch(d, rt, rt.pendingLaunch)
         return d.view(rt)
@@ -155,9 +155,9 @@ export function sessionsHandlers(d: Daemon) {
       spawnAgent(d, rt, rt.info.agent !== "shell")
       return d.view(rt)
     },
-    // A notification through every way the user set, now: says which reached them.
+    // a notification through every way the user set, now: says which reached them.
     "notify.test": async () => {
-      // Settings just changed are what's tested.
+      // settings just changed are what's tested.
       d.cfg.at = 0
       return sendNotices(d, [
         {
@@ -171,7 +171,7 @@ export function sessionsHandlers(d: Daemon) {
         },
       ])
     },
-    // A session's own choices: true or false, or null to follow the default in [sessions].
+    // a session's own choices: true or false, or null to follow the default in [sessions].
     "session.prefs": (_c, p: { id: string; prefs: Partial<Record<SessionPref, boolean | null>> }) => {
       const rt = d.rt(p.id)
       const given = (p.prefs ?? {}) as Record<string, unknown>
@@ -185,7 +185,7 @@ export function sessionsHandlers(d: Daemon) {
       }
       d.setMeta(rt, { prefs })
       d.store.addEvent(rt.info.id, "prefs", given)
-      // Held by its limit now: turning resuming on or off schedules or cancels this reset's resume.
+      // held by its limit now: turning resuming on or off schedules or cancels this reset's resume.
       if ("resumeAtLimitReset" in given && rt.info.meta.blocker === "usage limit") {
         d.setMeta(rt, {
           resumeAtReset: Boolean(rt.info.meta.limitReset) && sessionPref(rt.info.meta, "resumeAtLimitReset"),
@@ -194,7 +194,7 @@ export function sessionsHandlers(d: Daemon) {
       }
       return d.view(rt)
     },
-    // Ask it to go on once its usage limit resets (on: false cancels that).
+    // ask it to go on once its usage limit resets (on: false cancels that).
     "session.resumeAtReset": (_c, p: { id: string; on: boolean }) => {
       const rt = d.rt(p.id)
       if (p.on === false) {
@@ -241,7 +241,7 @@ export function sessionsHandlers(d: Daemon) {
       await removeSession(d, d.rt(p.id), { worktree: p.worktree !== false, deleteBranch: Boolean(p.deleteBranch) })
       return { ok: true }
     },
-    // Put a session out of sight until a time (null: back now). Something it needs you for wakes it early.
+    // put a session out of sight until a time (null: back now). something it needs you for wakes it early.
     "session.snooze": (_c, p: { id: string; until: number | null }) => {
       const rt = d.rt(p.id)
       const until = p.until === null || p.until === undefined ? null : Number(p.until)
@@ -251,7 +251,7 @@ export function sessionsHandlers(d: Daemon) {
       d.store.addEvent(rt.info.id, until ? "snoozed" : "unsnoozed", until ? { until } : { reason: "asked" })
       return d.view(rt)
     },
-    // Finished work's worktrees, removed (or, dryRun, what would be), and what's kept and why.
+    // finished work's worktrees, removed (or, dryRun, what would be), and what's kept and why.
     clean: async (_c, p: { dryRun?: boolean; repoPath?: string }) => {
       const plan = await cleanPlan(d, typeof p?.repoPath === "string" ? path.resolve(p.repoPath) : null)
       if (!p?.dryRun) {
@@ -262,7 +262,7 @@ export function sessionsHandlers(d: Daemon) {
       }
       return { ...plan, dryRun: Boolean(p?.dryRun), bytes: plan.go.reduce((n, g) => n + (g.bytes ?? 0), 0) }
     },
-    // Messages for the agent's next turns: added, removed (by position, from 1) or cleared.
+    // messages for the agent's next turns: added, removed (by position, from 1) or cleared.
     "session.queue": async (_c, p: { id: string; text?: string; remove?: number; clear?: boolean }) => {
       const rt = d.rt(p.id)
       let q = queueOf(rt.info)
@@ -280,7 +280,7 @@ export function sessionsHandlers(d: Daemon) {
       const text = typeof p.text === "string" ? p.text.trim() : ""
       if (text) q = [...q, text]
       d.setMeta(rt, { queue: q })
-      // Waiting now with nothing else to say first: it goes in at once.
+      // waiting now with nothing else to say first: it goes in at once.
       let sent = false
       if (
         text &&
@@ -296,7 +296,7 @@ export function sessionsHandlers(d: Daemon) {
       }
       return { queue: queueOf(rt.info), sent }
     },
-    // Each checkpoint, and what its turn changed.
+    // each checkpoint, and what its turn changed.
     "activity.events": (_c, p: { since?: number }): ActivityEvent[] =>
       d.store.listEventsSince(Number(p?.since ?? 0), ["review_requested", "review_ready", "merge", "pr"]).map((e) => ({
         sessionId: e.sessionId,

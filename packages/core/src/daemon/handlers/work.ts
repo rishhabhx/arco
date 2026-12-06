@@ -1,4 +1,4 @@
-/** The daemon's requests about work agents hand each other: sub-agents, pipelines and their runs. */
+/** the daemon's requests about work agents hand each other: sub-agents, pipelines and their runs. */
 import path from "node:path"
 import type { Daemon } from "../../daemon.ts"
 import { type Handler, shortId } from "../shared.ts"

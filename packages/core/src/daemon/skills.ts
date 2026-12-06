@@ -1,4 +1,4 @@
-/** Skills and plugins as the daemon manages them: scopes, catalogs, scouting and installs. */
+/** skills and plugins as the daemon manages them: scopes, catalogs, scouting and installs. */
 import path from "node:path"
 import type { Daemon } from "../daemon.ts"
 import { log } from "./shared.ts"
@@ -25,7 +25,7 @@ import type { AgentKind, SessionInfo } from "../types.ts"
 import { createSession } from "./processes.ts"
 
 /**
- * Where skills go: the machine's, or the project of the repository `cwd` is in (its checkout's
+ * where skills go: the machine's, or the project of the repository `cwd` is in (its checkout's
  * root, so a worktree's skills are its own).
  */
 export async function skillScope(d: Daemon, p: { global?: boolean; cwd?: string | null }): Promise<ScopeRef> {
@@ -44,7 +44,7 @@ export async function skillScope(d: Daemon, p: { global?: boolean; cwd?: string 
   return { scope: "project", root, claudeProfiles }
 }
 
-/** Reads the catalogs if they never were (a first search), and waits for a reading under way. */
+/** reads the catalogs if they never were (a first search), and waits for a reading under way. */
 export async function catalogsRead(d: Daemon) {
   if (d.refreshing) await d.refreshing.catch(() => {})
   if (!readIndex().refreshedAt) await refreshSkills(d, false)
@@ -60,7 +60,7 @@ export function refreshSkills(d: Daemon, force: boolean) {
 
 export async function skillsTick(d: Daemon) {
   if (d.stopping) return
-  // The model list, at most daily: models added since this release.
+  // the model list, at most daily: models added since this release.
   if (Date.now() - d.modelsRefreshedAt > 23 * 3_600_000) {
     d.modelsRefreshedAt = Date.now()
     await refreshModelManifest().catch((e) => log("model list refresh failed", String((e as Error).message)))
@@ -87,9 +87,9 @@ export async function skillsTick(d: Daemon) {
 }
 
 /**
- * A read-only research agent that looks for skills and plugins for a project: what it's built
+ * a read-only research agent that looks for skills and plugins for a project: what it's built
  * with, what it has, and what to recommend (with the command to add each), as its final message.
- * Its agent and model come from the research profile; Claude without a model there runs on haiku.
+ * its agent and model come from the research profile; Claude without a model there runs on haiku.
  */
 export async function scoutSkills(
   d: Daemon,
@@ -137,7 +137,7 @@ export async function scoutSkills(
   return s
 }
 
-/** The scopes a check or update covers: --global, --project, or both (the project when in one). */
+/** the scopes a check or update covers: --global, --project, or both (the project when in one). */
 export async function skillScopes(d: Daemon, p: any): Promise<ScopeRef[]> {
   if (p?.global) return [await skillScope(d, { global: true })]
   if (p?.project) return [await skillScope(d, { cwd: p?.cwd })]
@@ -145,7 +145,7 @@ export async function skillScopes(d: Daemon, p: any): Promise<ScopeRef[]> {
   return [...(project ? [project] : []), await skillScope(d, { global: true })]
 }
 
-/** Where an agent keeps plugins: its own login, and each arco account's profile on it. */
+/** where an agent keeps plugins: its own login, and each arco account's profile on it. */
 export function pluginHomes(d: Daemon, agent: PluginAgent): Home[] {
   const homes: Home[] = [{ account: null, env: {} }]
   for (const a of d.store.listAccounts())
@@ -164,7 +164,7 @@ export function pluginAgents(asked: string[] | null): PluginAgent[] {
   return asked as PluginAgent[]
 }
 
-/** The plugin to install from a source: its only one, or the one named. */
+/** the plugin to install from a source: its only one, or the one named. */
 export function pickPlugin(info: { source: string; plugins: string[] }, asked: string | null, spec: string): string {
   if (!info.plugins.length)
     throw new ArcoError(
@@ -186,9 +186,9 @@ export function pickPlugin(info: { source: string; plugins: string[] }, asked: s
 }
 
 /**
- * Installs a plugin for the agents asked (else every installed one it has a manifest for), in each
- * of their homes. For a project, Claude Code's own login gets it in the project's settings too.
- * With `missingOnly`, homes that have it already are left alone.
+ * installs a plugin for the agents asked (else every installed one it has a manifest for), in each
+ * of their homes. for a project, Claude Code's own login gets it in the project's settings too.
+ * with `missingOnly`, homes that have it already are left alone.
  */
 export async function installPlugins(
   d: Daemon,

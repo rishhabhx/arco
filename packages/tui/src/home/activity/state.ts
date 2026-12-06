@@ -1,5 +1,5 @@
 /**
- * The Activity tab's data: the agents' records over the chosen range (and a year of them for the
+ * the Activity tab's data: the agents' records over the chosen range (and a year of them for the
  * calendar), arco's sessions and events, read again every 15 seconds; and what the views share:
  * the metric, the range, the view, the provider chosen, and the notes under the cards.
  */
@@ -28,7 +28,7 @@ import { wrapWords } from "../../ui/meters.ts"
 import { HISTORY_DAYS, type Metric, PROVIDERS, type View } from "./shared.ts"
 import { tilesPerRow } from "./cards.tsx"
 
-// One scanner for the process: going back to the tab only reads what the agents wrote since. What it
+// one scanner for the process: going back to the tab only reads what the agents wrote since. what it
 // reads is kept in arco's home, so work stays in the history after an agent deletes its record.
 const scanner = new ActivityScanner({ historyFile: path.join(paths.home, ACTIVITY_HISTORY_FILE) })
 
@@ -57,15 +57,15 @@ export function createActivity(client: ArcoClient) {
         client.request("account.list"),
         client.request("activity.events", { since }).catch(() => []),
       ])) as [SessionInfo[], ProjectView[], AccountInfo[], ActivityEvent[]]
-      // A year of records for the calendar; the range's graphs take their days from the same read.
-      // Turns carried to another account by a switch count once, for the account that did them.
+      // a year of records for the calendar; the range's graphs take their days from the same read.
+      // turns carried to another account by a switch count once, for the account that did them.
       const records = await scanner.scan(
         watchRoots({ listAccounts: () => accounts }),
         Math.max(n, HISTORY_DAYS),
         Date.now(),
         loadCarried(),
       )
-      // A newer load (the range changed meanwhile) wins.
+      // a newer load (the range changed meanwhile) wins.
       if (mine !== loads) return
       setReport(buildActivity({ days: n, records, sessions, events, projects, accounts }))
       setHistory(buildHistory({ records, days: HISTORY_DAYS }))
@@ -81,7 +81,7 @@ export function createActivity(client: ArcoClient) {
   const timer = setInterval(() => void load(), 15_000)
   onCleanup(() => clearInterval(timer))
 
-  /** Providers with anything in the window, in a fixed order, after "all". */
+  /** providers with anything in the window, in a fixed order, after "all". */
   const providers = createMemo(() => {
     const r = report()
     const seen = new Set<string>([
@@ -92,12 +92,12 @@ export function createActivity(client: ArcoClient) {
     return ["all", ...PROVIDERS.filter((p) => seen.has(p))]
   })
   const chosen = () => (providers().includes(provider()) ? provider() : "all")
-  /** What belongs to the chosen provider: everything for "all". */
+  /** what belongs to the chosen provider: everything for "all". */
   const mine = <T extends { agent: string | null }>(xs: T[]) =>
     chosen() === "all" ? xs : xs.filter((x) => x.agent === chosen())
-  /** The rows a row of n tiles takes. */
+  /** the rows a row of n tiles takes. */
   const tileRows = (n: number) => Math.ceil(n / tilesPerRow(n, width()))
-  /** The notes under the cards, wrapped to the width, each line after a note's first indented under it. */
+  /** the notes under the cards, wrapped to the width, each line after a note's first indented under it. */
   const noteLines = () =>
     (report()?.notes ?? []).flatMap((n) => wrapWords(n, width() - 3).map((l, i) => (i ? "   " : " · ") + l))
 

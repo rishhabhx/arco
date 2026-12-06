@@ -1,9 +1,9 @@
-// A stand-in for GitHub's gh in tests: it answers from a JSON file the test writes (FAKE_GH_STATE):
+// a stand-in for GitHub's gh in tests: it answers from a JSON file the test writes (FAKE_GH_STATE):
 //   { "user": "me", "prs": { "<branch>": <gh pr view JSON> }, "lines": { "<number>": [<review comment>] } }
 // gh pr view <branch> --json …   the branch's PR, or "no pull requests found" (exit 1)
 // gh api user --jq .login        the signed-in user
 // gh api repos/{owner}/{repo}/pulls/<n>/comments   its line comments
-// Every call is appended to FAKE_GH_STATE + ".calls".
+// every call is appended to FAKE_GH_STATE + ".calls".
 const fs = require("node:fs")
 const args = process.argv.slice(2)
 const file = process.env.FAKE_GH_STATE

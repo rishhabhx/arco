@@ -1,4 +1,4 @@
-# What the Rust crates may depend on: checked by `cargo deny check` in CI.
+# what the Rust crates may depend on: checked by `cargo deny check` in CI.
 
 [graph]
 all-features = true
@@ -7,7 +7,7 @@ all-features = true
 version = 2
 yanked = "deny"
 unmaintained = "all"
-# Every ignored advisory says why, and when it can go.
+# every ignored advisory says why, and when it can go.
 ignore = []
 
 [licenses]

@@ -1,7 +1,7 @@
 import path from "node:path"
 
 /**
- * This process's environment with `dir` first on PATH, under one name. Windows spells the variable
+ * this process's environment with `dir` first on PATH, under one name. Windows spells the variable
  * as it likes (Path, PATH, or both, as under `bun run`), and a child given two spellings may read
  * the one without `dir`.
  */

@@ -18,7 +18,7 @@ type Pending = { resolve: (v: any) => void; reject: (e: any) => void }
 export interface Attachment {
   channel: number
   session: SessionInfo
-  /** The daemon answers the session's terminal queries; don't forward a terminal's own replies (ReplyFilter). */
+  /** the daemon answers the session's terminal queries; don't forward a terminal's own replies (ReplyFilter). */
   answersQueries: boolean
   write(data: Uint8Array | string): void
   resize(cols: number, rows: number, claim?: boolean): void
@@ -97,7 +97,7 @@ export class ArcoClient {
     for (const fn of this.listeners.get("*") ?? []) fn(msg)
   }
 
-  /** One request to the daemon, typed by what its handler takes and returns (api.ts). */
+  /** one request to the daemon, typed by what its handler takes and returns (api.ts). */
   request<M extends Method>(method: M, ...[params]: ParamsArg<M>): Promise<Result<M>> {
     if (this.closed) return Promise.reject(new ArcoError("daemon_gone", "Not connected to the arco daemon."))
     const id = this.nextId++
@@ -170,10 +170,10 @@ function tryConnect(path: string): Promise<net.Socket | null> {
 }
 
 /**
- * Start arcod (daemonCommand) in the background, detached from this terminal so it outlives it.
+ * start arcod (daemonCommand) in the background, detached from this terminal so it outlives it.
  * windowsHide matters on Windows: without it the daemon (and every console program it starts)
  * would open its own visible console window, which Windows 11 shows as a Windows Terminal window.
- * It runs in the arco home, not wherever arco was first run: on Windows a long-lived process's
+ * it runs in the arco home, not wherever arco was first run: on Windows a long-lived process's
  * working directory can't be renamed or deleted.
  */
 export function startDaemonDetached() {
@@ -201,7 +201,7 @@ const processAlive = (pid: number) => {
 }
 
 /**
- * Stop the daemon and wait until its process has exited, so the next command starts a fresh one
+ * stop the daemon and wait until its process has exited, so the next command starts a fresh one
  * instead of reaching this one on its way out. `exited` is false if it is still running after
  * `ms`. `stopped` lists the agents that were running in it (and so were stopped with it).
  */
@@ -211,7 +211,7 @@ export async function stopDaemon(
 ): Promise<{ pid: number; exited: boolean; stopped: SessionInfo[] }> {
   const c = await ArcoClient.connect({ autostart: false })
   const { pid } = await c.request("daemon.info")
-  // A session's pid is set while its agent's process runs and cleared when it exits.
+  // a session's pid is set while its agent's process runs and cleared when it exits.
   const sessions = await c.request("session.list", { external: false })
   const stopped = sessions.filter((s) => s.pid !== null)
   // restart: its clients (dashboards, attached terminals) wait for the next daemon.
@@ -225,7 +225,7 @@ export async function stopDaemon(
   return { pid, exited: true, stopped }
 }
 
-/** Agents arco started that are mid-turn (or starting one): a restart would cut that turn short. */
+/** agents arco started that are mid-turn (or starting one): a restart would cut that turn short. */
 export function atWork(sessions: SessionInfo[]): SessionInfo[] {
   return sessions.filter(
     (s) => s.kind !== "external" && s.pid !== null && (s.status === "working" || s.status === "starting"),
@@ -233,17 +233,17 @@ export function atWork(sessions: SessionInfo[]): SessionInfo[] {
 }
 
 export interface DaemonRestart {
-  /** The daemon that was running, and the agents that ran in it; null when none was. */
+  /** the daemon that was running, and the agents that ran in it; null when none was. */
   before: { pid: number; version: string | null; stopped: SessionInfo[] } | null
   pid: number
   version: string
-  /** Of the agents that were running: those the new daemon continues, and those left detached. */
+  /** of the agents that were running: those the new daemon continues, and those left detached. */
   continued: SessionInfo[]
   detached: SessionInfo[]
 }
 
 /**
- * Stop the daemon (if one runs) and start a fresh one, from this arco: the agents it ran continue in
+ * stop the daemon (if one runs) and start a fresh one, from this arco: the agents it ran continue in
  * the new one unless continuing is turned off ([sessions] continueAfterRestart).
  */
 export async function restartDaemon(ms = 10000): Promise<DaemonRestart> {
@@ -265,22 +265,22 @@ export async function restartDaemon(ms = 10000): Promise<DaemonRestart> {
   }
   const c = await ArcoClient.connect({ client: "cli" })
   const info = await c.request("daemon.info")
-  // It decides what continues as it starts, before it answers.
+  // it decides what continues as it starts, before it answers.
   const now = await c.request("session.list", { external: false })
   c.close()
   const byId = new Map(now.map((s) => [s.id, s]))
   const was = before?.stopped ?? []
-  // As the new daemon has them: a detached one says why it wasn't continued.
+  // as the new daemon has them: a detached one says why it wasn't continued.
   const nowOf = (s: SessionInfo) => byId.get(s.id) ?? []
   const continued = was.flatMap(nowOf).filter((s) => s.status !== "detached")
   const detached = was.flatMap(nowOf).filter((s) => s.status === "detached")
   return { before, pid: info.pid, version: info.version, continued, detached }
 }
 
-/** Why a client's connection to the daemon ended: a restart, a stop, or nothing said (a crash, or an older daemon). */
+/** why a client's connection to the daemon ended: a restart, a stop, or nothing said (a crash, or an older daemon). */
 export type DaemonGone = "restart" | "stopped" | "lost"
 
-/** Calls `gone` once this client's connection ends, with why. It replaces the client's onClose. */
+/** calls `gone` once this client's connection ends, with why. it replaces the client's onClose. */
 export function onDaemonGone(c: ArcoClient, gone: (why: DaemonGone) => void) {
   let why: DaemonGone = "lost"
   c.on("daemon.stopping", (e: { restart?: boolean } | null) => (why = e?.restart ? "restart" : "stopped"))
@@ -288,7 +288,7 @@ export function onDaemonGone(c: ArcoClient, gone: (why: DaemonGone) => void) {
 }
 
 /**
- * A connection to the daemon that follows one that ended, within `ms`. It never starts one: a
+ * a connection to the daemon that follows one that ended, within `ms`. it never starts one: a
  * restart brings its own, and a daemon that was stopped stays stopped.
  */
 export async function reconnectDaemon(client: string, ms: number): Promise<ArcoClient | null> {

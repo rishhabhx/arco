@@ -1,5 +1,5 @@
 /**
- * Agent plugins (bundles of skills, MCP servers, hooks, agents and commands), installed through each
+ * agent plugins (bundles of skills, MCP servers, hooks, agents and commands), installed through each
  * agent's own plugin command, for its own login and each of arco's accounts on it:
  *
  *   Claude Code   claude plugin install <plugin> --marketplace <source> --scope user|project
@@ -7,13 +7,13 @@
  *   Antigravity   agy plugin install <repository URL>
  *   Grok Build    grok plugin install <repository URL> --trust
  *
- * A source is a repository with the agents' plugin manifests (.claude-plugin/, .agents/plugins/,
+ * a source is a repository with the agents' plugin manifests (.claude-plugin/, .agents/plugins/,
  * .codex-plugin/, plugin.json, .grok-plugin/), read with a sparse fetch of only those; many ship one
- * for every agent. A plugin that installs by running a command of its own isn't accepted for the
+ * for every agent. a plugin that installs by running a command of its own isn't accepted for the
  * user: the agent's refusal is reported as it is. OpenCode's plugins are npm packages, outside this.
  *
- * A project lists the plugins its team uses in arco.toml ([[plugins]]); `arco plugins sync` installs
- * them on another machine. For Claude Code a project install also goes in .claude/settings.json, so
+ * a project lists the plugins its team uses in arco.toml ([[plugins]]); `arco plugins sync` installs
+ * them on another machine. for Claude Code a project install also goes in .claude/settings.json, so
  * Claude Code users without arco are offered it too.
  */
 import path from "node:path"
@@ -31,11 +31,11 @@ const BINARY: Record<PluginAgent, string> = { claude: "claude", codex: "codex", 
 
 export interface PluginSourceInfo {
   source: string
-  /** What the agents clone. */
+  /** what the agents clone. */
   url: string
-  /** The plugins it offers. */
+  /** the plugins it offers. */
   plugins: string[]
-  /** The agents it has a manifest for, with the marketplace name each knows it by (null: a single plugin). */
+  /** the agents it has a manifest for, with the marketplace name each knows it by (null: a single plugin). */
   agents: Partial<Record<PluginAgent, { marketplace: string | null }>>
 }
 
@@ -47,7 +47,7 @@ function readJson(file: string): any {
   }
 }
 
-/** What a plugin repository offers each agent, from its manifests. */
+/** what a plugin repository offers each agent, from its manifests. */
 export function readPluginManifests(dir: string): Omit<PluginSourceInfo, "source" | "url"> {
   const at = (...p: string[]) => path.join(dir, ...p)
   const plugins = new Set<string>()
@@ -84,7 +84,7 @@ export function readPluginManifests(dir: string): Omit<PluginSourceInfo, "source
   return { plugins: [...plugins].sort(), agents }
 }
 
-/** A plugin repository's manifests, fetched sparsely (or read from a local folder). */
+/** a plugin repository's manifests, fetched sparsely (or read from a local folder). */
 export async function inspectPluginSource(spec: string, cwd: string): Promise<PluginSourceInfo> {
   const src: SkillSource = parseSkillSource(spec, cwd)
   if (src.type === "local") return { source: src.source, url: src.url, ...readPluginManifests(src.url) }
@@ -126,7 +126,7 @@ export async function inspectPluginSource(spec: string, cwd: string): Promise<Pl
       { cwd: dir },
     )
     await G.git(["checkout", "--quiet"], { cwd: dir })
-    // What the agents clone: a github.com URL for a GitHub repository.
+    // what the agents clone: a github.com URL for a GitHub repository.
     const url =
       src.type === "github" && !process.env.ARCO_GITHUB_ORIGIN ? `https://github.com/${src.ownerRepo}` : src.url
     return { source: src.source, url, ...readPluginManifests(dir) }
@@ -138,9 +138,9 @@ export async function inspectPluginSource(spec: string, cwd: string): Promise<Pl
 // ---------------------------------------------------------------- running the agents' commands
 
 export interface Home {
-  /** The arco account; null for the agent's own login. */
+  /** the arco account; null for the agent's own login. */
   account: string | null
-  /** Variables that point the agent at the account's profile. */
+  /** variables that point the agent at the account's profile. */
   env: Record<string, string>
 }
 
@@ -162,7 +162,7 @@ async function runAgent(
 
 const lastLine = (s: string) => s.trim().split(/\r?\n/).filter(Boolean).pop() ?? ""
 
-/** The last JSON document a command printed, or null. */
+/** the last JSON document a command printed, or null. */
 function jsonOut(out: string): any {
   try {
     return JSON.parse(out.trim())
@@ -181,7 +181,7 @@ export interface PluginResult {
   detail: string
 }
 
-/** The commands that install `plugin` from `info` for one agent; null when it has no manifest for it. */
+/** the commands that install `plugin` from `info` for one agent; null when it has no manifest for it. */
 export function installCommands(
   agent: PluginAgent,
   info: PluginSourceInfo,
@@ -203,7 +203,7 @@ export function installCommands(
     case "antigravity":
       return [["agy", "plugin", "install", info.url]]
     case "grok":
-      // One plugin: its repository, as such sources say to install it. A marketplace of several:
+      // one plugin: its repository, as such sources say to install it. a marketplace of several:
       // the marketplace, then the plugin by name.
       return info.plugins.length > 1 && a.marketplace
         ? [
@@ -214,7 +214,7 @@ export function installCommands(
   }
 }
 
-/** Installs a plugin for one agent in one home (its own login or an account's profile). */
+/** installs a plugin for one agent in one home (its own login or an account's profile). */
 export async function installPlugin(
   agent: PluginAgent,
   home: Home,
@@ -227,7 +227,7 @@ export async function installPlugin(
   if (!cmds) return { agent, account: home.account, ok: false, detail: `${info.source} has no plugin manifest for it` }
   for (const argv of cmds) {
     const r = await runAgent(argv, home.env, cwd)
-    // A marketplace that's already there isn't a failure.
+    // a marketplace that's already there isn't a failure.
     if (r.code !== 0 && !(argv.includes("marketplace") && /already/i.test(r.out + r.err))) {
       const j = jsonOut(r.out)
       const why = j?.error ?? j?.message ?? (lastLine(r.err) || lastLine(r.out) || `exit ${r.code}`)
@@ -251,7 +251,7 @@ export interface InstalledPlugin {
   scope: string | null
 }
 
-/** The plugins an agent has in one home, from its own list; null when it can't say. */
+/** the plugins an agent has in one home, from its own list; null when it can't say. */
 export async function listPlugins(
   agent: PluginAgent,
   home: Home,
@@ -282,7 +282,7 @@ export async function listPlugins(
   }
 }
 
-/** Uninstalls a plugin (by name, or name@marketplace) for one agent in one home. */
+/** uninstalls a plugin (by name, or name@marketplace) for one agent in one home. */
 export async function removePlugin(agent: PluginAgent, home: Home, name: string, cwd: string): Promise<PluginResult> {
   const listed = await listPlugins(agent, home, cwd)
   const match = listed.plugins?.find((p) => p.id === name || p.id.split("@")[0] === name)
@@ -313,7 +313,7 @@ export interface ProjectPlugin {
 
 const blockRe = /^\s*\[\[\s*plugins\s*\]\]\s*$/
 
-/** Adds a [[plugins]] entry to arco.toml (the rest of the file as it was), unless it's there. */
+/** adds a [[plugins]] entry to arco.toml (the rest of the file as it was), unless it's there. */
 export function addProjectPlugin(root: string, entry: ProjectPlugin, existing: ProjectPlugin[]): boolean {
   if (existing.some((e) => e.source.toLowerCase() === entry.source.toLowerCase() && e.plugin === entry.plugin))
     return false
@@ -329,7 +329,7 @@ export function addProjectPlugin(root: string, entry: ProjectPlugin, existing: P
   return true
 }
 
-/** Takes a plugin's [[plugins]] entry out of arco.toml, the rest of the file as it was. */
+/** takes a plugin's [[plugins]] entry out of arco.toml, the rest of the file as it was. */
 export function removeProjectPlugin(root: string, name: string): boolean {
   const file = path.join(root, "arco.toml")
   if (!existsSync(file)) return false

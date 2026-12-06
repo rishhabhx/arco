@@ -1,4 +1,4 @@
-//! The decoder on anything a peer could send: it never panics, and a stream reads the same however it's cut.
+//! the decoder on anything a peer could send: it never panics, and a stream reads the same however it's cut.
 
 use arco_protocol::{Frame, FrameDecoder, Message, encode_data, encode_json};
 use proptest::prelude::*;
@@ -10,7 +10,7 @@ proptest! {
         let mut decoder = FrameDecoder::new();
         let (a, b) = bytes.split_at(cut.min(bytes.len()));
         if decoder.push(a).is_ok() {
-            // Refused or read, the second piece must not panic either.
+            // refused or read, the second piece must not panic either.
             let _rest = decoder.push(b);
         }
     }

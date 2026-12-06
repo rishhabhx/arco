@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs"
 
 /**
- * Remove a test's temp folder once nothing has it open. On Windows a folder can't be removed while
+ * remove a test's temp folder once nothing has it open. on Windows a folder can't be removed while
  * a process that is still exiting (the daemon, a session's shell or console) has a file or its
  * working directory there.
  */

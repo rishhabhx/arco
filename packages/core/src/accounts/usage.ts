@@ -1,5 +1,5 @@
 /**
- * Usage totals by provider, account and session, built only from what each agent records itself.
+ * usage totals by provider, account and session, built only from what each agent records itself.
  *
  *  - A total is only as good as its weakest part: reported + counted reads "counted", anything with
  *    an estimate reads "estimated".
@@ -18,11 +18,11 @@ type Tokens = NonNullable<UsageInfo["tokens"]>
 export interface UsageRow {
   key: string
   sessions: number
-  /** Sessions whose token counts are known; fewer than `sessions` makes `tokens` a lower bound. */
+  /** sessions whose token counts are known; fewer than `sessions` makes `tokens` a lower bound. */
   withTokens: number
   tokens: Tokens | null
   tokensSource: Provenance
-  /** Sessions whose cost is known. */
+  /** sessions whose cost is known. */
   withCost: number
   costUSD: number | null
   costSource: Provenance
@@ -34,7 +34,7 @@ export interface UsageRow {
 }
 
 export interface UsageSummary {
-  /** What the numbers cover. */
+  /** what the numbers cover. */
   scope: string
   total: UsageRow
   providers: UsageRow[]
@@ -79,7 +79,7 @@ const knownCost = (u: UsageInfo | null) =>
 const readAt = (u: UsageInfo) => u.limitsAt ?? u.updatedAt
 
 /**
- * What a conversation used between two readings of its totals, with the limits read in [from, to).
+ * what a conversation used between two readings of its totals, with the limits read in [from, to).
  * `later` null: the record had nothing yet. undefined: not known.
  */
 function between(
@@ -122,7 +122,7 @@ function between(
   }
 }
 
-/** Two shares of one conversation that went to the same account. */
+/** two shares of one conversation that went to the same account. */
 function together(a: UsageInfo | undefined, b: UsageInfo | undefined): UsageInfo | undefined {
   if (!a || !b) return a ?? b
   const ta = knownTokens(a)
@@ -148,12 +148,12 @@ interface Switch {
   at: number
   from: string | null
   to: string | null
-  /** The conversation's totals when it left `from` (null: nothing recorded yet). */
+  /** the conversation's totals when it left `from` (null: nothing recorded yet). */
   usage?: UsageInfo | null
 }
 
 /**
- * A session's usage per account it ran on, in the order it had them. One share for a session that
+ * a session's usage per account it ran on, in the order it had them. one share for a session that
  * never changed account, or whose switches predate the totals being noted (all of it goes to the
  * account it is on).
  */
@@ -167,7 +167,7 @@ export function accountShares(s: SessionInfo): Share[] {
   const add = (key: string, u: UsageInfo | undefined) => {
     const prev = shares.get(key)
     if (!prev) return shares.set(key, { usage: u, partial: false })
-    // A known share and an unknown one together are a lower bound.
+    // a known share and an unknown one together are a lower bound.
     const mixed = Boolean(knownTokens(prev.usage ?? null)) !== Boolean(knownTokens(u ?? null))
     shares.set(key, { usage: together(prev.usage, u), partial: prev.partial || mixed })
   }
@@ -185,7 +185,7 @@ export function accountShares(s: SessionInfo): Share[] {
 export interface Share {
   accountKey: string
   usage: UsageInfo | undefined
-  /** Part of what it adds up is unknown: its numbers are a lower bound. */
+  /** part of what it adds up is unknown: its numbers are a lower bound. */
   partial: boolean
 }
 
@@ -248,7 +248,7 @@ function groupBy<T>(items: T[], key: (s: T) => string) {
 
 const whole = (s: SessionInfo): Item => ({ id: s.id, usage: s.meta.usage as UsageInfo | undefined })
 
-/** Shells and logins use no model; everything else counts, with or without data. */
+/** shells and logins use no model; everything else counts, with or without data. */
 export function summarizeUsage(
   all: SessionInfo[],
   opts: { repoPath?: string | null; windowHours?: number } = {},
@@ -271,7 +271,7 @@ export function summarizeUsage(
       .map(([k, v]) => row(k, v, true))
       .sort((a, b) => a.key.localeCompare(b.key)),
     sessions: sessions.map((s) => {
-      // The whole conversation, with the plan limits of the account it is on now.
+      // the whole conversation, with the plan limits of the account it is on now.
       const mine = accountShares(s).find((p) => p.accountKey === (s.accountId ?? `${s.agent}:unknown`))?.usage
       const r = row(s.id, [whole(s)], false)
       const l = row(s.id, [{ id: s.id, usage: mine }], true)
@@ -317,7 +317,7 @@ export function formatLimits(r: Pick<UsageRow, "limits">, now = Date.now()): str
   if (!r.limits?.length) return "-"
   return r.limits
     .map((l) => {
-      // A window that has reset since the reading no longer has that usage.
+      // a window that has reset since the reading no longer has that usage.
       if (l.resetsAt && l.resetsAt <= now) return `${l.name} reset since last reading`
       const mins = l.resetsAt ? Math.max(1, Math.round((l.resetsAt - now) / 60000)) : null
       const reset =

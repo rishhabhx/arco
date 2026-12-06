@@ -1,6 +1,6 @@
 /**
- * A checkpoint at each turn's end: what each turn changed, and the files back as they were after a
- * turn (undoable, refused mid-turn, the git index left alone). A stand-in Claude Code
+ * a checkpoint at each turn's end: what each turn changed, and the files back as they were after a
+ * turn (undoable, refused mid-turn, the git index left alone). a stand-in Claude Code
  * (fake-claude.cjs) writes the files its prompts name and reports its turns through the hooks.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
@@ -106,7 +106,7 @@ test.skipIf(!canRun)(
   "rewinding puts the files back, tells the agent, leaves the index alone, and can be undone",
   async () => {
     const wt = s.worktreePath
-    // Something the user staged stays staged.
+    // something the user staged stays staged.
     git(wt, "add", "one.txt")
     const r = await arco("rewind", s.id, "1")
     expect(r).toMatchObject({ to: 1, deleted: ["two.txt"], restored: [], saved: 3, told: true })
@@ -119,7 +119,7 @@ test.skipIf(!canRun)(
     await waitFor(async () => (await session(s.id))?.status === "waiting")
     const undo = await arco("rewind", s.id, "3", "--quiet")
     expect(undo).toMatchObject({ to: 3, told: false })
-    // As git checks files out here (with core.autocrlf, CRLF on Windows).
+    // as git checks files out here (with core.autocrlf, CRLF on Windows).
     expect(readFileSync(path.join(wt, "two.txt"), "utf8").replace(/\r/g, "")).toBe("two.txt\n")
   },
   60000,

@@ -1,15 +1,15 @@
 /**
- * Build a single arco executable:
+ * build a single arco executable:
  *   bun run build                        this machine        →  dist/arco[.exe]
  *   bun run build --target linux-arm64   one release target  →  dist/linux-arm64/arco
  *
- * Targets are the npm platform packages (packages/core/src/platform/release.ts). Each is built on its own
+ * targets are the npm platform packages (packages/core/src/platform/release.ts). each is built on its own
  * OS: another arch or libc of that OS is cross-compiled, which needs the dashboard renderer's
  * native package for it (`bun install --os=* --cpu=*` installs every one). macOS executables are
  * signed ad hoc there, which Apple Silicon requires.
  *
- * The executable runs the CLI, the dashboard, and the daemon (`arco daemon run`), so it needs
- * nothing else installed except git and the agents. On Windows it also carries Microsoft's ConPTY
+ * the executable runs the CLI, the dashboard, and the daemon (`arco daemon run`), so it needs
+ * nothing else installed except git and the agents. on Windows it also carries Microsoft's ConPTY
  * (conpty.dll + OpenConsole.exe, fetched and checked by scripts/fetch-conpty.ts) for its arch,
  * which its sessions run on.
  */
@@ -21,7 +21,7 @@ import { TARGETS, exeName, targetParts, type Target } from "../packages/core/src
 import { untarEntries } from "../packages/core/src/platform/update.ts"
 
 const root = path.resolve(import.meta.dir, "..")
-// Asset folders are given relative to the root; each is embedded under its own name (<arch>/...).
+// asset folders are given relative to the root; each is embedded under its own name (<arch>/...).
 process.chdir(root)
 
 const arg = process.argv.indexOf("--target")
@@ -41,7 +41,7 @@ const installed = (pkg: string) => {
   }
 }
 
-/** This machine's target. On Linux the libc is the one whose renderer package is installed here. */
+/** this machine's target. on Linux the libc is the one whose renderer package is installed here. */
 function hostTarget(): Target {
   const base = `${process.platform}-${process.arch}`
   const musl =
@@ -60,7 +60,7 @@ const renderer = `@opentui/core-${target}`
 if (!installed(renderer)) await fetchRenderer(renderer)
 
 /**
- * A target's renderer package that `bun install` didn't install (it skips another libc's), fetched
+ * a target's renderer package that `bun install` didn't install (it skips another libc's), fetched
  * from the npm registry at the version the dashboard uses, checked against the registry's sha512,
  * and unpacked where the bundler finds it.
  */
@@ -79,7 +79,7 @@ async function fetchRenderer(pkg: string) {
     mkdirSync(path.dirname(file), { recursive: true })
     writeFileSync(file, body)
   }
-  // This process's resolver has already looked for it and remembers it missing: build in a fresh one.
+  // this process's resolver has already looked for it and remembers it missing: build in a fresh one.
   if (process.env.ARCO_RENDERER_FETCHED) {
     console.error(
       `${pkg} was unpacked in ${dest}, but the build still can't find it; to build other targets: bun install --os=* --cpu=*`,
@@ -107,7 +107,7 @@ if (t.platform === "win32") {
   }
   assets.push(dir)
 }
-// The JSX transform plugin belongs to the dashboard package; resolve it from there.
+// the JSX transform plugin belongs to the dashboard package; resolve it from there.
 const solidPlugin = (await import(Bun.resolveSync("@opentui/solid/bun-plugin", path.join(root, "packages/tui"))))
   .default
 
@@ -136,7 +136,7 @@ const result = await Bun.build({
   plugins: [solidPlugin],
   minify: true,
   sourcemap: "linked",
-  // Compiled ahead: every command and agent hook starts without parsing the whole bundle first.
+  // compiled ahead: every command and agent hook starts without parsing the whole bundle first.
   bytecode: true,
   format: "esm",
   define,

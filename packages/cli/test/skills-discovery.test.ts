@@ -1,5 +1,5 @@
 /**
- * Finding skills: catalogs read into an index, search over it and skills.sh, suggestions from a
+ * finding skills: catalogs read into an index, search over it and skills.sh, suggestions from a
  * project's stack, what's new since the last look, and the scout. "GitHub" is a folder of local
  * repositories, skills.sh's search a stand-in, and Claude a stand-in that records how it was started.
  */
@@ -122,7 +122,7 @@ beforeAll(() => {
     ["expo-supabase", "Supabase in an Expo app."],
     ["deploy-tool", "Deploys things."],
   ])
-  // Only one official catalog is read here; the rest are hidden.
+  // only one official catalog is read here; the rest are hidden.
   mkdirSync(home, { recursive: true })
   const hide = OFFICIAL_CATALOGS.map((c) => c.source).filter((s) => s !== "supabase/agent-skills")
   writeFileSync(path.join(home, "config.toml"), `[skills]\nhide = ${JSON.stringify(hide)}\n`)
@@ -188,7 +188,7 @@ test("search ranks the catalogs' and skills.sh's matches: text, then official, t
   const ids = r.hits.map((h: any) => h.id)
   expect(ids[0]).toBe("supabase/agent-skills/supabase")
   expect(r.hits[0]).toMatchObject({ official: true, installs: 382_700, from: ["catalog", "skills.sh"] })
-  // Known only to skills.sh, and only to the catalog: both found.
+  // known only to skills.sh, and only to the catalog: both found.
   expect(ids).toContain("someone/misc/supabase-helper")
   expect(r.hits.find((h: any) => h.id === "acme/tools/expo-supabase")).toMatchObject({
     official: false,
@@ -204,14 +204,14 @@ test("suggestions fit the project: its stack's skills, not other platforms', not
   const ids = r.suggestions.map((s: any) => s.id)
   expect(ids[0]).toBe("supabase/agent-skills/supabase")
   expect(r.suggestions[0].reasons).toContain("package.json: @supabase/supabase-js")
-  // Installed already; for Expo, which the shop doesn't use; used by hardly anyone.
+  // installed already; for Expo, which the shop doesn't use; used by hardly anyone.
   expect(ids).not.toContain("supabase/agent-skills/supabase-postgres-best-practices")
   expect(ids).not.toContain("acme/tools/expo-supabase")
   expect(ids).not.toContain("acme/tools/rarely-used-supabase")
 })
 
 test("news says what the catalogs gained since the last look", async () => {
-  // The first reading is all new, and none of it news.
+  // the first reading is all new, and none of it news.
   expect((await arco(["skills", "news", "--project"])).skills).toEqual([])
   skill(path.join(tools, "skills", "release-notes"), "release-notes", "Writes release notes from the git log.")
   git(tools, "add", "-A")
@@ -222,7 +222,7 @@ test("news says what the catalogs gained since the last look", async () => {
   expect(news.skills.map((s: any) => `${s.source}/${s.name}`)).toEqual(["acme/tools/release-notes"])
   expect((await arco(["skills", "news"])).skills).toEqual([])
 
-  // Removing a catalog of your own drops it; an official one is hidden.
+  // removing a catalog of your own drops it; an official one is hidden.
   await arco(["skills", "catalogs", "rm", "acme/tools"])
   await arco(["skills", "catalogs", "rm", "supabase/agent-skills"])
   expect((await arco(["skills", "catalogs"])).catalogs).toEqual([])

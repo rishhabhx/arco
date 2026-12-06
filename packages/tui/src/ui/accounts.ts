@@ -1,10 +1,10 @@
-/** Accounts as the screens show them: how many sessions run on each, and who it's signed in as. */
+/** accounts as the screens show them: how many sessions run on each, and who it's signed in as. */
 import type { AccountInfo, AccountStatus } from "@arco/core"
 
 export type AccountRow = AccountInfo & {
   running: number
   status?: AccountStatus
-  /** A sign-in (or sign-out) still running for the account: its session. */
+  /** a sign-in (or sign-out) still running for the account: its session. */
   signingIn?: string | null
 }
 

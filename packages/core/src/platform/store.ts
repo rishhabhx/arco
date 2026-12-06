@@ -5,8 +5,8 @@ import { existsSync, readdirSync, rmSync, statSync } from "node:fs"
 import { ArcoError } from "../protocol.ts"
 import type { AccountInfo, AccountProvider, Gateway, ProjectInfo, SessionInfo } from "../types.ts"
 
-// The schema, shared with every implementation of the daemon: one file per migration, applied in order
-// (spec/store.md). Imported as text, so the compiled executable carries them.
+// the schema, shared with every implementation of the daemon: one file per migration, applied in order
+// (spec/store.md). imported as text, so the compiled executable carries them.
 import m001 from "../../../../spec/store/001-sessions-accounts-events.sql" with { type: "text" }
 import m002 from "../../../../spec/store/002-projects.sql" with { type: "text" }
 import m003 from "../../../../spec/store/003-account-gateways.sql" with { type: "text" }
@@ -130,8 +130,8 @@ export class Store {
   }
 
   /**
-   * A copy of the database before this arco migrates it: going back to an older arco needs the
-   * database as that one left it (there are no down migrations). The newest three are kept.
+   * a copy of the database before this arco migrates it: going back to an older arco needs the
+   * database as that one left it (there are no down migrations). the newest three are kept.
    */
   private backup(from: number) {
     const dir = ensureDir(path.join(path.dirname(this.file), "backups"))
@@ -194,7 +194,7 @@ export class Store {
     return rows.reverse().map((r) => ({ ...r, data: JSON.parse(r.data) }))
   }
 
-  /** Events of these types since a time, oldest first (activity graphs). */
+  /** events of these types since a time, oldest first (activity graphs). */
   listEventsSince(since: number, types: string[]): { sessionId: string; ts: number; type: string; data: any }[] {
     if (!types.length) return []
     const rows = this.db

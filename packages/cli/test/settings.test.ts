@@ -1,7 +1,7 @@
 /**
- * Task types and profiles: which agent, model and effort each kind of work (and review) gets,
+ * task types and profiles: which agent, model and effort each kind of work (and review) gets,
  * saved in config.toml without disturbing the rest of the file, checked against what each agent
- * accepts (a refused choice is a usage error, exit 2), and applied when a session starts. The
+ * accepts (a refused choice is a usage error, exit 2), and applied when a session starts. the
  * display setting (plain or Nerd Font icons) has its own table in the same file.
  */
 import { afterAll, expect, test } from "bun:test"
@@ -78,7 +78,7 @@ test("choices an agent can't take are refused with the reason", async () => {
   expect(level.code).toBe(2)
   expect(level.err.message).toContain("takes effort")
   expect((await run("settings", "set", "nope", "--agent", "claude")).code).toBe(2)
-  // Switching the agent drops the model and effort chosen for the previous one.
+  // switching the agent drops the model and effort chosen for the previous one.
   const { settings } = await arco("settings", "set", "ui", "--agent", "codex")
   expect(settings.profiles.ui).toEqual({ agent: "codex", account: null, model: null, effort: null })
   // "default" clears a value.
@@ -88,14 +88,14 @@ test("choices an agent can't take are refused with the reason", async () => {
 
 test("a new session takes its type's profile; explicit choices win", async () => {
   await arco("settings", "set", "bugfix", "--agent", "shell")
-  // The default type (bugfix, set above) applies when none is given.
+  // the default type (bugfix, set above) applies when none is given.
   const plain = (await arco("new", "--no-worktree", "--title", "a typo")).session
   expect(plain.agent).toBe("shell")
   expect(plain.meta.taskType).toBe("bugfix")
   const ui = (await arco("new", "--type", "ui", "--agent", "shell", "--no-worktree", "--title", "explicit agent"))
     .session
   expect(ui.agent).toBe("shell")
-  // The ui profile's model and effort were chosen for claude, so they don't follow another agent.
+  // the ui profile's model and effort were chosen for claude, so they don't follow another agent.
   expect(ui.meta.model).toBeUndefined()
   expect(ui.meta.effort).toBeUndefined()
   const bad = await run("new", "--type", "huge", "--no-worktree")

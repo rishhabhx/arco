@@ -1,4 +1,4 @@
-/** Telling the user: notices gathered for a moment, then sent to the desktop, ntfy or a webhook. */
+/** telling the user: notices gathered for a moment, then sent to the desktop, ntfy or a webhook. */
 import path from "node:path"
 import { appendFileSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
@@ -15,11 +15,11 @@ import {
 } from "../platform/notify.ts"
 import { roleOf } from "../coordination/subagents.ts"
 
-/** Something the user waits on happened in a session: tell them shortly, with whatever else happens meanwhile. */
+/** something the user waits on happened in a session: tell them shortly, with whatever else happens meanwhile. */
 export function notice(d: Daemon, rt: Runtime, kind: NotifyKind, text?: string) {
-  // Sub-agents report to the agent that started them, not to the user.
+  // sub-agents report to the agent that started them, not to the user.
   if (d.stopping || roleOf(rt.info)) return
-  // Snoozed: quiet, unless it needs the user, which ends the snooze (whether or not it notifies).
+  // snoozed: quiet, unless it needs the user, which ends the snooze (whether or not it notifies).
   const snoozed = typeof rt.info.meta.snoozedUntil === "number" && rt.info.meta.snoozedUntil > Date.now()
   if (snoozed) {
     if (kind !== "approval" && kind !== "input" && kind !== "failed") return
@@ -31,7 +31,7 @@ export function notice(d: Daemon, rt: Runtime, kind: NotifyKind, text?: string) 
   if (kind === "finished" && !cfg.notify.finished) return
   const now = Date.now()
   for (const ch of rt.channels) if (ch.interactive && now - ch.claimedAt < NOTICE_LOOKING_MS) return
-  // The same news: different news of one kind (two PR events) still goes out.
+  // the same news: different news of one kind (two PR events) still goes out.
   const key = `${rt.info.id}:${kind}:${text ?? ""}`
   if (now - (d.lastNotice.get(key) ?? 0) < NOTICE_REPEAT_MS) return
   d.lastNotice.set(key, now)
@@ -44,7 +44,7 @@ export function notice(d: Daemon, rt: Runtime, kind: NotifyKind, text?: string) 
     text: text ?? noticeText(rt.info, kind),
     at: now,
   }
-  // The latest of each kind of news per session; news on a pull request adds up (each says what's new).
+  // the latest of each kind of news per session; news on a pull request adds up (each says what's new).
   d.notices = [
     ...d.notices.filter((x) => x.id !== n.id || x.kind !== n.kind || (n.kind === "pr" && x.text !== n.text)),
     n,
@@ -53,7 +53,7 @@ export function notice(d: Daemon, rt: Runtime, kind: NotifyKind, text?: string) 
   if (!d.noticeTimer) d.noticeTimer = setTimeout(() => void sendNotices(d), NOTICE_GATHER_MS)
 }
 
-/** Sends what gathered: a desktop notification, and to the phone topic and webhook the user set. */
+/** sends what gathered: a desktop notification, and to the phone topic and webhook the user set. */
 export async function sendNotices(
   d: Daemon,
   batch = d.notices,
@@ -64,7 +64,7 @@ export async function sendNotices(
   }
   const sent = { desktop: false, ntfy: null as string | null, webhook: null as string | null }
   if (!batch.length) return sent
-  // Worded now, not when it happened: what came with it (when a limit resets) is known by now.
+  // worded now, not when it happened: what came with it (when a limit resets) is known by now.
   batch = batch.map((n) => {
     const rt = d.runtimes.get(n.id)
     return rt && n.kind !== "pr" ? { ...n, text: noticeText(rt.info, n.kind) } : n
@@ -72,7 +72,7 @@ export async function sendNotices(
   const cfg = d.config().notify
   const sum = summarize(batch)
   const urgent = batch.some((n) => n.kind !== "finished")
-  // Tests read what would have been shown instead of a desktop notification.
+  // tests read what would have been shown instead of a desktop notification.
   const record = process.env.ARCO_NOTIFY_LOG
   if (record) {
     appendFileSync(

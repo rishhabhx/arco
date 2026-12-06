@@ -1,9 +1,9 @@
 /**
- * Gateways: one API key for many providers' models (Vercel AI Gateway, OpenRouter).
+ * gateways: one API key for many providers' models (Vercel AI Gateway, OpenRouter).
  *
- * A gateway account is an account of Claude Code, Codex or OpenCode like any other (its own profile
+ * a gateway account is an account of Claude Code, Codex or OpenCode like any other (its own profile
  * folder, so its conversations and usage stay apart), whose agent talks to the gateway instead of
- * signing in. Each agent is pointed at it the way the gateway documents for that agent:
+ * signing in. each agent is pointed at it the way the gateway documents for that agent:
  *
  *   Claude Code  ANTHROPIC_BASE_URL (the gateway's Anthropic Messages endpoint), the key as
  *                ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY empty (a non-empty one would win), and the
@@ -13,10 +13,10 @@
  *   OpenCode     its own provider for the gateway (vercel, openrouter), which reads the key from its
  *                variable. Models are <provider>/<gateway model id>.
  *
- * The key is the one secret arco keeps. It lives in the system's credential store (Keychain,
+ * the key is the one secret arco keeps. it lives in the system's credential store (Keychain,
  * Windows Credential Manager, libsecret) or, where there is none, in a file only the user can read
- * in the account's profile folder. It is never printed or logged, and reaches only the agents arco
- * starts with that account. Whether it works, and how much credit is left, comes from the gateway
+ * in the account's profile folder. it is never printed or logged, and reaches only the agents arco
+ * starts with that account. whether it works, and how much credit is left, comes from the gateway
  * itself, asked with the key.
  */
 import path from "node:path"
@@ -27,9 +27,9 @@ import type { AccountInfo, AccountProvider, AccountStatus, Gateway } from "../ty
 
 interface GatewaySpec {
   label: string
-  /** Where it serves; ARCO_GATEWAY_ORIGIN_<NAME> points it elsewhere (a proxy of the user's, or a test). */
+  /** where it serves; ARCO_GATEWAY_ORIGIN_<NAME> points it elsewhere (a proxy of the user's, or a test). */
   origin: string
-  /** The variable its key goes in, for agents that read it (Codex's env_key, OpenCode's provider). */
+  /** the variable its key goes in, for agents that read it (Codex's env_key, OpenCode's provider). */
   keyEnv: string
   /** Claude Code's base URL: the Anthropic SDK appends /v1/messages itself. */
   claudePath: string
@@ -38,7 +38,7 @@ interface GatewaySpec {
   /** Codex's model provider and OpenCode's provider, by the names the gateway gives them. */
   codexProvider: string
   opencodeProvider: string
-  /** Where the user makes a key. */
+  /** where the user makes a key. */
   keysPage: string
 }
 
@@ -67,7 +67,7 @@ export const GATEWAYS: Record<Gateway, GatewaySpec> = {
 
 export const GATEWAY_NAMES = Object.keys(GATEWAYS) as Gateway[]
 
-/** The agents that can run through a gateway. */
+/** the agents that can run through a gateway. */
 export const GATEWAY_PROVIDERS: AccountProvider[] = ["claude", "codex", "opencode"]
 
 export function isGateway(name: unknown): name is Gateway {
@@ -87,13 +87,13 @@ export interface StoredKey {
 }
 
 const SERVICE = "arco gateway key"
-/** One entry per account and arco home, so two arco homes never share a key by accident. */
+/** one entry per account and arco home, so two arco homes never share a key by accident. */
 const entry = (acc: AccountInfo) => ({ service: SERVICE, name: `${acc.id} ${paths.home}` })
 const keyFile = (acc: AccountInfo) => (acc.profileDir ? path.join(acc.profileDir, "gateway-key") : null)
 /** ARCO_KEYSTORE=file keeps keys in files only (tests, or a system without a credential store). */
 const filesOnly = () => process.env.ARCO_KEYSTORE === "file"
 
-/** A key as typed or pasted, trimmed; one with nothing in it, or with spaces inside, is refused. */
+/** a key as typed or pasted, trimmed; one with nothing in it, or with spaces inside, is refused. */
 export function cleanKey(key: unknown): string {
   const k = String(key ?? "").trim()
   if (!k) throw new ArcoError("invalid_arguments", "The key is empty.")
@@ -148,7 +148,7 @@ export async function forgetGatewayKey(acc: AccountInfo): Promise<void> {
 
 // ---------------------------------------------------------------- pointing an agent at it
 
-/** The variables that send an account's agent to its gateway with its key. */
+/** the variables that send an account's agent to its gateway with its key. */
 export function gatewayEnv(acc: AccountInfo, key: string): Record<string, string> {
   if (!acc.gateway) return {}
   const g = GATEWAYS[acc.gateway]
@@ -186,9 +186,9 @@ const dollars = (v: unknown) => {
 }
 
 /**
- * Whether an account's key works and what credit is left, asked of the gateway with the key:
+ * whether an account's key works and what credit is left, asked of the gateway with the key:
  * Vercel's GET /v1/credits (the team's balance), OpenRouter's GET /api/v1/key (the key's limit and
- * spend). A gateway that can't be reached leaves it unknown.
+ * spend). a gateway that can't be reached leaves it unknown.
  */
 export async function gatewayStatus(
   acc: AccountInfo,

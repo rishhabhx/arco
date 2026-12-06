@@ -1,6 +1,6 @@
 /**
- * One session's own settings (e on the dashboard): what it does when arco restarts and when its
- * usage limit resets. Each follows the default in Settings (5) unless set here, and a change
+ * one session's own settings (e on the dashboard): what it does when arco restarts and when its
+ * usage limit resets. each follows the default in Settings (5) unless set here, and a change
  * applies at once.
  */
 import type { KeyEvent } from "@opentui/core"

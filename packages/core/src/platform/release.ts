@@ -1,7 +1,7 @@
 /**
- * How arco is released and installed: one npm package (`arcocode`) whose `arco` command runs the
+ * how arco is released and installed: one npm package (`arcocode`) whose `arco` command runs the
  * executable from a package per platform (`@arcocode/<platform>-<arch>[-musl]`), an optional
- * dependency npm installs only where it runs. The same platform packages are what `arco update`
+ * dependency npm installs only where it runs. the same platform packages are what `arco update`
  * and the install scripts download when arco wasn't installed with a package manager.
  */
 import path from "node:path"
@@ -9,12 +9,12 @@ import { existsSync, readFileSync } from "node:fs"
 
 export const NPM_PACKAGE = "arcocode"
 /**
- * The platform packages' scope. Unscoped platform names (`arcocode-win32-x64`) fall foul of the
+ * the platform packages' scope. unscoped platform names (`arcocode-win32-x64`) fall foul of the
  * registry's name-similarity and spam checks; scoped names don't.
  */
 export const NPM_SCOPE = "@arcocode"
 
-/** Every platform arco is built for; each is one npm package. */
+/** every platform arco is built for; each is one npm package. */
 export const TARGETS = [
   "win32-x64",
   "win32-arm64",
@@ -41,7 +41,7 @@ export function targetParts(t: Target): TargetParts {
 export const platformPackage = (t: Target) => `${NPM_SCOPE}/${t}`
 export const exeName = (t: Target) => (targetParts(t).platform === "win32" ? "arco.exe" : "arco")
 
-/** Whether this Linux machine's C library is musl (Alpine and the like) rather than glibc. */
+/** whether this Linux machine's C library is musl (Alpine and the like) rather than glibc. */
 export function isMusl(): boolean {
   if (process.platform !== "linux") return false
   try {
@@ -56,14 +56,14 @@ export function isMusl(): boolean {
   }
 }
 
-/** The target this machine runs, or null where arco isn't built for it. */
+/** the target this machine runs, or null where arco isn't built for it. */
 export function currentTarget(): Target | null {
   const t = `${process.platform}-${process.arch}${isMusl() ? "-musl" : ""}`
   return (TARGETS as readonly string[]).includes(t) ? (t as Target) : null
 }
 
 /**
- * How this arco was installed, from where its executable is, so `arco update` only updates through
+ * how this arco was installed, from where its executable is, so `arco update` only updates through
  * the installer that owns it:
  *   npm / bun / pnpm / yarn  a global install by that package manager
  *   npx                      a one-off run from npx's or bunx's cache (nothing to update)
@@ -99,12 +99,12 @@ export function installKind(
   return p.includes("/npm/node_modules/") || p.includes("/lib/node_modules/") ? "npm" : "project"
 }
 
-/** Running as the compiled single executable rather than from source. */
+/** running as the compiled single executable rather than from source. */
 export function isCompiled(): boolean {
   return process.env.ARCO_BUILD === "compiled" || Bun.main.includes("$bunfs") || Bun.main.includes("~BUN")
 }
 
-/** The command that installs `version` with the package manager that owns this arco, if one does. */
+/** the command that installs `version` with the package manager that owns this arco, if one does. */
 export function packageManagerCommand(kind: InstallKind, version: string): string[] | null {
   const spec = `${NPM_PACKAGE}@${version}`
   if (kind === "npm") return ["npm", "install", "--global", spec]
@@ -114,7 +114,7 @@ export function packageManagerCommand(kind: InstallKind, version: string): strin
   return null
 }
 
-/** Where the standalone install scripts put arco by default. */
+/** where the standalone install scripts put arco by default. */
 export const standaloneDir = (home: string) => path.join(home, ".local", "bin")
 
 // ---------------------------------------------------------------- versions
@@ -130,13 +130,13 @@ function parse(v: string): Parsed | null {
   return { core: [+m[1]!, +m[2]!, +m[3]!], pre: m[4] ? m[4].split(".").map((x) => (/^\d+$/.test(x) ? +x : x)) : [] }
 }
 
-/** Semver order: -1, 0 or 1; a version that doesn't parse sorts first. */
+/** semver order: -1, 0 or 1; a version that doesn't parse sorts first. */
 export function compareVersions(a: string, b: string): number {
   const x = parse(a)
   const y = parse(b)
   if (!x || !y) return !x && !y ? 0 : !x ? -1 : 1
   for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i]! < y.core[i]! ? -1 : 1
-  // A prerelease sorts before its release.
+  // a prerelease sorts before its release.
   if (!x.pre.length || !y.pre.length) return x.pre.length === y.pre.length ? 0 : x.pre.length ? -1 : 1
   for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
     const p = x.pre[i]

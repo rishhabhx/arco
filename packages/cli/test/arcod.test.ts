@@ -1,6 +1,6 @@
 /**
- * The Rust daemon (crates/arcod) behind the TypeScript CLI: started by `arco` itself through ARCO_DAEMON_COMMAND,
- * reading the store the TypeScript daemon writes, stopping and restarting the same way. Skipped until it's built
+ * the Rust daemon (crates/arcod) behind the TypeScript CLI: started by `arco` itself through ARCO_DAEMON_COMMAND,
+ * reading the store the TypeScript daemon writes, stopping and restarting the same way. skipped until it's built
  * (`cargo build -p arcod`).
  */
 import { afterAll, expect, test } from "bun:test"
@@ -23,7 +23,7 @@ const built = existsSync(ARCOD)
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-arcod-")))
 afterAll(() => removeWhenFree(tmp))
 
-/** An arco home whose daemon is arcod. */
+/** an arco home whose daemon is arcod. */
 function home(name: string) {
   const dir = path.join(tmp, name)
   mkdirSync(dir, { recursive: true })
@@ -79,7 +79,7 @@ test.skipIf(!built)("arco starts arcod, which lists the sessions the TypeScript 
 
   const { sessions } = await h.arco("ls")
   expect(sessions).toEqual(expected)
-  // It's arcod that answered: started by arco, reporting arco's version.
+  // it's arcod that answered: started by arco, reporting arco's version.
   const info = await h.arco("daemon", "start")
   expect(info.version).toBe(VERSION)
   expect(info.pty).toBe("none")

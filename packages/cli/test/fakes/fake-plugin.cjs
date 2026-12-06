@@ -1,4 +1,4 @@
-// A stand-in for agents' plugin commands (claude, codex, agy), named fake-plugin-<agent>.cjs. Each
+// a stand-in for agents' plugin commands (claude, codex, agy), named fake-plugin-<agent>.cjs. each
 // call is a line in FAKE_PLUGIN_LOG; installed plugins are kept per home (CLAUDE_CONFIG_DIR or
 // CODEX_HOME, else FAKE_PLUGIN_HOME) in fake-plugins.json, and listed as each agent lists them.
 // Claude's project scope writes .claude/settings.json where it runs; a plugin named needs-command

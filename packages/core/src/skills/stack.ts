@@ -1,15 +1,15 @@
 /**
- * What a project is built with, read from its manifests (package.json, pyproject.toml,
+ * what a project is built with, read from its manifests (package.json, pyproject.toml,
  * requirements.txt, Cargo.toml, go.mod, pubspec.yaml) and a few telling files, as words to find
- * skills by. Each says where it was seen, so a suggestion can say why.
+ * skills by. each says where it was seen, so a suggestion can say why.
  */
 import path from "node:path"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 
 export interface StackSignal {
-  /** A word to look for skills by, e.g. "supabase". */
+  /** a word to look for skills by, e.g. "supabase". */
   topic: string
-  /** Where it was seen, e.g. "package.json: @supabase/supabase-js". */
+  /** where it was seen, e.g. "package.json: @supabase/supabase-js". */
   why: string
 }
 
@@ -74,13 +74,13 @@ function readText(file: string): string {
   }
 }
 
-/** The topics a project's files point to, each once, with the first place it was seen. */
+/** the topics a project's files point to, each once, with the first place it was seen. */
 export function detectStack(root: string): StackSignal[] {
   const out: StackSignal[] = []
   const add = (topic: string, why: string) => {
     if (!out.some((s) => s.topic === topic)) out.push({ topic, why })
   }
-  // Manifests at the root and one level down (a monorepo's packages, a backend/ and frontend/).
+  // manifests at the root and one level down (a monorepo's packages, a backend/ and frontend/).
   const dirs = [root]
   try {
     for (const e of readdirSync(root, { withFileTypes: true })) {
@@ -131,7 +131,7 @@ export function detectStack(root: string): StackSignal[] {
     if (readdirSync(root).some((f) => f.endsWith(".tf"))) add("terraform", "*.tf")
   } catch {}
   if (existsSync(path.join(root, ".github", "workflows"))) add("github-actions", ".github/workflows")
-  // A web front end: the platform's own guidance applies.
+  // a web front end: the platform's own guidance applies.
   if (out.some((s) => ["react", "vue", "svelte", "angular", "next.js", "web"].includes(s.topic)))
     add("web", out.find((s) => ["react", "vue", "svelte", "angular", "next.js"].includes(s.topic))?.why ?? "index.html")
   return out

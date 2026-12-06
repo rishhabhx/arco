@@ -1,4 +1,4 @@
-/** Usage limits: a session that hits one waits, and continues by itself once the limit resets. */
+/** usage limits: a session that hits one waits, and continues by itself once the limit resets. */
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import {
@@ -19,9 +19,9 @@ import { inject } from "./review.ts"
 import { untilReady } from "./restore.ts"
 
 /**
- * The agent hit its plan's usage limit: when that resets, from its records or what it said. With
+ * the agent hit its plan's usage limit: when that resets, from its records or what it said. with
  * resuming at the reset on for it (its own choice, else [sessions] resumeAtLimitReset), or when
- * asked (arco resume --at-reset), arco asks it to go on then. A reset nothing names stays
+ * asked (arco resume --at-reset), arco asks it to go on then. a reset nothing names stays
  * unknown, and nothing is scheduled.
  */
 export function onLimit(d: Daemon, rt: Runtime, texts: (string | null | undefined)[]) {
@@ -30,8 +30,8 @@ export function onLimit(d: Daemon, rt: Runtime, texts: (string | null | undefine
   let reset = resetFromLimits(usage?.limits, now)
   for (const t of texts) if (!reset && t) reset = resetFromText(t, now)
   const resumed = rt.info.meta.limitResumedAt
-  // Limited again right after arco resumed it: the reset it read was wrong, or the plan is still
-  // out. That's for a person now.
+  // limited again right after arco resumed it: the reset it read was wrong, or the plan is still
+  // out. that's for a person now.
   const again = typeof resumed === "number" && now - resumed < LIMIT_RESUME_RETRY_MS
   const wanted = sessionPref(rt.info.meta, "resumeAtLimitReset") || Boolean(rt.info.meta.resumeAtReset)
   const armed = Boolean(reset) && wanted && !again
@@ -40,7 +40,7 @@ export function onLimit(d: Daemon, rt: Runtime, texts: (string | null | undefine
   scheduleLimitResume(d)
 }
 
-/** Sets the timer for the next session due to be asked to go on once its limit has reset. */
+/** sets the timer for the next session due to be asked to go on once its limit has reset. */
 export function scheduleLimitResume(d: Daemon) {
   if (d.limitTimer) clearTimeout(d.limitTimer)
   d.limitTimer = null
@@ -51,11 +51,11 @@ export function scheduleLimitResume(d: Daemon) {
     if (rt.info.meta.resumeAtReset && r) next = Math.min(next, r.at + LIMIT_RESUME_GRACE_MS)
   }
   if (next === Infinity) return
-  // At least hourly: a timer runs late after the machine sleeps, and can't wait past ~24 days.
+  // at least hourly: a timer runs late after the machine sleeps, and can't wait past ~24 days.
   d.limitTimer = setTimeout(() => resumeLimited(d), Math.max(1000, Math.min(next - Date.now(), 3_600_000)))
 }
 
-/** Each session whose limit has reset since it was scheduled is asked to go on, once. */
+/** each session whose limit has reset since it was scheduled is asked to go on, once. */
 export function resumeLimited(d: Daemon) {
   d.limitTimer = null
   const now = Date.now()
@@ -82,7 +82,7 @@ export function resumeLimited(d: Daemon) {
   scheduleLimitResume(d)
 }
 
-/** Asks an agent to go on now that its limit has reset, resuming its conversation first if it isn't running. */
+/** asks an agent to go on now that its limit has reset, resuming its conversation first if it isn't running. */
 export async function resumeAfterLimit(d: Daemon, rt: Runtime) {
   d.setMeta(rt, { resumeAtReset: false, limitResumedAt: Date.now() })
   d.store.addEvent(rt.info.id, "limit_resumed", {})

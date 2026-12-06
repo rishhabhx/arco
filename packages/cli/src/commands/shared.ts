@@ -1,4 +1,4 @@
-/** What the commands share: options read, values printed, tables drawn. */
+/** what the commands share: options read, values printed, tables drawn. */
 import type { ArcoClient, DaemonRestart } from "@arco/core/client"
 import { ArcoError } from "@arco/core/protocol"
 import { paths } from "@arco/core/platform/paths"
@@ -9,7 +9,7 @@ import type { SessionPref } from "@arco/core/platform/config"
 
 /** 1234567 → 1.2M, as install counts are usually read. */
 /**
- * A value flag's text: undefined when it isn't given (or is negated), a usage error when it's given
+ * a value flag's text: undefined when it isn't given (or is negated), a usage error when it's given
  * without a value (`arco new --model` at the end of the line).
  */
 export function flagText(flags: Record<string, string | boolean>, ...names: string[]): string | undefined {
@@ -22,7 +22,7 @@ export function flagText(flags: Record<string, string | boolean>, ...names: stri
   return undefined
 }
 
-/** An agent flag's value, checked against the agents arco runs. */
+/** an agent flag's value, checked against the agents arco runs. */
 export function flagAgent(flags: Record<string, string | boolean>, ...names: string[]): AgentKind | undefined {
   const v = flagText(flags, ...names)
   if (v !== undefined && !AGENT_KINDS.includes(v as AgentKind))
@@ -30,7 +30,7 @@ export function flagAgent(flags: Record<string, string | boolean>, ...names: str
   return v as AgentKind | undefined
 }
 
-/** A task type flag's value, checked against the task types. */
+/** a task type flag's value, checked against the task types. */
 export function flagTaskType(flags: Record<string, string | boolean>): TaskType | undefined {
   const v = flagText(flags, "type")
   if (v !== undefined && !isTaskType(v))
@@ -41,7 +41,7 @@ export function flagTaskType(flags: Record<string, string | boolean>): TaskType 
   return v
 }
 
-/** An agent flag where "auto" (arco picks) is allowed, and is what nothing given means. */
+/** an agent flag where "auto" (arco picks) is allowed, and is what nothing given means. */
 export function flagAgentOrAuto(flags: Record<string, string | boolean>, ...names: string[]): AgentKind | "auto" {
   return flagText(flags, ...names) === "auto" ? "auto" : (flagAgent(flags, ...names) ?? "auto")
 }
@@ -72,7 +72,7 @@ export const STATUS_GLYPH: Record<string, string> = {
   idle: "◌",
 }
 
-/** The flag and the words for each session setting. */
+/** the flag and the words for each session setting. */
 export const PREF_FLAGS: Record<SessionPref, string> = {
   continueAfterRestart: "continue-after-restart",
   resumeAtLimitReset: "resume-at-reset",
@@ -87,7 +87,7 @@ export const PREF_LABELS: Record<SessionPref, string> = {
   watchPr: "watch its pull request",
 }
 
-/** A pull request in a few words: "2 checks failed", "checks passed", "merged". */
+/** a pull request in a few words: "2 checks failed", "checks passed", "merged". */
 export function prState(p: { state: string; checks: Record<string, string>; mergeable?: string }) {
   if (p.state !== "OPEN") return p.state.toLowerCase()
   const c = Object.values(p.checks)
@@ -103,7 +103,7 @@ export function prState(p: { state: string; checks: Record<string, string>; merg
 }
 
 /**
- * What arco triage asks the user's own agent: read arco's state and logs, find the likely cause,
+ * what arco triage asks the user's own agent: read arco's state and logs, find the likely cause,
  * draft an issue without anything private, and change or post nothing without asking.
  */
 export function triagePrompt(what: string) {
@@ -121,7 +121,7 @@ export function triagePrompt(what: string) {
   ].join("\n")
 }
 
-/** A time to come as a clock reading: 5:40 AM, or Tue 5:40 AM when it isn't today. */
+/** a time to come as a clock reading: 5:40 AM, or Tue 5:40 AM when it isn't today. */
 export function clockAt(at: number) {
   const d = new Date(at)
   const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
@@ -130,7 +130,7 @@ export function clockAt(at: number) {
     : `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`
 }
 
-/** How long until a time to come: 2h 13m, 45m, 3d 4h. */
+/** how long until a time to come: 2h 13m, 45m, 3d 4h. */
 export function untilAt(at: number) {
   const m = Math.max(1, Math.round((at - Date.now()) / 60000))
   if (m < 60) return `${m}m`
@@ -138,7 +138,7 @@ export function untilAt(at: number) {
   return `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`
 }
 
-/** A session held by its usage limit: limited, and when it resets or goes on, where that's known. */
+/** a session held by its usage limit: limited, and when it resets or goes on, where that's known. */
 export function limitLabel(s: SessionInfo) {
   const r = s.meta.limitReset as { at: number } | null | undefined
   if (!r) return "limited"
@@ -168,7 +168,7 @@ export function repoName(p: string | null) {
 }
 
 /** "you@x.com · team" / "not signed in" / "unknown": who an account is signed in as. */
-/** A secret: piped in, or typed at a prompt (on stderr) that doesn't show it. */
+/** a secret: piped in, or typed at a prompt (on stderr) that doesn't show it. */
 export async function readSecret(prompt: string): Promise<string> {
   if (!process.stdin.isTTY) return (await new Response(Bun.stdin.stream()).text()).trim()
   process.stderr.write(prompt)
@@ -204,7 +204,7 @@ export function signedInAs(st: AccountStatus | undefined): string {
   return [st.email ?? st.method ?? "signed in", st.plan].filter(Boolean).join(" · ")
 }
 
-/** The agent, with its account when it isn't the default one: claude@work. */
+/** the agent, with its account when it isn't the default one: claude@work. */
 export function agentLabel(s: SessionInfo) {
   return `${s.agent}${s.accountId && !s.accountId.endsWith(":default") ? `@${s.accountId.split(":")[1]}` : ""}`
 }
@@ -245,15 +245,15 @@ export function table(rows: string[][], header: string[]) {
 }
 
 /**
- * A bordered table for a terminal, tab-separated when stdout isn't one. The last column is cut
+ * a bordered table for a terminal, tab-separated when stdout isn't one. the last column is cut
  * to the terminal's width, so a long one never wraps the borders.
  */
 export function boxTable(rows: string[][], header: string[]) {
   if (!process.stdout.isTTY) return [header, ...rows].map((r) => r.join("\t")).join("\n")
   const all = [header, ...rows]
   const widths = header.map((_, i) => Math.max(...all.map((r) => (r[i] ?? "").length)))
-  // Every column takes its width plus a space either side and a border; one more border closes it.
-  // One column is left spare: a line that fills the terminal exactly wraps early in some consoles.
+  // every column takes its width plus a space either side and a border; one more border closes it.
+  // one column is left spare: a line that fills the terminal exactly wraps early in some consoles.
   const last = widths.length - 1
   const room = (process.stdout.columns || 80) - widths.slice(0, last).reduce((n, w) => n + w + 3, 0) - 5
   widths[last] = Math.max(Math.min(widths[last]!, room), header[last]!.length)
@@ -263,7 +263,7 @@ export function boxTable(rows: string[][], header: string[]) {
   return [rule("╭", "┬", "╮"), row(header), rule("├", "┼", "┤"), ...rows.map(row), rule("╰", "┴", "╯")].join("\n")
 }
 
-/** Agents a daemon ran, by id, agent, project and task. */
+/** agents a daemon ran, by id, agent, project and task. */
 export function agentTable(sessions: SessionInfo[]) {
   return boxTable(
     sessions.map((s) => [s.id, agentLabel(s), repoName(s.repoPath ?? s.worktreePath), s.title]),
@@ -271,7 +271,7 @@ export function agentTable(sessions: SessionInfo[]) {
   )
 }
 
-/** What a restart did: the version that runs now, and which of the old daemon's agents continue. */
+/** what a restart did: the version that runs now, and which of the old daemon's agents continue. */
 export function restartText(r: DaemonRestart) {
   const lines = [`arco daemon ${r.before ? "restarted" : "started"} (arco ${r.version}, pid ${r.pid}).`]
   const c = r.continued.length
@@ -299,7 +299,7 @@ export function restartText(r: DaemonRestart) {
   return lines.join("\n")
 }
 
-/** What a command gets: the daemon connection, its arguments and options, and whether to print JSON. */
+/** what a command gets: the daemon connection, its arguments and options, and whether to print JSON. */
 export interface Ctx {
   c: ArcoClient
   rest: string[]
@@ -308,11 +308,11 @@ export interface Ctx {
   cmd: string
   argv: string[]
 }
-/** A command that connects to the daemon itself, if it needs it. */
+/** a command that connects to the daemon itself, if it needs it. */
 export type OfflineCtx = Omit<Ctx, "c">
 export type Command = (x: Ctx) => Promise<number>
 export type OfflineCommand = (x: OfflineCtx) => Promise<number>
-/** A command module: its commands by name (aliases included). */
+/** a command module: its commands by name (aliases included). */
 export interface CommandModule {
   commands: Record<string, Command>
   offline: Record<string, OfflineCommand>

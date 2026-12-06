@@ -1,9 +1,9 @@
 /**
- * Manual check of `arco open` with the platform's real terminal (Windows Terminal on Windows). It
+ * manual check of `arco open` with the platform's real terminal (Windows Terminal on Windows). it
  * opens visible windows, so it isn't part of `bun run test`:
  *   bun packages/cli/test/open-terminal.ts
  *
- * Under an isolated daemon it starts a shell session at an odd size (77x19) and checks:
+ * under an isolated daemon it starts a shell session at an odd size (77x19) and checks:
  *   - `arco open` in a new window attaches (the session takes the window's size)
  *   - typed input reaches the session while the window is attached
  *   - a second `arco open` (a tab in the open window) is another live view of the same process
@@ -44,7 +44,7 @@ async function arco(...args: string[]) {
   return out.trim() ? JSON.parse(out) : null
 }
 
-/** Processes running `arco attach <id>`, oldest first (the attach itself, not a launcher whose arguments mention it). */
+/** processes running `arco attach <id>`, oldest first (the attach itself, not a launcher whose arguments mention it). */
 async function attachProcesses(id: string, all = false): Promise<{ pid: number; name: string; parent: string }[]> {
   if (win) {
     const script = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'main\\.ts.{0,2}attach ${id}' } | Sort-Object CreationDate | ForEach-Object { "$($_.ProcessId) $($_.Name) $((Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue).ProcessName)" }`
@@ -87,8 +87,8 @@ function terminalPids(): number[] {
 const terminalsBefore = new Set(terminalPids())
 
 /**
- * The tab whose attach this check kills stays open (Windows Terminal keeps a tab whose process
- * failed, to show the message). Close windows opened by this check: started during it and titled
+ * the tab whose attach this check kills stays open (Windows Terminal keeps a tab whose process
+ * failed, to show the message). close windows opened by this check: started during it and titled
  * "arco · …", so a terminal the user already had open is never touched.
  */
 function closeOwnWindows() {
@@ -131,7 +131,7 @@ try {
   const get = async () => (await c.request("session.get", { id })) as any
   await until(async () => (await get()).status === "waiting")
 
-  // 1. A new window attaches and takes over the size.
+  // 1. a new window attaches and takes over the size.
   setTarget("window")
   const opened = await arco("open", id)
   const first = await until(async () => {
@@ -151,14 +151,14 @@ try {
     everything.map((p) => `${p.name} ${p.pid} under ${p.parent}`).join(", "),
   )
 
-  // 2. Input reaches the session while the window is attached.
+  // 2. input reaches the session while the window is attached.
   await arco("send", id, "echo arco-open-check")
   const echoed = await until(async () =>
     ((await c.request("session.screen", { id })) as any).text.includes("arco-open-check"),
   )
   check("input reaches the attached session", Boolean(echoed))
 
-  // 3. A second open: a tab in the open window, another view of the same process.
+  // 3. a second open: a tab in the open window, another view of the same process.
   setTarget("tab")
   const pidBefore = (await get()).pid
   await arco("open", id)
@@ -170,7 +170,7 @@ try {
     `${procs2.length} attach processes, same shell pid ${pidBefore}`,
   )
 
-  // 4. Closing one terminal leaves the session running.
+  // 4. closing one terminal leaves the session running.
   const newest = procs2.at(-1)
   if (newest) process.kill(newest.pid)
   const one = await until(async () => (await get()).attached === 1)
@@ -181,7 +181,7 @@ try {
     `status ${still.status}, ${still.attached} view left`,
   )
 
-  // 5. Stopping the session closes the last terminal; nothing is left behind.
+  // 5. stopping the session closes the last terminal; nothing is left behind.
   await c.request("session.stop", { id })
   const zero = await until(async () => (await get()).attached === 0 && (await attachProcesses(id)).length === 0)
   check(

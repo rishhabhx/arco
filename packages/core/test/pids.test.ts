@@ -1,4 +1,4 @@
-// A process an agent's record names is taken as running only while it's the same process: alive, on this
+// a process an agent's record names is taken as running only while it's the same process: alive, on this
 // machine, and on Windows started when the record says.
 import { expect, test } from "bun:test"
 import { pidAlive, pidDomain, sameProcess, windowsStartTime } from "../src/platform/pids.ts"

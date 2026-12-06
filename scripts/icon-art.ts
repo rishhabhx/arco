@@ -14,7 +14,7 @@ const SIZE = 128
 const PAD = 14
 const RADIUS = 24
 
-// The pickaxe without the empty rows and columns around it.
+// the pickaxe without the empty rows and columns around it.
 const all = pickaxePixels()
 const rows = all.map((_, y) => y).filter((y) => all[y]!.some(Boolean))
 const cols = all[0]!.map((_, x) => x).filter((x) => all.some((r) => r[x]))
@@ -29,7 +29,7 @@ const oy = Math.floor((SIZE - h * px) / 2)
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
 const bg = rgb(C.bg)
 
-/** Inside the rounded square the background shows; outside it, nothing. */
+/** inside the rounded square the background shows; outside it, nothing. */
 function inSquare(x: number, y: number) {
   const cx = Math.min(Math.max(x + 0.5, RADIUS), SIZE - RADIUS)
   const cy = Math.min(Math.max(y + 0.5, RADIUS), SIZE - RADIUS)

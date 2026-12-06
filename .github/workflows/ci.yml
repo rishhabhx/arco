@@ -1,6 +1,6 @@
 name: ci
 
-# Every push and pull request is tested on Linux. macOS and Windows runners cost many times more
+# every push and pull request is tested on Linux. macOS and Windows runners cost many times more
 # minutes, so they run when the workflow is started by hand (Actions → ci → Run workflow, or
 # `gh workflow run ci`) and on every release tag, whose workflow builds and smoke-tests each OS.
 on:
@@ -9,11 +9,11 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Tests only read the repository; a pull request from a fork never gets more.
+# tests only read the repository; a pull request from a fork never gets more.
 permissions:
   contents: read
 
-# A newer push makes the run for the one before it moot.
+# a newer push makes the run for the one before it moot.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -33,7 +33,7 @@ jobs:
         with:
           bun-version-file: package.json
 
-      # The stand-in agent used by the pipeline and queue tests runs on node.
+      # the stand-in agent used by the pipeline and queue tests runs on node.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -54,7 +54,7 @@ jobs:
           bun run build
           bun run smoke
 
-      # The npm packages for this platform: npm accepts them, and `arco` runs through the launcher.
+      # the npm packages for this platform: npm accepts them, and `arco` runs through the launcher.
       - name: npm packages
         run: |
           bun scripts/npm.ts pack --allow-missing
@@ -66,7 +66,7 @@ jobs:
           path: dist/arco*
           if-no-files-found: error
 
-  # The Rust crates: formatting, lints, tests, and what they may depend on (deny.toml). Like `test`, Linux on every
+  # the Rust crates: formatting, lints, tests, and what they may depend on (deny.toml). like `test`, Linux on every
   # push and every OS when started by hand.
   rust:
     strategy:
@@ -81,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Installs the toolchain rust-toolchain.toml names.
+      # installs the toolchain rust-toolchain.toml names.
       - run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2

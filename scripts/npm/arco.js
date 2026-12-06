@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The `arco` command npm installs: runs the arco executable for this machine, from the platform
+// the `arco` command npm installs: runs the arco executable for this machine, from the platform
 // package npm installed beside this one as an optional dependency.
 "use strict"
 const { spawn } = require("node:child_process")
@@ -38,7 +38,7 @@ if (!exe) {
 
 const child = spawn(exe, process.argv.slice(2), { stdio: "inherit" })
 // Ctrl+C reaches the executable from the terminal itself; waiting for it keeps its last output
-// before the prompt. Signals sent to this process alone are passed on.
+// before the prompt. signals sent to this process alone are passed on.
 process.on("SIGINT", () => {})
 for (const sig of ["SIGTERM", "SIGHUP"]) {
   process.on(sig, () => {

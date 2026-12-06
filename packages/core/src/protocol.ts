@@ -1,11 +1,11 @@
 /**
- * Wire protocol between the arco daemon and its clients (TUI, `arco attach`, CLI, agent hooks).
+ * wire protocol between the arco daemon and its clients (TUI, `arco attach`, CLI, agent hooks).
  *
- * Every frame: u32 big-endian length (of type byte + body), u8 type, body.
+ * every frame: u32 big-endian length (of type byte + body), u8 type, body.
  *   type 1 JSON  body = UTF-8 JSON message (request, response, or event)
  *   type 2 DATA  body = u32 channel + raw terminal bytes (PTY output to client, input to daemon)
  *
- * Terminal bytes never go through JSON, so agent TUIs stream without base64 or parse cost.
+ * terminal bytes never go through JSON, so agent TUIs stream without base64 or parse cost.
  *
  * spec/protocol.md is the normative description, and spec/vectors/ its golden vectors; another implementation of
  * the daemon or a client is held to both.
@@ -13,7 +13,7 @@
 
 export const FRAME_JSON = 1
 export const FRAME_DATA = 2
-/** In `hello`'s answer. Raised only by a change that an older client or daemon can't safely ignore. */
+/** in `hello`'s answer. raised only by a change that an older client or daemon can't safely ignore. */
 export const PROTOCOL_VERSION = 1
 const MAX_FRAME = 64 * 1024 * 1024
 
@@ -52,7 +52,7 @@ export function encodeData(channel: number, data: Uint8Array): Uint8Array {
   return out
 }
 
-/** Incremental decoder: push socket chunks, get whole frames back. */
+/** incremental decoder: push socket chunks, get whole frames back. */
 export class FrameDecoder {
   private buf: Uint8Array = new Uint8Array(0)
 

@@ -1,5 +1,5 @@
 /**
- * Pipelines: steps that run agents in order, defined in arco.toml.
+ * pipelines: steps that run agents in order, defined in arco.toml.
  *
  *   [[pipelines.ship.steps]]
  *   id = "build"                       # a task step: agents work on the prompt in their own worktrees
@@ -20,9 +20,9 @@
  *   needs = ["fix"]
  *   when = "approve"
  *
- * A task step finishes when each of its agents ends its first turn; a review step when every review
- * is written; an apply step when every author has answered. Steps whose `when` doesn't match the
- * verdicts of the reviews they depend on are skipped; steps after a failure are skipped too. Nothing
+ * a task step finishes when each of its agents ends its first turn; a review step when every review
+ * is written; an apply step when every author has answered. steps whose `when` doesn't match the
+ * verdicts of the reviews they depend on are skipped; steps after a failure are skipped too. nothing
  * here marks a session done: that stays the user's call.
  */
 import path from "node:path"
@@ -34,22 +34,22 @@ import type { AgentKind, SessionInfo } from "../types.ts"
 
 export interface StepDef {
   id: string
-  /** Task step: the prompt; {task} is the run's task. */
+  /** task step: the prompt; {task} is the run's task. */
   prompt?: string
   agent?: AgentKind | "auto"
   agents?: AgentKind[]
   model?: string
   account?: string
-  /** Review step: the task step whose sessions are reviewed. */
+  /** review step: the task step whose sessions are reviewed. */
   review?: string
-  /** Apply step: the review step whose findings go back to the authors. */
+  /** apply step: the review step whose findings go back to the authors. */
   apply?: string
-  /** Merge step: the task step whose sessions are merged into their base. */
+  /** merge step: the task step whose sessions are merged into their base. */
   merge?: string
   strategy?: MergeStrategy
   needs?: string[]
   when?: "approve" | "changes_requested" | "always"
-  /** Task steps: "acp" runs the agent over the Agent Client Protocol (no agent TUI). */
+  /** task steps: "acp" runs the agent over the Agent Client Protocol (no agent TUI). */
   transport?: "tui" | "acp"
   /** ACP task steps: approve permission requests automatically, or ask in the terminal. */
   approve?: "ask" | "auto"
@@ -90,7 +90,7 @@ export interface PipelineRun {
   updatedAt: number
 }
 
-/** Used when a repository defines no pipeline of that name. */
+/** used when a repository defines no pipeline of that name. */
 export const BUILTIN_PIPELINES: PipelineDef[] = [
   {
     name: "review",
@@ -122,12 +122,12 @@ function kindOf(d: StepDef): "task" | "review" | "apply" | "merge" {
   return kinds[0] ?? "task"
 }
 
-/** Everything a step waits for: its explicit needs plus the step it reviews, applies or merges. */
+/** everything a step waits for: its explicit needs plus the step it reviews, applies or merges. */
 export function needsOf(d: StepDef): string[] {
   return [...new Set([...(d.needs ?? []), d.review, d.apply, d.merge].filter(Boolean) as string[])]
 }
 
-/** Check a pipeline before running anything, so a typo can't strand a half-started run. */
+/** check a pipeline before running anything, so a typo can't strand a half-started run. */
 export function validatePipeline(p: PipelineDef): PipelineDef {
   const seen = new Map<string, StepDef>()
   if (!Array.isArray(p.steps) || !p.steps.length)
@@ -164,7 +164,7 @@ export function validatePipeline(p: PipelineDef): PipelineDef {
   return p
 }
 
-/** Review steps a step's `when` looks at: reached through its needs, stopping at the first review on each path. */
+/** review steps a step's `when` looks at: reached through its needs, stopping at the first review on each path. */
 function reviewDeps(d: StepDef, defs: Map<string, StepDef>): string[] {
   const out = new Set<string>()
   const visit = (id: string, seen: Set<string>) => {
@@ -191,7 +191,7 @@ export function resolvePipeline(
   throw new ArcoError("not_found", `No pipeline ${name}. Known: ${[...new Set(known)].join(", ")}.`, "arco pipelines")
 }
 
-/** What the engine needs from the daemon. */
+/** what the engine needs from the daemon. */
 export interface PipelineHost {
   startTask(run: PipelineRun, step: StepDef, agent: AgentKind | null, prompt: string): Promise<SessionInfo>
   startReview(run: PipelineRun, step: StepDef, authorId: string): Promise<SessionInfo>
@@ -212,7 +212,7 @@ export class PipelineEngine {
 
   constructor(private host: PipelineHost) {}
 
-  /** Runs from before a daemon restart: their agents were stopped, so they can't continue. */
+  /** runs from before a daemon restart: their agents were stopped, so they can't continue. */
   load() {
     if (!existsSync(runsDir())) return
     for (const f of readdirSync(runsDir()).filter((f) => f.endsWith(".json"))) {
@@ -280,7 +280,7 @@ export class PipelineEngine {
     return run
   }
 
-  /** An agent ended a turn. */
+  /** an agent ended a turn. */
   onTurnEnd(sessionId: string) {
     let any = false
     for (const { run, step, def } of this.liveSteps()) {
@@ -299,7 +299,7 @@ export class PipelineEngine {
     if (any) void this.advance()
   }
 
-  /** A review was written. */
+  /** a review was written. */
   onReview(reviewId: string, verdict: "approve" | "changes_requested" | "unknown") {
     for (const { run, step } of this.liveSteps()) {
       if (!step.sessions.includes(reviewId) || reviewId in step.verdicts) continue
@@ -309,7 +309,7 @@ export class PipelineEngine {
     }
   }
 
-  /** A session's process ended. Before its step's work was in, that fails the step. */
+  /** a session's process ended. before its step's work was in, that fails the step. */
   onExit(sessionId: string, status: string) {
     for (const { run, step, def } of this.liveSteps()) {
       const kind = kindOf(def)
@@ -351,7 +351,7 @@ export class PipelineEngine {
     this.host.changed(run)
   }
 
-  /** Move every running run forward as far as it can go. Re-entrant calls are folded into one more pass. */
+  /** move every running run forward as far as it can go. re-entrant calls are folded into one more pass. */
   async advance(): Promise<void> {
     if (this.busy) {
       this.again = true
@@ -374,7 +374,7 @@ export class PipelineEngine {
     let progressed = true
     while (progressed && run.status === "running") {
       progressed = false
-      // Finish running steps whose work is in.
+      // finish running steps whose work is in.
       for (const s of run.steps) {
         if (s.status !== "running") continue
         const d = def(s.id)
@@ -388,7 +388,7 @@ export class PipelineEngine {
           progressed = true
         }
       }
-      // Start (or skip) pending steps whose dependencies are settled.
+      // start (or skip) pending steps whose dependencies are settled.
       for (const s of run.steps) {
         if (s.status !== "pending") continue
         const d = def(s.id)

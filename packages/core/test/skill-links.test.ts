@@ -1,7 +1,7 @@
 /**
- * Claude Code's links to a project's skills, as git sees them. Where symlinks can be made, a link is
- * a relative symlink git shares as one. On Windows without Developer Mode it's a junction, which git
- * would commit as a second copy: it stays out of git on that machine (.git/info/exclude). A copy
+ * Claude Code's links to a project's skills, as git sees them. where symlinks can be made, a link is
+ * a relative symlink git shares as one. on Windows without Developer Mode it's a junction, which git
+ * would commit as a second copy: it stays out of git on that machine (.git/info/exclude). a copy
  * committed instead of a link, or a link git checked out as a file, is put right.
  */
 import { afterAll, expect, test } from "bun:test"
@@ -42,7 +42,7 @@ function skill(dir: string, name: string, body = "Use it.") {
   writeFileSync(path.join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: The ${name} skill.\n---\n${body}\n`)
 }
 
-/** A repository with skills committed in .agents/skills. */
+/** a repository with skills committed in .agents/skills. */
 function repo(name: string, skills: string[]): ScopeRef {
   const root = path.join(tmp, name)
   mkdirSync(root, { recursive: true })
@@ -96,7 +96,7 @@ test("a copy of a skill where its link belongs becomes the link; one that differ
   const ref = repo("copies", ["demo", "other"])
   const root = ref.root!
   const claudeSkills = path.join(root, ".claude", "skills")
-  // As git on Windows commits a junction: the skill's files, again, under .claude/skills.
+  // as git on Windows commits a junction: the skill's files, again, under .claude/skills.
   cpSync(path.join(root, ".agents", "skills", "demo"), path.join(claudeSkills, "demo"), { recursive: true })
   skill(path.join(claudeSkills, "other"), "other", "Edited here.")
 
@@ -125,7 +125,7 @@ test.skipIf(!symlinks)(
     expect(git(root, "cat-file", "-p", `:${rel}`)).toBe("../../.agents/skills/demo")
     git(root, "commit", "-q", "-m", "link")
 
-    // A checkout with symlinks off (git's default on Windows) writes the link as a small file.
+    // a checkout with symlinks off (git's default on Windows) writes the link as a small file.
     git(root, "config", "core.symlinks", "false")
     rmSync(link, { recursive: true, force: true })
     git(root, "checkout", "--", rel)

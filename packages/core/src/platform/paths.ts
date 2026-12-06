@@ -2,7 +2,7 @@ import os from "node:os"
 import path from "node:path"
 import { mkdirSync } from "node:fs"
 
-/** Root of all local arco state. Override with ARCO_HOME. */
+/** root of all local arco state. override with ARCO_HOME. */
 export function arcoHome(): string {
   return process.env.ARCO_HOME || path.join(os.homedir(), ".arco")
 }
@@ -34,14 +34,14 @@ export const paths = {
   },
 }
 
-/** The daemon's IPC endpoint: a named pipe on Windows, a unix socket elsewhere (spec/protocol.md, Transport). */
+/** the daemon's IPC endpoint: a named pipe on Windows, a unix socket elsewhere (spec/protocol.md, Transport). */
 export function socketPath(): string {
   if (process.env.ARCO_SOCKET) return process.env.ARCO_SOCKET
   if (process.platform === "win32") return pipeName(os.userInfo().username, arcoHome())
   return path.join(arcoHome(), "arcod.sock")
 }
 
-/** The Windows pipe for a user and an arco home: one per home, so test daemons never meet the real one. */
+/** the Windows pipe for a user and an arco home: one per home, so test daemons never meet the real one. */
 export function pipeName(user: string, home: string): string {
   const h = Bun.hash(home).toString(16).slice(0, 8)
   return `\\\\.\\pipe\\arco-${user.replace(/[^A-Za-z0-9_-]/g, "_")}-${h}`
@@ -53,8 +53,8 @@ export function ensureDir(dir: string): string {
 }
 
 /**
- * The argv that re-invokes this arco build. Agents' hooks and external terminals use it.
- * In a compiled binary that's just the executable; in dev it's bun + the CLI entry.
+ * the argv that re-invokes this arco build. agents' hooks and external terminals use it.
+ * in a compiled binary that's just the executable; in dev it's bun + the CLI entry.
  */
 export function selfCommand(): string[] {
   if (process.env.ARCO_SELF) return JSON.parse(process.env.ARCO_SELF)
@@ -66,7 +66,7 @@ export function selfCommand(): string[] {
 }
 
 /**
- * The command that runs the daemon in the foreground: `arco daemon run`, or another daemon build given as a JSON
+ * the command that runs the daemon in the foreground: `arco daemon run`, or another daemon build given as a JSON
  * argv in ARCO_DAEMON_COMMAND (the test suite runs against a daemon under development this way).
  */
 export function daemonCommand(): string[] {
@@ -74,22 +74,22 @@ export function daemonCommand(): string[] {
   return [...selfCommand(), "daemon", "run"]
 }
 
-/** Quote one argv element for a POSIX-ish shell command string (also fine for cmd.exe paths). */
+/** quote one argv element for a POSIX-ish shell command string (also fine for cmd.exe paths). */
 export function shellQuote(arg: string): string {
   if (/^[A-Za-z0-9_\-.,:/=@+]+$/.test(arg)) return arg
   return `"${arg.replace(/(["\\$`])/g, "\\$1")}"`
 }
 
-/** Forward slashes keep Windows paths intact through bash (which Claude Code uses for hooks). */
+/** forward slashes keep Windows paths intact through bash (which Claude Code uses for hooks). */
 export function portablePath(p: string): string {
   return process.platform === "win32" ? p.replace(/\\/g, "/") : p
 }
 
 /**
- * Variables that tie a process to the session of whatever launched it: an agent's own session ids
- * and sockets, an editor's integrated-terminal hooks. Inherited by arco's daemon, they make every
+ * variables that tie a process to the session of whatever launched it: an agent's own session ids
+ * and sockets, an editor's integrated-terminal hooks. inherited by arco's daemon, they make every
  * agent it starts look like a child of that session (Claude Code then saves no transcript, so the
- * conversation can't be resumed). User configuration (API keys, config dirs, model settings) stays.
+ * conversation can't be resumed). user configuration (API keys, config dirs, model settings) stays.
  */
 const INHERITED_SESSION_VARS = [
   /^CLAUDECODE$/,
@@ -101,24 +101,24 @@ const INHERITED_SESSION_VARS = [
   /^ARCO_SESSION_ID$/,
   /^VSCODE_/,
   /^TERM_PROGRAM(_VERSION)?$/,
-  // Colour switches describe the terminal arco was started from. A session's terminal is always a
+  // colour switches describe the terminal arco was started from. a session's terminal is always a
   // full-colour terminal (TERM and COLORTERM are set for it), so agents draw their real colours.
   /^NO_COLOR$/,
   /^FORCE_COLOR$/,
   /^CLICOLOR(_FORCE)?$/,
 ]
 
-/** Set in a run arco makes for its own use (naming a task): arco's global hooks fired by it report nothing. */
+/** set in a run arco makes for its own use (naming a task): arco's global hooks fired by it report nothing. */
 export const HELPER_ENV = "ARCO_HELPER"
 
 export function cleanInheritedEnv(env: Record<string, string | undefined>): Record<string, string> {
   const out: Record<string, string> = {}
   // Windows names are case-insensitive: Path and PATH side by side would leave a child to read
-  // either. One entry per name, the last given, as in a ConPTY environment block.
+  // either. one entry per name, the last given, as in a ConPTY environment block.
   const spelled = new Map<string, string>()
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined || INHERITED_SESSION_VARS.some((re) => re.test(k))) continue
-    // Editor git prompts only work inside that editor's terminal.
+    // editor git prompts only work inside that editor's terminal.
     if (k === "GIT_ASKPASS" && /code/i.test(v)) continue
     if (process.platform === "win32") {
       const before = spelled.get(k.toUpperCase())

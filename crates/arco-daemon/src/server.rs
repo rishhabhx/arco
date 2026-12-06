@@ -1,4 +1,4 @@
-//! The endpoint clients connect to (a Unix socket, or a named pipe on Windows), each connection, and stopping.
+//! the endpoint clients connect to (a Unix socket, or a named pipe on Windows), each connection, and stopping.
 
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
@@ -11,7 +11,7 @@ use tokio::task::JoinSet;
 
 use crate::{Daemon, DaemonError, VERSION, handlers};
 
-/// Listens until a client stops the daemon or the process is interrupted, then tells every client.
+/// listens until a client stops the daemon or the process is interrupted, then tells every client.
 pub(crate) async fn serve(d: Arc<Daemon>) -> Result<(), DaemonError> {
     let mut listener = Listener::bind(&d.config.socket)?;
     std::fs::write(d.config.pid_file(), std::process::id().to_string())?;
@@ -34,7 +34,7 @@ pub(crate) async fn serve(d: Arc<Daemon>) -> Result<(), DaemonError> {
             Some(_) = conns.join_next(), if !conns.is_empty() => {}
         }
     };
-    // The answer to `daemon.stop` goes out first; then every client hears that the daemon is going, and with
+    // the answer to `daemon.stop` goes out first; then every client hears that the daemon is going, and with
     // `restart` waits for the next one instead of giving up.
     tokio::time::sleep(Duration::from_millis(50)).await;
     tracing::info!("{}", if restart { "shutting down to restart" } else { "shutting down" });
@@ -45,7 +45,7 @@ pub(crate) async fn serve(d: Arc<Daemon>) -> Result<(), DaemonError> {
     Ok(())
 }
 
-/// One client: frames in, answers out, until either side closes.
+/// one client: frames in, answers out, until either side closes.
 async fn connection<S: AsyncRead + AsyncWrite + Send + 'static>(d: Arc<Daemon>, stream: S) {
     let (mut rd, mut wr) = tokio::io::split(stream);
     let (out, mut queued) = mpsc::unbounded_channel::<Vec<u8>>();
@@ -69,7 +69,7 @@ async fn connection<S: AsyncRead + AsyncWrite + Send + 'static>(d: Arc<Daemon>, 
             let frames = match decoder.push(buf.get(..n).unwrap_or_default()) {
                 Ok(frames) => frames,
                 Err(e) => {
-                    // The stream can't be read further: the connection goes (spec/protocol.md, Frames).
+                    // the stream can't be read further: the connection goes (spec/protocol.md, Frames).
                     tracing::warn!("protocol error: {e}");
                     break;
                 }
@@ -86,7 +86,7 @@ async fn connection<S: AsyncRead + AsyncWrite + Send + 'static>(d: Arc<Daemon>, 
                 }
             }
         }
-        // Its queue closes with it: the writer sends what's left, then ends.
+        // its queue closes with it: the writer sends what's left, then ends.
         d.drop_conn(conn);
     };
     tokio::join!(reader, writer);
@@ -116,7 +116,7 @@ struct Listener {
 
 #[cfg(unix)]
 impl Listener {
-    /// A socket file left by a daemon that's gone is replaced.
+    /// a socket file left by a daemon that's gone is replaced.
     fn bind(path: &str) -> std::io::Result<Listener> {
         if std::path::Path::new(path).exists() {
             std::fs::remove_file(path)?;
@@ -142,14 +142,14 @@ struct Listener {
 
 #[cfg(windows)]
 impl Listener {
-    /// The first instance of the pipe: another daemon already listening on it makes this fail.
+    /// the first instance of the pipe: another daemon already listening on it makes this fail.
     fn bind(name: &str) -> std::io::Result<Listener> {
         use tokio::net::windows::named_pipe::ServerOptions;
         let next = ServerOptions::new().first_pipe_instance(true).create(name)?;
         Ok(Listener { name: name.into(), next })
     }
 
-    /// The instance a client connected to; a new one waits for the next client.
+    /// the instance a client connected to; a new one waits for the next client.
     async fn accept(&mut self) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeServer> {
         use tokio::net::windows::named_pipe::ServerOptions;
         self.next.connect().await?;

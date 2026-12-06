@@ -1,9 +1,9 @@
 /**
- * Moving a conversation to another account of the same provider: its record (Claude Code's
+ * moving a conversation to another account of the same provider: its record (Claude Code's
  * transcript, Codex's rollout: one file each) is copied into the other account's profile, where
  * the agent resumes it by id. Codex won't resume a thread under another model provider than the
  * one it was recorded with, so a rollout moving between a gateway account and another one is
- * copied as if recorded with the new account's provider. The copied bytes are remembered in
+ * copied as if recorded with the new account's provider. the copied bytes are remembered in
  * carried.jsonl, so activity counts each turn once, for the account that did it.
  */
 import path from "node:path"
@@ -25,10 +25,10 @@ import { GATEWAYS } from "./gateways.ts"
 import type { AccountInfo, AccountProvider } from "../types.ts"
 import { agentHome } from "./accounts.ts"
 
-/** Providers whose conversations arco can move to another account: one record file each. */
+/** providers whose conversations arco can move to another account: one record file each. */
 export const CARRY_PROVIDERS: AccountProvider[] = ["claude", "codex"]
 
-/** A conversation's record file under an agent's home, or null. */
+/** a conversation's record file under an agent's home, or null. */
 export function findConversation(provider: AccountProvider, home: string, nativeId: string): string | null {
   const dirs = (dir: string) => {
     try {
@@ -66,7 +66,7 @@ export function findConversation(provider: AccountProvider, home: string, native
 }
 
 /**
- * The model provider an account's Codex runs with: its gateway's, else what its config.toml says,
+ * the model provider an account's Codex runs with: its gateway's, else what its config.toml says,
  * else Codex's own default (openai).
  */
 export function codexProviderOf(acc: AccountInfo): string {
@@ -106,7 +106,7 @@ function setCodexProvider(file: string, provider: string) {
   if (changed) writeFileSync(file, out.join("\n"))
 }
 
-/** Bytes of a record file that were copied in from another account: activity skips them. */
+/** bytes of a record file that were copied in from another account: activity skips them. */
 export interface Carried {
   file: string
   from: number
@@ -114,8 +114,8 @@ export interface Carried {
 }
 
 /**
- * Copy a conversation's record from one account's home into another's, at the same place, so the
- * agent there resumes it. A copy already there (the conversation was on this account before) is
+ * copy a conversation's record from one account's home into another's, at the same place, so the
+ * agent there resumes it. a copy already there (the conversation was on this account before) is
  * replaced; only the part it didn't have counts as carried.
  */
 export function carryConversation(p: {
@@ -152,7 +152,7 @@ export function recordCarried(c: Carried, about: { sessionId: string; fromAccoun
   appendFileSync(carriedFile(), JSON.stringify({ ...c, ...about, at: Date.now() }) + "\n")
 }
 
-/** Every carried range, by record file (resolved; without case on Windows). */
+/** every carried range, by record file (resolved; without case on Windows). */
 export function loadCarried(): Map<string, [number, number][]> {
   const m = new Map<string, [number, number][]>()
   let text = ""

@@ -1,4 +1,4 @@
-/** Commands for sub-agents, and the arco tools agents get over MCP. */
+/** commands for sub-agents, and the arco tools agents get over MCP. */
 import { ArcoClient } from "@arco/core/client"
 import { ArcoError } from "@arco/core/protocol"
 import type { SessionInfo } from "@arco/core/types"
@@ -65,7 +65,7 @@ async function spawnCommand({ c, rest, flags, json }: Ctx): Promise<number> {
 /** arco wait */
 async function waitCommand({ c, rest, flags, json }: Ctx): Promise<number> {
   let parent = flagText(flags, "parent") ?? process.env.ARCO_SESSION_ID
-  // Outside a session, the ids say whose sub-agents these are.
+  // outside a session, the ids say whose sub-agents these are.
   if (!parent && rest[0]) parent = (await c.request("session.get", { id: rest[0] })).parentId ?? undefined
   if (!parent)
     throw new ArcoError(

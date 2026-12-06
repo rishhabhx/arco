@@ -1,4 +1,4 @@
-/** What tells the user an agent needs them, in which words, and how each platform shows it. */
+/** what tells the user an agent needs them, in which words, and how each platform shows it. */
 import { expect, test } from "bun:test"
 import os from "node:os"
 import path from "node:path"
@@ -24,14 +24,14 @@ test("a change of state is news; the same state again is not", () => {
   expect(noticeKind(st("working"), st("waiting", "error"))).toBe("failed")
   expect(noticeKind(st("working"), st("failed"))).toBe("failed")
   expect(noticeKind(st("working"), st("waiting"))).toBe("finished")
-  // Waiting from the start, or after a resume, is no finished turn.
+  // waiting from the start, or after a resume, is no finished turn.
   expect(noticeKind(st("starting"), st("waiting"))).toBeNull()
-  // A usage limit is its own news, not "needs input".
+  // a usage limit is its own news, not "needs input".
   expect(noticeKind(st("working"), st("waiting", "input", { blocker: "usage limit" }))).toBe("limit")
   expect(
     noticeKind(st("waiting", "input", { blocker: "usage limit" }), st("waiting", "input", { blocker: "usage limit" })),
   ).toBeNull()
-  // Agents arco didn't start, and sign-ins, notify nobody.
+  // agents arco didn't start, and sign-ins, notify nobody.
   expect(noticeKind(st("working"), { ...st("waiting", "permission"), kind: "external" })).toBeNull()
   expect(noticeKind(st("working"), { ...st("waiting", "input"), kind: "login" })).toBeNull()
 })
@@ -78,7 +78,7 @@ test("several at once make one notification", () => {
   expect(summarize([n("finished", "x", "a"), n("finished", "y", "b")]).title).toBe(
     "arco · 2 agents finished their turns",
   )
-  // One session's news: the most pressing leads, whatever came first.
+  // one session's news: the most pressing leads, whatever came first.
   const one = (kind: Notice["kind"], text: string): Notice => ({
     id: "s1",
     kind,

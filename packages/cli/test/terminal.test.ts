@@ -1,7 +1,7 @@
 /**
- * The daemon as the session's terminal, end to end: a real daemon runs a shell session, and a
+ * the daemon as the session's terminal, end to end: a real daemon runs a shell session, and a
  * program in it asks for the terminal's colours the way Codex does (terminal-probe.ts).
- * Isolated by ARCO_HOME and ARCO_SOCKET, so it never touches a real arco install.
+ * isolated by ARCO_HOME and ARCO_SOCKET, so it never touches a real arco install.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
@@ -17,7 +17,7 @@ const socket = process.platform === "win32" ? `\\\\.\\pipe\\arco-term-${process.
 const env = {
   ...process.env,
   ARCO_HOME: home,
-  // Skills of the machine's own stay out of it (Claude launches link them).
+  // skills of the machine's own stay out of it (Claude launches link them).
   ARCO_AGENTS_DIR: path.join(home, "agents"),
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: socket,
@@ -51,7 +51,7 @@ let backend = ""
 const screen = async (): Promise<string> => (await client.request("session.screen", { id: sessionId })).text
 const PROBE_LINE = /probe fg=\S+ bg=\S+ c1=\S+ extra=\d+/g
 
-/** Run the probe in the session's shell and return the line it printed. */
+/** run the probe in the session's shell and return the line it printed. */
 async function probe(): Promise<string> {
   const before = (await screen()).match(PROBE_LINE)?.length ?? 0
   const q = (s: string) => `'${s}'`
@@ -86,7 +86,7 @@ afterAll(async () => {
 }, 30000)
 
 test("sessions run on a terminal the daemon can answer for", () => {
-  // On Windows that is Microsoft's ConPTY, which bun install fetches (scripts/fetch-conpty.ts).
+  // on Windows that is Microsoft's ConPTY, which bun install fetches (scripts/fetch-conpty.ts).
   expect(backend).toBe(process.platform === "win32" ? "conpty" : "posix")
 })
 

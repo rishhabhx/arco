@@ -1,4 +1,4 @@
-//! The copy made before a migration: going back to an older arco needs the store as that one left it.
+//! the copy made before a migration: going back to an older arco needs the store as that one left it.
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -7,10 +7,10 @@ use rusqlite::Connection;
 
 use crate::StoreError;
 
-/// How many copies are kept, newest by modification time.
+/// how many copies are kept, newest by modification time.
 const KEEP: usize = 3;
 
-/// Copies the store to `<backups>/arco-v<from>-<UTC time>.db` and keeps the newest three such copies.
+/// copies the store to `<backups>/arco-v<from>-<UTC time>.db` and keeps the newest three such copies.
 pub(crate) fn copy_before_migrating(
     db: &Connection,
     file: &Path,
@@ -40,7 +40,7 @@ pub(crate) fn copy_before_migrating(
     copies.sort();
     let old = copies.len().saturating_sub(KEEP);
     for (_, name) in copies.into_iter().take(old) {
-        // A copy that can't be removed now is removed after a later migration.
+        // a copy that can't be removed now is removed after a later migration.
         let _removed = std::fs::remove_file(backups.join(name));
     }
     Ok(())
@@ -62,7 +62,7 @@ pub(crate) fn file_time(at: SystemTime) -> String {
     )
 }
 
-/// The calendar date of a day counted from 1970-01-01 (Howard Hinnant's algorithm).
+/// the calendar date of a day counted from 1970-01-01 (Howard Hinnant's algorithm).
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);

@@ -1,9 +1,9 @@
 /**
- * The README's picture: the ARCO CODE wordmark with the pickaxe at rest, as the start screen opens,
+ * the README's picture: the ARCO CODE wordmark with the pickaxe at rest, as the start screen opens,
  * drawn from the pixels the dashboard draws (packages/tui/src/ui/art.ts).
  *   bun scripts/readme-art.ts   →  assets/arco.svg
  *
- * It keeps the start screen's dark background: the pickaxe's steel would vanish on a light page.
+ * it keeps the start screen's dark background: the pickaxe's steel would vanish on a light page.
  */
 import path from "node:path"
 import { mkdirSync, writeFileSync } from "node:fs"
@@ -13,7 +13,7 @@ import { C } from "../packages/tui/src/ui/theme.ts"
 const PX = 12
 const PAD = 28
 
-// The canvas has room for every angle of the swing; rows and columns the resting pickaxe leaves
+// the canvas has room for every angle of the swing; rows and columns the resting pickaxe leaves
 // empty go.
 const frame = lockup(REST, 0)
 const first = frame.findIndex((r) => r.some(Boolean))
@@ -27,7 +27,7 @@ const art = frame.slice(first, last).map((r) => r.slice(left, right))
 const width = (right - left) * PX + PAD * 2
 const height = art.length * PX + PAD * 2
 
-// Each row's pixels as runs of one colour, one rectangle per run.
+// each row's pixels as runs of one colour, one rectangle per run.
 const rects: string[] = []
 art.forEach((row, y) => {
   let x = 0

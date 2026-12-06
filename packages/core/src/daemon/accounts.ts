@@ -1,4 +1,4 @@
-/** Accounts as the daemon keeps them: gateway keys, sign-in status, and who's busy on which. */
+/** accounts as the daemon keeps them: gateway keys, sign-in status, and who's busy on which. */
 import type { Daemon } from "../daemon.ts"
 import { ArcoError } from "../protocol.ts"
 import { accountStatus } from "../accounts/status.ts"
@@ -13,7 +13,7 @@ export async function loadGatewayKeys(d: Daemon) {
   }
 }
 
-/** A gateway account runs nothing without its key: say how to give it, before anything starts. */
+/** a gateway account runs nothing without its key: say how to give it, before anything starts. */
 export function needKey(d: Daemon, a: AccountInfo | null) {
   if (a?.gateway && !d.gatewayKeys.has(a.id)) {
     throw new ArcoError(
@@ -32,7 +32,7 @@ export function statusOf(d: Daemon, a: AccountInfo, refresh: boolean): Promise<A
   return value
 }
 
-/** Agents running on each account; a sign-in in progress isn't one. */
+/** agents running on each account; a sign-in in progress isn't one. */
 export function busyByAccount(d: Daemon): Map<string, number> {
   const m = new Map<string, number>()
   for (const rt of d.runtimes.values()) {
@@ -43,7 +43,7 @@ export function busyByAccount(d: Daemon): Map<string, number> {
   return m
 }
 
-/** A sign-in or sign-out still running for each account: its session id. */
+/** a sign-in or sign-out still running for each account: its session id. */
 export function signingIn(d: Daemon): Map<string, string> {
   const m = new Map<string, string>()
   for (const rt of d.runtimes.values()) {

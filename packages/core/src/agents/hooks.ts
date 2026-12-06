@@ -1,5 +1,5 @@
 /**
- * Global Claude Code hooks for agents arco didn't start (other terminals, editor windows). Their
+ * global Claude Code hooks for agents arco didn't start (other terminals, editor windows). their
  * records already give status; hooks add what records can't: the exact moment a turn starts or
  * ends and when a permission prompt is waiting.
  *
@@ -22,11 +22,11 @@ export interface HookFileStatus {
   account: string
   file: string
   exists: boolean
-  /** Events with an arco entry. */
+  /** events with an arco entry. */
   installed: string[]
   /** arco entries that run a different arco than this one (moved or reinstalled). */
   stale: string[]
-  /** Hooks of the user's own in the same file, kept as they are. */
+  /** hooks of the user's own in the same file, kept as they are. */
   others: number
   error: string | null
 }
@@ -62,7 +62,7 @@ function writeSettings(file: string, data: Record<string, any>) {
   renameRetryingSync(tmp, file)
 }
 
-/** Remove arco's entries from a hooks object, dropping groups and events left empty. */
+/** remove arco's entries from a hooks object, dropping groups and events left empty. */
 function stripArco(hooks: Record<string, any>): Record<string, any> {
   const out: Record<string, any> = {}
   for (const [event, groups] of Object.entries(hooks ?? {})) {
@@ -116,7 +116,7 @@ export function installHooks(account: AccountInfo, selfArgv: string[]): HookFile
   let backup: string | null = null
   if (exists) {
     backup = `${file}.arco-backup`
-    // Keep the first backup: it is the file as it was before arco ever touched it.
+    // keep the first backup: it is the file as it was before arco ever touched it.
     if (!existsSync(backup)) copyFileSync(file, backup)
   }
   const hooks = stripArco(data.hooks ?? {})

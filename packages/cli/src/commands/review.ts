@@ -1,4 +1,4 @@
-/** Commands that hand work between agents and accounts: review, switch, handoff. */
+/** commands that hand work between agents and accounts: review, switch, handoff. */
 import { ArcoError } from "@arco/core/protocol"
 import type { SessionInfo } from "@arco/core/types"
 import { flagText, flagAgentOrAuto, out, agentLabel } from "./shared.ts"

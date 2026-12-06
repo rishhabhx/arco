@@ -1,5 +1,5 @@
 /**
- * Landing a session's work: merge into its base, bring the base in, or open a pull request.
+ * landing a session's work: merge into its base, bring the base in, or open a pull request.
  *
  *  - The result commit is built with `git merge-tree --write-tree` + `commit-tree`, so nothing is
  *    checked out to compute it and a predicted conflict leaves every branch and file untouched.
@@ -22,7 +22,7 @@ export type MergeResult =
 
 export type SyncResult = { status: "up_to_date" | "merged"; commit: string } | { status: "conflict"; files: string[] }
 
-/** Author/committer for commits arco makes, when the repository has no identity configured. */
+/** author/committer for commits arco makes, when the repository has no identity configured. */
 async function identityEnv(cwd: string): Promise<Record<string, string>> {
   const name = await git(["config", "user.name"], { cwd, allowFail: true })
   const email = await git(["config", "user.email"], { cwd, allowFail: true })
@@ -34,14 +34,14 @@ async function identityEnv(cwd: string): Promise<Record<string, string>> {
   return env
 }
 
-/** Is there anything (tracked changes or untracked files, minus ignored) not yet committed? */
+/** is there anything (tracked changes or untracked files, minus ignored) not yet committed? */
 export async function hasPending(worktree: string): Promise<boolean> {
   return (await git(["status", "--porcelain", "--untracked-files=all"], { cwd: worktree })).stdout.trim() !== ""
 }
 
 /**
- * Commit everything not yet committed in an arco worktree (agents often leave their work
- * uncommitted). Runs the repository's commit hooks; a failing hook fails the merge.
+ * commit everything not yet committed in an arco worktree (agents often leave their work
+ * uncommitted). runs the repository's commit hooks; a failing hook fails the merge.
  */
 export async function commitPending(worktree: string, message: string): Promise<{ committed: boolean; head: string }> {
   if (await hasPending(worktree)) {
@@ -58,7 +58,7 @@ async function isAncestor(cwd: string, a: string, b: string) {
   return (await git(["merge-base", "--is-ancestor", a, b], { cwd, allowFail: true })).code === 0
 }
 
-/** The checkout that has `branch` checked out, if any (main checkout or a linked worktree). */
+/** the checkout that has `branch` checked out, if any (main checkout or a linked worktree). */
 export async function checkoutOf(repoRoot: string, branch: string): Promise<string | null> {
   const list = (await git(["worktree", "list", "--porcelain"], { cwd: repoRoot })).stdout
   let current: string | null = null
@@ -78,7 +78,7 @@ export async function localBranch(repoRoot: string, ref: string | null): Promise
 }
 
 /**
- * Merge `source` (a commit) into local branch `target`. Conflicts are found before anything moves;
+ * merge `source` (a commit) into local branch `target`. conflicts are found before anything moves;
  * on conflict nothing changes and the conflicting files are returned.
  */
 export async function mergeInto(opts: {
@@ -149,7 +149,7 @@ export async function mergeInto(opts: {
 }
 
 /**
- * Bring `baseRef` into the worktree's branch (a normal merge, in that worktree). On conflict the
+ * bring `baseRef` into the worktree's branch (a normal merge, in that worktree). on conflict the
  * merge is left in progress with markers in the files, for the agent to resolve and commit.
  */
 export async function syncFromBase(worktree: string, baseRef: string, message: string): Promise<SyncResult> {
@@ -172,7 +172,7 @@ export async function syncFromBase(worktree: string, baseRef: string, message: s
   return { status: "conflict", files }
 }
 
-/** Is a merge in progress in this worktree (conflicts not yet committed)? */
+/** is a merge in progress in this worktree (conflicts not yet committed)? */
 export async function mergeInProgress(worktree: string): Promise<boolean> {
   return (await git(["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], { cwd: worktree, allowFail: true })).code === 0
 }
@@ -192,12 +192,12 @@ export interface PrResult {
   base: string
   pushed: boolean
   url: string | null
-  /** How the pull request was (or should be) opened. */
+  /** how the pull request was (or should be) opened. */
   via: "gh" | "manual" | "dry-run"
   commands: string[][]
 }
 
-/** Push the branch and open a pull request with `gh` when it's available and the remote is on GitHub. */
+/** push the branch and open a pull request with `gh` when it's available and the remote is on GitHub. */
 export async function openPullRequest(opts: {
   worktree: string
   branch: string
@@ -267,7 +267,7 @@ export async function openPullRequest(opts: {
 }
 
 /**
- * Can a new branch called `name` be created? Git refuses invalid names, and names nested under an
+ * can a new branch called `name` be created? Git refuses invalid names, and names nested under an
  * existing branch ("a/b" when "a" exists) or above one ("a" when "a/b" exists).
  */
 export async function checkNewBranch(repoRoot: string, name: string): Promise<void> {
@@ -294,7 +294,7 @@ export async function checkNewBranch(repoRoot: string, name: string): Promise<vo
     )
 }
 
-/** Create a local branch at `at` (it must not exist yet). */
+/** create a local branch at `at` (it must not exist yet). */
 export async function createBranch(repoRoot: string, name: string, at: string): Promise<void> {
   await checkNewBranch(repoRoot, name)
   const r = await git(["update-ref", "-m", "arco: integration branch", `refs/heads/${name}`, at, ""], {
@@ -305,16 +305,16 @@ export async function createBranch(repoRoot: string, name: string, at: string): 
 }
 
 export interface StackPlan {
-  /** Ids in an order where each one merges cleanly on top of the ones before it. */
+  /** ids in an order where each one merges cleanly on top of the ones before it. */
   order: string[]
-  /** Ids that conflict with the stack, with the conflicting files. */
+  /** ids that conflict with the stack, with the conflicting files. */
   conflicts: { id: string; files: string[] }[]
 }
 
 /**
- * Find an order in which the given commits merge cleanly on top of `tip`, keeping the given order
+ * find an order in which the given commits merge cleanly on top of `tip`, keeping the given order
  * where possible: one that conflicts is retried after the rest, since a later one may not touch the
- * same lines. Only object-database writes happen (trees and unreferenced commits); no ref, index or
+ * same lines. only object-database writes happen (trees and unreferenced commits); no ref, index or
  * file changes.
  */
 export async function planStack(

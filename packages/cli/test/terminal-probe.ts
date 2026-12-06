@@ -1,8 +1,8 @@
 /**
- * A program that asks its terminal for its colours the way Codex does, then prints what came back:
+ * a program that asks its terminal for its colours the way Codex does, then prints what came back:
  *   probe fg=#rrggbb bg=#rrggbb c1=#rrggbb extra=N
  * ("none" where nothing answered; extra counts input characters that weren't colour reports).
- * On Windows it reads console key events (key-down characters), as Codex does; elsewhere raw stdin.
+ * on Windows it reads console key events (key-down characters), as Codex does; elsewhere raw stdin.
  */
 const QUERY = "\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b]4;1;?\x07"
 const REPORT = /\x1b\](\d+);(?:(\d+);)?rgb:([0-9a-f]{4})\/([0-9a-f]{4})\/([0-9a-f]{4})(?:\x07|\x1b\\)/g

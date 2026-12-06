@@ -43,7 +43,7 @@ function backup(file: string) {
   if (existsSync(file) && !existsSync(`${file}.arco-backup`)) copyFileSync(file, `${file}.arco-backup`)
 }
 
-/** Set (or with null, remove) the value at one key path of a JSON file. Returns whether it changed. */
+/** set (or with null, remove) the value at one key path of a JSON file. returns whether it changed. */
 export function setJsonKey(file: string, at: string[], value: unknown | null): boolean {
   const { data } = readJson(file)
   let parent: Record<string, any> = data
@@ -80,7 +80,7 @@ export function jsonKeyState(
   }
 }
 
-/** A whole file that is arco's own (e.g. one file in a folder the agent reads every file of). */
+/** a whole file that is arco's own (e.g. one file in a folder the agent reads every file of). */
 export function setOwnFile(file: string, content: string | null): boolean {
   const now = existsSync(file) ? readFileSync(file, "utf8") : null
   if (now === content) return false
@@ -93,7 +93,7 @@ export function setOwnFile(file: string, content: string | null): boolean {
 }
 
 /**
- * One TOML table of arco's in a config file the user also edits (comments and layout kept): the
+ * one TOML table of arco's in a config file the user also edits (comments and layout kept): the
  * table `[name]` with these key = value lines, replaced in place or appended. null removes it.
  */
 export function setTomlTable(file: string, name: string, lines: string[] | null): boolean {
@@ -110,17 +110,17 @@ export function setTomlTable(file: string, name: string, lines: string[] | null)
   let end = start
   if (start >= 0) {
     end = start + 1
-    // The table runs to the next table header (its own sub-tables included) or the end of the file.
+    // the table runs to the next table header (its own sub-tables included) or the end of the file.
     while (end < rows.length && !/^\s*\[/.test(rows[end]!)) end++
     while (end < rows.length && rows[end]!.trim().startsWith(`[${name}.`)) {
       end++
       while (end < rows.length && !/^\s*\[/.test(rows[end]!)) end++
     }
-    // Keep the blank lines that separate it from what follows.
+    // keep the blank lines that separate it from what follows.
     while (end > start + 1 && !rows[end - 1]!.trim()) end--
   }
   const block = lines === null ? [] : [header, ...lines]
-  // Removed: the blank lines that separated it go too, so one gap is left where there were two.
+  // removed: the blank lines that separated it go too, so one gap is left where there were two.
   if (start >= 0 && lines === null && (start === 0 || !rows[start - 1]!.trim())) {
     while (end < rows.length - 1 && !rows[end]!.trim()) end++
   }

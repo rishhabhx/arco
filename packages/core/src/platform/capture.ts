@@ -1,9 +1,9 @@
 /**
- * Running a command for its output, with a time limit.
+ * running a command for its output, with a time limit.
  *
- * On Windows an npm shim (cmd.exe) runs the real program as its own child. Killing the shim at the
+ * on Windows an npm shim (cmd.exe) runs the real program as its own child. killing the shim at the
  * limit leaves that child holding the output open, and a read that waits for the end of the output
- * waits as long as the child lives. So at the limit the whole process tree is ended, and once the
+ * waits as long as the child lives. so at the limit the whole process tree is ended, and once the
  * command has exited its output is waited on only briefly: what's still open belongs to a process
  * it left behind.
  */
@@ -14,7 +14,7 @@ export interface Captured {
   timedOut: boolean
 }
 
-/** How long output may stay open after the command exits. */
+/** how long output may stay open after the command exits. */
 const AFTER_EXIT_MS = 2000
 
 function collect(stream: ReadableStream<Uint8Array>) {
@@ -36,7 +36,7 @@ function collect(stream: ReadableStream<Uint8Array>) {
   }
 }
 
-/** Ends a process and, on Windows, every process it started. */
+/** ends a process and, on Windows, every process it started. */
 async function endTree(p: Bun.Subprocess) {
   if (process.platform === "win32") {
     try {
@@ -52,7 +52,7 @@ async function endTree(p: Bun.Subprocess) {
   p.kill()
 }
 
-/** Runs argv (already resolved) with stdin closed; throws only if it can't be started. */
+/** runs argv (already resolved) with stdin closed; throws only if it can't be started. */
 export async function capture(
   argv: string[],
   opts: { cwd?: string; env?: Record<string, string | undefined>; timeoutMs: number },

@@ -1,6 +1,6 @@
 /**
- * A client for the Agent Client Protocol: JSON-RPC 2.0, one message per line, over an agent's
- * stdin/stdout. Requests go both ways (the agent asks for permission, files, terminals), so this is
+ * a client for the Agent Client Protocol: JSON-RPC 2.0, one message per line, over an agent's
+ * stdin/stdout. requests go both ways (the agent asks for permission, files, terminals), so this is
  * a small bidirectional connection rather than a request/response helper.
  */
 import { resolveArgv } from "./adapters.ts"
@@ -8,9 +8,9 @@ import { resolveArgv } from "./adapters.ts"
 type Json = any
 
 export interface AcpHandlers {
-  /** Notifications from the agent (session/update). */
+  /** notifications from the agent (session/update). */
   notify(method: string, params: Json): void
-  /** Requests from the agent; throw to answer with an error. */
+  /** requests from the agent; throw to answer with an error. */
   request(method: string, params: Json): Promise<Json>
 }
 
@@ -87,7 +87,7 @@ export class AcpConnection {
       return // agents may log non-protocol lines; ignore them
     }
     if (msg.method && msg.id !== undefined) {
-      // A request from the agent.
+      // a request from the agent.
       this.handlers
         .request(msg.method, msg.params)
         .then((result) => this.write({ jsonrpc: "2.0", id: msg.id, result: result ?? null }))
@@ -147,7 +147,7 @@ async function* chunks(stream: ReadableStream<Uint8Array>) {
 
 export const ACP_PROTOCOL_VERSION = 1
 
-/** Agents that speak ACP, by agent kind; overridable with [acp.commands] in config.toml. */
+/** agents that speak ACP, by agent kind; overridable with [acp.commands] in config.toml. */
 export const DEFAULT_ACP_COMMANDS: Record<string, string[]> = {
   opencode: ["opencode", "acp"],
   antigravity: ["agy", "acp"],

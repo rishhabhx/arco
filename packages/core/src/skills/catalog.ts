@@ -1,10 +1,10 @@
 /**
- * Skill catalogs: repositories of skills arco reads to find good ones, the official collections of
+ * skill catalogs: repositories of skills arco reads to find good ones, the official collections of
  * the companies that build the technology and any the user adds ([skills] catalogs in config.toml).
  *
- * Each catalog is read with a sparse git fetch of only its SKILL.md files, and read again only when
- * its newest commit changed (git ls-remote). The index (~/.arco/skills/index.json) keeps every skill
- * found with when it first appeared, so a refresh can say what's new. A search covers the index and
+ * each catalog is read with a sparse git fetch of only its SKILL.md files, and read again only when
+ * its newest commit changed (git ls-remote). the index (~/.arco/skills/index.json) keeps every skill
+ * found with when it first appeared, so a refresh can say what's new. a search covers the index and
  * skills.sh's own search (the public endpoint its tool uses), which adds how often each skill is
  * installed; a number skills.sh doesn't give stays unknown.
  */
@@ -17,7 +17,7 @@ import { discoverSkills } from "./skills.ts"
 import { latestCommit, parseSkillSource, type SkillSource } from "./skillsource.ts"
 import * as G from "../git/git.ts"
 
-/** The official collections, by the companies behind each technology. */
+/** the official collections, by the companies behind each technology. */
 export const OFFICIAL_CATALOGS: { source: string; owner: string }[] = [
   { source: "anthropics/skills", owner: "Anthropic" },
   { source: "openai/skills", owner: "OpenAI" },
@@ -56,14 +56,14 @@ export interface IndexedSkill {
   source: string
   path: string
   official: boolean
-  /** When a refresh first found it; null for what the first reading found. */
+  /** when a refresh first found it; null for what the first reading found. */
   firstSeenAt: number | null
 }
 
 export interface CatalogIndex {
   version: 1
   refreshedAt: number | null
-  /** When the user last looked at what's new. */
+  /** when the user last looked at what's new. */
   seenAt: number | null
   catalogs: Record<string, CatalogInfo>
   skills: IndexedSkill[]
@@ -89,7 +89,7 @@ export function writeIndex(index: CatalogIndex) {
   renameRetryingSync(tmp, file)
 }
 
-/** The catalogs to read: the official ones the user hasn't hidden, and the user's own. */
+/** the catalogs to read: the official ones the user hasn't hidden, and the user's own. */
 export function catalogList(): { source: string; official: boolean; owner: string | null }[] {
   const cfg = loadUserConfig().skills
   const hidden = new Set(cfg.hide.map((h) => h.toLowerCase()))
@@ -102,7 +102,7 @@ export function catalogList(): { source: string; official: boolean; owner: strin
   return out
 }
 
-/** A catalog's skills: a sparse, shallow clone of only its SKILL.md files. */
+/** a catalog's skills: a sparse, shallow clone of only its SKILL.md files. */
 async function readCatalog(
   src: SkillSource,
 ): Promise<{ commit: string; skills: { name: string; description: string; path: string }[] }> {
@@ -143,7 +143,7 @@ async function readCatalog(
 }
 
 /**
- * Reads the catalogs again, each only if its newest commit changed (or `force`). Skills not seen
+ * reads the catalogs again, each only if its newest commit changed (or `force`). skills not seen
  * before are marked new, except on the first reading of a catalog, which is all new and none news.
  */
 export async function refreshCatalogs(opts: { force?: boolean; only?: string[] } = {}): Promise<CatalogIndex> {
@@ -207,14 +207,14 @@ export async function refreshCatalogs(opts: { force?: boolean; only?: string[] }
       }
     }
   })
-  // A few at a time: each is a git fetch.
+  // a few at a time: each is a git fetch.
   const queue = [...work]
   await Promise.all(
     Array.from({ length: 4 }, async () => {
       for (let job = queue.shift(); job; job = queue.shift()) await job()
     }),
   )
-  // Catalogs no longer listed drop out of the index.
+  // catalogs no longer listed drop out of the index.
   const listed = new Set(catalogList().map((c) => c.source))
   for (const k of Object.keys(index.catalogs)) if (!listed.has(k)) delete index.catalogs[k]
   index.skills = index.skills.filter((s) => listed.has(s.source))
@@ -242,7 +242,7 @@ function skillsShOrigin() {
   return (process.env.ARCO_SKILLS_SH_ORIGIN || "https://skills.sh").replace(/\/+$/, "")
 }
 
-/** skills.sh's search: skills by name and their install counts. Empty when it can't be reached. */
+/** skills.sh's search: skills by name and their install counts. empty when it can't be reached. */
 export async function searchSkillsSh(
   query: string,
   limit = 20,
@@ -281,7 +281,7 @@ const words = (s: string) =>
     .split(/[^a-z0-9.+#]+/)
     .filter((w) => w.length > 1)
 
-/** How well a skill matches the words: its name counts most, then its description. */
+/** how well a skill matches the words: its name counts most, then its description. */
 function textScore(name: string, description: string | null, terms: string[]): number {
   const n = name.toLowerCase()
   const d = (description ?? "").toLowerCase()
@@ -296,7 +296,7 @@ function textScore(name: string, description: string | null, terms: string[]): n
 }
 
 /**
- * Skills for a query, from the catalogs' index and skills.sh, best first: matching text, then an
+ * skills for a query, from the catalogs' index and skills.sh, best first: matching text, then an
  * official source, then how often it's installed.
  */
 export async function searchSkills(
@@ -354,8 +354,8 @@ export async function searchSkills(
   return { hits: list.slice(0, opts.limit ?? 25), notes }
 }
 
-// Platforms a skill's name can be for: one named for a platform the project doesn't use doesn't fit
-// it (an Expo skill for a web app). Vendors that prefix every skill of theirs aren't platforms here.
+// platforms a skill's name can be for: one named for a platform the project doesn't use doesn't fit
+// it (an Expo skill for a web app). vendors that prefix every skill of theirs aren't platforms here.
 const PLATFORMS = [
   "expo",
   "react-native",
@@ -404,12 +404,12 @@ function forOtherPlatform(name: string, topics: Set<string>): boolean {
 }
 
 export interface Suggestion extends SkillHit {
-  /** Why it fits: what in the project it matched. */
+  /** why it fits: what in the project it matched. */
   reasons: string[]
 }
 
 /**
- * Skills that fit a project, from what it's built with: for each topic its files point to, the
+ * skills that fit a project, from what it's built with: for each topic its files point to, the
  * catalogs' and skills.sh's best matches, leaving out skills already installed (by name).
  */
 export async function suggestSkills(
@@ -420,16 +420,16 @@ export async function suggestSkills(
   const found = new Map<string, Suggestion>()
   const notes = new Set<string>()
   const topics = new Set(signals.flatMap((s) => [s.topic, s.topic.replace(/\.js$/, "")]))
-  // Ten topics are plenty, and keep skills.sh's search from being asked too much.
+  // ten topics are plenty, and keep skills.sh's search from being asked too much.
   for (const s of signals.slice(0, 10)) {
     const r = await searchSkills(s.topic, { limit: 12, online: opts.online })
     for (const n of r.notes) notes.add(n)
     let taken = 0
     for (const h of r.hits) {
-      // Each topic adds its best few, so one framework doesn't crowd out the rest.
+      // each topic adds its best few, so one framework doesn't crowd out the rest.
       if (taken >= 3) break
       if (installed.has(h.name) || forOtherPlatform(h.name, topics)) continue
-      // A match on the topic itself, not on words around it.
+      // a match on the topic itself, not on words around it.
       if (
         !h.name.toLowerCase().includes(s.topic.split(/[^a-z0-9]/)[0]!) &&
         !(h.description ?? "").toLowerCase().includes(s.topic)
@@ -445,7 +445,7 @@ export async function suggestSkills(
     }
   }
   const rank = (h: Suggestion) => h.score + (h.official ? 4 : 0) + (h.installs ? Math.log10(h.installs + 1) : 0)
-  // The leading ones skills.sh's topic searches didn't count: asked by name, so how widely each is
+  // the leading ones skills.sh's topic searches didn't count: asked by name, so how widely each is
   // used weighs in before the list is cut.
   if (opts.online !== false) {
     const lead = [...found.values()]
@@ -460,12 +460,12 @@ export async function suggestSkills(
       }),
     )
   }
-  // Hardly anyone uses it (skills.sh counted it): not a suggestion, though a search still finds it.
+  // hardly anyone uses it (skills.sh counted it): not a suggestion, though a search still finds it.
   const kept = [...found.values()].filter((h) => h.installs === null || h.installs >= 100)
   return { suggestions: kept.sort((a, b) => rank(b) - rank(a)).slice(0, opts.limit ?? 12), notes: [...notes] }
 }
 
-/** What the catalogs gained since the user last looked, and marks it seen when asked. */
+/** what the catalogs gained since the user last looked, and marks it seen when asked. */
 export function catalogNews(markSeen: boolean): { since: number | null; skills: IndexedSkill[] } {
   const index = readIndex()
   const since = index.seenAt

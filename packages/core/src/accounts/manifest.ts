@@ -1,7 +1,7 @@
 /**
- * The models arco offers where an agent doesn't list its own (Claude Code's aliases, fallback
+ * the models arco offers where an agent doesn't list its own (Claude Code's aliases, fallback
  * effort levels), from a manifest: the copy arco was built with, or a newer one fetched from the
- * published package (arco settings models --refresh, and daily by the daemon). The newer
+ * published package (arco settings models --refresh, and daily by the daemon). the newer
  * updatedAt wins, so a model added after a release needs no release.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
@@ -15,14 +15,14 @@ export interface ModelManifest {
   agents: Record<string, { models?: { id: string; label?: string }[]; efforts?: string[] }>
 }
 
-/** Where a newer manifest comes from (ARCO_MODELS_URL for tests). */
+/** where a newer manifest comes from (ARCO_MODELS_URL for tests). */
 export function manifestUrl() {
   return process.env.ARCO_MODELS_URL ?? `https://cdn.jsdelivr.net/npm/${NPM_PACKAGE}@latest/assets/models.json`
 }
 
 const cacheFile = () => path.join(paths.home, "models.json")
 
-/** A manifest as given, checked; null when it isn't one. */
+/** a manifest as given, checked; null when it isn't one. */
 export function checkManifest(j: unknown): ModelManifest | null {
   const m = j as ModelManifest
   if (
@@ -53,7 +53,7 @@ export function checkManifest(j: unknown): ModelManifest | null {
 const newer = (a: ModelManifest, b: ModelManifest | null) =>
   b && Date.parse(b.updatedAt) > Date.parse(a.updatedAt) ? b : a
 
-/** The manifest in use: the bundled one, or the fetched one when it's newer. */
+/** the manifest in use: the bundled one, or the fetched one when it's newer. */
 export function modelManifest(): ModelManifest {
   const base = checkManifest(bundled)!
   if (!existsSync(cacheFile())) return base
@@ -64,7 +64,7 @@ export function modelManifest(): ModelManifest {
   }
 }
 
-/** Fetches the published manifest and keeps it when it's newer than the one in use. */
+/** fetches the published manifest and keeps it when it's newer than the one in use. */
 export async function refreshModelManifest(): Promise<{ updatedAt: string; changed: boolean; from: string }> {
   const url = manifestUrl()
   const before = modelManifest()

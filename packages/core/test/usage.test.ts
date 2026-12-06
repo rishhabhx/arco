@@ -1,7 +1,7 @@
 /**
- * Usage per account when a conversation changes account: its record goes along, so its totals keep
+ * usage per account when a conversation changes account: its record goes along, so its totals keep
  * growing; each account counts what the conversation used while it had it, and shows only the plan
- * limits read while it had it. The session's own row keeps the whole conversation.
+ * limits read while it had it. the session's own row keeps the whole conversation.
  */
 import { expect, test } from "bun:test"
 import { accountShares, summarizeUsage } from "../src/accounts/usage.ts"
@@ -49,7 +49,7 @@ function session(
 const tokensOf = (u: UsageInfo | undefined) => (u?.tokens ? [u.tokens.input, u.tokens.output] : null)
 
 test("a conversation moved from one account to another is split at the switch", () => {
-  // On codex:a until T0+10m (limits read at T0+5m), then on codex:b. The record b resumed still
+  // on codex:a until T0+10m (limits read at T0+5m), then on codex:b. the record b resumed still
   // holds a's last limits reading, so b has no limits of its own until it reads them.
   const atSwitch = usage(100, 10, {
     limits: limits(40),
@@ -82,13 +82,13 @@ test("a conversation moved from one account to another is split at the switch", 
   const b = sum.accounts.find((r) => r.key === "codex:b")!
   expect([a.tokens?.input, a.tokens?.output, a.sessions, a.plan]).toEqual([100, 10, 1, "plus"])
   expect([b.tokens?.input, b.tokens?.output, b.sessions, b.limits]).toEqual([150, 20, 1, null])
-  // The session and its provider still show the whole conversation.
+  // the session and its provider still show the whole conversation.
   expect(sum.sessions[0]!.tokens?.input).toBe(250)
   expect(sum.sessions[0]!.limits).toBeNull()
   expect(sum.providers[0]!.tokens?.input).toBe(250)
   expect(sum.total.tokens?.input).toBe(250)
 
-  // Once b reads its own limits, they are b's (and the session's).
+  // once b reads its own limits, they are b's (and the session's).
   const later = summarizeUsage([
     session(
       "s1",
@@ -134,7 +134,7 @@ test("a switch before any turn gives the first account nothing; switches noted w
     { at: T0, from: "claude:a", to: "claude:b", model: null, effort: null },
   ])
   expect(accountShares(old).map((p) => [p.accountKey, tokensOf(p.usage)])).toEqual([["claude:b", [8, 1]]])
-  // Not yet read since the switch: the new account's share is unknown, not zero.
+  // not yet read since the switch: the new account's share is unknown, not zero.
   const unread = session("s5", "claude", "claude:b", undefined, [
     { at: T0, from: "claude:a", to: "claude:b", model: null, effort: null, usage: usage(5, 1) },
   ])
@@ -143,7 +143,7 @@ test("a switch before any turn gives the first account nothing; switches noted w
   expect([b.sessions, b.withTokens, b.tokens]).toEqual([1, 0, null])
   expect(sum.accounts.find((r) => r.key === "claude:a")!.tokens?.input).toBe(5)
 
-  // Back on an account it had before, not yet read: that account's known share is a lower bound.
+  // back on an account it had before, not yet read: that account's known share is a lower bound.
   const back = session("s6", "claude", "claude:a", undefined, [
     { at: T0, from: "claude:a", to: "claude:b", model: null, effort: null, usage: usage(5, 1) },
     { at: T0 + MIN, from: "claude:b", to: "claude:a", model: null, effort: null, usage: usage(9, 2) },

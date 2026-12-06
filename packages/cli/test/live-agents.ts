@@ -1,12 +1,12 @@
 /**
- * Live check with real agents on cheap models (spends a few tokens):
+ * live check with real agents on cheap models (spends a few tokens):
  *   bun packages/cli/test/live-agents.ts [claude] [codex] [opencode] [--review[=agent]] [--acp] [--restart]
  *
- * Runs the agents in parallel, each in its own worktree of a throwaway repo, under an isolated arco
- * daemon. Prints every status change, answers folder-trust and permission prompts, then stops,
- * resumes and sends a follow-up to check that each conversation continues. With --acp the agents
- * run over the Agent Client Protocol (approving permission requests automatically). An agent that
- * hits its usage limit is reported as blocked and skips the rest of its checks. With --restart the
+ * runs the agents in parallel, each in its own worktree of a throwaway repo, under an isolated arco
+ * daemon. prints every status change, answers folder-trust and permission prompts, then stops,
+ * resumes and sends a follow-up to check that each conversation continues. with --acp the agents
+ * run over the Agent Client Protocol (approving permission requests automatically). an agent that
+ * hits its usage limit is reported as blocked and skips the rest of its checks. with --restart the
  * daemon restarts while each agent is mid-answer, and each should continue its turn in the new one.
  */
 import path from "node:path"
@@ -26,7 +26,7 @@ const agents = (wanted.length ? wanted : Object.keys(MODELS)) as AgentKind[]
 const reviewArg = args.find((a) => a === "--review" || a.startsWith("--review="))
 const acp = args.includes("--acp")
 const restartCheck = args.includes("--restart")
-// The reviewer runs on its own cheap model; by default a different provider than the first agent.
+// the reviewer runs on its own cheap model; by default a different provider than the first agent.
 const reviewer = reviewArg?.includes("=")
   ? reviewArg.split("=")[1]!
   : reviewArg
@@ -42,7 +42,7 @@ Object.assign(process.env, {
   ARCO_HOME: path.join(tmp, "home"),
   ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-live-${process.pid}` : path.join(tmp, "s.sock"),
   ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  // Read agents' records for arco's own sessions only; never list or snapshot other work.
+  // read agents' records for arco's own sessions only; never list or snapshot other work.
   ARCO_WATCH: "managed",
 })
 delete process.env.ARCO_SESSION_ID
@@ -62,7 +62,7 @@ const last = new Map<string, string>()
 const names = new Map<string, string>()
 const listen = (c: Awaited<ReturnType<typeof ArcoClient.connect>>) =>
   c.on("session.updated", (s: any) => {
-    // From the events, not the polls: a short turn can start and end between two polls.
+    // from the events, not the polls: a short turn can start and end between two polls.
     if (s.status === "working") for (const t of tracks) if (t.id === s.id) t.sawWorking = true
     const sig = `${s.status}${s.attention ? ":" + s.attention : ""} src=${s.meta.statusSource}${s.agentSessionId ? " native=" + String(s.agentSessionId).slice(0, 12) : ""}`
     if (last.get(s.id) === sig) return
@@ -92,7 +92,7 @@ type Track = {
   trustAnswered: number
   approvals: number
   file: string
-  /** Hit its usage limit: nothing more can be checked until it resets. */
+  /** hit its usage limit: nothing more can be checked until it resets. */
   limited: boolean
 }
 const tracks: Track[] = []
@@ -125,7 +125,7 @@ const tail = (t: string, n = 12) =>
     .join("\n")
 const send = (id: string, raw: string) => c.request("session.send", { id, raw })
 
-/** Answer the dialogs a first run in a new folder shows, and approve permission prompts. */
+/** answer the dialogs a first run in a new folder shows, and approve permission prompts. */
 async function babysit(t: Track, s: any) {
   const text = await screen(t.id)
   if (s.meta.blocker === "usage limit") {
@@ -142,7 +142,7 @@ async function babysit(t: Track, s: any) {
   }
   if (s.meta.blocker === "folder trust" && t.trustAnswered < 3) {
     t.trustAnswered++
-    // Pick the "Yes" option: move the selection marker down until it's on a line containing "Yes".
+    // pick the "Yes" option: move the selection marker down until it's on a line containing "Yes".
     const lines = text.split("\n")
     const sel = lines.findIndex((l) => /^\s*[❯›>]/.test(l))
     const option = (l: string) => l.replace(/^\s*[❯›>]?\s*(\d+[.)]\s*)?/, "")
@@ -164,7 +164,7 @@ async function babysit(t: Track, s: any) {
   }
 }
 
-/** Wait until check passes for every agent; `limitedToo` for checks that don't need the model to answer. */
+/** wait until check passes for every agent; `limitedToo` for checks that don't need the model to answer. */
 async function until(
   label: string,
   ms: number,
@@ -328,7 +328,7 @@ try {
         text: "Without using any tools, write a 3000-word story about a lighthouse keeper in your reply. Number the paragraphs.",
       })
     }
-    // Restarted as soon as every one is at it, so none has finished.
+    // restarted as soon as every one is at it, so none has finished.
     mark(await until("working on a long answer", 120_000, (t) => t.sawWorking), "long turn")
     // env given outright: a child started without it gets this process's environment from before the
     // isolation above, and would restart the real daemon.

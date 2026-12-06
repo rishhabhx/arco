@@ -1,4 +1,4 @@
-/** The links agents read skills through: symlinks where they work, junctions on Windows without them, kept out of git when they can't be shared. */
+/** the links agents read skills through: symlinks where they work, junctions on Windows without them, kept out of git when they can't be shared. */
 import path from "node:path"
 import os from "node:os"
 import {
@@ -31,7 +31,7 @@ export function samePath(a: string, b: string) {
   return n(a) === n(b)
 }
 
-/** Where a link points, resolved; null when `p` isn't a link. */
+/** where a link points, resolved; null when `p` isn't a link. */
 export function linkTarget(p: string): string | null {
   const st = lstatOrNull(p)
   if (!st?.isSymbolicLink()) return null
@@ -45,9 +45,9 @@ export function linkTarget(p: string): string | null {
 export let symlinksWork = false
 
 /**
- * The links a project's skills get. Symlinks everywhere but Windows, where making one takes
+ * the links a project's skills get. symlinks everywhere but Windows, where making one takes
  * Developer Mode (or an administrator); without it, junctions. Git doesn't keep a junction as a
- * link: it reads through it as a folder and would commit a second copy of the skill. So a junction
+ * link: it reads through it as a folder and would commit a second copy of the skill. so a junction
  * stays out of git on that machine, and each clone makes its own with `arco skills restore`.
  * ARCO_LINKS=junction makes junctions even where symlinks work (tests).
  */
@@ -55,7 +55,7 @@ export function linkKind(): LinkKind {
   if (process.platform !== "win32") return "symlink"
   if (process.env.ARCO_LINKS === "junction") return "junction"
   if (symlinksWork) return "symlink"
-  // Asked each time until it works: Developer Mode can be turned on while the daemon runs.
+  // asked each time until it works: Developer Mode can be turned on while the daemon runs.
   const dir = mkdtempSync(path.join(os.tmpdir(), "arco-link-"))
   try {
     symlinkSync("target", path.join(dir, "link"), "dir")
@@ -67,7 +67,7 @@ export function linkKind(): LinkKind {
   return symlinksWork ? "symlink" : "junction"
 }
 
-/** Whether Windows' Developer Mode is on; null elsewhere, or when it can't be read. */
+/** whether Windows' Developer Mode is on; null elsewhere, or when it can't be read. */
 export function developerMode(): boolean | null {
   if (process.platform !== "win32") return null
   try {
@@ -88,7 +88,7 @@ export function developerMode(): boolean | null {
   }
 }
 
-/** Opens Windows Settings where Developer Mode is turned on (System > Advanced > For developers). */
+/** opens Windows Settings where Developer Mode is turned on (System > Advanced > For developers). */
 export function openDeveloperSettings(): boolean {
   if (process.platform !== "win32") return false
   try {
@@ -104,7 +104,7 @@ export function openDeveloperSettings(): boolean {
   }
 }
 
-/** A link git keeps as one: a symlink to a relative path (a junction holds an absolute one). */
+/** a link git keeps as one: a symlink to a relative path (a junction holds an absolute one). */
 export function isShareableLink(p: string): boolean {
   try {
     return lstatSync(p).isSymbolicLink() && !path.isAbsolute(readlinkSync(p))
@@ -114,8 +114,8 @@ export function isShareableLink(p: string): boolean {
 }
 
 /**
- * Points `link` at `target`: a relative symlink, or a junction on Windows (always for the machine's
- * own folders, which aren't shared; for a project's, when symlinks can't be made). A link already
+ * points `link` at `target`: a relative symlink, or a junction on Windows (always for the machine's
+ * own folders, which aren't shared; for a project's, when symlinks can't be made). a link already
  * there is replaced; a real folder or file (one of the user's own) is left alone and reported.
  */
 export function makeLink(
@@ -138,7 +138,7 @@ export function makeLink(
         dir = realpathSync(dir)
         to = realpathSync(target)
       } catch {}
-      // Native separators: git records a Windows symlink's target with / for every platform.
+      // native separators: git records a Windows symlink's target with / for every platform.
       symlinkSync(path.relative(dir, to), link, process.platform === "win32" ? "dir" : undefined)
     }
     return { ok: true, error: null }
@@ -167,8 +167,8 @@ export const EXCLUDE_BEGIN = "# arco: skill links git can't keep on this machine
 export const EXCLUDE_END = "# arco: end"
 
 /**
- * Keeps a project path out of git on this machine only, in .git/info/exclude (never committed), or
- * lets it back in. For junctions: git would commit what they point at as a second copy.
+ * keeps a project path out of git on this machine only, in .git/info/exclude (never committed), or
+ * lets it back in. for junctions: git would commit what they point at as a second copy.
  */
 export function keepOutOfGit(root: string, rel: string, keep: boolean) {
   const at = gitIn(root, ["rev-parse", "--git-path", "info/exclude"])
@@ -191,7 +191,7 @@ export function keepOutOfGit(root: string, rel: string, keep: boolean) {
   writeFileSync(file, out.length ? out.join("\n") + "\n" : "")
 }
 
-/** Removes `link` if it's a link to `target` (or a broken one); anything else stays. */
+/** removes `link` if it's a link to `target` (or a broken one); anything else stays. */
 export function removeLink(link: string, target: string): boolean {
   const to = linkTarget(link)
   if (to === null) return false

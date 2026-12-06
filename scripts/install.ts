@@ -1,7 +1,7 @@
 /**
- * Install arco for this user:  bun run install:local
+ * install arco for this user:  bun run install:local
  *
- * Builds dist/arco[.exe] and copies it to ~/.local/bin (set ARCO_INSTALL_DIR for another folder).
+ * builds dist/arco[.exe] and copies it to ~/.local/bin (set ARCO_INSTALL_DIR for another folder).
  * Windows can't overwrite an executable that is running (the daemon runs from it), so a running
  * copy is renamed aside first and removed by a later install once it has exited.
  * PATH is never changed here: if the folder isn't on it, the command to add it is printed.
@@ -61,7 +61,7 @@ if (!onPath) {
   if (found && norm(path.dirname(found)) !== norm(dir)) console.log(`note: ${found} comes before it on PATH`)
 }
 
-// A daemon started from an older copy keeps running that copy until it restarts. With no agent
+// a daemon started from an older copy keeps running that copy until it restarts. with no agent
 // mid-turn it restarts now, from the new copy, and the agents it ran continue in the new daemon.
 const { ArcoClient, atWork } = await import(path.join(root, "packages", "core", "src", "index.ts"))
 const running = await ArcoClient.connect({ autostart: false, timeoutMs: 1500 }).catch(() => null)

@@ -1,4 +1,4 @@
-// The TypeScript implementation against spec/: the generated files are current, and the frame decoder and
+// the TypeScript implementation against spec/: the generated files are current, and the frame decoder and
 // encoders agree with every vector.
 import path from "node:path"
 import { readFileSync } from "node:fs"
@@ -10,7 +10,7 @@ const root = path.resolve(import.meta.dir, "../../..")
 const read = (file: string) => JSON.parse(readFileSync(path.join(root, file), "utf8"))
 const unhex = (h: string) => new Uint8Array(Buffer.from(h, "hex"))
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex")
-/** A decoded frame as the vectors write it. */
+/** a decoded frame as the vectors write it. */
 const plain = (f: Frame) => (f.type === FRAME_DATA ? { channel: f.channel, data: hex(f.data) } : { message: f.msg })
 
 test("spec/ is what scripts/spec-vectors.ts makes of the code (run it after changing the protocol)", () => {

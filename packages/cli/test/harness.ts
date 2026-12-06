@@ -1,5 +1,5 @@
 /**
- * A test file's own arco: a temporary folder with its own home, daemon socket and agent record
+ * a test file's own arco: a temporary folder with its own home, daemon socket and agent record
  * stores, so a test never meets this machine's arco, its daemon or its agents; the CLI run in it;
  * and stand-in agents put on its PATH.
  */
@@ -7,20 +7,20 @@ import path from "node:path"
 import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { envWithBin } from "./env.ts"
 
-/** The CLI, run from source. */
+/** the CLI, run from source. */
 export const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const win = process.platform === "win32"
 
 export interface EnvOptions {
-  /** A folder of stand-in agents to put first on PATH. */
+  /** a folder of stand-in agents to put first on PATH. */
   bin?: string
-  /** Let the daemon watch agent records (off by default: tests that need it say so). */
+  /** let the daemon watch agent records (off by default: tests that need it say so). */
   watch?: boolean
-  /** Variables of the test's own, added last. */
+  /** variables of the test's own, added last. */
   extra?: Record<string, string>
 }
 
-/** Every variable an isolated arco is given, known to be there. */
+/** every variable an isolated arco is given, known to be there. */
 export type IsolatedEnv = Record<string, string> &
   Record<
     | "ARCO_HOME"
@@ -34,12 +34,12 @@ export type IsolatedEnv = Record<string, string> &
     string
   >
 
-/** An environment where everything arco keeps, and every agent store it reads, is under tmp. */
+/** an environment where everything arco keeps, and every agent store it reads, is under tmp. */
 export function isolatedEnv(tmp: string, name: string, opts: EnvOptions = {}): IsolatedEnv {
   const env: IsolatedEnv = {
     ...(opts.bin ? envWithBin(opts.bin) : (process.env as Record<string, string>)),
     ARCO_HOME: path.join(tmp, "home"),
-    // Skills of the machine's own stay out of it (Claude launches link them).
+    // skills of the machine's own stay out of it (Claude launches link them).
     ARCO_AGENTS_DIR: path.join(tmp, "agents"),
     ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
     ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-${name}-${process.pid}` : path.join(tmp, "s.sock"),
@@ -54,7 +54,7 @@ export function isolatedEnv(tmp: string, name: string, opts: EnvOptions = {}): I
   return env
 }
 
-/** The error arco reported: its last line of stderr as JSON, or the text itself (a crash prints a trace). */
+/** the error arco reported: its last line of stderr as JSON, or the text itself (a crash prints a trace). */
 function reported(err: string): any {
   const last = err.trim().split("\n").pop()
   if (!last) return null
@@ -67,13 +67,13 @@ function reported(err: string): any {
 
 export interface CliResult {
   code: number
-  /** The JSON document it printed, or null. */
+  /** the JSON document it printed, or null. */
   out: any
-  /** The error it reported (the last line of stderr as JSON, or the text if it isn't), or null. */
+  /** the error it reported (the last line of stderr as JSON, or the text if it isn't), or null. */
   err: any
 }
 
-/** The CLI with --json, in env, from the folder cwd() says. */
+/** the CLI with --json, in env, from the folder cwd() says. */
 export function cli(env: Record<string, string>, cwd: () => string) {
   const run = async (...args: string[]): Promise<CliResult> => {
     const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
@@ -86,7 +86,7 @@ export function cli(env: Record<string, string>, cwd: () => string) {
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
     return { code, out: out.trim() ? JSON.parse(out) : null, err: reported(err) }
   }
-  /** The JSON a command printed; throws if it didn't succeed. */
+  /** the JSON a command printed; throws if it didn't succeed. */
   const arco = async (...args: string[]) => {
     const r = await run(...args)
     if (r.code !== 0) throw new Error(`arco ${args.join(" ")} exited ${r.code}: ${JSON.stringify(r.err)}`)
@@ -96,7 +96,7 @@ export function cli(env: Record<string, string>, cwd: () => string) {
 }
 
 /**
- * Puts a stand-in agent (fakes/<script>) in bin as `command`: on Windows behind a .cmd written the
+ * puts a stand-in agent (fakes/<script>) in bin as `command`: on Windows behind a .cmd written the
  * way npm writes its shims (which arco runs without cmd.exe), elsewhere behind a shell script.
  */
 export function installFake(bin: string, command: string, script: string) {

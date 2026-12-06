@@ -1,5 +1,5 @@
 /**
- * Watching a session's pull request, with a stand-in gh (fake-gh.cjs) answering from a file the
+ * watching a session's pull request, with a stand-in gh (fake-gh.cjs) answering from a file the
  * test changes, and a stand-in Claude Code (fake-claude.cjs) whose conversation record shows what
  * arco typed into it. arco looks every half second here.
  */
@@ -46,7 +46,7 @@ async function waitFor<T>(fn: () => Promise<T | undefined | false | null>, ms = 
   }
   throw new Error(`timed out\n${explain()}`)
 }
-/** What the daemon, gh and the stand-in saw: for a run that timed out where it can't be watched. */
+/** what the daemon, gh and the stand-in saw: for a run that timed out where it can't be watched. */
 function explain(): string {
   const tail = (f: string, n: number) =>
     existsSync(f) ? readFileSync(f, "utf8").split("\n").slice(-n).join("\n") : "(none)"
@@ -96,7 +96,7 @@ const git = (cwd: string, ...a: string[]) =>
 const session = async (id: string) => (await arco("ls")).sessions.find((s: any) => s.id === id)
 
 /**
- * What the stand-in was asked, in order, from its conversation's record. It takes typing that
+ * what the stand-in was asked, in order, from its conversation's record. it takes typing that
  * pauses for 400 ms as two messages, and a long paste can, so check the whole conversation.
  */
 function asked(agentSessionId: string): string[] {
@@ -113,7 +113,7 @@ function asked(agentSessionId: string): string[] {
   }
   return out
 }
-/** How many times arco typed PR news into the session, from the daemon's event log. */
+/** how many times arco typed PR news into the session, from the daemon's event log. */
 function wakes(id: string) {
   const store = new Store(path.join(tmp, "home", "arco.db"))
   try {
@@ -130,7 +130,7 @@ const shown = (): { title: string; body: string }[] =>
         .map((l) => JSON.parse(l))
     : []
 
-/** The PR gh shows for the branch. */
+/** the PR gh shows for the branch. */
 let branch = ""
 const pr = (over: Record<string, unknown> = {}) => ({
   number: 12,
@@ -161,7 +161,7 @@ beforeAll(() => {
     ["gh", "fake-gh.cjs"],
   ] as const) {
     copyFileSync(path.join(import.meta.dir, "fakes", script), path.join(fakeBin, script))
-    // Written like npm's shims, which resolveArgv reads to run the script without cmd.exe.
+    // written like npm's shims, which resolveArgv reads to run the script without cmd.exe.
     if (win) writeFileSync(path.join(fakeBin, `${name}.cmd`), `@ECHO off\r\nnode "%dp0%\\${script}" %*\r\n`)
     else {
       writeFileSync(path.join(fakeBin, name), `#!/bin/sh\nexec node "${path.join(fakeBin, script)}" "$@"\n`)
@@ -201,7 +201,7 @@ test.skipIf(!canRun)(
     s = (await arco("new", "--agent", "claude", "--worktree", "--title", "pr work", "write one.txt")).session
     branch = s.branch
     await waitFor(async () => (await session(s.id))?.status === "waiting")
-    // No pull request yet: nothing to watch.
+    // no pull request yet: nothing to watch.
     expect((await run("pr", s.id, "--watch")).err).toContain("no_pr")
     setGh(pr())
     const w = await arco("pr", s.id, "--watch")
@@ -232,7 +232,7 @@ test.skipIf(!canRun)(
     expect(all()).toContain("review from alice (changes requested): rename it")
     expect(all()).toContain("comment from bot on a.txt:1: typo here")
     expect(all()).not.toContain("my own reply")
-    // One notification, or two when the test changed gh's answers between a look's two calls.
+    // one notification, or two when the test changed gh's answers between a look's two calls.
     const told = () =>
       shown()
         .map((n) => `${n.title}\n${n.body}`)
@@ -255,7 +255,7 @@ test.skipIf(!canRun)(
     })
     expect(done.meta.pr.note).toBe("stopped watching: the pull request was merged")
     await waitFor(async () => shown().some((n) => n.title === "arco · PR #12: merged"))
-    // Nothing typed into the agent for a merge.
+    // nothing typed into the agent for a merge.
     expect(wakes(s.id)).toBe(before)
   },
   60000,
@@ -269,14 +269,14 @@ test.skipIf(!canRun)(
     await waitFor(async () => (await session(t.id))?.status === "waiting")
     setGh(pr({ number: 13 }))
     await arco("pr", t.id, "--watch")
-    // Every look fails: gh answers nothing it understands.
+    // every look fails: gh answers nothing it understands.
     writeFileSync(ghState, "{ not json")
     const stopped = await waitFor(async () => {
       const x = await session(t.id)
       return x?.meta.pr?.watching === false ? x : null
     }, 30000)
     expect(stopped.meta.pr.note).toMatch(/^stopped watching: gh failed 8 times in a row/)
-    // Unwatch, by the session's own setting.
+    // unwatch, by the session's own setting.
     expect((await arco("pr", t.id, "--unwatch")).pr?.watching).toBe(false)
     expect((await session(t.id)).meta.prefs.watchPr).toBe(false)
   },
@@ -295,10 +295,10 @@ test.skipIf(!canRun)(
     await arco("pr", u.id, "--watch")
     await arco("send", u.id, "take your time, then write four.txt")
     await waitFor(async () => (await session(u.id))?.status === "working")
-    // A review while it works: held for after its turn.
+    // a review while it works: held for after its turn.
     setGh(pr14({ reviews: [{ id: "r9", author: { login: "alice" }, state: "COMMENTED", body: "first point" }] }))
     await waitFor(async () => String((await session(u.id))?.meta.prPending ?? "").includes("first point"))
-    // Then a line comment, in a later look: added to what's held, not put in its place.
+    // then a line comment, in a later look: added to what's held, not put in its place.
     setGh(pr14({ reviews: [{ id: "r9", author: { login: "alice" }, state: "COMMENTED", body: "first point" }] }), {
       lines: {
         "14": [{ id: 21, user: { login: "bot" }, body: "second point", path: "a.txt", line: 1, html_url: "u" }],

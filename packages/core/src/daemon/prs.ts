@@ -1,4 +1,4 @@
-/** Watching a session's pull request, and handing its news and queued messages to the agent between turns. */
+/** watching a session's pull request, and handing its news and queued messages to the agent between turns. */
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, type PrWatch, PR_MAX_COMMENT_WAKES, PR_MAX_FAILURES, log, queueOf } from "./shared.ts"
@@ -22,7 +22,7 @@ import { launch } from "./queue.ts"
 import { inject } from "./review.ts"
 import { untilReady } from "./restore.ts"
 
-/** Looks at each watched session's pull request, and passes on what changed. */
+/** looks at each watched session's pull request, and passes on what changed. */
 export async function watchPrs(d: Daemon) {
   if (d.prPolling || d.stopping || !Bun.which("gh")) return
   d.prPolling = true
@@ -34,7 +34,7 @@ export async function watchPrs(d: Daemon) {
       if (!sessionPref(i.meta, "watchPr", cfg)) continue
       const pr = i.meta.pr as PrWatch | undefined
       if (pr && !pr.watching) continue
-      // Without a PR seen yet, only a branch pushed somewhere can have one.
+      // without a PR seen yet, only a branch pushed somewhere can have one.
       if (
         !pr &&
         !(
@@ -62,13 +62,13 @@ export async function gh(cwd: string, args: string[]) {
   return { out, err, code }
 }
 
-/** One look at a session's pull request: news goes to the user, and what the agent should act on to it. */
+/** one look at a session's pull request: news goes to the user, and what the agent should act on to it. */
 export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> {
   const i = rt.info
   const prev = (i.meta.pr as PrWatch | undefined) ?? null
   const v = await gh(i.worktreePath, ["pr", "view", i.branch!, "--json", PR_FIELDS])
   if (v.code !== 0) {
-    // No pull request for the branch: nothing to watch, and no failure.
+    // no pull request for the branch: nothing to watch, and no failure.
     if (/no (open )?pull requests? found/i.test(v.err)) return prev
     if (!prev) return null
     const failures = prev.failures + 1
@@ -97,7 +97,7 @@ export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> 
     lines = l.code === 0 ? JSON.parse(l.out) : []
   } catch {}
   const r = readPr(view, Array.isArray(lines) ? lines : [], d.ghLogin.login)
-  // Another PR on the branch than the one watched: it starts over.
+  // another PR on the branch than the one watched: it starts over.
   const base = prev?.snapshot && prev.snapshot.number === r.snap.number ? prev.snapshot : null
   const { news, seen } = prNews(base, r.snap, r.feedback)
   const snapshot: PrSnapshot = { ...r.snap, seen }
@@ -123,9 +123,9 @@ export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> 
     prNotice(snapshot, news) +
       (note && !news.some((n) => n.type === "merged" || n.type === "closed") ? `; ${note}` : ""),
   )
-  // Merged: the work landed.
+  // merged: the work landed.
   if (news.some((n) => n.type === "merged") && !rt.info.done) d.patch(rt, { done: true }, "done")
-  // News not typed in yet (it was mid-turn) is kept, with this look's added to it.
+  // news not typed in yet (it was mid-turn) is kept, with this look's added to it.
   const held =
     typeof rt.info.meta.prPending === "string" && Array.isArray(rt.info.meta.prPendingNews)
       ? (rt.info.meta.prPendingNews as PrNews[])
@@ -140,13 +140,13 @@ export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> 
   return next
 }
 
-/** What goes into the agent next, once it's between turns: news on its pull request, else the queue. */
+/** what goes into the agent next, once it's between turns: news on its pull request, else the queue. */
 export async function nextUp(d: Daemon, rt: Runtime) {
   if (typeof rt.info.meta.prPending === "string") return deliverPr(d, rt)
   return deliverQueue(d, rt)
 }
 
-/** The next queued message, typed in when the agent waits with nothing it asked the user. */
+/** the next queued message, typed in when the agent waits with nothing it asked the user. */
 export async function deliverQueue(d: Daemon, rt: Runtime) {
   const q = queueOf(rt.info)
   const i = rt.info
@@ -160,7 +160,7 @@ export async function deliverQueue(d: Daemon, rt: Runtime) {
     d.setMeta(rt, { askedAt: Date.now() })
     d.store.addEvent(i.id, "queue_sent", { left: rest.length })
   } catch (e) {
-    // A dialog is up: it waits for the next chance.
+    // a dialog is up: it waits for the next chance.
     d.setMeta(rt, { queue: [text!, ...queueOf(rt.info)] })
     log(`session ${i.id}: queued message not typed: ${(e as Error).message}`)
   } finally {
@@ -169,7 +169,7 @@ export async function deliverQueue(d: Daemon, rt: Runtime) {
 }
 
 /**
- * Typing done. What came meanwhile goes in after the turn this started; it's tried again shortly
+ * typing done. what came meanwhile goes in after the turn this started; it's tried again shortly
  * too, in case none started (nextUp does nothing while the agent works).
  */
 export function delivered(d: Daemon, rt: Runtime) {
@@ -180,8 +180,8 @@ export function delivered(d: Daemon, rt: Runtime) {
 }
 
 /**
- * Types the news on its pull request into the agent: now if it's waiting, after its turn if it's
- * working, after resuming its conversation if it isn't running. Not into one the user stopped.
+ * types the news on its pull request into the agent: now if it's waiting, after its turn if it's
+ * working, after resuming its conversation if it isn't running. not into one the user stopped.
  */
 export async function deliverPr(d: Daemon, rt: Runtime) {
   const text = rt.info.meta.prPending
@@ -190,7 +190,7 @@ export async function deliverPr(d: Daemon, rt: Runtime) {
   const i = rt.info
   if (i.status === "stopped" || rt.stopRequested || i.done)
     return d.setMeta(rt, { prPending: null, prPendingNews: null })
-  // Mid-turn, or asking the user something: after that.
+  // mid-turn, or asking the user something: after that.
   if (rt.pty && !rt.pty.exited && (i.status === "working" || i.status === "starting" || i.attention)) return
   if (!rt.pty || rt.pty.exited) {
     const adapter = adapterFor(i.agent)
@@ -209,7 +209,7 @@ export async function deliverPr(d: Daemon, rt: Runtime) {
     d.setMeta(rt, { askedAt: Date.now() })
     d.store.addEvent(i.id, "pr_woke", {})
   } catch (e) {
-    // A dialog is up: keep it for later, with anything that came meanwhile.
+    // a dialog is up: keep it for later, with anything that came meanwhile.
     const since = Array.isArray(rt.info.meta.prPendingNews) ? (rt.info.meta.prPendingNews as PrNews[]) : []
     const all = Array.isArray(news) ? mergePrNews(news as PrNews[], since) : since
     const pr = (rt.info.meta.pr as PrWatch | undefined)?.snapshot

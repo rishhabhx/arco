@@ -1,4 +1,4 @@
-/** The daemon's requests about accounts and sign-ins, usage, the agents installed, and the doctor. */
+/** the daemon's requests about accounts and sign-ins, usage, the agents installed, and the doctor. */
 import path from "node:path"
 import { rmSync } from "node:fs"
 import type { Daemon } from "../../daemon.ts"
@@ -22,7 +22,7 @@ import type { AccountInfo, AccountProvider, AccountStatus, Gateway } from "../..
 import { busyByAccount, signingIn, statusOf } from "../accounts.ts"
 import { createSession } from "../processes.ts"
 
-/** An account as listed: its agents running, a sign-in in progress, and (when asked) who it's signed in as. */
+/** an account as listed: its agents running, a sign-in in progress, and (when asked) who it's signed in as. */
 export type AccountRow = AccountInfo & { running: number; signingIn: string | null; status?: AccountStatus }
 
 export function accountsHandlers(d: Daemon) {
@@ -33,13 +33,13 @@ export function accountsHandlers(d: Daemon) {
       const accounts = d.store.listAccounts()
       const row = (a: AccountInfo) => ({ ...a, running: busy.get(a.id) ?? 0, signingIn: pending.get(a.id) ?? null })
       if (!p?.status) return accounts.map(row)
-      // Who each is signed in as, asked of every agent at once.
+      // who each is signed in as, asked of every agent at once.
       const statuses = await Promise.all(accounts.map((a) => statusOf(d, a, Boolean(p.refresh))))
       return accounts.map((a, i) => ({ ...row(a), status: statuses[i] }))
     },
     "account.add": (_c, p: { provider: AccountProvider; label: string; inherit?: boolean; gateway?: Gateway | null }) =>
       addAccount(d.store, p.provider, p.label, { inherit: p.inherit, gateway: p.gateway ?? null }),
-    // A gateway account's API key: kept where gateways.ts says, never sent back.
+    // a gateway account's API key: kept where gateways.ts says, never sent back.
     "account.setKey": async (_c, p: { id: string; key: string }) => {
       const a = d.store.getAccount(p.id)
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
@@ -50,7 +50,7 @@ export function accountsHandlers(d: Daemon) {
           `arco account login ${a.id}`,
         )
       const key = cleanKey(p.key)
-      // Asked of the gateway first: a key it refuses isn't kept. One it can't be asked about is.
+      // asked of the gateway first: a key it refuses isn't kept. one it can't be asked about is.
       const check = await gatewayStatus(a, { key, store: "file" })
       if (check.signedIn === false)
         throw new ArcoError(
@@ -91,7 +91,7 @@ export function accountsHandlers(d: Daemon) {
           `${a.id} runs through ${GATEWAYS[a.gateway].label}: it takes an API key, not a sign-in.`,
           `arco account key ${a.id}`,
         )
-      // One sign-in at a time per account: asking again opens the one in progress.
+      // one sign-in at a time per account: asking again opens the one in progress.
       const pending = signingIn(d).get(a.id)
       if (pending) return d.view(d.rt(pending))
       if (!p.force) {
@@ -121,7 +121,7 @@ export function accountsHandlers(d: Daemon) {
       const a = d.store.getAccount(p.id) ?? d.store.getAccount(defaultAccountId(p.id as AccountProvider))
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
       if (a.gateway) {
-        // Signing a gateway account out forgets its key; the key itself stays valid at the gateway.
+        // signing a gateway account out forgets its key; the key itself stays valid at the gateway.
         await forgetGatewayKey(a)
         d.gatewayKeys.delete(a.id)
         d.accountStatuses.delete(a.id)
@@ -140,7 +140,7 @@ export function accountsHandlers(d: Daemon) {
           `arco stop ${signingIn(d).get(a.id)}`,
         )
       if (cmd.interactive) {
-        // It asks which sign-in to remove: a session, like a sign-in.
+        // it asks which sign-in to remove: a session, like a sign-in.
         const session = await createSession(
           d,
           {

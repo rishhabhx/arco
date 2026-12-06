@@ -18,12 +18,12 @@ test("a limited session says when its limit resets, and when it goes on if arco 
   expect(limitLabel(limited({ limitReset: { at: now + 61 * 60_000, source: "message" } }))).toBe(
     "limited · resets in 1h 01m",
   )
-  // Resumed a minute after the reset.
+  // resumed a minute after the reset.
   expect(limitLabel(limited({ limitReset: { at: now + 30 * 60_000, source: "reported" }, resumeAtReset: true }))).toBe(
     "limited · resumes in 31m",
   )
   expect(limitLabel(limited({ limitReset: { at: now - 5 * 60_000, source: "message" } }))).toBe("limited · has reset")
   expect(statusLook(limited({}), 0).label).toBe("limited")
-  // Other dialogs keep saying what they need.
+  // other dialogs keep saying what they need.
   expect(statusLook(limited({ blocker: "folder trust" }), 0).label).toBe("needs folder trust")
 })

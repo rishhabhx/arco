@@ -1,5 +1,5 @@
 /**
- * The Activity tab's Overview: totals; a calendar of every day in the agents' records (a year at
+ * the Activity tab's Overview: totals; a calendar of every day in the agents' records (a year at
  * most) with active days, streaks and the most used model beside it; work over time as a line
  * chart per agent (m: prompts, turns or tokens).
  */
@@ -49,7 +49,7 @@ export function OverviewView(p: { a: ActivityState }) {
       prompts: of("prompts"),
       turns: of("turns"),
       tokens: of("tokens"),
-      // A total missing some accounts is a lower bound, and says so ("+").
+      // a total missing some accounts is a lower bound, and says so ("+").
       cost: cost === null ? null : `${estimated ? "~" : ""}${money(cost)}${unpriced ? "+" : ""}`,
       costSub:
         cost === null
@@ -97,7 +97,7 @@ export function OverviewView(p: { a: ActivityState }) {
   }
 
   // ---- work over time
-  // The busiest agent first: its line lies on top and it leads the legend; unknown ones last.
+  // the busiest agent first: its line lies on top and it leads the legend; unknown ones last.
   const agentSeries = (): LineSeries[] =>
     [...report()!.byAgent]
       .sort((a, b) => Number(known(b[metric()])) - Number(known(a[metric()])) || sum(b[metric()]) - sum(a[metric()]))
@@ -107,7 +107,7 @@ export function OverviewView(p: { a: ActivityState }) {
         color: agentColor(s.agent),
         note: known(s[metric()]) ? compact(sum(s[metric()])) : "unknown",
       }))
-  /** The chart's rows: what the terminal leaves once everything else on the view has its rows; 6 to 16. */
+  /** the chart's rows: what the terminal leaves once everything else on the view has its rows; 6 to 16. */
   const overviewChartH = () => {
     const r = report()
     if (!r) return 6
@@ -118,9 +118,9 @@ export function OverviewView(p: { a: ActivityState }) {
 
   // ---- the calendar of days
   /**
-   * How the calendar lies: from the week of the first day in the records (a quarter at least, a
+   * how the calendar lies: from the week of the first day in the records (a quarter at least, a
    * year at most, as many weeks as fit), two columns to a week when they fit, the stats beside it
-   * when they fit, under it otherwise. Days before the records start are unknown: left blank.
+   * when they fit, under it otherwise. days before the records start are unknown: left blank.
    */
   const heat = createMemo(() => {
     const h = history()
@@ -145,7 +145,7 @@ export function OverviewView(p: { a: ActivityState }) {
       levels: heatLevels(values),
     }
   })
-  /** The stats over every day in the records, label and value. */
+  /** the stats over every day in the records, label and value. */
   const calendarStats = (): [string, string][] => {
     const h = history()!
     const values = h[metric()]
@@ -178,7 +178,7 @@ export function OverviewView(p: { a: ActivityState }) {
       ["Cache", `${kind("cacheRead")} read · ${kind("cacheWrite")} write`],
     ]
   }
-  /** The calendar card's rows: borders, months, seven days, the legend, and the stats when they sit under it. */
+  /** the calendar card's rows: borders, months, seven days, the legend, and the stats when they sit under it. */
   const calendarRows = () => (!history() ? 0 : !heat() ? 3 : 2 + 9 + (heat()!.beside ? 0 : 1 + calendarStats().length))
   const heatRow = (r: number): Cell[] => {
     const h = heat()!

@@ -1,7 +1,7 @@
-/** A session's own settings, as the dashboard's settings dialog and the Settings tab name them. */
+/** a session's own settings, as the dashboard's settings dialog and the Settings tab name them. */
 import type { SessionPref } from "@arco/core"
 
-/** What each setting is called and does. */
+/** what each setting is called and does. */
 export const PREF_TEXT: Record<SessionPref, { name: string; hint: string }> = {
   continueAfterRestart: {
     name: "continue after arco restarts",

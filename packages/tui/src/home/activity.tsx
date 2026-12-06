@@ -1,5 +1,5 @@
 /**
- * The Activity tab: what the agents did over the last 7, 14 or 30 days (r), in three views (← →):
+ * the Activity tab: what the agents did over the last 7, 14 or 30 days (r), in three views (← →):
  *   Overview             totals; a calendar of every day in the agents' records (a year at most)
  *                        with active days, streaks and the most used model beside it; work over
  *                        time as a line chart per agent (m: prompts, turns or tokens)
@@ -7,11 +7,11 @@
  *                        tokens per day by model, and each model's input, output and cache
  *   Projects             every project: its days, its share of the work, what runs in it now;
  *                        reviews and merges per day
- * Each section is a card. Numbers that aren't known show as unknown, never as zero, and every
+ * each section is a card. numbers that aren't known show as unknown, never as zero, and every
  * table keeps its columns: names padded, numbers right-aligned.
  *
- * Its parts are in activity/: the data (state.ts), one module per view, the cards they share
- * (cards.tsx) and their sizes and formats (shared.ts). This module has the keys and the frame.
+ * its parts are in activity/: the data (state.ts), one module per view, the cards they share
+ * (cards.tsx) and their sizes and formats (shared.ts). this module has the keys and the frame.
  */
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
@@ -107,7 +107,7 @@ export function Activity(props: {
         tab="activity"
         right={loading() ? "reading the agents' records…" : report() ? `last ${days()} days` : ""}
       />
-      {/* The views, in line with the cards. */}
+      {/* the views, in line with the cards. */}
       <box flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="row" width={width()}>
           <text wrapMode="none">

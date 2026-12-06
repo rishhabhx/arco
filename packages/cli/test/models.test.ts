@@ -12,7 +12,7 @@ const server = Bun.serve({
   port: 0,
   fetch: () => (served === null ? new Response("gone", { status: 404 }) : Response.json(served)),
 })
-// No agents on PATH: Claude's models come from the list alone.
+// no agents on PATH: Claude's models come from the list alone.
 const env = {
   ...process.env,
   ARCO_HOME: path.join(tmp, "home"),

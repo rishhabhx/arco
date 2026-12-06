@@ -1,5 +1,5 @@
 /**
- * Commands run for their output with a time limit: a command that outlives its limit, and leaves
+ * commands run for their output with a time limit: a command that outlives its limit, and leaves
  * a process behind that holds its output open (as an npm shim's child does on Windows), doesn't
  * hold arco up.
  */
@@ -40,7 +40,7 @@ test.skipIf(!node)(
       script,
       `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 60000)\n`,
     )
-    // A parent (cmd.exe on Windows, as npm shims are; sh elsewhere) whose child holds the output open.
+    // a parent (cmd.exe on Windows, as npm shims are; sh elsewhere) whose child holds the output open.
     const argv = win ? ["cmd.exe", "/d", "/c", "node", script] : ["/bin/sh", "-c", `node "${script}" & wait`]
     const t = Date.now()
     const r = await capture(argv, { timeoutMs: 4000 })
@@ -48,7 +48,7 @@ test.skipIf(!node)(
     expect(Date.now() - t).toBeLessThan(15_000)
     expect(existsSync(pidFile)).toBe(true)
     const pid = Number(readFileSync(pidFile, "utf8"))
-    // On Windows the whole tree is ended; elsewhere the child is left, but no longer waited on.
+    // on Windows the whole tree is ended; elsewhere the child is left, but no longer waited on.
     if (win) expect(alive(pid)).toBe(false)
     else if (alive(pid)) process.kill(pid)
   },

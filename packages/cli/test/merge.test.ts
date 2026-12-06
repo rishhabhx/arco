@@ -1,6 +1,6 @@
 /**
- * Landing work: arco merge / sync / pr against a real daemon and real git worktrees.
- * Sessions are shells that are stopped right away; files are edited on disk like an agent would.
+ * landing work: arco merge / sync / pr against a real daemon and real git worktrees.
+ * sessions are shells that are stopped right away; files are edited on disk like an agent would.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
@@ -51,17 +51,17 @@ let b: any
 
 test("merge commits pending work and fast-forwards the checked-out base", async () => {
   a = await task("rename two", { "app.txt": "one\nTWO\nthree\n", "added.txt": "new file\n" })
-  // Started before a lands, editing the same line.
+  // started before a lands, editing the same line.
   b = await task("rewrite two", { "app.txt": "one\n2\nthree\n" })
   const r = await arco("merge", a.id)
   expect(r.results[0]).toMatchObject({ status: "merged", target: "main", fastForward: true, committedPending: true })
-  // The user's checkout of main now has the work, and the session is marked done.
+  // the user's checkout of main now has the work, and the session is marked done.
   expect(read(repo, "app.txt")).toBe("one\nTWO\nthree\n")
   expect(read(repo, "added.txt")).toBe("new file\n")
   expect(git(repo, "status", "--porcelain")).toBe("")
   const s = (await arco("ls")).sessions.find((x: any) => x.id === a.id)
   expect(s.done).toBe(true)
-  // Merging again is a no-op.
+  // merging again is a no-op.
   expect((await arco("merge", a.id)).results[0].status).toBe("up_to_date")
 }, 30000)
 
@@ -77,15 +77,15 @@ test("a predicted conflict changes nothing, sync hands it to the session, then m
   const sy = await arco("sync", b.id, "--no-send")
   expect(sy).toMatchObject({ status: "conflict", files: ["app.txt"], sentToAgent: false })
   expect(read(b.worktreePath, "app.txt")).toContain("<<<<<<<")
-  // While the conflict is open, merge refuses.
+  // while the conflict is open, merge refuses.
   expect((await run("merge", b.id)).err.reason).toBe("merge_in_progress")
 
-  // The "agent" resolves it.
+  // the "agent" resolves it.
   writeFileSync(path.join(b.worktreePath, "app.txt"), "one\nTWO (2)\nthree\n")
   git(b.worktreePath, "add", "app.txt")
   git(b.worktreePath, "commit", "-q", "--no-edit")
   const m = await arco("merge", b.id)
-  // After sync the branch already contains main, so main fast-forwards to the resolving merge commit.
+  // after sync the branch already contains main, so main fast-forwards to the resolving merge commit.
   expect(m.results[0]).toMatchObject({ status: "merged", fastForward: true })
   expect(git(repo, "rev-list", "--parents", "-n", "1", "main").split(" ").length).toBe(3)
   expect(read(repo, "app.txt")).toBe("one\nTWO (2)\nthree\n")
@@ -150,7 +150,7 @@ test("stack builds an integration branch in an order that merges cleanly and lis
   expect(nested.err.reason).toBe("invalid_arguments")
   expect(nested.err.message).toContain("a branch named integration exists")
 
-  // A dry run plans on snapshots: no branch, no commits in the worktrees.
+  // a dry run plans on snapshots: no branch, no commits in the worktrees.
   const dry = await arco("stack", ...ids, "--into", "stack/demo", "--dry-run")
   expect(dry).toMatchObject({
     dryRun: true,
@@ -161,20 +161,20 @@ test("stack builds an integration branch in an order that merges cleanly and lis
   expect(git(repo, "branch", "--list", "stack/demo")).toBe("")
   expect(git(first.worktreePath, "status", "--porcelain")).not.toBe("")
 
-  // For real: the conflicting one is skipped, the one after it still lands.
+  // for real: the conflicting one is skipped, the one after it still lands.
   const r = await run("stack", ...ids, "--into", "stack/demo")
   expect(r.code).toBe(1)
   expect(r.err).toMatchObject({ reason: "merge_conflict", next: `arco sync ${clash.id} --from stack/demo` })
   expect(r.out.merged.map((m: any) => m.id)).toEqual([first.id, extra.id])
   expect(git(repo, "show", "stack/demo:app.txt").split("\n")[0]).toBe("ONE")
   expect(git(repo, "show", "stack/demo:stack3.txt")).toBe("third")
-  // The base is untouched, and stacking isn't landing: nothing is marked done.
+  // the base is untouched, and stacking isn't landing: nothing is marked done.
   expect(git(repo, "rev-parse", "main")).toBe(mainHead)
   const s: any = (await arco("ls")).sessions.find((x: any) => x.id === first.id)
   expect(s.meta.stackedInto).toBe("stack/demo")
   expect(s.done).toBe(false)
 
-  // Stacking again onto the existing branch: already there.
+  // stacking again onto the existing branch: already there.
   const again = await arco("stack", extra.id, "--into", "stack/demo")
   expect(again.created).toBe(null)
   expect(again.merged[0]).toMatchObject({ id: extra.id, status: "up_to_date" })

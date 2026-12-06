@@ -1,4 +1,4 @@
-/** Schedules: prompts and pipelines that start by themselves, every so often. */
+/** schedules: prompts and pipelines that start by themselves, every so often. */
 import path from "node:path"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
@@ -12,7 +12,7 @@ import { findRepos } from "../coordination/projects.ts"
 import type { AgentKind, CreateSessionParams } from "../types.ts"
 import { createSession } from "./processes.ts"
 
-/** When each schedule was first seen and last run, and its last run's session (or pipeline run). */
+/** when each schedule was first seen and last run, and its last run's session (or pipeline run). */
 export function scheduleState(): Record<string, { seen: number; last: number | null; started: string | null }> {
   try {
     return JSON.parse(readFileSync(path.join(paths.home, "schedules.json"), "utf8"))
@@ -21,7 +21,7 @@ export function scheduleState(): Record<string, { seen: number; last: number | n
   }
 }
 
-/** The schedules in the repositories of the user's saved projects (or one repository), checked. */
+/** the schedules in the repositories of the user's saved projects (or one repository), checked. */
 export function schedulesIn(d: Daemon, repos?: string[]) {
   const roots = repos ?? [
     ...new Set(d.store.listProjects().flatMap((p) => (existsSync(p.path) ? findRepos(p.path).map((r) => r.path) : []))),
@@ -44,8 +44,8 @@ export function schedulesIn(d: Daemon, repos?: string[]) {
 }
 
 /**
- * Starts each schedule that's due (its time has come since its last run, or since arco first
- * saw it). Skipped, and counted as run, when its previous run is still at work. `now` runs one
+ * starts each schedule that's due (its time has come since its last run, or since arco first
+ * saw it). skipped, and counted as run, when its previous run is still at work. `now` runs one
  * by name at once.
  */
 export async function runSchedules(d: Daemon, force?: { repo: string; name: string }) {
@@ -63,7 +63,7 @@ export async function runSchedules(d: Daemon, force?: { repo: string; name: stri
       }
       const st = state[s.key]
       if (!st && !force) {
-        // First seen now: it waits for its first time.
+        // first seen now: it waits for its first time.
         state[s.key] = { seen: now, last: null, started: null }
         continue
       }

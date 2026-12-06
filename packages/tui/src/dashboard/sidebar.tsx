@@ -1,4 +1,4 @@
-/** The dashboard's left side: the sessions card, grouped by repository, and the overlaps card when agents share files. */
+/** the dashboard's left side: the sessions card, grouped by repository, and the overlaps card when agents share files. */
 import { createMemo, For, Show } from "solid-js"
 import type { SessionInfo } from "@arco/core"
 import { AGENT_COLOR, C, statusLook } from "../ui/theme.ts"
@@ -7,7 +7,7 @@ import { Card } from "../ui/card.tsx"
 import { icon, lead, type IconName } from "../ui/icons.ts"
 import type { DashboardState } from "./state.ts"
 
-/** Its pull request at a glance: #12 ✓ passing, ✗ a check failed, ! conflicts, … running. */
+/** its pull request at a glance: #12 ✓ passing, ✗ a check failed, ! conflicts, … running. */
 function prBadge(s: SessionInfo): { text: string; fg: string } | null {
   const snap = (
     s.meta.pr as
@@ -24,10 +24,10 @@ function prBadge(s: SessionInfo): { text: string; fg: string } | null {
   return { text: `#${snap.number}${c.length ? " …" : ""}`, fg: C.dim }
 }
 
-/** A session in two lines: status and title; agent@account, what it changed, views, conflicts, queue, PR, review. */
+/** a session in two lines: status and title; agent@account, what it changed, views, conflicts, queue, PR, review. */
 function SessionRow(p: { d: DashboardState; s: SessionInfo; depth: number }) {
   const { tick, selectedId, side, conflictsFor, overlapsFor } = p.d
-  /** Text columns of a session row: the sidebar less its border and the row's padding. */
+  /** text columns of a session row: the sidebar less its border and the row's padding. */
   const rowW = () => side() - 4
   const look = () => statusLook(p.s, tick())
   const isSel = () => p.s.id === selectedId()
@@ -43,7 +43,7 @@ function SessionRow(p: { d: DashboardState; s: SessionInfo; depth: number }) {
       paddingLeft={1 + p.depth * 2}
       paddingRight={1}
     >
-      {/* One line each: what doesn't fit is cut at the edge, never wrapped under the row. */}
+      {/* one line each: what doesn't fit is cut at the edge, never wrapped under the row. */}
       <text wrapMode="none">
         <span style={{ fg: look().color }}>{look().glyph + " "}</span>
         <span style={{ fg: C.text }}>

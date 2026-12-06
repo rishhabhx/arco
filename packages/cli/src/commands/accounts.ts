@@ -1,4 +1,4 @@
-/** Commands for accounts, usage, the agents installed, and settings. */
+/** commands for accounts, usage, the agents installed, and settings. */
 import { ArcoClient } from "@arco/core/client"
 import { ArcoError } from "@arco/core/protocol"
 import { paths } from "@arco/core/platform/paths"
@@ -189,7 +189,7 @@ async function settingsCommand({ rest, flags, json }: OfflineCtx): Promise<numbe
     )
     return 0
   }
-  // The defaults in [sessions]: no daemon needed.
+  // the defaults in [sessions]: no daemon needed.
   if (sub === "sessions") {
     const patch: Partial<Record<SessionPref, boolean>> = {}
     for (const k of SESSION_PREFS) {
@@ -210,7 +210,7 @@ One session's own: arco settings session <id>. Saved in ${paths.config}`,
     )
     return 0
   }
-  // How arco tells you: config.toml's [notify]; --test asks the daemon to send one.
+  // how arco tells you: config.toml's [notify]; --test asks the daemon to send one.
   if (sub === "notify") {
     const patch: Partial<UserConfig["notify"]> = {}
     for (const k of ["desktop", "bell", "finished"] as const) {
@@ -398,14 +398,14 @@ async function accountCommand({ c, rest, flags, json }: Ctx): Promise<number> {
   }
   if (sub === "add") {
     const gateway = typeof flags.gateway === "string" ? flags.gateway : null
-    // A gateway account is named after its gateway unless named otherwise.
+    // a gateway account is named after its gateway unless named otherwise.
     const [provider, label = gateway ?? undefined] = rest.slice(1)
     if (!provider || !label)
       throw new ArcoError(
         "missing_argument",
         "Usage: arco account add <claude|codex|opencode> <label> [--gateway vercel|openrouter]",
       )
-    // The daemon checks the provider and gateway, and says which it takes.
+    // the daemon checks the provider and gateway, and says which it takes.
     const a: AccountInfo = await c.request("account.add", {
       provider: provider as AccountProvider,
       label,

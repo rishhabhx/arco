@@ -1,4 +1,4 @@
-//! The same frames, streams, refusals and pipe names as the TypeScript implementation (spec/vectors/).
+//! the same frames, streams, refusals and pipe names as the TypeScript implementation (spec/vectors/).
 
 use crate::{hex, plain, spec, unhex};
 use arco_protocol::{FrameDecoder, Message, encode_data, encode_json, pipe_name};

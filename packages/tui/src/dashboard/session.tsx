@@ -1,4 +1,4 @@
-/** The selected session, in a card whose top edge says which it is: its terminal (1), its diff (2) or its activity (3). */
+/** the selected session, in a card whose top edge says which it is: its terminal (1), its diff (2) or its activity (3). */
 import type { BoxRenderable } from "@opentui/core"
 import { Show } from "solid-js"
 import { ADAPTERS } from "@arco/core"

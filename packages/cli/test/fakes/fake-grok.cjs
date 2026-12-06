@@ -1,8 +1,8 @@
-// A stand-in for Grok Build's CLI (`grok`) in tests: no model, no tokens. It takes the same
+// a stand-in for Grok Build's CLI (`grok`) in tests: no model, no tokens. it takes the same
 // arguments, runs the hooks of every file in ~/.grok/hooks/ as grok 1.0 does (an entry with `args`
 // is one program started directly, no shell; camelCase payloads with Claude's snake_case aliases on
 // stdin), and "works" on each prompt by writing every file named like "write <name>.txt" (not in a
-// read-only sandbox). Stop carries the turn's last message. A prompt with [interrupt] ends with
+// read-only sandbox). stop carries the turn's last message. a prompt with [interrupt] ends with
 // StopCancelled instead; one with [limit] with StopFailure on the plan's usage limit, [rate] on a
 // per-minute rate limit; one with [ask]
 // first waits on a permission prompt until a key is typed.
@@ -16,7 +16,7 @@ if (args.includes("--version")) {
   process.stdout.write("0.0.0 (stand-in)\n")
   process.exit(0)
 }
-// A login is <GROK_HOME>/auth.json, keyed by issuer and client as grok keeps it.
+// a login is <GROK_HOME>/auth.json, keyed by issuer and client as grok keeps it.
 const authFile = path.join(process.env.GROK_HOME || path.join(os.homedir(), ".grok"), "auth.json")
 if (args[0] === "models") {
   const login = fs.existsSync(authFile) ? "You are logged in with grok.com." : "You are not authenticated."
@@ -64,7 +64,7 @@ function hook(event, extra = {}) {
   }
 }
 
-// The session's tokens and cost as grok keeps them, in <GROK_HOME>/sessions/<folder, URL-encoded>/<id>/usage.json:
+// the session's tokens and cost as grok keeps them, in <GROK_HOME>/sessions/<folder, URL-encoded>/<id>/usage.json:
 // each turn adds 1200 input tokens (800 of them cached), 300 output, 50 reasoning and 25000000
 // ticks (1e-10 USD each).
 function countTurn() {
@@ -83,13 +83,13 @@ function countTurn() {
   fs.writeFileSync(file, JSON.stringify({ version: 1, session: s, updatedAt: new Date().toISOString() }))
 }
 
-// The answer to a permission prompt that is up: the next key typed.
+// the answer to a permission prompt that is up: the next key typed.
 let asking = null
 
 function work(prompt) {
   hook("UserPromptSubmit", { prompt })
   if (!prompt.includes("[ask]")) return finish(prompt)
-  // As for a tool its auto-review can't judge: the prompt is drawn and Notification says so; nothing
+  // as for a tool its auto-review can't judge: the prompt is drawn and Notification says so; nothing
   // reports the answer, the prompt just goes, and the turn goes on a while before it ends.
   process.stdout.write("\x1b[2J\x1b[H  >  Allow (Arco) Wait?\r\n  3 (•) Yes\r\n  4 (○) No, reject (type to add feedback)\r\n")
   hook("Notification", { message: "Grok needs your permission", notificationType: "permission_prompt", notification_type: "permission_prompt" })
@@ -127,7 +127,7 @@ if (positional.length) setTimeout(() => work(positional.join(" ")), 200)
 
 let buf = ""
 let timer = null
-// Keys as they are typed, as grok reads them (a line-buffered terminal would hold a lone key).
+// keys as they are typed, as grok reads them (a line-buffered terminal would hold a lone key).
 if (process.stdin.isTTY) process.stdin.setRawMode(true)
 process.stdin.setEncoding("utf8")
 process.stdin.on("data", (d) => {

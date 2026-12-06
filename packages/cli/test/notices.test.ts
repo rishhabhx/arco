@@ -1,6 +1,6 @@
 /**
- * Telling the user when an agent needs them, and keeping the computer awake while agents work,
- * with a stand-in Claude Code (fake-claude.cjs) that runs the real hooks. Desktop notifications go
+ * telling the user when an agent needs them, and keeping the computer awake while agents work,
+ * with a stand-in Claude Code (fake-claude.cjs) that runs the real hooks. desktop notifications go
  * to a file instead (ARCO_NOTIFY_LOG); the phone topic and the webhook are a local server.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
@@ -47,7 +47,7 @@ const git = (cwd: string, ...a: string[]) =>
   Bun.spawnSync(["git", ...a], { cwd, stdout: "pipe" })
     .stdout.toString()
     .trim()
-/** What would have been shown, one notification per line. */
+/** what would have been shown, one notification per line. */
 const shown = (): { title: string; body: string; kinds: string[]; ids: string[] }[] =>
   existsSync(noticeLog)
     ? readFileSync(noticeLog, "utf8")
@@ -58,7 +58,7 @@ const shown = (): { title: string; body: string; kinds: string[]; ids: string[] 
 const about = (id: string) => shown().filter((n) => n.ids.includes(id))
 const session = async (id: string) => (await arco("ls")).sessions.find((s: any) => s.id === id)
 
-// The phone topic and the webhook: whatever arrives.
+// the phone topic and the webhook: whatever arrives.
 const received: { path: string; title: string | null; body: string }[] = []
 const server = Bun.serve({
   port: 0,
@@ -102,7 +102,7 @@ test.skipIf(!canRun)(
     const f = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "bad key", "check [badkey]")).session
     const failed = await waitFor(async () => about(f.id).find((n) => n.kinds.includes("failed")))
     expect(failed.title).toBe("arco · claude failed")
-    // Each once: no news is sent twice.
+    // each once: no news is sent twice.
     await Bun.sleep(2500)
     expect(about(f.id).filter((n) => n.kinds.includes("failed")).length).toBe(1)
   },
@@ -147,7 +147,7 @@ test.skipIf(!canRun)(
     expect(topic.body).toBe("a test notification")
     const hook = JSON.parse(received.find((x) => x.path === "/hook")!.body)
     expect(hook.notices[0]).toMatchObject({ kind: "approval", text: "arco can reach you here" })
-    // Bad values are refused, not saved.
+    // bad values are refused, not saved.
     expect((await run("settings", "notify", "--ntfy", "not a url")).code).toBe(2)
     await arco("settings", "notify", "--ntfy", "off", "--webhook", "off", "--finished", "on")
   },
@@ -176,7 +176,7 @@ test.skipIf(!canRun)(
     await waitFor(async () => (await session(s.id))?.status === "waiting", 30000)
     await waitFor(async () => (await arco("daemon", "status")).awake.held === false, 10000)
 
-    // Off in the settings: never held.
+    // off in the settings: never held.
     await arco("settings", "power", "--keep-awake", "off")
     await arco("send", s.id, "take your time, then write five.txt")
     await waitFor(async () => (await session(s.id))?.status === "working")

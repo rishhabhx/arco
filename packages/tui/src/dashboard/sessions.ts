@@ -1,6 +1,6 @@
 /**
- * The dashboard's sessions: the list as the daemon reports it, grouped by repository, what's
- * selected, conflicts between sessions, and the accounts agents can run on. The terminal's title
+ * the dashboard's sessions: the list as the daemon reports it, grouped by repository, what's
+ * selected, conflicts between sessions, and the accounts agents can run on. the terminal's title
  * says how many agents need you, and the bell rings when one starts to.
  */
 import path from "node:path"
@@ -33,11 +33,11 @@ export function createSessions(screen: Screen) {
     accounts: [],
   })
   const [selectedId, setSelectedId] = createSignal<string | null>(null)
-  // The project's sessions, or (f) every session arco knows of.
+  // the project's sessions, or (f) every session arco knows of.
   const [scope, setScope] = createSignal<"project" | "all">("project")
   const repoKey = (p: string | null) => (p ? p.replace(/[\\/]+$/, "").toLowerCase() : "")
   const inProject = (p: string | null) => isInside(props.project.path, p)
-  /** A repo by its place in the project ("backend", or the project's name for its own folder). */
+  /** a repo by its place in the project ("backend", or the project's name for its own folder). */
   const repoLabel = (p: string | null) =>
     !p
       ? "no repository"
@@ -47,7 +47,7 @@ export function createSessions(screen: Screen) {
   const visibleSessions = createMemo(() =>
     scope() === "project" ? state.sessions.filter((s) => inProject(sessionHome(s))) : state.sessions,
   )
-  /** Sessions grouped by repository (the project's first), reviews nested under their author. */
+  /** sessions grouped by repository (the project's first), reviews nested under their author. */
   const grouped = createMemo(() => {
     const all = [...visibleSessions()].sort((a, b) => b.createdAt - a.createdAt)
     const repos = new Map<string, { path: string | null; sessions: SessionInfo[]; last: number }>()
@@ -62,13 +62,13 @@ export function createSessions(screen: Screen) {
       ([, a], [, b]) => Number(inProject(b.path)) - Number(inProject(a.path)) || b.last - a.last,
     )
     return groups.map(([, g]) => {
-      // Snoozed ones last.
+      // snoozed ones last.
       const top = g.sessions
         .filter((s) => !s.parentId || !g.sessions.some((p) => p.id === s.parentId))
         .sort((x, y) => Number(isSnoozed(x)) - Number(isSnoozed(y)))
       const rows: { s: SessionInfo; depth: number }[] = []
       const seen = new Set<string>()
-      // Hand-offs and reviews nest under the session they came from, at any depth (indent capped).
+      // hand-offs and reviews nest under the session they came from, at any depth (indent capped).
       const walk = (s: SessionInfo, depth: number) => {
         if (seen.has(s.id)) return
         seen.add(s.id)
@@ -81,7 +81,7 @@ export function createSessions(screen: Screen) {
   })
   const ordered = createMemo(() => grouped().flatMap((g) => g.rows))
   const selected = createMemo(() => state.sessions.find((s) => s.id === selectedId()))
-  // Sessions that arrive after the dashboard opens (agents found in their records): the first is selected.
+  // sessions that arrive after the dashboard opens (agents found in their records): the first is selected.
   createEffect(() => {
     if (!selected() && ordered()[0]) setSelectedId(ordered()[0]!.s.id)
   })
@@ -103,7 +103,7 @@ export function createSessions(screen: Screen) {
     if (i >= 0) setState("sessions", i, reconcile(s))
     else setState("sessions", (list) => [s, ...list])
   }
-  /** The sessions and conflicts as they are now; the events below keep them current. */
+  /** the sessions and conflicts as they are now; the events below keep them current. */
   const load = async () => {
     const snap = await client.request("subscribe")
     batch(() => {
@@ -125,7 +125,7 @@ export function createSessions(screen: Screen) {
       setState("conflicts", (list) => [...list.filter((x) => x.repoPath !== r.repoPath), r])
     }),
   ]
-  // The terminal's title says how many agents need you; the bell rings when one starts to.
+  // the terminal's title says how many agents need you; the bell rings when one starts to.
   let cfgAt = 0
   let cfg = loadUserConfig()
   const config = () => {
@@ -140,7 +140,7 @@ export function createSessions(screen: Screen) {
     if (!kind || roleOf(next)) return
     const c = config()
     if (!c.notify.bell || !sessionPref(next.meta, "notify", c) || (kind === "finished" && !c.notify.finished)) return
-    // Typing into it: the user sees it already.
+    // typing into it: the user sees it already.
     if (mode() === "terminal" && selectedId() === next.id) return
     process.stdout.write("\x07")
   }
@@ -151,7 +151,7 @@ export function createSessions(screen: Screen) {
     )
   })
   onCleanup(() => renderer.setTerminalTitle("arco code"))
-  // Not the empty selection it opens with: that would forget the one to select again.
+  // not the empty selection it opens with: that would forget the one to select again.
   createEffect(() => {
     const id = selectedId()
     if (id) props.onSelect?.(id)
@@ -161,7 +161,7 @@ export function createSessions(screen: Screen) {
     for (const off of offs) off()
     clearInterval(conflictTimer)
   })
-  // With who each is signed in as (the daemon asks the agents at most every two minutes).
+  // with who each is signed in as (the daemon asks the agents at most every two minutes).
   const refreshAccounts = async () =>
     setState("accounts", reconcile(await client.request("account.list", { status: true })))
   const conflictCount = createMemo(() =>

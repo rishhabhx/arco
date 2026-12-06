@@ -1,4 +1,4 @@
-/** When a schedule is due: intervals, daily and weekly times, local time; and what's wrong with one. */
+/** when a schedule is due: intervals, daily and weekly times, local time; and what's wrong with one. */
 import { expect, test } from "bun:test"
 import { checkSchedule, dueAfter, parseEvery } from "../src/coordination/schedules.ts"
 
@@ -20,7 +20,7 @@ test("the next time after the last run, in local time", () => {
   expect(dueAfter({ kind: "weekly", weekday: 1, hour: 9, minute: 0 }, at(2026, 11, 5, 10, 0))).toBe(
     at(2026, 11, 7, 9, 0),
   )
-  // Right at the time, it's the next one.
+  // right at the time, it's the next one.
   expect(dueAfter({ kind: "daily", hour: 3, minute: 0 }, at(2026, 11, 6, 3, 0))).toBe(at(2026, 11, 7, 3, 0))
 })
 

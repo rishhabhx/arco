@@ -1,60 +1,60 @@
-//! The store's rows as the protocol carries them: camelCase fields, flags as booleans, `meta` parsed.
+//! the store's rows as the protocol carries them: camelCase fields, flags as booleans, `meta` parsed.
 
 use rusqlite::Row;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-/// A session, as `session.list` returns it (`SessionInfo` in packages/core/src/types.ts).
+/// a session, as `session.list` returns it (`SessionInfo` in packages/core/src/types.ts).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionInfo {
-    /// Its id.
+    /// its id.
     pub id: String,
-    /// What it's called.
+    /// what it's called.
     pub title: String,
     /// task, review, shell, login or external.
     pub kind: String,
-    /// The agent that runs in it.
+    /// the agent that runs in it.
     pub agent: String,
-    /// The account it runs on.
+    /// the account it runs on.
     pub account_id: Option<String>,
-    /// The repository it belongs to.
+    /// the repository it belongs to.
     pub repo_path: Option<String>,
-    /// Where it works.
+    /// where it works.
     pub worktree_path: String,
-    /// Its branch.
+    /// its branch.
     pub branch: Option<String>,
-    /// What its branch started from.
+    /// what its branch started from.
     pub base_ref: Option<String>,
     /// starting, working, waiting, ...
     pub status: String,
-    /// What it needs from the user while waiting.
+    /// what it needs from the user while waiting.
     pub attention: Option<String>,
-    /// Marked done.
+    /// marked done.
     pub done: bool,
-    /// The agent's own id for the conversation.
+    /// the agent's own id for the conversation.
     pub agent_session_id: Option<String>,
-    /// Its process, while it runs.
+    /// its process, while it runs.
     pub pid: Option<i64>,
-    /// How its process ended.
+    /// how its process ended.
     pub exit_code: Option<i64>,
-    /// What it was first asked.
+    /// what it was first asked.
     pub prompt: Option<String>,
-    /// The session it came from (a review's author, a sub-agent's parent).
+    /// the session it came from (a review's author, a sub-agent's parent).
     pub parent_id: Option<String>,
-    /// When it was made (ms since the epoch).
+    /// when it was made (ms since the epoch).
     pub created_at: i64,
-    /// When it last changed.
+    /// when it last changed.
     pub updated_at: i64,
-    /// When its agent last did something.
+    /// when its agent last did something.
     pub last_activity_at: Option<i64>,
-    /// How many clients are attached to its terminal: none in the store.
+    /// how many clients are attached to its terminal: none in the store.
     pub attached: u32,
-    /// Its terminal's size.
+    /// its terminal's size.
     pub cols: i64,
-    /// Its terminal's size.
+    /// its terminal's size.
     pub rows: i64,
-    /// Everything else, as a JSON object.
+    /// everything else, as a JSON object.
     pub meta: Value,
 }
 
@@ -89,23 +89,23 @@ impl SessionInfo {
     }
 }
 
-/// An account (`AccountInfo` in types.ts).
+/// an account (`AccountInfo` in types.ts).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountInfo {
     /// `<provider>:<label>`.
     pub id: String,
-    /// The agent it's for.
+    /// the agent it's for.
     pub provider: String,
-    /// Its name.
+    /// its name.
     pub label: String,
-    /// Its profile folder; none for the user's normal login.
+    /// its profile folder; none for the user's normal login.
     pub profile_dir: Option<String>,
-    /// When it was added.
+    /// when it was added.
     pub created_at: i64,
-    /// New sessions of its provider get it.
+    /// new sessions of its provider get it.
     pub is_default: bool,
-    /// The gateway it goes through, if any.
+    /// the gateway it goes through, if any.
     pub gateway: Option<String>,
 }
 
@@ -123,19 +123,19 @@ impl AccountInfo {
     }
 }
 
-/// A saved project (`ProjectInfo` in types.ts).
+/// a saved project (`ProjectInfo` in types.ts).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectInfo {
-    /// Its id.
+    /// its id.
     pub id: String,
-    /// What it's called.
+    /// what it's called.
     pub name: String,
-    /// Its folder.
+    /// its folder.
     pub path: String,
-    /// When it was saved.
+    /// when it was saved.
     pub created_at: i64,
-    /// When its dashboard was last opened.
+    /// when its dashboard was last opened.
     pub opened_at: Option<i64>,
 }
 

@@ -1,13 +1,13 @@
 /**
- * Where skills come from, and whether they're safe to install.
+ * where skills come from, and whether they're safe to install.
  *
- * A source is a GitHub repository (owner/repo, a github.com URL, or a skills.sh page), any git URL, or
- * a local folder. It's fetched with git, a shallow clone into arco's cache, so a private repository
+ * a source is a GitHub repository (owner/repo, a github.com URL, or a skills.sh page), any git URL, or
+ * a local folder. it's fetched with git, a shallow clone into arco's cache, so a private repository
  * works with the user's own git credentials. ARCO_GITHUB_ORIGIN points owner/repo somewhere else
  * (tests use a folder of local repositories).
  *
- * Before a GitHub skill is installed, skills.sh's security audits for it are read (the public audit
- * endpoint; nothing about the user is sent). A skill any auditor failed isn't installed unless
+ * before a GitHub skill is installed, skills.sh's security audits for it are read (the public audit
+ * endpoint; nothing about the user is sent). a skill any auditor failed isn't installed unless
  * forced; a skill nobody audited, or audits that can't be reached, are reported as unknown.
  */
 import path from "node:path"
@@ -18,14 +18,14 @@ import * as G from "../git/git.ts"
 
 export interface SkillSource {
   type: "github" | "git" | "local"
-  /** As the lock keeps it: owner/repo, the git URL, or the folder. */
+  /** as the lock keeps it: owner/repo, the git URL, or the folder. */
   source: string
-  /** What git clones (the folder itself for a local source). */
+  /** what git clones (the folder itself for a local source). */
   url: string
   ref: string | null
-  /** A folder within the source to look in. */
+  /** a folder within the source to look in. */
   subpath: string | null
-  /** Skills named by the source itself (a skills.sh page, owner/repo/skill). */
+  /** skills named by the source itself (a skills.sh page, owner/repo/skill). */
   skills: string[]
   /** owner/repo, for GitHub sources. */
   ownerRepo: string | null
@@ -92,14 +92,14 @@ export function parseSkillSource(spec: string, cwd: string): SkillSource {
 export interface FetchedSource {
   dir: string
   commit: string | null
-  /** The skill folder's git tree id, by its path in the source. */
+  /** the skill folder's git tree id, by its path in the source. */
   treeId(skillDir: string): Promise<string | null>
   cleanup(): void
 }
 
-/** A shallow clone of the source (at `commit` when given), or the local folder itself. */
+/** a shallow clone of the source (at `commit` when given), or the local folder itself. */
 export async function fetchSource(src: SkillSource, commit: string | null = null): Promise<FetchedSource> {
-  // A folder may have changes nobody committed: its files are what's installed, with no commit.
+  // a folder may have changes nobody committed: its files are what's installed, with no commit.
   if (src.type === "local") return { dir: src.url, commit: null, treeId: async () => null, cleanup: () => {} }
   const cache = path.join(paths.home, "cache")
   mkdirSync(cache, { recursive: true })
@@ -107,7 +107,7 @@ export async function fetchSource(src: SkillSource, commit: string | null = null
   const dir = path.join(tmp, "repo")
   const cleanup = () => rmSync(tmp, { recursive: true, force: true })
   try {
-    // Deep folders (a few collections nest skills far down) pass Windows' 260-character path limit.
+    // deep folders (a few collections nest skills far down) pass Windows' 260-character path limit.
     const args = [
       "clone",
       "--quiet",
@@ -147,13 +147,13 @@ async function treeIdAt(repo: string, rel: string): Promise<string | null> {
   return r.code === 0 ? r.stdout.trim() || null : null
 }
 
-/** The newest commit of a source's ref, without fetching it; null when it can't be read. */
+/** the newest commit of a source's ref, without fetching it; null when it can't be read. */
 export async function latestCommit(src: SkillSource): Promise<string | null> {
   if (src.type === "local") return null
   const r = await G.git(["ls-remote", src.url, src.ref ?? "HEAD"], { cwd: paths.home, allowFail: true })
   if (r.code !== 0) return null
   const lines = r.stdout.trim().split("\n").filter(Boolean)
-  // A tag's peeled commit (refs/tags/x^{}) is the one checked out.
+  // a tag's peeled commit (refs/tags/x^{}) is the one checked out.
   const line = lines.find((l) => l.endsWith("^{}")) ?? lines[0]
   return line?.split(/\s+/)[0] ?? null
 }
@@ -164,9 +164,9 @@ export type AuditStatus = "pass" | "warn" | "fail" | "unknown"
 
 export interface SkillAudit {
   status: AuditStatus
-  /** Each auditor's verdict, as skills.sh reports it; empty when nobody audited it or it couldn't be read. */
+  /** each auditor's verdict, as skills.sh reports it; empty when nobody audited it or it couldn't be read. */
   providers: { provider: string; status: string; risk: string | null; summary: string | null }[]
-  /** Why the status is unknown. */
+  /** why the status is unknown. */
   note: string | null
 }
 

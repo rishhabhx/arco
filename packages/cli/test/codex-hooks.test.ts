@@ -32,7 +32,7 @@ const self = [process.execPath, MAIN]
 const env: Record<string, string> = {
   ...envWithBin(fakeBin),
   ARCO_HOME: path.join(tmp, "home"),
-  // Skills of the machine's own stay out of it (Claude launches link them).
+  // skills of the machine's own stay out of it (Claude launches link them).
   ARCO_AGENTS_DIR: path.join(tmp, "agents"),
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-codex-hooks-${process.pid}` : path.join(tmp, "s.sock"),
@@ -42,7 +42,7 @@ const env: Record<string, string> = {
   CODEX_HOME: codexHome,
   GROK_HOME: path.join(tmp, "grok"),
   FAKE_CODEX_LOG: launches,
-  // Hooks start late, as through a slow shell: a quick turn's end comes by notify first.
+  // hooks start late, as through a slow shell: a quick turn's end comes by notify first.
   FAKE_CODEX_HOOK_DELAY_MS: "800",
 }
 
@@ -127,7 +127,7 @@ test("arco's Codex hook commands are quoted for the shell Codex runs them with, 
   const h = path.join(tmp, "trust-home")
   mkdirSync(h, { recursive: true })
   expect(codexHooksTrust(h, self)).toMatchObject({ state: "untrusted", trusted: 0, total: 5 })
-  // Trusted for another arco: Codex would ask again.
+  // trusted for another arco: Codex would ask again.
   writeFileSync(
     path.join(h, "config.toml"),
     `[hooks.state.'C:\\<session-flags>\\config.toml:stop:0:0']\ntrusted_hash = "sha256:00"\n`,
@@ -148,7 +148,7 @@ test.skipIf(!canRun)(
     const s = (await arco("new", "--agent", "codex", "--title", "plain", "look around [ask]")).session
     const l = await launch(s.id)
     expect(l.hooks).toEqual([])
-    // With no hooks, an approval it waits on is read from the screen.
+    // with no hooks, an approval it waits on is read from the screen.
     await until("the approval prompt", async () => (await session(s.id))?.attention === "permission")
     await arco("send", s.id, "--keys", "y")
     const done = await until("the turn to end", async () => {
@@ -167,7 +167,7 @@ test.skipIf(!canRun)(
     const doc = (await run(["doctor"])).out
     const check = doc.checks.find((c: any) => c.id === "codexhooks:codex:default")
     expect(check).toMatchObject({ status: "info", fix: "arco hooks install --agent codex" })
-    // Nothing of arco's went into Codex's config.
+    // nothing of arco's went into Codex's config.
     expect(existsSync(path.join(codexHome, "config.toml"))).toBe(false)
   },
 )
@@ -203,7 +203,7 @@ test.skipIf(!canRun)(
     const s = (await arco("new", "--agent", "codex", "--title", "hooked", "look around")).session
     const l = await launch(s.id)
     expect(l.hooks).toEqual(["SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop", "Interrupt"])
-    // A quick turn can end by notify before its hooks (through the shell) arrive; then they take over.
+    // a quick turn can end by notify before its hooks (through the shell) arrive; then they take over.
     const first = await until("the turn to end, with the hooks reporting", async () => {
       const x = await session(s.id)
       return (

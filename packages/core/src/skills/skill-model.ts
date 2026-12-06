@@ -2,13 +2,13 @@ export type SkillScope = "global" | "project"
 
 /** A SKILL.md folder found in a source or on disk. */
 export interface SkillMeta {
-  /** Its name (frontmatter `name`, as the skills tool turns it into a folder name). */
+  /** its name (frontmatter `name`, as the skills tool turns it into a folder name). */
   name: string
   description: string
   license: string | null
   /** metadata.internal: left out unless asked for by name. */
   internal: boolean
-  /** The folder, absolute. */
+  /** the folder, absolute. */
   dir: string
   /** SKILL.md's path within its source, `/`-separated (the lock's skillPath). */
   path: string
@@ -18,7 +18,7 @@ export type SkillState = "tracked" | "modified" | "untracked" | "missing"
 
 export interface SkillLink {
   agent: "claude" | "antigravity"
-  /** The arco account whose profile it's in; null for the agent's own folder. */
+  /** the arco account whose profile it's in; null for the agent's own folder. */
   account: string | null
   path: string
   ok: boolean
@@ -41,7 +41,7 @@ export interface InstalledSkill {
 
 // ---------------------------------------------------------------- what's installed
 
-/** The machine's skills, or one project's (with its root). */
+/** the machine's skills, or one project's (with its root). */
 export type ScopeRef = { claudeProfiles: { account: string; dir: string }[] } & (
   | { scope: "global"; root: null }
   | { scope: "project"; root: string }
@@ -61,7 +61,7 @@ export interface GlobalLockEntry {
   commit?: string
   skillPath?: string
   skillName?: string
-  /** The skill folder's git tree id. */
+  /** the skill folder's git tree id. */
   skillFolderHash: string
   installedAt: string
   updatedAt: string
@@ -92,6 +92,6 @@ export interface LinkRepair {
    * a link git had checked out as a file made a link again; left: not changed (see detail). */
   what: "linked" | "symlink" | "copy" | "from-git" | "left"
   detail: string | null
-  /** Left because it can only be a symlink, and they can't be made here. */
+  /** left because it can only be a symlink, and they can't be made here. */
   needsSymlinks?: boolean
 }

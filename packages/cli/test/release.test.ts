@@ -1,5 +1,5 @@
 /**
- * Releases: versions in semver order; how arco was installed, from where its executable is (so
+ * releases: versions in semver order; how arco was installed, from where its executable is (so
  * `arco update` only updates through the installer that owns it); the npm launcher running this
  * platform's executable with its exit code; a standalone executable replaced from the registry
  * only when the download matches the registry's checksum; `arco update --check`; and the database
@@ -58,14 +58,14 @@ test("how arco was installed, from where its executable is", () => {
     ),
   ).toBe("pnpm")
   expect(kind("C:/Users/me/AppData/Local/Yarn/Data/global/node_modules/@arcocode/win32-x64/bin/arco.exe")).toBe("yarn")
-  // A project's own pnpm or npm folder is the project's, whatever the package manager.
+  // a project's own pnpm or npm folder is the project's, whatever the package manager.
   expect(kind("/work/app/node_modules/.pnpm/@arcocode+linux-x64@1.0.0/node_modules/@arcocode/linux-x64/bin/arco")).toBe(
     "project",
   )
   expect(kind("/work/app/node_modules/@arcocode/linux-x64/bin/arco")).toBe("project")
   expect(kind(win, "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules")).toBe("npm")
   expect(kind("/work/lib/node_modules/@arcocode/linux-x64/bin/arco", "/usr/local/lib/node_modules")).toBe("project")
-  // One-off runs, other package managers, single executables, a checkout.
+  // one-off runs, other package managers, single executables, a checkout.
   expect(kind("C:/Users/me/AppData/Local/npm-cache/_npx/1a2b/node_modules/@arcocode/win32-x64/bin/arco.exe")).toBe(
     "npx",
   )
@@ -76,7 +76,7 @@ test("how arco was installed, from where its executable is", () => {
   expect(installKind("/x/bun", false)).toBe("source")
 })
 
-/** A tar archive of the given files (ustar; a pax header for one name, as some packers write). */
+/** a tar archive of the given files (ustar; a pax header for one name, as some packers write). */
 function tar(files: Record<string, string | Buffer>, paxFor?: string): Buffer {
   const blocks: Buffer[] = []
   const header = (name: string, size: number, type: string) => {
@@ -120,7 +120,7 @@ test("one file out of a tar archive, by its name or a pax header's", () => {
   expect(untar(archive, "package/missing")).toBeNull()
 })
 
-// A registry with arcocode 9.9.9 (latest) and its executable for this platform.
+// a registry with arcocode 9.9.9 (latest) and its executable for this platform.
 const target = currentTarget()!
 let server: ReturnType<typeof Bun.serve>
 const tarball = Bun.gzipSync(new Uint8Array(tar({ [`package/bin/${exeName(target)}`]: "NEW ARCO" })))
@@ -156,7 +156,7 @@ test("a standalone executable is replaced from the registry, only when the downl
   const exe = path.join(dir, exeName(target))
   writeFileSync(exe, "OLD ARCO")
 
-  // A download that doesn't match the registry's checksum changes nothing.
+  // a download that doesn't match the registry's checksum changes nothing.
   const good = integrity
   integrity = "sha512-" + createHash("sha512").update("something else").digest("base64")
   await expect(replaceExecutable(exe, target, "9.9.9")).rejects.toMatchObject({ reason: "checksum_mismatch" })
@@ -165,7 +165,7 @@ test("a standalone executable is replaced from the registry, only when the downl
 
   await replaceExecutable(exe, target, "9.9.9")
   expect(readFileSync(exe, "utf8")).toBe("NEW ARCO")
-  // On Windows the running file is renamed aside, and removed by the next update.
+  // on Windows the running file is renamed aside, and removed by the next update.
   const aside = readdirSync(dir).filter((f) => f.includes(".old."))
   expect(aside.length).toBe(process.platform === "win32" ? 1 : 0)
   cleanupMovedAside(exe)
@@ -222,12 +222,12 @@ test("the npm launcher runs this platform's executable from its package, with it
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
     return { out: out.trim(), err, code }
   }
-  // Without its platform package (installed with --omit=optional), it says so.
+  // without its platform package (installed with --omit=optional), it says so.
   const missing = await run("--version")
   expect(missing.code).toBe(1)
   expect(missing.err).toContain("--omit=optional")
 
-  // This platform's package holds an executable: bun stands in for arco.
+  // this platform's package holds an executable: bun stands in for arco.
   const bin = path.join(nm, platformPackage(target), "bin")
   mkdirSync(bin, { recursive: true })
   const exe = path.join(bin, exeName(target))
@@ -260,7 +260,7 @@ test("the database is copied before a newer arco migrates it; an older arco refu
   expect((copy.query("PRAGMA user_version").get() as any).user_version).toBe(1)
   copy.close()
 
-  // A database already at this version isn't copied again; the newest three copies are kept.
+  // a database already at this version isn't copied again; the newest three copies are kept.
   new Store(file).db.close()
   expect(readdirSync(backups)).toHaveLength(1)
   for (let i = 0; i < 4; i++) {

@@ -1,8 +1,8 @@
-//! The daemon's named pipe on Windows (spec/protocol.md, Transport).
+//! the daemon's named pipe on Windows (spec/protocol.md, Transport).
 
 use crate::wyhash;
 
-/// The pipe for a user and an arco home: `\\.\pipe\arco-<user>-<hash>`, one per home, so a test's daemon never
+/// the pipe for a user and an arco home: `\\.\pipe\arco-<user>-<hash>`, one per home, so a test's daemon never
 /// meets the user's.
 ///
 /// `<user>` has every character outside `A-Z a-z 0-9 _ -` replaced by `_`, once per UTF-16 unit as the

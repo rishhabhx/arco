@@ -1,6 +1,6 @@
 /**
- * The new-session form (n): the task type, the agent and the others given the same task, model,
- * effort, where it works, the account, a worktree or not, a title and the prompt. The type's
+ * the new-session form (n): the task type, the agent and the others given the same task, model,
+ * effort, where it works, the account, a worktree or not, a title and the prompt. the type's
  * profile picks agent, model and effort; each stays changeable.
  */
 import { createMemo } from "solid-js"
@@ -22,7 +22,7 @@ import type { Screen } from "./screen.ts"
 import type { Sessions } from "./sessions.ts"
 import type { Layout } from "./layout.ts"
 
-/** The form's rows, in the order tab goes through them. */
+/** the form's rows, in the order tab goes through them. */
 export const FIELDS = ["type", "agent", "model", "effort", "repo", "account", "worktree", "title", "prompt"] as const
 
 export const field = (f: (typeof FIELDS)[number]) => FIELDS.indexOf(f)
@@ -43,10 +43,10 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
     worktree: true,
     title: "",
     prompt: "",
-    /** Other agents to give the same task, each in its own worktree (space on the agent row). */
+    /** other agents to give the same task, each in its own worktree (space on the agent row). */
     also: [] as AgentKind[],
   })
-  // Models and effort levels each agent takes, found once (they come from the agents themselves).
+  // models and effort levels each agent takes, found once (they come from the agents themselves).
   const [models, setModels] = createStore<Partial<Record<AgentKind, AgentModels>>>({})
   const loadModels = (agent: AgentKind) => {
     if (!models[agent]) void listModels(agent).then((m) => setModels(agent, m))
@@ -55,7 +55,7 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
     const listed = (models[form.agent]?.models ?? []).map((m) => m.id)
     return ["default", ...listed, ...(form.model !== "default" && !listed.includes(form.model) ? [form.model] : [])]
   })
-  /** A model whose name carries its effort (Antigravity's gemini-…-low) takes none on top. */
+  /** a model whose name carries its effort (Antigravity's gemini-…-low) takes none on top. */
   const modelSetsEffort = createMemo(
     () => models[form.agent]?.models.find((x) => x.id === form.model)?.efforts?.length === 0,
   )
@@ -71,14 +71,14 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
       ? `  ${modelChoices().indexOf(form.model) + 1} of ${modelChoices().length}`
       : "  finding models…",
   )
-  /** The model's own name when the agent lists one that differs from its id, and only if it fits the row. */
+  /** the model's own name when the agent lists one that differs from its id, and only if it fits the row. */
   const modelLabel = createMemo(() => {
     const m = models[form.agent]?.models.find((x) => x.id === form.model)
     if (!m || m.label === m.id) return ""
     const used = 12 + 2 + m.id.length + 2 + modelCount().length
     return used + 2 + m.label.length <= FORM_INNER_W ? `  ${m.label}` : ""
   })
-  /** The type's profile picks agent, model and effort; each stays changeable. */
+  /** the type's profile picks agent, model and effort; each stays changeable. */
   const applyType = (type: TaskType, agent?: AgentKind) => {
     const r = resolveTask(type, { agent })
     setForm({
@@ -93,7 +93,7 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
   const accountsFor = (agent: AgentKind) =>
     agent === "shell" ? [] : state.accounts.filter((a) => a.provider === agent)
   const defaultLabel = (agent: AgentKind) => accountsFor(agent).find((a) => a.isDefault)?.label ?? "default"
-  /** The provider's accounts by label, its default first; auto (the least busy) when there are several. */
+  /** the provider's accounts by label, its default first; auto (the least busy) when there are several. */
   const accountChoices = createMemo(() => {
     const list = accountsFor(form.agent)
     const labels = [...list.filter((a) => a.isDefault), ...list.filter((a) => !a.isDefault)].map((a) => a.label)
@@ -102,8 +102,8 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
   })
   const formAccount = () => accountsFor(form.agent).find((a) => a.label === form.account)
   /**
-   * Where a new agent can work: each repo of the project (in its own worktree, or its checkout),
-   * and the whole project folder for work across repos. Several repos can't share one worktree,
+   * where a new agent can work: each repo of the project (in its own worktree, or its checkout),
+   * and the whole project folder for work across repos. several repos can't share one worktree,
    * so that one runs in the folder itself.
    */
   const targets = createMemo(() => {
@@ -120,8 +120,8 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
   const target = () => targets()[Math.min(form.target, targets().length - 1)]!
   const openDialog = () => {
     void refreshAccounts()
-    // Where the selected session works (its repo, or the whole project) when it is the project's,
-    // else the first repo. Repos come first, so a root that is itself a repo picks the repo.
+    // where the selected session works (its repo, or the whole project) when it is the project's,
+    // else the first repo. repos come first, so a root that is itself a repo picks the repo.
     const home = selected() ? sessionHome(selected()!) : null
     const i = home ? targets().findIndex((t) => samePath(t.path, home)) : -1
     setForm({ field: field("prompt"), target: Math.max(0, i), worktree: true, title: "", prompt: "" })
@@ -143,7 +143,7 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
         cols: pane().cols,
         rows: pane().rows,
       })
-      // The same task for each agent also chosen, with its own defaults, in its own worktree.
+      // the same task for each agent also chosen, with its own defaults, in its own worktree.
       const more = form.also.filter((x) => x !== form.agent && x !== "shell")
       const started = [s.id]
       for (const a of more) {

@@ -1,5 +1,5 @@
 /**
- * The selected session's terminal: one embedded terminal emulator attached to the daemon's PTY for
+ * the selected session's terminal: one embedded terminal emulator attached to the daemon's PTY for
  * it, and typing into it (Enter) or back to the dashboard (Ctrl+]).
  */
 import { type BoxRenderable, EmbeddedTerminalRenderable, type TerminalColors } from "@opentui/core"
@@ -19,10 +19,10 @@ export function createTerminal(screen: Screen, sessions: Sessions, layout: Layou
   let term: EmbeddedTerminalRenderable | null = null
   let att: Attachment | null = null
   let attachSeq = 0
-  // The user's terminal colours (palette, default text and background), asked for at startup and
-  // updated whenever the renderer learns newer ones. Every embedded terminal starts with them, so
+  // the user's terminal colours (palette, default text and background), asked for at startup and
+  // updated whenever the renderer learns newer ones. every embedded terminal starts with them, so
   // agents look here as they would in that terminal, and the daemon gets them to answer agents
-  // that ask the terminal for its colours. A terminal that doesn't answer leaves both as they were.
+  // that ask the terminal for its colours. a terminal that doesn't answer leaves both as they were.
   let outerColors: TerminalColors | null = null
   const applyOuterColors = (colors: TerminalColors) => {
     outerColors = colors
@@ -59,8 +59,8 @@ export function createTerminal(screen: Screen, sessions: Sessions, layout: Layou
       width: s.cols,
       height: s.rows,
       maxScrollback: 256 * 1024,
-      // Only the focused dashboard forwards keys and terminal replies, so a background view
-      // never answers the agent's terminal queries twice. Replies the daemon gives itself are
+      // only the focused dashboard forwards keys and terminal replies, so a background view
+      // never answers the agent's terminal queries twice. replies the daemon gives itself are
       // never forwarded.
       onData: (d, source) => {
         if (mode() !== "terminal" || !att) return
@@ -91,7 +91,7 @@ export function createTerminal(screen: Screen, sessions: Sessions, layout: Layou
       t.write(`\r\n[arco] could not attach: ${e?.message ?? e}\r\n`)
     }
   }
-  // The emulator always matches the PTY's size; the pane clips it if another terminal owns a larger size.
+  // the emulator always matches the PTY's size; the pane clips it if another terminal owns a larger size.
   createEffect(() => {
     const s = selected()
     if (term && s && (term.width !== s.cols || term.height !== s.rows)) {
@@ -127,11 +127,11 @@ export function createTerminal(screen: Screen, sessions: Sessions, layout: Layou
     term?.blur()
   }
   return {
-    /** The box the terminal is drawn in, once the view has it. */
+    /** the box the terminal is drawn in, once the view has it. */
     setHost: (box: BoxRenderable) => {
       host = box
     },
-    /** Whether a terminal is attached to show. */
+    /** whether a terminal is attached to show. */
     hasTerminal: () => term !== null,
     attachTo,
     teardown,

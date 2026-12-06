@@ -1,7 +1,7 @@
 /**
- * Agent plugins through each agent's own plugin command: what a source offers (its manifests), which
+ * agent plugins through each agent's own plugin command: what a source offers (its manifests), which
  * commands arco runs for which agent and account, the project's list in arco.toml, and sync on
- * another machine. The agents are stand-ins (fake-plugin.cjs) that keep what's installed.
+ * another machine. the agents are stand-ins (fake-plugin.cjs) that keep what's installed.
  */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
@@ -35,7 +35,7 @@ const env: Record<string, string> = isolatedEnv(tmp, "plugins", {
     XDG_STATE_HOME: "",
     FAKE_PLUGIN_LOG: log,
     FAKE_PLUGIN_HOME: path.join(tmp, "agy-home"),
-    // Only the stand-ins: an agent installed on this machine (found through the registry PATH) is not.
+    // only the stand-ins: an agent installed on this machine (found through the registry PATH) is not.
     ARCO_FRESH_PATH: "0",
   },
 })
@@ -94,7 +94,7 @@ const calls = () =>
 let profile = ""
 
 beforeAll(async () => {
-  // One plugin with a manifest for every agent, as the big ones ship.
+  // one plugin with a manifest for every agent, as the big ones ship.
   repo("webco/guidance", {
     ".claude-plugin/marketplace.json": {
       name: "webco",
@@ -186,7 +186,7 @@ test("a plugin installs through each agent's own command, for its login and ever
     ["plugin", "install", "web-guidance", "--marketplace", "webco/guidance", "--scope", "user", "--json"],
     ["plugin", "install", "web-guidance", "--marketplace", "webco/guidance", "--scope", "user", "--json"],
   ])
-  // The account's install went to its own profile.
+  // the account's install went to its own profile.
   expect(claude.map((x) => x.home)).toEqual([path.join(tmp, "claude"), profile])
   expect(c.filter((x) => x.agent === "codex").map((x) => x.args.slice(1))).toEqual([
     ["marketplace", "add", "webco/guidance", "--json"],
@@ -232,7 +232,7 @@ test("--project records the plugin for the team in arco.toml (and Claude's proje
   })
   expect((await arco(["plugins", "add", "webco/guidance", "--agent", "claude", "--project"])).recorded).toBe(false)
 
-  // Another machine: nothing installed yet.
+  // another machine: nothing installed yet.
   rmSync(path.join(tmp, "claude", "fake-plugins-claude.json"), { force: true })
   rmSync(path.join(profile, "fake-plugins-claude.json"), { force: true })
   const synced = await arco(["plugins", "sync"])

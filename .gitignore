@@ -8,6 +8,6 @@ target/
 .env.*
 vendor/
 
-# Personal agent settings
+# personal agent settings
 .claude/settings.local.json
 CLAUDE.local.md

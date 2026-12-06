@@ -1,11 +1,11 @@
 /**
- * Fetch Microsoft's ConPTY (conpty.dll + OpenConsole.exe) for Windows builds and for running from
+ * fetch Microsoft's ConPTY (conpty.dll + OpenConsole.exe) for Windows builds and for running from
  * source:  bun run fetch-conpty
  *
- * The package is pinned and its SHA-256 checked. The files for x64 and arm64 land in
+ * the package is pinned and its SHA-256 checked. the files for x64 and arm64 land in
  * vendor/conpty/<version>/<arch>/ (not committed); the build embeds the ones for its machine.
- * With --optional (as `bun install` runs it), a failure is a warning: arco then runs Windows
- * sessions on Bun's built-in console. Off Windows, there is nothing to do.
+ * with --optional (as `bun install` runs it), a failure is a warning: arco then runs Windows
+ * sessions on Bun's built-in console. off Windows, there is nothing to do.
  */
 import path from "node:path"
 import { createHash } from "node:crypto"
@@ -18,13 +18,13 @@ const root = path.resolve(import.meta.dir, "..")
 const vendor = path.join(root, "vendor", "conpty", CONPTY_VERSION)
 const URL = `https://api.nuget.org/v3-flatcontainer/microsoft.windows.console.conpty/${CONPTY_VERSION}/microsoft.windows.console.conpty.${CONPTY_VERSION}.nupkg`
 
-/** Where each file sits in the package, by arch. */
+/** where each file sits in the package, by arch. */
 const ENTRIES = (arch: string) => ({
   "conpty.dll": `runtimes/win-${arch}/native/conpty.dll`,
   "OpenConsole.exe": `build/native/runtimes/${arch}/OpenConsole.exe`,
 })
 
-/** The named entries of a zip archive (a .nupkg is one). Only stored and deflated entries occur. */
+/** the named entries of a zip archive (a .nupkg is one). only stored and deflated entries occur. */
 function unzip(zip: Buffer, wanted: Set<string>): Map<string, Buffer> {
   const out = new Map<string, Buffer>()
   let eocd = zip.length - 22

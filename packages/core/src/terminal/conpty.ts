@@ -2,14 +2,14 @@
  * Windows sessions on Microsoft's ConPTY: conpty.dll and OpenConsole.exe, the console host that
  * Windows Terminal and VS Code ship, driven through FFI.
  *
- * Bun's PTY uses the console host built into Windows. That one redraws the agent's output from its
+ * Bun's PTY uses the console host built into Windows. that one redraws the agent's output from its
  * own buffer, answers some terminal queries itself and silently drops others (the colour queries
- * OSC 10/11 among them), and drops OSC replies written to the agent's input. This console host
+ * OSC 10/11 among them), and drops OSC replies written to the agent's input. this console host
  * passes output, queries and replies through, so the daemon can act as the session's terminal.
- * When its files are missing or don't load, sessions run on Bun's PTY instead (see pty.ts).
+ * when its files are missing or don't load, sessions run on Bun's PTY instead (see pty.ts).
  *
- * The pipes are named pipes the daemon connects to with node:net, so reading and writing them is
- * asynchronous like any socket. The agent starts only once both are connected.
+ * the pipes are named pipes the daemon connects to with node:net, so reading and writing them is
+ * asynchronous like any socket. the agent starts only once both are connected.
  */
 import { dlopen, FFIType as T, ptr, read } from "bun:ffi"
 import net from "node:net"
@@ -63,7 +63,7 @@ let loaded: Libs | null | undefined
 let unavailable = ""
 let broken = ""
 
-/** The folder with conpty.dll and OpenConsole.exe, or null with the reason in `unavailable`. */
+/** the folder with conpty.dll and OpenConsole.exe, or null with the reason in `unavailable`. */
 function filesDir(): string | null {
   const arch = process.arch
   if (!(CONPTY_ARCHES as readonly string[]).includes(arch)) {
@@ -76,7 +76,7 @@ function filesDir(): string | null {
     unavailable = "Microsoft ConPTY isn't fetched (bun run fetch-conpty)"
     return null
   }
-  // The executable carries the files; Windows can only load and run them from a real folder.
+  // the executable carries the files; Windows can only load and run them from a real folder.
   const embedded = findEmbedded(arch)
   if (!embedded) {
     unavailable = "this build doesn't include Microsoft ConPTY"
@@ -95,7 +95,7 @@ function filesDir(): string | null {
   return dir
 }
 
-/** Where the build embedded the files: compile.assets keeps the folder under its own name (<arch>). */
+/** where the build embedded the files: compile.assets keeps the folder under its own name (<arch>). */
 function findEmbedded(arch: string): string | null {
   const names = new Set((Bun.embeddedFiles as (Blob & { name: string })[]).map((f) => f.name.replace(/\\/g, "/")))
   return FILES.every((f) => names.has(`${arch}/${f}`)) ? path.join(import.meta.dir, arch) : null
@@ -117,7 +117,7 @@ function libs(): Libs | null {
   return loaded
 }
 
-/** Whether sessions run on Microsoft's ConPTY, and if not, why. */
+/** whether sessions run on Microsoft's ConPTY, and if not, why. */
 export function conptyStatus(): { available: boolean; detail: string } {
   const l = libs()
   if (l && !broken) return { available: true, detail: `Microsoft ConPTY ${CONPTY_VERSION} (${l.dir})` }
@@ -126,19 +126,19 @@ export function conptyStatus(): { available: boolean; detail: string } {
 
 /**
  * ConPTY itself failed (not the program it was asked to run): later sessions use Bun's console.
- * Sessions already on ConPTY keep running on it.
+ * sessions already on ConPTY keep running on it.
  */
 export function conptyFailed(reason: string) {
   broken = `Microsoft ConPTY failed: ${reason}`
 }
 
-/** Whether a start() failure was the program not starting, which no other console would fix. */
+/** whether a start() failure was the program not starting, which no other console would fix. */
 export const isLaunchError = (e: unknown) => Boolean((e as { launch?: boolean })?.launch)
 
 const utf16z = (s: string) => Buffer.from(s + "\0", "utf16le")
 const coord = (cols: number, rows: number) => ((rows & 0xffff) << 16) | (cols & 0xffff)
 
-/** One argument as the Microsoft C runtime parses it back (the quoting libuv and Bun use). */
+/** one argument as the Microsoft C runtime parses it back (the quoting libuv and Bun use). */
 export function quoteArg(arg: string): string {
   if (arg === "") return '""'
   if (!/[\s"]/.test(arg)) return arg
@@ -178,7 +178,7 @@ export interface ConptyOptions {
 
 let pipeSeq = 0
 
-/** A process on its own pseudoconsole. `start()` resolves with its pid once it runs. */
+/** a process on its own pseudoconsole. `start()` resolves with its pid once it runs. */
 export class ConptyProcess {
   pid = 0
   private hpc = 0n
@@ -220,7 +220,7 @@ export class ConptyProcess {
     }
     try {
       const hpc = new BigUint64Array(1)
-      // A session's screen can already hold output (a setup script, or the agent before a resume):
+      // a session's screen can already hold output (a setup script, or the agent before a resume):
       // the console asks where the cursor is (the daemon's mirror answers) and carries on from there.
       const hr = conpty.ConptyCreatePseudoConsole(
         coord(this.opts.cols, this.opts.rows),
@@ -251,7 +251,7 @@ export class ConptyProcess {
     this.output.on("error", () => (this.outputEnded = true))
     this.input.on("error", () => {})
 
-    // The pseudoconsole is handed to the process through an attribute list.
+    // the pseudoconsole is handed to the process through an attribute list.
     const size = new BigUint64Array(1)
     k32.InitializeProcThreadAttributeList(null, 1, 0, ptr(size))
     const attrs = new Uint8Array(Number(size[0]))
@@ -266,7 +266,7 @@ export class ConptyProcess {
       const si = new Uint8Array(112) // STARTUPINFOEXW
       const view = new DataView(si.buffer)
       view.setUint32(0, si.byteLength, true)
-      // No standard handles of the daemon's: the process gets the pseudoconsole's.
+      // no standard handles of the daemon's: the process gets the pseudoconsole's.
       view.setUint32(60, STARTF_USESTDHANDLES, true)
       view.setBigUint64(104, BigInt(ptr(attrs)), true)
       const pi = new Uint8Array(24) // PROCESS_INFORMATION
@@ -294,7 +294,7 @@ export class ConptyProcess {
     } finally {
       k32.DeleteProcThreadAttributeList(ptr(attrs))
     }
-    // From here OpenConsole exits once the last process on it does, which ends the output.
+    // from here OpenConsole exits once the last process on it does, which ends the output.
     conpty.ConptyReleasePseudoConsole(this.hpc)
     this.exitTimer = setInterval(() => this.checkExit(), 150)
     return this.pid
@@ -324,7 +324,7 @@ export class ConptyProcess {
     k32.GetExitCodeProcess(this.hProcess, ptr(code))
     clearInterval(this.exitTimer!)
     this.exitTimer = null
-    // Let the last output arrive: the stream ends when OpenConsole does, unless a process the agent
+    // let the last output arrive: the stream ends when OpenConsole does, unless a process the agent
     // left running in the background keeps it open.
     const started = Date.now()
     const drain = setInterval(() => {
@@ -336,7 +336,7 @@ export class ConptyProcess {
     }, 25)
   }
 
-  /** Close the pipes first, so closing the pseudoconsole never waits on output nobody reads. */
+  /** close the pipes first, so closing the pseudoconsole never waits on output nobody reads. */
   private teardown() {
     const l = libs()
     this.output?.destroy()

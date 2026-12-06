@@ -18,7 +18,7 @@ export interface AgyState extends FileCursor {
   startedAt: number | null
   model: string | null
   tokens: ReturnType<typeof EMPTY_TOKENS>
-  /** Steps that reported tokens. */
+  /** steps that reported tokens. */
   counted: number
 }
 
@@ -79,7 +79,7 @@ export async function scanAntigravity(
       s.mtimeMs = st.mtimeMs
       if (!s.cwd) s.cwd = antigravityConversationCwd(root.dir, s.nativeId)
     }
-    // A conversation nobody typed into, or one whose folder isn't recorded, has nothing to show.
+    // a conversation nobody typed into, or one whose folder isn't recorded, has nothing to show.
     if (!s.cwd || !s.title) continue
     out.push({
       key: `antigravity:${s.nativeId}`,
@@ -126,7 +126,7 @@ export function agyLine(s: AgyState, line: string) {
       s.tokens.cacheRead += step.tokens.cacheRead
       s.counted++
     }
-    // A reply that calls no tool ends the turn.
+    // a reply that calls no tool ends the turn.
     s.turn = step.toolCalls ? "working" : "waiting"
   }
 }

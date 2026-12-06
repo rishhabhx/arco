@@ -34,18 +34,18 @@ export function openDb(watcher: AgentWatcher, file: string): Database | null {
   return db
 }
 
-/** Whether OpenCode's session table has a column (older versions lack some). */
+/** whether OpenCode's session table has a column (older versions lack some). */
 export function hasColumn(watcher: AgentWatcher, db: Database, file: string, column: string): boolean {
   let cols = watcher.columns.get(file)
   if (!cols) {
     cols = new Set((db.query("pragma table_info(session_v2)").all() as { name: string }[]).map((c) => c.name))
-    // No table yet (a database being created): ask again next time.
+    // no table yet (a database being created): ask again next time.
     if (cols.size) watcher.columns.set(file, cols)
   }
   return cols.has(column)
 }
 
-/** Why an OpenCode session's last turn failed, from its last idle record. */
+/** why an OpenCode session's last turn failed, from its last idle record. */
 export function opencodeError(db: Database, id: string): { limit: boolean; message: string; type: string } | null {
   try {
     const row = db
@@ -93,7 +93,7 @@ export function scanOpencode(watcher: AgentWatcher, root: WatchRoot, now: number
       reasoning: r.tokens_reasoning ?? 0,
     }
     const hasTokens = tokens.input + tokens.output > 0
-    // A turn ended: it went busy, then idle (a new session is idle before its first turn).
+    // a turn ended: it went busy, then idle (a new session is idle before its first turn).
     const ended = busy > 0 && idle >= busy ? idle : null
     return {
       key: `opencode:${r.id}`,

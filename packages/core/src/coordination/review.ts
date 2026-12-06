@@ -1,7 +1,7 @@
 /**
- * Cross-agent review. The reviewer works in its own detached worktree checked out at a snapshot
+ * cross-agent review. the reviewer works in its own detached worktree checked out at a snapshot
  * of the author's work (committed + uncommitted), so it can read, build and test freely without
- * touching the author's files. The hand-off is a file, which works the same for every agent.
+ * touching the author's files. the hand-off is a file, which works the same for every agent.
  */
 import path from "node:path"
 import { existsSync, readFileSync } from "node:fs"
@@ -56,7 +56,7 @@ export function feedbackPrompt(reviewer: AgentKind, review: ReviewResult) {
   ].join("\n")
 }
 
-/** Prefer a different provider than the author, for a genuinely independent second opinion. */
+/** prefer a different provider than the author, for a genuinely independent second opinion. */
 export function pickReviewer(author: AgentKind, installed: AgentKind[]): AgentKind {
   const order: AgentKind[] = ["claude", "codex", "opencode", "antigravity", "grok", "fx"]
   const others = order.filter((k) => k !== author && installed.includes(k))

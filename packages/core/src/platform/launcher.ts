@@ -1,9 +1,9 @@
 /**
- * Open a session in a new terminal window or tab.
+ * open a session in a new terminal window or tab.
  *
- * The new terminal runs `arco attach <id>`, which connects to the daemon's existing PTY. If the
+ * the new terminal runs `arco attach <id>`, which connects to the daemon's existing PTY. if the
  * agent is already running (in the dashboard or another terminal), this is another live view of
- * the same process, not a new agent. Open as many as you like; they all mirror one session.
+ * the same process, not a new agent. open as many as you like; they all mirror one session.
  */
 import { spawn } from "node:child_process"
 import { selfCommand } from "./paths.ts"

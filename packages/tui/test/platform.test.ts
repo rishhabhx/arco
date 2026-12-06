@@ -22,7 +22,7 @@ test("a view rebuilt from the daemon's snapshot reports the mouse the way the pr
   const mirror = new Mirror(30, 4)
   const setup = await createTestRenderer({ width: 40, height: 8 })
   try {
-    // A move with no button over the view, as the dashboard forwards it while you type in a session.
+    // a move with no button over the view, as the dashboard forwards it while you type in a session.
     const moveOver = async (snapshot: string) => {
       const sent: string[] = []
       const t = new EmbeddedTerminalRenderable(setup.renderer, {
@@ -48,7 +48,7 @@ test("a view rebuilt from the daemon's snapshot reports the mouse the way the pr
       t.destroy()
       return sent.join("")
     }
-    // ConPTY asks for every motion, SGR encoded, in one sequence. Its input reads SGR reports only:
+    // ConPTY asks for every motion, SGR encoded, in one sequence. its input reads SGR reports only:
     // the old `ESC [ M` form reaches the program as typed text.
     mirror.write("hello\x1b[?1003;1006h")
     expect(await moveOver(await mirror.snapshot())).toBe("\x1b[<35;6;3M")

@@ -1,4 +1,4 @@
-/** Agents seen on disk, including ones arco didn't start: their records read into sessions. */
+/** agents seen on disk, including ones arco didn't start: their records read into sessions. */
 import path from "node:path"
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
@@ -20,7 +20,7 @@ export async function watchTick(d: Daemon) {
     const byNative = new Map<string, Runtime>()
     for (const rt of d.runtimes.values())
       if (rt.info.agentSessionId) byNative.set(`${rt.info.agent}:${rt.info.agentSessionId}`, rt)
-    // A conversation switched to another account has a record under both; the one it lives on now
+    // a conversation switched to another account has a record under both; the one it lives on now
     // (else the latest) is the conversation, the other a copy left behind.
     const latest = new Map<string, Observed>()
     for (const o of await d.watcher.scan(watchRoots(d.store))) {
@@ -50,7 +50,7 @@ export async function watchTick(d: Daemon) {
         continue
       }
       if (!d.watchExternal) continue
-      // Its folder is gone (a worktree that was removed, such as a finished review's): nothing
+      // its folder is gone (a worktree that was removed, such as a finished review's): nothing
       // of it is left to show or open, so it isn't listed.
       if (!existsSync(o.cwd)) continue
       const id = externalId(o.key)
@@ -95,7 +95,7 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
   if (!rt.info.meta.transcriptPath && o.source.endsWith(".jsonl")) meta.transcriptPath = o.source
   // Claude's hooks are already exact; Codex's notify only reports turn ends; OpenCode has no hooks.
   const live = rt.pty && !rt.pty.exited && rt.phase === "agent"
-  // Hooks (Claude's, agy's) and ACP turns are exact; the records only fill in what they don't say.
+  // hooks (Claude's, agy's) and ACP turns are exact; the records only fill in what they don't say.
   let turnEnded = false
   if (
     live &&
@@ -107,7 +107,7 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
       rt.recordsStatus = true
       meta.statusSource = rt.info.agent === "codex" ? "notify+records" : "records"
     }
-    // A turn the records say ended since arco last counted one or gave the agent work, even if the
+    // a turn the records say ended since arco last counted one or gave the agent work, even if the
     // screen made it look idle first (then status alone shows no change).
     const counted = Math.max(Number(rt.info.meta.turnEndedAt ?? 0), Number(rt.info.meta.askedAt ?? 0))
     const ended = o.status === "waiting" && typeof o.turnEndedAt === "number" && o.turnEndedAt > counted
@@ -119,7 +119,7 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
       return
     }
     if (ended && o.turnError?.limit) {
-      // It ended on the plan's usage limit: the records say so, whatever the screen shows now.
+      // it ended on the plan's usage limit: the records say so, whatever the screen shows now.
       rt.heardFromAgent = true
       const blocked = {
         ...rt.info.meta,
@@ -138,7 +138,7 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
       return
     }
     if (rt.info.meta.blockerFrom === "records" && (o.status === "working" || ended)) {
-      // Working again, or another turn ended without it (another model, or the limit reset): the
+      // working again, or another turn ended without it (another model, or the limit reset): the
       // limit no longer holds.
       Object.assign(meta, { blocker: null, blockerFrom: null, lastError: null })
       p.attention = null
@@ -156,7 +156,7 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
       p.status = status
       if (status === "working") p.attention = null
     }
-    // Records that say when turns end are exact (a session that hasn't taken a turn yet also reads
+    // records that say when turns end are exact (a session that hasn't taken a turn yet also reads
     // as waiting); otherwise a turn ended when the records stop showing it working.
     turnEnded = status === "waiting" && (o.turnEndedAt !== undefined ? ended : rt.info.status === "working")
   }
@@ -192,7 +192,7 @@ export async function upsertExternal(d: Daemon, id: string, o: Observed) {
   const prev = d.external.get(id)
   const repo = await repoInfo(d, o.cwd)
   const hookAttention = (prev?.meta.hookAttention as SessionInfo["attention"]) ?? null
-  // The agent's own status, unless a hook told arco something since; else the records, with what hooks said.
+  // the agent's own status, unless a hook told arco something since; else the records, with what hooks said.
   const fromAgent = o.statusFrom === "agent" && (o.statusAt ?? 0) >= Number(prev?.meta.hookAt ?? 0)
   const status = fromAgent ? o.status : hookAttention && o.status !== "idle" ? "waiting" : o.status
   const attention = fromAgent

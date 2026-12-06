@@ -1,6 +1,6 @@
 /**
- * Putting work away: snoozing a session (quiet until a time, woken early when it needs you), and
- * arco clean (the worktrees of finished work go; ones with uncommitted changes stay). Shell
+ * putting work away: snoozing a session (quiet until a time, woken early when it needs you), and
+ * arco clean (the worktrees of finished work go; ones with uncommitted changes stay). shell
  * sessions in real worktrees for clean; a stand-in Claude Code (fake-claude.cjs) for snooze.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
@@ -83,7 +83,7 @@ test.skipIf(!canRun)(
     const dirty = await mk("done but dirty")
     const merged = await mk("merged branch")
     const open = await mk("still open")
-    // Ignored build output doesn't count as a change.
+    // ignored build output doesn't count as a change.
     mkdirSync(path.join(done.worktreePath, "build"), { recursive: true })
     writeFileSync(path.join(done.worktreePath, "build", "out.bin"), "x".repeat(100_000))
     writeFileSync(path.join(dirty.worktreePath, "notes.txt"), "not committed\n")
@@ -117,7 +117,7 @@ test.skipIf(!canRun)(
     expect(left).not.toContain(done.id)
     expect(left).not.toContain(merged.id)
     expect(left).toEqual(expect.arrayContaining([dirty.id, open.id]))
-    // A branch goes only when merged; the other keeps every commit it has.
+    // a branch goes only when merged; the other keeps every commit it has.
     const branches = git(repo, "branch", "--list", "arco/*")
     expect(branches).toContain(done.branch)
     expect(branches).not.toContain(merged.branch)
@@ -134,14 +134,14 @@ test.skipIf(!canRun)(
     const z = await arco("snooze", s.id, "--for", "2h")
     expect(z.session.meta.snoozedUntil).toBeGreaterThan(Date.now() + 7_000_000)
     const before = shown(s.id).length
-    // A finished turn while snoozed: no notification.
+    // a finished turn while snoozed: no notification.
     await arco("send", s.id, "write two.txt")
     await waitFor(async () => existsSync(path.join(repo, "two.txt")))
     await waitFor(async () => (await session(s.id))?.status === "waiting")
     await Bun.sleep(2500)
     expect(shown(s.id).length).toBe(before)
     expect((await session(s.id)).meta.snoozedUntil).toBeGreaterThan(Date.now())
-    // A failure needs the user: the snooze ends, and they hear of it.
+    // a failure needs the user: the snooze ends, and they hear of it.
     await arco("send", s.id, "check [badkey]")
     await waitFor(async () => (await session(s.id))?.meta.snoozedUntil === null)
     await waitFor(async () => shown(s.id).some((n) => n.kinds.includes("failed")))
@@ -156,7 +156,7 @@ test.skipIf(!canRun)(
     expect((await arco("snooze", s.id, "--until", "5pm")).session.meta.snoozedUntil).toBeGreaterThan(Date.now())
     expect((await arco("snooze", s.id, "--off")).session.meta.snoozedUntil).toBeNull()
     expect((await run("snooze", s.id, "--until", "whenever")).code).toBe(2)
-    // A second and a half: back by itself.
+    // a second and a half: back by itself.
     await arco("snooze", s.id, "--for", "0.025m")
     await waitFor(async () => (await session(s.id))?.meta.snoozedUntil === null, 10000)
   },

@@ -1,8 +1,8 @@
 name: release
 
-# A tag vX.Y.Z (matching packages/core/src/version.ts) releases that version to npm as "latest"
-# (a prerelease tag such as v0.2.0-beta.1 as "next"). Running the workflow by hand releases a
-# nightly of the next patch version as "next". The packages are staged on npm with the NPM_TOKEN
+# a tag vX.Y.Z (matching packages/core/src/version.ts) releases that version to npm as "latest"
+# (a prerelease tag such as v0.2.0-beta.1 as "next"). running the workflow by hand releases a
+# nightly of the next patch version as "next". the packages are staged on npm with the NPM_TOKEN
 # secret; a maintainer approves them there with 2FA before anyone can install them.
 on:
   push:
@@ -46,8 +46,8 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          # Each OS builds its own targets: other archs and libcs are cross-compiled there, and
-          # macOS signs its executables. The first target is this runner's, smoke-tested.
+          # each OS builds its own targets: other archs and libcs are cross-compiled there, and
+          # macOS signs its executables. the first target is this runner's, smoke-tested.
           - os: ubuntu-latest
             targets: linux-x64 linux-arm64 linux-x64-musl linux-arm64-musl
           - os: macos-latest
@@ -73,7 +73,7 @@ jobs:
           git config --global user.email "ci@localhost"
           git config --global init.defaultBranch main
 
-      # Every platform's dashboard renderer, for the cross-compiled targets.
+      # every platform's dashboard renderer, for the cross-compiled targets.
       - run: bun install --frozen-lockfile "--os=*" "--cpu=*"
 
       - name: set the version
@@ -113,7 +113,7 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      # Staged publishing needs npm 11.15 or later.
+      # staged publishing needs npm 11.15 or later.
       - run: npm install --global npm@^11.15.0
 
       - name: set the version
@@ -124,7 +124,7 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # Every platform is required here; pack restores the executables' mode, which artifacts lose.
+      # every platform is required here; pack restores the executables' mode, which artifacts lose.
       - run: bun scripts/npm.ts pack
 
       - name: stage on npm
@@ -132,8 +132,8 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-  # A tag's GitHub release: each platform's executable as an archive, their checksums, and notes.
-  # Nightlies get none, so the list holds only real releases.
+  # a tag's GitHub release: each platform's executable as an archive, their checksums, and notes.
+  # nightlies get none, so the list holds only real releases.
   github-release:
     needs: [version, publish]
     if: github.event_name == 'push'

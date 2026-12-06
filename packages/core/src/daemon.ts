@@ -1,14 +1,14 @@
 /**
  * arcod: the local daemon that owns every agent process.
  *
- * Agents run in PTYs owned by this process, not by the TUI, so closing the dashboard or a terminal
- * never kills an agent. Any number of clients can attach to a session at once (the TUI's embedded
- * pane, several external terminals); they all see the same screen. The PTY size follows the client
+ * agents run in PTYs owned by this process, not by the TUI, so closing the dashboard or a terminal
+ * never kills an agent. any number of clients can attach to a session at once (the TUI's embedded
+ * pane, several external terminals); they all see the same screen. the PTY size follows the client
  * that most recently typed or claimed focus.
  *
- * This file holds the daemon's lifecycle, its connections and the sessions' state. Each request a
+ * this file holds the daemon's lifecycle, its connections and the sessions' state. each request a
  * client can make is answered in daemon/handlers/<area>.ts; the rest of the work is in
- * daemon/<area>.ts, as functions that take the daemon (`notice(d, rt, kind)`). Daemon's members are
+ * daemon/<area>.ts, as functions that take the daemon (`notice(d, rt, kind)`). daemon's members are
  * open to those modules and used by nothing else.
  */
 import net from "node:net"
@@ -136,17 +136,17 @@ export class Daemon {
   stopping = false
   /** Antigravity's plan limits as `agy usage` last reported them (one account: agy signs in once). */
   agyLimits: { limits: UsageInfo["limits"]; at: number; pending: boolean } = { limits: null, at: 0, pending: false }
-  /** Who each account is signed in as, asked at most every 2 minutes (or when asked to refresh). */
+  /** who each account is signed in as, asked at most every 2 minutes (or when asked to refresh). */
   accountStatuses = new Map<string, { at: number; value: Promise<AccountStatus> }>()
-  /** Gateway accounts' keys, read from where they're kept as the daemon starts and kept here after. */
+  /** gateway accounts' keys, read from where they're kept as the daemon starts and kept here after. */
   gatewayKeys = new Map<string, string>()
-  /** The user's terminal colours, as a dashboard or attached terminal last reported them. */
+  /** the user's terminal colours, as a dashboard or attached terminal last reported them. */
   colors: TerminalColors | null = loadColors()
-  /** Agents arco did not start, keyed by their arco id. Derived from disk, never persisted. */
+  /** agents arco did not start, keyed by their arco id. derived from disk, never persisted. */
   external = new Map<string, SessionInfo>()
   watcher: AgentWatcher | null = null
   watchTimer: ReturnType<typeof setInterval> | null = null
-  /** About hourly: reads the skill catalogs again once a day (and scouts, when the user asked for it). */
+  /** about hourly: reads the skill catalogs again once a day (and scouts, when the user asked for it). */
   skillsTimer: ReturnType<typeof setInterval> | null = null
   refreshing: Promise<unknown> | null = null
   watching = false
@@ -182,7 +182,7 @@ export class Daemon {
     writeFileSync(paths.pidFile, String(process.pid))
     this.persistTimer = setInterval(() => {
       this.persistActivity()
-      // Also picks up keepAwake changed in the settings.
+      // also picks up keepAwake changed in the settings.
       updateAwake(this)
       wakeSnoozed(this)
     }, 2000)
@@ -193,10 +193,10 @@ export class Daemon {
       SCHEDULE_TICK_MS,
     )
     setTimeout(() => void skillsTick(this), 90_000)
-    // Executables an update moved aside (Windows can't replace a running one) go once nothing runs them.
+    // executables an update moved aside (Windows can't replace a running one) go once nothing runs them.
     if (isCompiled()) cleanupMovedAside()
     log(`arcod ${VERSION} listening on ${sock} (pid ${process.pid})`)
-    // Only once it answers: agents starting again never hold up the clients waiting for it.
+    // only once it answers: agents starting again never hold up the clients waiting for it.
     continueSessions(this)
     scheduleLimitResume(this)
   }
@@ -234,7 +234,7 @@ export class Daemon {
     }
   }
 
-  /** Any session by id: arco's own, or one seen on disk. */
+  /** any session by id: arco's own, or one seen on disk. */
   infoOf(id: string): SessionInfo {
     const ext = this.external.get(id) ?? [...this.external.values()].find((s) => s.id.startsWith(id))
     if (ext) return ext
@@ -320,21 +320,21 @@ export class Daemon {
       this.claim(ch)
       rt.pty.write(data)
     }
-    // Someone is typing: arco won't type a retry into what they're writing.
+    // someone is typing: arco won't type a retry into what they're writing.
     if (rt.retryTimer) {
       cancelRetry(rt)
       const failed = rt.info.meta.turnFailed as TurnFailure | null | undefined
       if (failed?.retryAt) this.patch(rt, { meta: { ...rt.info.meta, turnFailed: { ...failed, retryAt: null } } })
     }
     this.keysWhilePrompt(rt)
-    // A submitted line means the agent is about to work (prompt sent, permission answered).
+    // a submitted line means the agent is about to work (prompt sent, permission answered).
     if (data.includes(13) && rt.info.status === "waiting" && adapterFor(rt.info.agent).statusSource !== "none") {
       this.patch(rt, { status: "working", attention: null })
     }
   }
 
   /**
-   * Keys typed while a reported permission prompt is up answer the prompt they saw, even if it went
+   * keys typed while a reported permission prompt is up answer the prompt they saw, even if it went
    * before the screen was next read: the screen then says when it's gone.
    */
   keysWhilePrompt(rt: Runtime) {
@@ -355,7 +355,7 @@ export class Daemon {
     const wasActive = ACTIVE.includes(rt.info.status)
     const before = { status: rt.info.status, attention: rt.info.attention, meta: { blocker: rt.info.meta.blocker } }
     if (p.status === "working" && rt.info.status !== "working") {
-      // Working again: a failed turn is behind it, and nothing needs retrying.
+      // working again: a failed turn is behind it, and nothing needs retrying.
       cancelRetry(rt)
       const meta = p.meta ?? rt.info.meta
       if (meta.turnFailed) p = { ...p, meta: { ...meta, turnFailed: null } }
@@ -365,7 +365,7 @@ export class Daemon {
     this.store.updateSession(rt.info.id, { ...p, updatedAt: rt.info.updatedAt })
     if (event) this.store.addEvent(rt.info.id, event, p)
     this.emit("session.updated", this.view(rt))
-    // A slot on this account just freed up.
+    // a slot on this account just freed up.
     if (wasActive && p.status && !ACTIVE.includes(p.status)) scheduleDrain(this)
     if (p.status !== undefined || p.attention !== undefined || p.meta) {
       const kind = noticeKind(before, rt.info)
@@ -376,7 +376,7 @@ export class Daemon {
 
   cfg = { at: 0, mtime: -1, value: null as ReturnType<typeof loadUserConfig> | null }
   /**
-   * The user's config, read again when config.toml changes (a setting just saved applies at once)
+   * the user's config, read again when config.toml changes (a setting just saved applies at once)
    * or every two seconds at most: changes of state ask for it often.
    */
   config() {
@@ -422,8 +422,8 @@ export class Daemon {
   turnChains = new Map<string, Promise<unknown>>()
 
   /**
-   * Takes the session's next checkpoint (turn 0 when it has none), one at a time per session.
-   * The number it got, or null for a session that has none (no repository, a shell).
+   * takes the session's next checkpoint (turn 0 when it has none), one at a time per session.
+   * the number it got, or null for a session that has none (no repository, a shell).
    */
   checkpoint(rt: Runtime, note?: string): Promise<number | null> {
     const i = rt.info
@@ -447,21 +447,21 @@ export class Daemon {
 
   // ---------------------------------------------------------------- what the daemon's modules keep
 
-  /** Notices waiting to go out, and when each was last sent (daemon/notices.ts). */
+  /** notices waiting to go out, and when each was last sent (daemon/notices.ts). */
   notices: Notice[] = []
   noticeTimer: ReturnType<typeof setTimeout> | null = null
   lastNotice = new Map<string, number>()
 
-  /** Pull requests being watched (daemon/prs.ts). */
+  /** pull requests being watched (daemon/prs.ts). */
   prTimer: ReturnType<typeof setInterval> | null = null
   prPolling = false
   ghLogin: { at: number; login: string | null } | null = null
 
-  /** Schedules (daemon/schedules.ts). */
+  /** schedules (daemon/schedules.ts). */
   scheduleTimer: ReturnType<typeof setInterval> | null = null
   scheduling = false
 
-  /** Keeping the computer awake (daemon/awake.ts). */
+  /** keeping the computer awake (daemon/awake.ts). */
   awake: {
     hold: AwakeHold | null
     release: ReturnType<typeof setTimeout> | null
@@ -469,10 +469,10 @@ export class Daemon {
     failedAt: number
   } = { hold: null, release: null, error: null, failedAt: 0 }
 
-  /** The per-account queue (daemon/queue.ts). */
+  /** the per-account queue (daemon/queue.ts). */
   drainTimer: ReturnType<typeof setTimeout> | null = null
 
-  /** Projects' repositories as last found (daemon/projects.ts). */
+  /** projects' repositories as last found (daemon/projects.ts). */
   repoScans = new Map<string, { at: number; repos: ProjectRepo[] }>()
 
   // ---------------------------------------------------------------- attach + size policy
@@ -531,7 +531,7 @@ export class Daemon {
       colorsKnown: Boolean(this.colors),
       awake: { held: Boolean(this.awake.hold), how: this.awake.hold?.how ?? null, error: this.awake.error },
     }),
-    // The user's terminal colours, so agents that ask for them get them (merged with what's known).
+    // the user's terminal colours, so agents that ask for them get them (merged with what's known).
     "colors.set": (_c, p: Partial<TerminalColors>) => {
       const next = parseColors(p)
       if (!next)
@@ -563,8 +563,8 @@ export class Daemon {
   } satisfies Record<string, Handler>
 
   /**
-   * Once a day, the catalogs are read again (only once the user has used them: nobody else's daemon
-   * fetches anything). With [skills] scout = "weekly", each saved project gets a scout a week.
+   * once a day, the catalogs are read again (only once the user has used them: nobody else's daemon
+   * fetches anything). with [skills] scout = "weekly", each saved project gets a scout a week.
    */
   modelsRefreshedAt = 0
 
@@ -579,7 +579,7 @@ export class Daemon {
     if (this.stopping) return
     this.stopping = true
     log(restart ? "shutting down to restart" : "shutting down")
-    // Before any session ends, so attached views know their sessions' exits are the daemon's.
+    // before any session ends, so attached views know their sessions' exits are the daemon's.
     for (const c of this.conns) this.send(c, { t: "evt", event: "daemon.stopping", data: { restart } })
     if (this.watchTimer) clearInterval(this.watchTimer)
     if (this.limitTimer) clearTimeout(this.limitTimer)
@@ -591,7 +591,7 @@ export class Daemon {
     this.awake.hold = null
     this.watcher?.close()
     for (const rt of this.runtimes.values()) {
-      // As it is before its process goes: the next daemon continues it from here.
+      // as it is before its process goes: the next daemon continues it from here.
       if (LIVE_STATUSES.includes(rt.info.status)) {
         const continuation: Continuation = {
           from: rt.info.status,

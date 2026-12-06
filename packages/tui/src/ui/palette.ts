@@ -1,7 +1,7 @@
 /**
- * The embedded terminal is its own emulator, with its own built-in palette. To draw an agent the way
+ * the embedded terminal is its own emulator, with its own built-in palette. to draw an agent the way
  * the user's terminal would, it is given the outer terminal's colours: the ANSI palette (OSC 4) and
- * the default text and background colours (OSC 10/11). Truecolor output needs nothing: it is drawn
+ * the default text and background colours (OSC 10/11). truecolor output needs nothing: it is drawn
  * as sent.
  */
 import type { TerminalColors } from "@opentui/core"

@@ -1,4 +1,4 @@
-/** Commands for skills, plugins and agent hooks. */
+/** commands for skills, plugins and agent hooks. */
 import path from "node:path"
 import { ArcoError } from "@arco/core/protocol"
 import { attach } from "../attach.ts"

@@ -1,18 +1,18 @@
 /**
- * Performance check for the built executable, against this machine's saved baseline:
+ * performance check for the built executable, against this machine's saved baseline:
  *   bun run bench            build, measure, compare; exit 1 if anything is >15% worse
  *   bun run bench --save     build, measure, and save the numbers as the baseline
  *   options: --no-build  --threshold 0.15  --runs 21
  *
- * What's measured, in an isolated home with generated agent records (never the real ones):
+ * what's measured, in an isolated home with generated agent records (never the real ones):
  *   command    `arco --version`, from start to exit
  *   hook       `arco hook claude Stop` with no daemon (agents run one per prompt and turn)
  *   ls         `arco ls --json` with the daemon up
  *   dashboard  from start until the dashboard's start screen is drawn
  *   scan       the daemon's first read of the records: time, longest stall, peak memory
  *   daemon     the daemon's memory at its peak and once it settles
- * The baseline is per machine (.bench/baseline.json, not committed): times differ between machines.
- * Other programs running make times noisy, so a time is the 25th percentile of its runs, the scan
+ * the baseline is per machine (.bench/baseline.json, not committed): times differ between machines.
+ * other programs running make times noisy, so a time is the 25th percentile of its runs, the scan
  * the best of three, and a number counts as worse only past the threshold plus 5 ms (or 3 MB).
  */
 import path from "node:path"
@@ -27,7 +27,7 @@ const value = (name: string, fallback: number) => {
   return i >= 0 ? Number(args[i + 1]) : fallback
 }
 
-// A child run: the record scan in a fresh process, so its memory is its own.
+// a child run: the record scan in a fresh process, so its memory is its own.
 if (args[0] === "--scan-child") await scanChild(args[1]!)
 
 const RUNS = value("runs", 21)
@@ -77,7 +77,7 @@ const env: Record<string, string> = {
 delete env.ARCO_SELF
 delete env.ARCO_SESSION_ID
 
-/** The 25th percentile: interference only ever adds time, so the faster runs are the truer ones. */
+/** the 25th percentile: interference only ever adds time, so the faster runs are the truer ones. */
 const typical = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 4)]!
 function timeRuns(argv: string[], runs: number, input = ""): number {
   const ms: number[] = []
@@ -99,7 +99,7 @@ function timeRuns(argv: string[], runs: number, input = ""): number {
   return typical(ms)
 }
 
-/** Resident memory of a process in MB, now and at its peak (where the system keeps one). */
+/** resident memory of a process in MB, now and at its peak (where the system keeps one). */
 function memoryOf(pid: number): { now: number; peak: number | null } {
   if (process.platform === "win32") {
     const r = Bun.spawnSync(
@@ -125,7 +125,7 @@ function memoryOf(pid: number): { now: number; peak: number | null } {
 
 /**
  * Claude Code records like real ones, mostly tool output, in folders that exist: three sessions,
- * about 120 MB, written now (inside the daemon's 12-hour window). Generated the same every time.
+ * about 120 MB, written now (inside the daemon's 12-hour window). generated the same every time.
  */
 function writeRecords() {
   const projects = path.join(env.CLAUDE_CONFIG_DIR!, "projects", "bench")
@@ -205,7 +205,7 @@ async function scanChild(claudeDir: string) {
   process.exit(0)
 }
 
-/** Typical time from spawn until the start screen is drawn, in a hidden terminal. */
+/** typical time from spawn until the start screen is drawn, in a hidden terminal. */
 async function dashboardStart(runs: number): Promise<number> {
   const { Terminal } = await import(Bun.resolveSync("@xterm/headless", path.join(root, "packages/core")))
   const ms: number[] = []
@@ -262,7 +262,7 @@ const timesWithDaemon = async (): Promise<Metrics> => ({
   ls_ms: timeRuns([exe, "ls", "--json"], Math.max(5, Math.floor(RUNS / 2))),
   dashboard_ms: await dashboardStart(9),
 })
-/** Keeps the better of two measurements of each number. */
+/** keeps the better of two measurements of each number. */
 const better = (a: Metrics, b: Metrics) => Object.fromEntries(Object.keys(a).map((k) => [k, Math.min(a[k]!, b[k]!)]))
 
 let now: Metrics = {}
@@ -270,7 +270,7 @@ try {
   writeRecords()
   now = { ...scanTimes(), ...timesWithoutDaemon() }
 
-  // The daemon, started on the generated records; its memory once it has read them.
+  // the daemon, started on the generated records; its memory once it has read them.
   Bun.spawnSync([exe, "daemon", "start"], { env, cwd: work, stdout: "ignore", stderr: "ignore", windowsHide: true })
   const status = JSON.parse(
     Bun.spawnSync([exe, "daemon", "status", "--json"], { env, stdout: "pipe", windowsHide: true }).stdout.toString(),
@@ -293,8 +293,8 @@ try {
   now.daemon_peak_mb = m.peak ?? Math.max(peakSeen, m.now)
   now.daemon_settled_mb = m.now
 
-  // A time that looks worse is measured again (up to twice): something else running can take the
-  // machine for a few seconds. Memory isn't: it doesn't depend on what else runs.
+  // a time that looks worse is measured again (up to twice): something else running can take the
+  // machine for a few seconds. memory isn't: it doesn't depend on what else runs.
   for (let again = 0; again < 2 && !flag("save"); again++) {
     const looksWorse = (keys: string[]) => keys.some((k) => isWorse(k, now[k]!))
     if (!looksWorse(Object.keys(now).filter((k) => k.endsWith("_ms")))) break

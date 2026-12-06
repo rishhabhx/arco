@@ -1,5 +1,5 @@
 /**
- * Smoke-test the built executable on its own (no source tree, no ARCO_SELF): version, doctor,
+ * smoke-test the built executable on its own (no source tree, no ARCO_SELF): version, doctor,
  * a session in a throwaway repo, and the dashboard drawn in a hidden PTY.
  *   bun run build && bun scripts/smoke.ts
  */
@@ -43,7 +43,7 @@ git("init", "-q", "-b", "main")
 writeFileSync(path.join(repo, "a.txt"), "a\n")
 git("add", "-A")
 git("-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "init")
-// The project's own Bun config is not arco's: a preload that isn't there must not stop arco.
+// the project's own Bun config is not arco's: a preload that isn't there must not stop arco.
 writeFileSync(path.join(repo, "bunfig.toml"), 'preload = ["./not-here.ts"]\n')
 
 try {
@@ -57,7 +57,7 @@ try {
   const d = await arco("doctor", "--json")
   const report = d.out ? JSON.parse(d.out) : null
   const byId = Object.fromEntries((report?.checks ?? []).map((c: any) => [c.id, c.status]))
-  // A machine with no coding agent installed (CI) fails the agents check; nothing else may fail.
+  // a machine with no coding agent installed (CI) fails the agents check; nothing else may fail.
   const failed = (report?.checks ?? []).filter((c: any) => c.status === "fail").map((c: any) => c.id)
   const doctorOk =
     report !== null && byId.git === "ok" && byId.pty === "ok" && failed.every((id: string) => id === "agents")
@@ -82,7 +82,7 @@ try {
     check("session folder", existsSync(settings))
   }
 
-  // The dashboard, drawn in a hidden PTY.
+  // the dashboard, drawn in a hidden PTY.
   const screen = new Terminal({ cols: 140, rows: 36, allowProposedApi: true })
   const tui = Bun.spawn([exe], {
     env,
@@ -112,7 +112,7 @@ try {
     await Bun.sleep(50)
   }
   check("enter shows the loader, then the projects", loader && text().includes("this folder · not saved yet"))
-  // The repo it was started in is offered: Enter names it (its folder's name), Enter saves and opens it.
+  // the repo it was started in is offered: Enter names it (its folder's name), Enter saves and opens it.
   tui.terminal!.write("\r")
   while (!text().includes("─ New project ─") && Date.now() < end) await Bun.sleep(100)
   tui.terminal!.write("\r")
@@ -126,7 +126,7 @@ try {
   check("dashboard quits on q", exited)
   if (!exited) tui.kill()
   await Bun.sleep(300)
-  // Written after the terminal is restored, so it stays on the main screen.
+  // written after the terminal is restored, so it stays on the main screen.
   check("exit note stays on screen", text().includes("agents keep running"))
 } finally {
   await arco("daemon", "stop")

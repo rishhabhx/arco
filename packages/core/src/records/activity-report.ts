@@ -1,4 +1,4 @@
-/** The Activity reports: work over time, tokens and cost, per project, reviews and merges, and the year's calendar. */
+/** the Activity reports: work over time, tokens and cost, per project, reviews and merges, and the year's calendar. */
 import { isInside, sessionHome } from "../coordination/projects.ts"
 import type { AccountProvider, AgentKind, ProjectInfo, SessionInfo } from "../types.ts"
 import {
@@ -17,7 +17,7 @@ import {
 
 // ---------------------------------------------------------------- the report
 
-/** Where a record's work belongs: the arco session it is, else its folder (worktrees beside a repo count as the repo). */
+/** where a record's work belongs: the arco session it is, else its folder (worktrees beside a repo count as the repo). */
 export function homeOf(rec: RecordActivity, byNative: Map<string, SessionInfo>): string | null {
   const s = rec.nativeId ? byNative.get(rec.nativeId) : undefined
   if (s) return sessionHome(s)
@@ -61,11 +61,11 @@ export function buildActivity(input: {
   const models = new Map<string, ModelUsage & { parts: TokenParts }>()
   const accounts = new Map<string, ActivitySeries>()
   const projects = new Map<string, ActivitySeries>()
-  // Deepest project first, so a project inside another gets its own work.
+  // deepest project first, so a project inside another gets its own work.
   const projectList = [...input.projects].sort((a, b) => b.path.length - a.path.length)
   const projectOf = (home: string | null) => (home ? projectList.find((p) => isInside(p.path, home)) : undefined)
   for (const rec of input.records) {
-    // A record read for a longer window may have no work in this one: it adds nothing, not a line at zero.
+    // a record read for a longer window may have no work in this one: it adds nothing, not a line at zero.
     if (![...rec.days.keys()].some((d) => index.has(d))) continue
     if (!agents.has(rec.agent)) agents.set(rec.agent, series(rec.agent, rec.agent, rec.agent))
     add(agents.get(rec.agent)!, rec)
@@ -139,7 +139,7 @@ export function buildActivity(input: {
   }
   notes.push("Tokens leave out cache reads. Cost is each account's total from the agents' own reports.")
 
-  // Cost and plan limits: the latest the agents reported, per account, over sessions active in the window.
+  // cost and plan limits: the latest the agents reported, per account, over sessions active in the window.
   const start = new Date(days[0]! + "T00:00:00").getTime()
   const costs = new Map<string, { cost: number | null; source: string; limits: any }>()
   for (const s of input.sessions) {
@@ -206,7 +206,7 @@ export function buildActivity(input: {
   }
 }
 
-/** The history over the last `days` days (a year by default) of the records already read. */
+/** the history over the last `days` days (a year by default) of the records already read. */
 export function buildHistory(input: { records: RecordActivity[]; days?: number; now?: number }): ActivityHistory {
   const r = buildActivity({
     days: input.days ?? 365,

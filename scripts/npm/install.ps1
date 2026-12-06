@@ -1,4 +1,4 @@
-# Install arco without Node: downloads the arco executable for this machine from the npm registry
+# install arco without Node: downloads the arco executable for this machine from the npm registry
 # (package @arcocode/win32-<arch>), checks it against the registry's checksum, and puts it in
 # ~\.local\bin (or $env:ARCO_INSTALL_DIR). PATH isn't changed; the command to add it is printed.
 #   irm https://cdn.jsdelivr.net/npm/arcocode/install.ps1 | iex
@@ -30,7 +30,7 @@ try {
   $dir = if ($env:ARCO_INSTALL_DIR) { $env:ARCO_INSTALL_DIR } else { Join-Path $HOME ".local\bin" }
   New-Item -ItemType Directory -Force $dir | Out-Null
   $target = Join-Path $dir "arco.exe"
-  # A running arco.exe (the daemon of an older install) can't be replaced, but it can be renamed aside.
+  # a running arco.exe (the daemon of an older install) can't be replaced, but it can be renamed aside.
   Get-ChildItem $dir -Filter "arco.exe.old.*" | ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
   if (Test-Path $target) {
     try { Remove-Item $target } catch { Rename-Item $target ("arco.exe.old." + [DateTimeOffset]::Now.ToUnixTimeMilliseconds()) }

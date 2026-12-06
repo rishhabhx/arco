@@ -1,4 +1,4 @@
-/** The new-session form (n), over the dashboard; its keys are in keys.ts and its state in form.ts. */
+/** the new-session form (n), over the dashboard; its keys are in keys.ts and its state in form.ts. */
 import { For, Show } from "solid-js"
 import { TASK_TYPES } from "@arco/core"
 import { AGENT_COLOR, C } from "../ui/theme.ts"
@@ -141,7 +141,7 @@ export function NewSession(p: { d: DashboardState }) {
           </span>
         </Show>
       </text>
-      {/* Inputs sit on their label's row, in the column every other value uses. */}
+      {/* inputs sit on their label's row, in the column every other value uses. */}
       <box flexDirection="row">
         <text>{label(field("title"), "title")}</text>
         <input

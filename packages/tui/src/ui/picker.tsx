@@ -1,5 +1,5 @@
 /**
- * A list to pick from over the dashboard: typing filters it (every word must match, in any
+ * a list to pick from over the dashboard: typing filters it (every word must match, in any
  * order), ↑↓ choose, Enter picks, Esc closes. Ctrl+K's sessions and ! for a project's scripts.
  */
 import type { KeyEvent } from "@opentui/core"
@@ -10,7 +10,7 @@ import { C } from "./theme.ts"
 export interface PickItem {
   label: string
   hint?: string
-  /** Extra words it's found by, not shown. */
+  /** extra words it's found by, not shown. */
   words?: string
   fg?: string
 }
@@ -22,7 +22,7 @@ export function Picker(props: {
   height: number
   left: number
   top: number
-  /** What's shown when nothing matches, or there's nothing at all. */
+  /** what's shown when nothing matches, or there's nothing at all. */
   empty: string
   onPick: (index: number) => void
   onClose: () => void

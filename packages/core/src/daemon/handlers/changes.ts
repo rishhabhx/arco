@@ -1,5 +1,5 @@
 /**
- * The daemon's requests about what sessions changed: diffs and turns, rewinding, merging,
+ * the daemon's requests about what sessions changed: diffs and turns, rewinding, merging,
  * stacking and syncing branches, pull requests, reviews and conflicts.
  */
 import path from "node:path"
@@ -45,7 +45,7 @@ export function changesHandlers(d: Daemon) {
       }
       return out
     },
-    // What one turn changed, as the diff view shows it.
+    // what one turn changed, as the diff view shows it.
     "session.turnDiff": async (_c, p: { id: string; n: number; file?: string }) => {
       const info = d.infoOf(p.id)
       if (!info.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
@@ -56,7 +56,7 @@ export function changesHandlers(d: Daemon) {
       const { patch, truncated } = await G.diffPatch(info.repoPath, ch.from, ch.to, p.file)
       return { n: Number(p.n), from: ch.from, to: ch.to, files: ch.files, patch, truncated }
     },
-    // The files back as they were after turn n; what was there first becomes a checkpoint (undo).
+    // the files back as they were after turn n; what was there first becomes a checkpoint (undo).
     "session.rewind": async (_c, p: { id: string; n: number; tell?: boolean }) => {
       const rt = d.rt(p.id)
       const i = rt.info
@@ -108,7 +108,7 @@ export function changesHandlers(d: Daemon) {
       setChanged(d, info.id, { files: files.length, plus, minus, at: Date.now() })
       return { base, baseRef: info.baseRef, snapshot: snap.commit, files, patch, truncated }
     },
-    /** Reviews, verdicts, merges and pull requests since a time, for the activity graphs. */
+    /** reviews, verdicts, merges and pull requests since a time, for the activity graphs. */
     "session.merge": async (
       _c,
       p: { id: string; into?: string; strategy?: M.MergeStrategy; message?: string; force?: boolean },
@@ -188,7 +188,7 @@ export function changesHandlers(d: Daemon) {
         tip = at
       }
 
-      // Plan on snapshots (temp index: nothing in the worktrees changes), then do it for real.
+      // plan on snapshots (temp index: nothing in the worktrees changes), then do it for real.
       const snaps = await Promise.all(
         rts.map(async (rt) => ({
           id: rt.info.id,
@@ -214,7 +214,7 @@ export function changesHandlers(d: Daemon) {
         })
         d.store.addEvent(id, "stack", r)
         if (r.status === "conflict") {
-          // The plan said it would merge but git disagrees (something moved meanwhile). A conflict
+          // the plan said it would merge but git disagrees (something moved meanwhile). a conflict
           // changes nothing, so carry on with the rest.
           conflicts.push({ id, files: r.files })
           continue
@@ -269,7 +269,7 @@ export function changesHandlers(d: Daemon) {
       if (!p.dryRun) d.store.addEvent(i.id, "pr", r)
       return r
     },
-    // Watch (or stop watching) the pull request of a session's branch; watching looks at it now.
+    // watch (or stop watching) the pull request of a session's branch; watching looks at it now.
     "session.watchPr": async (_c, p: { id: string; on: boolean }) => {
       const rt = d.rt(p.id)
       const i = rt.info

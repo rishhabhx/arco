@@ -1,6 +1,6 @@
-// A stand-in agent that only says how it was started: its arguments and the variables that point an
-// agent at a gateway, one JSON line in FAKE_LAUNCH_LOG. Copies are named fake-launch-<agent>.cjs, so
-// it knows which agent it stands in for. It then waits, as an agent at its prompt would.
+// a stand-in agent that only says how it was started: its arguments and the variables that point an
+// agent at a gateway, one JSON line in FAKE_LAUNCH_LOG. copies are named fake-launch-<agent>.cjs, so
+// it knows which agent it stands in for. it then waits, as an agent at its prompt would.
 const fs = require("node:fs")
 const path = require("node:path")
 
@@ -23,7 +23,7 @@ const NAMES = [
   "OPENCODE_CONFIG_CONTENT",
 ]
 const env = {}
-// A variable set to "" is there, and says so (null: not set at all).
+// a variable set to "" is there, and says so (null: not set at all).
 for (const n of NAMES) env[n] = n in process.env ? process.env[n] : null
 fs.appendFileSync(process.env.FAKE_LAUNCH_LOG, JSON.stringify({ agent, args, env, session: process.env.ARCO_SESSION_ID ?? null }) + "\n")
 process.stdout.write(`${agent} stand-in ready\r\n`)

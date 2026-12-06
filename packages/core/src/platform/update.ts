@@ -1,14 +1,14 @@
 /**
  * `arco update`: install another arco release with whatever installed this one.
  *
- * A global npm, bun, pnpm or yarn install is updated by that package manager; a single executable
+ * a global npm, bun, pnpm or yarn install is updated by that package manager; a single executable
  * (the install scripts, `bun run install:local`) replaces itself with the platform package's
- * executable from the npm registry, checked against the registry's sha512. Anything else (npx,
+ * executable from the npm registry, checked against the registry's sha512. anything else (npx,
  * a project's node_modules, Homebrew and the like, a source checkout) is left to its owner, with
  * the command that updates it.
  *
  * Windows can't replace a running executable, and the daemon runs from the same file as the CLI.
- * It can rename one, though, so the running file is moved aside first: the daemon and its agents
+ * it can rename one, though, so the running file is moved aside first: the daemon and its agents
  * keep running from the moved file until it restarts, and the new file takes the old path, which
  * agents' hook settings name.
  */
@@ -57,7 +57,7 @@ async function getJson(url: string, abbreviated = false): Promise<any> {
   return res.json()
 }
 
-/** The version a channel (latest, next) or an exact version names, from the registry. */
+/** the version a channel (latest, next) or an exact version names, from the registry. */
 export async function resolveRelease(spec: string): Promise<string> {
   const doc = await getJson(`${registryUrl()}/${NPM_PACKAGE}`, true)
   if (!doc) throw new ArcoError("not_published", `${NPM_PACKAGE} isn't on ${registryUrl()} yet.`)
@@ -94,7 +94,7 @@ export async function checkUpdate(channel = "latest"): Promise<UpdateCheck> {
   }
 }
 
-/** How this arco was installed; asks npm where its global folder is when that decides it. */
+/** how this arco was installed; asks npm where its global folder is when that decides it. */
 export async function detectInstall(exe = process.execPath): Promise<InstallKind> {
   const kind = installKind(exe)
   if (kind !== "npm" && kind !== "project") return kind
@@ -102,7 +102,7 @@ export async function detectInstall(exe = process.execPath): Promise<InstallKind
 }
 
 /**
- * A package manager's argv. Its shims are run as they are when arco can't read them (the Node
+ * a package manager's argv. its shims are run as they are when arco can't read them (the Node
  * installer's npm.cmd picks between two npm copies itself): these arguments are fixed words, never
  * a prompt, so the batch file's command line can't change them.
  */
@@ -135,12 +135,12 @@ export interface UpdateResult {
   to: string
   updated: boolean
   install: InstallKind
-  /** Where the new executable is. */
+  /** where the new executable is. */
   executable: string
 }
 
 /**
- * Updates to `spec` (a channel or a version). A channel older than this arco is not a downgrade
+ * updates to `spec` (a channel or a version). a channel older than this arco is not a downgrade
  * anyone asked for, so it is reported as up to date; an exact version is installed as asked.
  */
 export async function updateArco(
@@ -179,7 +179,7 @@ export async function updateArco(
   if (command) {
     log(`$ ${command.join(" ")}`)
     const moved = process.platform === "win32" ? moveAside(exe) : null
-    // Its output is progress, not arco's result: all of it goes to stderr.
+    // its output is progress, not arco's result: all of it goes to stderr.
     const p = Bun.spawn(packageManagerArgv(command), {
       stdin: "inherit",
       stdout: 2,
@@ -209,7 +209,7 @@ export async function updateArco(
   return { from: VERSION, to, updated: true, install, executable: exe }
 }
 
-/** Downloads the platform package's executable, checks it, and puts it in place of `exe`. */
+/** downloads the platform package's executable, checks it, and puts it in place of `exe`. */
 export async function replaceExecutable(
   exe: string,
   target: Target,
@@ -253,7 +253,7 @@ export async function replaceExecutable(
   }
   if (process.platform !== "win32") chmodSync(fresh, 0o755)
   if (process.platform === "win32") {
-    // The running file can be renamed but not replaced; the next update removes it.
+    // the running file can be renamed but not replaced; the next update removes it.
     const old = `${exe}.old.${Date.now()}`
     renameSync(exe, old)
     try {
@@ -265,7 +265,7 @@ export async function replaceExecutable(
   } else renameSync(fresh, exe)
 }
 
-/** Moves the running executable out of the package manager's folder, which it can then replace. */
+/** moves the running executable out of the package manager's folder, which it can then replace. */
 function moveAside(exe: string): string | null {
   const dir = path.join(paths.home, "trash")
   try {
@@ -278,7 +278,7 @@ function moveAside(exe: string): string | null {
   }
 }
 
-/** Removes executables earlier updates moved aside, once nothing runs them any more. */
+/** removes executables earlier updates moved aside, once nothing runs them any more. */
 export function cleanupMovedAside(exe = process.execPath) {
   const remove = (file: string) => {
     try {
@@ -294,12 +294,12 @@ export function cleanupMovedAside(exe = process.execPath) {
   } catch {}
 }
 
-/** One file from a tar archive (ustar, as npm packs), or null. */
+/** one file from a tar archive (ustar, as npm packs), or null. */
 export function untar(tar: Uint8Array, name: string): Buffer | null {
   return untarEntries(tar, (entry) => entry === name).get(name) ?? null
 }
 
-/** The files of a tar archive whose names `want` accepts, by name. */
+/** the files of a tar archive whose names `want` accepts, by name. */
 export function untarEntries(tar: Uint8Array, want: (name: string) => boolean): Map<string, Buffer> {
   const found = new Map<string, Buffer>()
   const buf = Buffer.from(tar.buffer, tar.byteOffset, tar.byteLength)
@@ -316,7 +316,7 @@ export function untarEntries(tar: Uint8Array, want: (name: string) => boolean): 
     longName = null
     const body = buf.subarray(at + 512, at + 512 + size)
     if (type === "x") {
-      // A pax header: its path record, if any, names the next entry.
+      // a pax header: its path record, if any, names the next entry.
       const m = /\d+ path=([^\n]*)\n/.exec(body.toString("utf8"))
       if (m) longName = m[1]!
     } else if (type === "L") longName = body.toString("utf8").replace(/\0.*$/s, "")

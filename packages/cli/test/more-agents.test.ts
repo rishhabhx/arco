@@ -3,7 +3,7 @@
  * that run the hooks they find in their own config files the way the real CLIs do. arco's entries sit
  * beside the user's own (which stay as they were), status and the last message come from those
  * hooks, sessions resume, sub-agents work, and outside arco's sessions the hook and the tools do
- * nothing. The user's home is a temp folder.
+ * nothing. the user's home is a temp folder.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
@@ -113,7 +113,7 @@ beforeAll(() => {
   writeFileSync(path.join(repo, "a.txt"), "a\n")
   git(repo, "add", "-A")
   git(repo, "commit", "-qm", "init")
-  // The user's own agy config, which arco must leave as it is.
+  // the user's own agy config, which arco must leave as it is.
   mkdirSync(gemini, { recursive: true })
   writeFileSync(path.join(gemini, "hooks.json"), JSON.stringify({ mine: MINE }, null, 2))
   writeFileSync(path.join(gemini, "mcp_config.json"), JSON.stringify({ mcpServers: { theirs: THEIRS } }, null, 2))
@@ -139,7 +139,7 @@ beforeAll(() => {
   // fx speaks ACP: the stand-in ACP agent plays it.
   mkdirSync(acpHome, { recursive: true })
   installFake(fakeBin, "fx", "fake-acp-agent.cjs")
-  // The user's own grok config, with comments and a server of theirs.
+  // the user's own grok config, with comments and a server of theirs.
   mkdirSync(grokDir, { recursive: true })
   writeFileSync(path.join(grokDir, "config.toml"), GROK_CONFIG)
 })
@@ -174,7 +174,7 @@ test.skipIf(!canRun)(
     expect(done.agentSessionId).toMatch(/^0a1b2c3d-/)
     expect(done.meta.lastMessage).toBe("Report: wrote g.txt")
     expect(existsSync(path.join(done.worktreePath, "g.txt"))).toBe(true)
-    // Tokens come from the transcript; the plan's limits from `agy usage`, read after the turn.
+    // tokens come from the transcript; the plan's limits from `agy usage`, read after the turn.
     const used = await until(
       "the plan's limits",
       async () => (await session(s.id))?.meta.usage?.limits && (await session(s.id)),
@@ -198,7 +198,7 @@ test.skipIf(!canRun)(
       "write g.txt",
     ])
     expect(launch.arcoTools).toBe("1")
-    // Session settings carry the user's own: the trusted repo's worktree is trusted too, their allow
+    // session settings carry the user's own: the trusted repo's worktree is trusted too, their allow
     // rule stays, and the arco tools run without asking.
     expect(launch.settings.trustedWorkspaces).toEqual([repo, done.worktreePath])
     expect(launch.settings.permissions).toEqual({ allow: ["command(git status)", "mcp(arco/*)"], deny: [] })
@@ -215,7 +215,7 @@ test.skipIf(!canRun)(
     expect(json(gemini, "hooks.json.arco-backup")).toEqual({ mine: MINE })
     expect(json(gemini, "mcp_config.json.arco-backup")).toEqual({ mcpServers: { theirs: THEIRS } })
 
-    // Resuming continues the same conversation.
+    // resuming continues the same conversation.
     await arco("stop", s.id)
     await until("the session to stop", async () =>
       ["stopped", "exited", "failed"].includes((await session(s.id))?.status),
@@ -249,7 +249,7 @@ test.skipIf(!canRun)(
     expect(launch.settings.permissions.deny).toEqual(["write_file(*)"])
     expect(launch.settings.artifactReviewPolicy).toBe("always-proceed")
 
-    // A sub-agent of a sub-agent is the last level: no tools for it. A build sub-agent keeps agy's
+    // a sub-agent of a sub-agent is the last level: no tools for it. a build sub-agent keeps agy's
     // auto mode, which the user hasn't changed: it edits without asking and runs safe commands.
     const grandchild = (await arco("spawn", "--parent", child.id, "--agent", "antigravity", "--build", "write h.txt"))
       .sessions[0]
@@ -257,11 +257,11 @@ test.skipIf(!canRun)(
     const deep = launches().find((l) => l.session === grandchild.id)
     expect(deep.args).not.toContain("--mode")
     expect(deep.arcoTools).toBe("0")
-    // No tools, so no rule for them; its own worktree is trusted (its parent works on this repo).
+    // no tools, so no rule for them; its own worktree is trusted (its parent works on this repo).
     expect(deep.settings.permissions).toBeUndefined()
     expect(deep.settings.trustedWorkspaces.at(-1)).toBe(deep.cwd)
 
-    // A user who starts agy in another mode: build sub-agents still edit without asking.
+    // a user who starts agy in another mode: build sub-agents still edit without asking.
     const settingsFile = path.join(userHome, ".gemini", "antigravity-cli", "settings.json")
     const before = readFileSync(settingsFile, "utf8")
     writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(before), agentMode: "" }))
@@ -300,7 +300,7 @@ test.skipIf(!canRun)(
 )
 
 test.skipIf(!canRun)("outside arco's sessions the hook and the tools do nothing", async () => {
-  // The hook returns at once, silently, without a daemon round trip.
+  // the hook returns at once, silently, without a daemon round trip.
   const h = await run(["hook", "antigravity", "Stop"], {}, JSON.stringify({ conversationId: "x" }))
   expect(h.code).toBe(0)
   expect(h.out).toBe("")
@@ -352,7 +352,7 @@ test.skipIf(!canRun)(
     expect(launch.arcoTools).toBe("1")
     expect(launch.folderTrust).toBeNull()
     expect(existsSync(path.join(done.worktreePath, "k.txt"))).toBe(true)
-    // Its tokens and cost as grok keeps them (input counts the cached tokens; cost in 1e-10 USD ticks).
+    // its tokens and cost as grok keeps them (input counts the cached tokens; cost in 1e-10 USD ticks).
     expect(done.meta.usage).toMatchObject({
       model: "grok-5-mini",
       tokens: { input: 1200, output: 300, cacheRead: 800, cacheWrite: 0, reasoning: 50 },
@@ -361,7 +361,7 @@ test.skipIf(!canRun)(
       costSource: "reported",
     })
 
-    // Each entry is arco itself with its arguments, which grok starts directly (no shell to quote for).
+    // each entry is arco itself with its arguments, which grok starts directly (no shell to quote for).
     const hooks = json(grokDir, "hooks", "arco.json")
     expect(Object.keys(hooks.hooks)).toEqual([
       "SessionStart",
@@ -379,7 +379,7 @@ test.skipIf(!canRun)(
     })
     expect(done.meta.lastMessage).toBe("Report: wrote k.txt")
 
-    // The user's config keeps its comments, settings and server; arco's table is added once.
+    // the user's config keeps its comments, settings and server; arco's table is added once.
     const toml = readFileSync(path.join(grokDir, "config.toml"), "utf8")
     expect(toml.startsWith(GROK_CONFIG)).toBe(true)
     expect(toml.split("[mcp_servers.arco]").length).toBe(2)
@@ -387,7 +387,7 @@ test.skipIf(!canRun)(
     expect(toml).toContain('ARCO_SESSION_ID = "${ARCO_SESSION_ID}"')
     expect(readFileSync(path.join(grokDir, "config.toml.arco-backup"), "utf8")).toBe(GROK_CONFIG)
 
-    // Resuming continues the same session; the config isn't written twice.
+    // resuming continues the same session; the config isn't written twice.
     await arco("stop", s1.id)
     await until("the session to stop", async () =>
       ["stopped", "exited", "failed"].includes((await session(s1.id))?.status),
@@ -418,7 +418,7 @@ test.skipIf(!canRun)(
     expect(report.message).toEqual({ text: "Report: looked around, changed nothing", source: "hook" })
     const launch = logged(grokLog).find((l) => l.session === child.id)
     expect(launch.args.slice(0, 2)).toEqual(["--sandbox", "read-only"])
-    // It works where its parent does: grok's folder trust is skipped for this run only.
+    // it works where its parent does: grok's folder trust is skipped for this run only.
     expect(launch.folderTrust).toBe("0")
   },
   60000,
@@ -431,7 +431,7 @@ test.skipIf(!canRun)(
     const id = grokFirst.id
     await arco("send", id, "wait for them [ask]")
     await until("the permission prompt", async () => (await session(id)).attention === "permission")
-    // A number key picks the answer (no Enter); the prompt goes and the turn carries on.
+    // a number key picks the answer (no Enter); the prompt goes and the turn carries on.
     await arco("send", id, "--keys", "3")
     await until("the answer to be seen", async () => {
       const s = await session(id)
@@ -449,7 +449,7 @@ test.skipIf(!canRun)(
   "a Grok Build turn cut short still ends; one that fails on the plan's usage limit makes it limited",
   async () => {
     if (!grokFirst) throw new Error("needs the grok session")
-    // An interrupt ends the turn with StopCancelled, not Stop.
+    // an interrupt ends the turn with StopCancelled, not Stop.
     const before = Number((await session(grokFirst.id)).meta.turnEndedAt)
     await arco("send", grokFirst.id, "take a look [interrupt]")
     await until("the cut-short turn to end", async () => {
@@ -463,11 +463,11 @@ test.skipIf(!canRun)(
     const s = await session(child.id)
     expect(s.meta).toMatchObject({ blocker: "usage limit", blockerFrom: "hook" })
     expect(s.meta.lastError).toContain("usage limit")
-    // Asked again, it takes the prompt, and the limit is lifted until it says so again.
+    // asked again, it takes the prompt, and the limit is lifted until it says so again.
     await arco("send", child.id, "look again")
     await until("the limit to lift", async () => (await session(child.id)).meta.blocker === null)
 
-    // A per-minute rate limit passes: arco will ask it to go on in a minute, so it's still running.
+    // a per-minute rate limit passes: arco will ask it to go on in a minute, so it's still running.
     const busy = (await arco("spawn", "--parent", grokFirst.id, "--agent", "grok", "look around [rate]")).sessions[0]
     const failed = await until("the failed turn", async () => (await session(busy.id))?.meta.turnFailed)
     expect(failed).toMatchObject({ error: "rate_limit", message: expect.stringContaining("Requests per Minute") })
@@ -491,7 +491,7 @@ test.skipIf(!canRun)(
       JSON.stringify({ "https://auth.x.ai::client": { email: "me@example.com", auth_mode: "oidc" } }),
     )
     expect((await grok()).status).toMatchObject({ signedIn: true, method: "grok.com", email: "me@example.com" })
-    // Its listing: a login line and the default first, then one model per line.
+    // its listing: a login line and the default first, then one model per line.
     expect((await arco("settings", "models", "grok")).models.models.map((m: any) => m.id)).toEqual([
       "grok-5-code",
       "grok-5-mini",
@@ -515,7 +515,7 @@ test("arco's TOML table is replaced in place, comments and other tables kept, an
   expect(setTomlTable(file, "mcp_servers.arco", ['command = "new"'])).toBe(false)
   expect(setTomlTable(file, "mcp_servers.arco", null)).toBe(true)
   expect(readFileSync(file, "utf8")).toBe("# top\r\n[a]\r\nx = 1 # note\r\n\r\n[b]\r\ny = 2\r\n")
-  // A file that isn't valid TOML is left alone.
+  // a file that isn't valid TOML is left alone.
   writeFileSync(file, "[a\nbroken")
   expect(() => setTomlTable(file, "mcp_servers.arco", ['command = "x"'])).toThrow(/isn't valid TOML/)
   expect(readFileSync(file, "utf8")).toBe("[a\nbroken")
@@ -533,22 +533,22 @@ test.skipIf(!canRun)(
         async () => !(await arco("ls")).sessions.some((s: any) => s.agent === "grok" && s.pid),
       )
     }
-    // With a hook of the user's, grok asks for folder trust nearly everywhere: once the last session
+    // with a hook of the user's, grok asks for folder trust nearly everywhere: once the last session
     // arco runs is gone, so are arco's entries, and the user's config is as it was.
     expect(existsSync(hooksFile)).toBe(true)
     await stopAll()
     await until("arco's grok entries to go", async () => !existsSync(hooksFile))
     expect(readFileSync(path.join(grokDir, "config.toml"), "utf8")).toBe(GROK_CONFIG)
 
-    // A new session adds them again for as long as it runs.
+    // a new session adds them again for as long as it runs.
     const s = (await arco("new", "--agent", "grok", "--title", "again", "look around")).session
     await idle(s.id)
     expect(existsSync(hooksFile)).toBe(true)
     await stopAll()
     await until("arco's grok entries to go", async () => !existsSync(hooksFile))
 
-    // Another arco's entries (an installed one, while this is a checkout) aren't this one's to take
-    // out: its sessions may be using them. Not as a daemon starts, nor as it stops.
+    // another arco's entries (an installed one, while this is a checkout) aren't this one's to take
+    // out: its sessions may be using them. not as a daemon starts, nor as it stops.
     const theirs =
       JSON.stringify(
         {
@@ -569,7 +569,7 @@ test.skipIf(!canRun)(
     expect(readFileSync(hooksFile, "utf8")).toBe(theirs)
     rmSync(hooksFile)
 
-    // Installed on purpose, they stay.
+    // installed on purpose, they stay.
     await arco("hooks", "install", "--agent", "grok")
     const kept = (await arco("new", "--agent", "grok", "--title", "kept", "look around")).session
     await idle(kept.id)
@@ -613,7 +613,7 @@ test.skipIf(!canRun)(
     expect(arcoServer.args.at(-1)).toBe("mcp")
     expect(arcoServer.env).toContainEqual({ name: "ARCO_SESSION_ID", value: parent.id })
 
-    // A research sub-agent over ACP: its edits are refused, and its reply is its answer.
+    // a research sub-agent over ACP: its edits are refused, and its reply is its answer.
     const child = (await arco("spawn", "--parent", parent.id, "--agent", "fx", "ask before writing, then write z.txt"))
       .sessions[0]
     const w = await arco("wait", "--parent", parent.id, child.id, "--timeout", "60")

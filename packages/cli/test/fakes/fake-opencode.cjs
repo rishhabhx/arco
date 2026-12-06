@@ -1,10 +1,10 @@
-// A stand-in for OpenCode in tests: no model. It keeps its session where OpenCode does
+// a stand-in for OpenCode in tests: no model. it keeps its session where OpenCode does
 // (<XDG_DATA_HOME>/opencode/opencode.db: session_v2 and session_message) and "works" on each
 // prompt: it writes every file named like "write <name>.txt" and ends the turn with a report as its
-// last message. A prompt containing [limit] fails the turn on the free plan's limit, recorded the
+// last message. a prompt containing [limit] fails the turn on the free plan's limit, recorded the
 // way OpenCode records it and never shown on screen; one with [autherror] fails it on a bad key.
 //
-// Each turn is recorded all at once, FAKE_OPENCODE_TURN_MS (default 4000) after it starts: by then
+// each turn is recorded all at once, FAKE_OPENCODE_TURN_MS (default 4000) after it starts: by then
 // the screen has been quiet for a while, so the records are the only way to tell the turn ended.
 process.emitWarning = () => {}
 const fs = require("node:fs")
@@ -83,7 +83,7 @@ process.stdout.write("fake opencode ready\r\n")
 const first = opt("--prompt")
 if (first) setTimeout(() => work(first), 200)
 
-// Typed prompts: collect until input goes quiet (pastes arrive in pieces), then work on them.
+// typed prompts: collect until input goes quiet (pastes arrive in pieces), then work on them.
 let buf = ""
 let timer = null
 process.stdin.setEncoding("utf8")

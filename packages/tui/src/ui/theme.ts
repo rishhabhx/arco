@@ -31,7 +31,7 @@ export const AGENT_COLOR: Record<string, string> = {
 
 export const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 
-/** Sessions by what they need from the user, as the header and the start screen show them. */
+/** sessions by what they need from the user, as the header and the start screen show them. */
 export function sessionCounts(list: SessionInfo[]): {
   working: number
   waiting: number
@@ -47,11 +47,11 @@ export function sessionCounts(list: SessionInfo[]): {
   return c
 }
 
-/** Glyph, color and label for a session's state, as precise as the evidence allows. */
+/** glyph, color and label for a session's state, as precise as the evidence allows. */
 export function statusLook(s: SessionInfo, tick: number): { glyph: string; color: string; label: string } {
   if (s.done && !["working", "starting"].includes(s.status))
     return { glyph: icon("check"), color: C.green, label: "done" }
-  // Snoozed and not at work: out of the way until then (something it needs you for ends it).
+  // snoozed and not at work: out of the way until then (something it needs you for ends it).
   if (isSnoozed(s) && s.status !== "working" && s.status !== "starting")
     return { glyph: "z", color: C.faint, label: `snoozed until ${clockAt(s.meta.snoozedUntil as number)}` }
   switch (s.status) {
@@ -90,12 +90,12 @@ export function statusLook(s: SessionInfo, tick: number): { glyph: string; color
   }
 }
 
-/** Put out of sight until a time to come. */
+/** put out of sight until a time to come. */
 export function isSnoozed(s: SessionInfo): boolean {
   return typeof s.meta.snoozedUntil === "number" && s.meta.snoozedUntil > Date.now()
 }
 
-/** A time to come as a clock reading: 5:40 PM, or Tue 5:40 PM when it isn't today. */
+/** a time to come as a clock reading: 5:40 PM, or Tue 5:40 PM when it isn't today. */
 export function clockAt(at: number): string {
   const d = new Date(at)
   const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
@@ -104,7 +104,7 @@ export function clockAt(at: number): string {
     : `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`
 }
 
-/** Held by its usage limit: when that resets, or when arco has it go on (a minute after). */
+/** held by its usage limit: when that resets, or when arco has it go on (a minute after). */
 export function limitLabel(s: SessionInfo): string {
   const r = s.meta.limitReset as { at: number } | null | undefined
   if (!r) return "limited"
@@ -113,7 +113,7 @@ export function limitLabel(s: SessionInfo): string {
   return `limited · ${s.meta.resumeAtReset ? "resumes" : "resets"} in ${until(at)}`
 }
 
-/** How long until a time to come: 45m, 2h 13m, 3d 4h. */
+/** how long until a time to come: 45m, 2h 13m, 3d 4h. */
 export function until(at: number, now = Date.now()): string {
   const m = Math.max(1, Math.round((at - now) / 60_000))
   if (m < 60) return `${m}m`
@@ -154,7 +154,7 @@ export function filetypeOf(path: string): string | undefined {
   return ext ? map[ext] : undefined
 }
 
-/** Split a multi-file patch into one patch per file (the Diff renderable shows one file). */
+/** split a multi-file patch into one patch per file (the Diff renderable shows one file). */
 export function splitPatch(patch: string): { path: string; patch: string }[] {
   if (!patch.trim()) return []
   const parts = patch.split(/^(?=diff --git )/m).filter((p) => p.startsWith("diff --git"))

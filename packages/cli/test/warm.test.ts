@@ -1,5 +1,5 @@
 /**
- * Warm worktrees: ignored build state is copied from the main checkout before the agent starts;
+ * warm worktrees: ignored build state is copied from the main checkout before the agent starts;
  * tracked, missing and out-of-repo entries are refused.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
@@ -56,9 +56,9 @@ test("ignored build state is copied into a new worktree before the agent starts"
   expect(byEntry.src).toMatchObject({ status: "skipped", note: "the worktree already has it" })
   expect(byEntry.missing).toMatchObject({ status: "skipped", note: "not in the main checkout" })
   expect(byEntry["../outside"]).toMatchObject({ status: "skipped", note: "must be a path inside the repository" })
-  // The copy is the worktree's own: git still sees a clean tree.
+  // the copy is the worktree's own: git still sees a clean tree.
   expect(Bun.spawnSync(["git", "status", "--porcelain"], { cwd: s.worktreePath }).stdout.toString().trim()).toBe("")
-  // Then the agent (a shell here) starts.
+  // then the agent (a shell here) starts.
   while (Date.now() < end && !["waiting", "working"].includes(s.status)) {
     await Bun.sleep(200)
     s = (await arco("ls")).sessions.find((x: any) => x.id === session.id)

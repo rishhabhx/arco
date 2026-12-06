@@ -1,4 +1,4 @@
-/** What the record watcher reports for each agent's sessions, and what reading every agent's records shares: the line reader, the status rules, the error kinds. */
+/** what the record watcher reports for each agent's sessions, and what reading every agent's records shares: the line reader, the status rules, the error kinds. */
 import type { AccountProvider, UsageInfo } from "../types.ts"
 import { readLines } from "./lines.ts"
 
@@ -19,30 +19,30 @@ export interface Observed {
   cwd: string
   title: string | null
   branch: string | null
-  /** Where the agent runs, as far as its records say: "VS Code", "terminal", "desktop app", "SDK"… */
+  /** where the agent runs, as far as its records say: "VS Code", "terminal", "desktop app", "SDK"… */
   where: string | null
   status: ObservedStatus
   startedAt: number | null
   lastActivityAt: number
   usage: UsageInfo | null
   source: string
-  /** When the last turn ended, where the records say so exactly (OpenCode). */
+  /** when the last turn ended, where the records say so exactly (OpenCode). */
   turnEndedAt?: number | null
-  /** That turn ended on an error, as the records give it; `limit` when it was a plan's usage limit. */
+  /** that turn ended on an error, as the records give it; `limit` when it was a plan's usage limit. */
   turnError?: { limit: boolean; message: string; type?: string } | null
   /**
-   * The status is the agent's own, from its record of the running process (Claude Code's sessions/<pid>.json),
+   * the status is the agent's own, from its record of the running process (Claude Code's sessions/<pid>.json),
    * as of `statusAt`; otherwise it's arco's reading of the transcript.
    */
   statusFrom?: "agent"
   statusAt?: number
-  /** It's stopped on a question or a permission for the user, by its own account. */
+  /** it's stopped on a question or a permission for the user, by its own account. */
   asks?: boolean
-  /** Its process is running (true), or has ended since arco saw it running (false); unknown when not set. */
+  /** its process is running (true), or has ended since arco saw it running (false); unknown when not set. */
   running?: boolean
 }
 
-/** An agent's own error for running out of its plan (not a passing rate limit it retries). */
+/** an agent's own error for running out of its plan (not a passing rate limit it retries). */
 export function isLimitError(type: string, message: string): boolean {
   return (
     /(free|usage|quota|plan)[-_. ]?limit/i.test(type) ||
@@ -53,8 +53,8 @@ export function isLimitError(type: string, message: string): boolean {
 }
 
 /**
- * An error that ended a turn but is likely gone a minute later: a per-minute rate limit, an
- * overloaded or failing server, a response cut off. Not a plan's limit, a sign-in or a bad request.
+ * an error that ended a turn but is likely gone a minute later: a per-minute rate limit, an
+ * overloaded or failing server, a response cut off. not a plan's limit, a sign-in or a bad request.
  */
 export function isTransientError(type: string, message: string): boolean {
   if (isLimitError(type, message)) return false
@@ -66,7 +66,7 @@ export function isTransientError(type: string, message: string): boolean {
   )
 }
 
-/** How long to wait before trying such a turn again: what the error asks for, else a minute. */
+/** how long to wait before trying such a turn again: what the error asks for, else a minute. */
 export function retryDelayMs(message: string): number {
   const m =
     /(?:retry|try again)\s+(?:after|in)\s+(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?)?\b/i.exec(
@@ -83,25 +83,25 @@ export function retryDelayMs(message: string): number {
 
 export const EMPTY_TOKENS = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 })
 
-/** A working session that has written nothing for this long was most likely closed mid-turn. */
+/** a working session that has written nothing for this long was most likely closed mid-turn. */
 export const STALE_WORKING_MS = 10 * 60_000
 
-/** A waiting session untouched for this long is shown as idle (it may have been closed). */
+/** a waiting session untouched for this long is shown as idle (it may have been closed). */
 export const IDLE_MS = 45 * 60_000
 
 export interface FileCursor {
   size: number
   mtimeMs: number
-  /** Just past the last whole line read. */
+  /** just past the last whole line read. */
   offset: number
 }
 
-/** How long a pass reads before it lets the daemon serve its clients, and how much between checks. */
+/** how long a pass reads before it lets the daemon serve its clients, and how much between checks. */
 export const SLICE_MS = 20
 
 export const SLICE_BYTES = 4 * 1024 * 1024
 
-/** Reads what was appended since the cursor, a line at a time; a rewritten (shorter) file is read again. */
+/** reads what was appended since the cursor, a line at a time; a rewritten (shorter) file is read again. */
 export async function readAppended(
   file: string,
   cur: FileCursor,
@@ -125,7 +125,7 @@ export function liveStatus(turn: "working" | "waiting", lastActivityAt: number, 
 }
 
 export function textOfUserMessage(m: any): boolean {
-  // A prompt the user typed (string or text blocks), not a tool result fed back to the model.
+  // a prompt the user typed (string or text blocks), not a tool result fed back to the model.
   const c = m?.content
   if (typeof c === "string") return c.trim().length > 0 && !c.startsWith("<command-") && !c.startsWith("<local-command")
   return Array.isArray(c) && c.some((b: any) => b?.type === "text")

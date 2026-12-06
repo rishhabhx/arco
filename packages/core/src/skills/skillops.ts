@@ -1,5 +1,5 @@
 /**
- * What `arco skills` does: look in a source, add skills from it, check installed ones for updates,
+ * what `arco skills` does: look in a source, add skills from it, check installed ones for updates,
  * update them, and restore a project's skills from its skills-lock.json (a teammate's clone, a new
  * worktree), each at the commit the lock pins.
  */
@@ -43,7 +43,7 @@ export interface SourceListing {
   skills: { name: string; description: string; path: string; internal: boolean; audit: SkillAudit | null }[]
 }
 
-/** The skills a source holds, with skills.sh's audits when asked. */
+/** the skills a source holds, with skills.sh's audits when asked. */
 export async function inspectSource(
   spec: string,
   cwd: string,
@@ -81,7 +81,7 @@ export interface AddResult {
   notes: string[]
 }
 
-/** What a project's links are when they can't be symlinks, and how to make them ones. */
+/** what a project's links are when they can't be symlinks, and how to make them ones. */
 export const JUNCTION_NOTE =
   "Claude Code's link is a junction: Windows Developer Mode is off, so arco can't make symlinks, and git can't share a junction. arco keeps it out of git on this machine; a teammate's clone makes its own with arco skills restore. To share real links instead: arco skills links --enable"
 
@@ -95,8 +95,8 @@ function failedBy(a: SkillAudit) {
 }
 
 /**
- * Installs skills from a source. A source with one skill installs it; with several, the caller names
- * them or asks for all. A skill an auditor failed, or one that would replace a skill from somewhere
+ * installs skills from a source. a source with one skill installs it; with several, the caller names
+ * them or asks for all. a skill an auditor failed, or one that would replace a skill from somewhere
  * else (or of the user's own), is skipped unless forced.
  */
 export async function addSkills(
@@ -178,7 +178,7 @@ export async function addSkills(
   }
 }
 
-/** The source an installed skill came from, as its lock entry says. */
+/** the source an installed skill came from, as its lock entry says. */
 function sourceOf(ref: ScopeRef, e: GlobalLockEntry | ProjectLockEntry): SkillSource {
   if (e.sourceType === "local") {
     const p = ref.scope === "project" && !path.isAbsolute(e.source) ? path.resolve(ref.root!, e.source) : e.source
@@ -206,7 +206,7 @@ export interface SkillUpdate {
 const skillDirIn = (fetched: FetchedSource, skillPath: string | undefined) =>
   skillPath ? path.join(fetched.dir, ...path.posix.dirname(skillPath).split("/")) : null
 
-/** Whether each installed skill has a newer version at its source. */
+/** whether each installed skill has a newer version at its source. */
 export async function checkSkills(ref: ScopeRef, names: string[] = []): Promise<SkillUpdate[]> {
   return (await planUpdates(ref, names)).map((u) => u.update)
 }
@@ -228,7 +228,7 @@ async function planUpdates(ref: ScopeRef, names: string[]): Promise<Planned[]> {
       `${missing.join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} installed from a source here.`,
       ref.scope === "global" ? "arco skills ls --global" : "arco skills ls",
     )
-  // One fetch per source and ref.
+  // one fetch per source and ref.
   const groups = new Map<string, [string, GlobalLockEntry | ProjectLockEntry][]>()
   for (const [n, e] of pick) {
     const key = `${e.sourceType} ${e.source} ${e.ref ?? ""}`
@@ -295,7 +295,7 @@ async function planUpdates(ref: ScopeRef, names: string[]): Promise<Planned[]> {
 }
 
 /**
- * Updates skills with a newer version at their source (all, or the ones named). One changed here
+ * updates skills with a newer version at their source (all, or the ones named). one changed here
  * is left as it is unless forced.
  */
 export async function updateSkills(
@@ -314,7 +314,7 @@ export async function updateSkills(
   return { updated, skipped }
 }
 
-// The modified ones checkSkills reported, without fetching again.
+// the modified ones checkSkills reported, without fetching again.
 async function checkSkillsCache(ref: ScopeRef, names: string[], plan: Planned[]): Promise<SkillUpdate[]> {
   const planned = new Set(plan.map((p) => p.update.name))
   return listSkills(ref)
@@ -330,7 +330,7 @@ async function checkSkillsCache(ref: ScopeRef, names: string[], plan: Planned[])
     }))
 }
 
-/** Installs each planned skill again from its source: at its latest commit, or at `pin` per skill. */
+/** installs each planned skill again from its source: at its latest commit, or at `pin` per skill. */
 async function reinstall(
   ref: ScopeRef,
   plan: Planned[],
@@ -353,7 +353,7 @@ async function reinstall(
             ? all.find((s) => s.name === p.update.name)
             : all.find((s) => s.path === p.entry.skillPath)
         if (!want) continue
-        // Installed under the name it has here, even if the source renamed it.
+        // installed under the name it has here, even if the source renamed it.
         const meta = { ...want, name: p.update.name }
         out.push(
           await installSkill(ref, meta, {
@@ -373,7 +373,7 @@ async function reinstall(
 }
 
 /**
- * Brings a project's skills in line with its skills-lock.json, as a teammate's clone or a new
+ * brings a project's skills in line with its skills-lock.json, as a teammate's clone or a new
  * worktree needs: each missing one installed at the commit the lock pins (one changed here only
  * when forced), and every skill's links made.
  */
@@ -420,9 +420,9 @@ export async function restoreSkills(
   for (const [n, st] of states)
     if (st === "modified" && !force)
       problems.push({ name: n, reason: "changed here since it was installed; --force restores the locked version" })
-  // A project's links are put right too: missing, broken, junctions, committed copies (repairProjectLinks).
+  // a project's links are put right too: missing, broken, junctions, committed copies (repairProjectLinks).
   const links = ref.scope === "project" ? repairProjectLinks(ref) : null
-  // One that needs symlinks isn't a failure of restore's: arco skills links says how to get them.
+  // one that needs symlinks isn't a failure of restore's: arco skills links says how to get them.
   for (const c of links?.changes ?? [])
     if (c.what === "left" && c.detail && !c.needsSymlinks) problems.push({ name: c.name, reason: c.detail })
   let linked = 0

@@ -1,32 +1,32 @@
-//! Frames: a 4-byte big-endian length (of the type byte and the body), a type byte, and the body.
+//! frames: a 4-byte big-endian length (of the type byte and the body), a type byte, and the body.
 
 use crate::message::Message;
 
-/// A frame holding one message, as UTF-8 JSON.
+/// a frame holding one message, as UTF-8 JSON.
 pub const FRAME_JSON: u8 = 1;
-/// A frame holding a 4-byte big-endian channel number and raw terminal bytes.
+/// a frame holding a 4-byte big-endian channel number and raw terminal bytes.
 pub const FRAME_DATA: u8 = 2;
-/// The longest a frame's type byte and body may be together: 64 MiB.
+/// the longest a frame's type byte and body may be together: 64 MiB.
 pub const MAX_FRAME: usize = 64 * 1024 * 1024;
 
-/// One whole frame.
+/// one whole frame.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Frame {
-    /// A message.
+    /// a message.
     Json(Message),
-    /// Terminal bytes on a channel: a session's output to a client, or a client's keys to a session.
+    /// terminal bytes on a channel: a session's output to a client, or a client's keys to a session.
     Data {
-        /// The channel `session.attach` gave.
+        /// the channel `session.attach` gave.
         channel: u32,
-        /// The bytes, as they are: any bytes, possibly none.
+        /// the bytes, as they are: any bytes, possibly none.
         data: Vec<u8>,
     },
 }
 
-/// A frame that can't be read or written. Reading one is a protocol error: close the connection.
+/// a frame that can't be read or written. reading one is a protocol error: close the connection.
 #[derive(Debug, thiserror::Error)]
 pub enum FrameError {
-    /// The length was below 1 or above [`MAX_FRAME`].
+    /// the length was below 1 or above [`MAX_FRAME`].
     #[error("arco protocol: bad frame length {0}")]
     BadLength(usize),
     /// A JSON frame's body didn't parse, or a message couldn't be written as JSON.
@@ -35,18 +35,18 @@ pub enum FrameError {
     /// A DATA frame's body was shorter than its 4-byte channel.
     #[error("arco protocol: a DATA frame of {0} bytes is shorter than its channel")]
     ShortData(usize),
-    /// A frame to send is longer than [`MAX_FRAME`].
+    /// a frame to send is longer than [`MAX_FRAME`].
     #[error("arco protocol: a frame of {0} bytes is longer than the limit")]
     TooLong(usize),
 }
 
-/// A message as a JSON frame.
+/// a message as a JSON frame.
 pub fn encode_json(msg: &Message) -> Result<Vec<u8>, FrameError> {
     let body = serde_json::to_vec(msg)?;
     frame(FRAME_JSON, &[&body])
 }
 
-/// Terminal bytes on a channel as a DATA frame.
+/// terminal bytes on a channel as a DATA frame.
 pub fn encode_data(channel: u32, data: &[u8]) -> Result<Vec<u8>, FrameError> {
     frame(FRAME_DATA, &[&channel.to_be_bytes(), data])
 }
@@ -63,20 +63,20 @@ fn frame(kind: u8, parts: &[&[u8]]) -> Result<Vec<u8>, FrameError> {
     Ok(out)
 }
 
-/// Reads frames from a stream that arrives in pieces of any size.
+/// reads frames from a stream that arrives in pieces of any size.
 #[derive(Debug, Default)]
 pub struct FrameDecoder {
     buf: Vec<u8>,
 }
 
 impl FrameDecoder {
-    /// A decoder at the start of a stream.
+    /// a decoder at the start of a stream.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Takes the next piece of the stream and returns the frames it completes, in order. Frames of a type this
-    /// protocol version doesn't know are skipped. After an error the stream can't be read further.
+    /// takes the next piece of the stream and returns the frames it completes, in order. frames of a type this
+    /// protocol version doesn't know are skipped. after an error the stream can't be read further.
     pub fn push(&mut self, chunk: &[u8]) -> Result<Vec<Frame>, FrameError> {
         self.buf.extend_from_slice(chunk);
         let mut frames = Vec::new();
@@ -90,7 +90,7 @@ impl FrameDecoder {
     }
 }
 
-/// The frame at the start of `bytes` (none if its type is unknown) and how many bytes it took, or nothing yet if
+/// the frame at the start of `bytes` (none if its type is unknown) and how many bytes it took, or nothing yet if
 /// it isn't all there.
 fn next_frame(bytes: &[u8]) -> Result<Option<(Option<Frame>, usize)>, FrameError> {
     let Some(&[a, b, c, d, kind]) = bytes.get(..5) else {

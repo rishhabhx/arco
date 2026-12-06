@@ -1,4 +1,4 @@
-/** Watching a pull request: reading gh's view of it, what changed, and the words for agent and user. */
+/** watching a pull request: reading gh's view of it, what changed, and the words for agent and user. */
 import { expect, test } from "bun:test"
 import {
   checkState,
@@ -69,7 +69,7 @@ test("a check that fails, then all passing, a conflict, and new feedback from ot
     }),
   )
   expect(b.news).toEqual([{ type: "checks_failed", names: ["test"] }])
-  // Still failing: no news again.
+  // still failing: no news again.
   expect(
     look(b.snap, view({ statusCheckRollup: [{ name: "test", status: "COMPLETED", conclusion: "FAILURE" }] })).news,
   ).toEqual([])
@@ -93,10 +93,10 @@ test("a check that fails, then all passing, a conflict, and new feedback from ot
   )
   expect(d.news.map((n) => n.type)).toEqual(["conflict", "feedback"])
   const fb = d.news.find((n) => n.type === "feedback") as any
-  // Others' words only: not an empty approval, not the user's (and so the agent's) own.
+  // others' words only: not an empty approval, not the user's (and so the agent's) own.
   expect(fb.items.map((f: any) => f.id)).toEqual(["review:r1", "line:7"])
   expect(d.news.every(wakesAgent)).toBe(true)
-  // Seen once: not news the next time.
+  // seen once: not news the next time.
   expect(
     look(
       d.snap,
@@ -151,11 +151,11 @@ test("news the agent hasn't been given yet is kept when more comes", () => {
     { type: "checks_failed", names: ["test"] },
     { type: "feedback", items: [bot] },
   ] as any
-  // A later look: a review, and the checks passed since.
+  // a later look: a review, and the checks passed since.
   expect(mergePrNews(held, [{ type: "checks_passed" }, { type: "feedback", items: [alice] }] as any)).toEqual([
     { type: "feedback", items: [bot, alice] },
   ])
-  // Checks that fail again replace the earlier ones; a comment seen twice is said once.
+  // checks that fail again replace the earlier ones; a comment seen twice is said once.
   expect(
     mergePrNews(held, [
       { type: "checks_failed", names: ["build"] },

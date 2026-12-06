@@ -1,55 +1,55 @@
-//! The three messages a JSON frame holds, told apart by `t`, and the body of an error.
+//! the three messages a JSON frame holds, told apart by `t`, and the body of an error.
 
 use serde::ser::{Serialize, SerializeMap, Serializer};
 use serde::{Deserialize, Serialize as DeriveSerialize};
 use serde_json::{Map, Value};
 
-/// What a failed request answers.
+/// what a failed request answers.
 #[derive(Debug, Clone, PartialEq, Eq, DeriveSerialize, Deserialize)]
 pub struct ErrorBody {
-    /// A stable identifier programs branch on: `not_found`, `invalid_arguments`, ...
+    /// a stable identifier programs branch on: `not_found`, `invalid_arguments`, ...
     pub reason: String,
-    /// A sentence for people.
+    /// a sentence for people.
     pub message: String,
-    /// At most one exact command that helps.
+    /// at most one exact command that helps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
 }
 
-/// One message. It encodes with its fields in the order the spec gives them, `t` first.
+/// one message. it encodes with its fields in the order the spec gives them, `t` first.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
-    /// A client asks: `{"t": "req", "id", "method", "params"?}`.
+    /// a client asks: `{"t": "req", "id", "method", "params"?}`.
     Request {
-        /// Chosen by the client; its response carries it back.
+        /// chosen by the client; its response carries it back.
         id: u64,
-        /// What is asked, from the daemon's methods.
+        /// what is asked, from the daemon's methods.
         method: String,
-        /// Left out when there are none; the daemon then takes `{}`.
+        /// left out when there are none; the daemon then takes `{}`.
         params: Option<Value>,
     },
-    /// The daemon answers a request that succeeded: `{"t": "res", "id", "ok": true, "result"}`.
+    /// the daemon answers a request that succeeded: `{"t": "res", "id", "ok": true, "result"}`.
     Success {
-        /// The request's id.
+        /// the request's id.
         id: u64,
         /// `null` when there's nothing to return.
         result: Value,
     },
-    /// The daemon answers a request that failed: `{"t": "res", "id", "ok": false, "error"}`.
+    /// the daemon answers a request that failed: `{"t": "res", "id", "ok": false, "error"}`.
     Failure {
-        /// The request's id.
+        /// the request's id.
         id: u64,
-        /// Why it failed.
+        /// why it failed.
         error: ErrorBody,
     },
-    /// The daemon tells a client something happened: `{"t": "evt", "event", "data"}`.
+    /// the daemon tells a client something happened: `{"t": "evt", "event", "data"}`.
     Event {
-        /// What happened: `session.updated`, `daemon.stopping`, ...
+        /// what happened: `session.updated`, `daemon.stopping`, ...
         event: String,
-        /// What it's about.
+        /// what it's about.
         data: Value,
     },
-    /// Any other JSON value. The spec has it ignored; it's kept so it can be logged.
+    /// any other JSON value. the spec has it ignored; it's kept so it can be logged.
     Other(Value),
 }
 

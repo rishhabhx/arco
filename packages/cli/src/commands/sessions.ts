@@ -1,4 +1,4 @@
-/** Commands for sessions: listing, starting, typing into, stopping and finishing them. */
+/** commands for sessions: listing, starting, typing into, stopping and finishing them. */
 import { ArcoError } from "@arco/core/protocol"
 import { openInTerminal } from "@arco/core/platform/launcher"
 import { type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core/types"

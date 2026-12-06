@@ -1,4 +1,4 @@
-/** Sub-agents: children an agent starts, waits for, messages and pulls changes from. */
+/** sub-agents: children an agent starts, waits for, messages and pulls changes from. */
 import path from "node:path"
 import { existsSync, writeFileSync, rmSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
@@ -27,7 +27,7 @@ import { createSession, spawnAgent } from "./processes.ts"
 import { inject } from "./review.ts"
 import { scheduleConflictScan } from "./conflicts.ts"
 
-/** The arco tools (arco mcp) for an agent arco starts, unless it is as deep as sub-agents go. */
+/** the arco tools (arco mcp) for an agent arco starts, unless it is as deep as sub-agents go. */
 export function mcpFor(info: SessionInfo): LaunchContext["mcp"] {
   if (info.kind !== "task" || info.agent === "shell") return null
   if (!loadUserConfig().subagents.enabled) return null
@@ -42,7 +42,7 @@ export function children(d: Daemon, parentId: string): Runtime[] {
   return [...d.runtimes.values()].filter((r) => r.info.parentId === parentId && roleOf(r.info))
 }
 
-/** A sub-agent, checked to belong to the parent when one is given. */
+/** a sub-agent, checked to belong to the parent when one is given. */
 export function childOf(d: Daemon, parentId: string | null | undefined, id: string): Runtime {
   const rt = d.rt(String(id ?? ""))
   if (!roleOf(rt.info)) throw new ArcoError("invalid_arguments", `${rt.info.id} is not a sub-agent.`)
@@ -88,7 +88,7 @@ export async function startSubagents(
         `Unknown task type ${t.type}; one of ${TASK_TYPES.map((x) => x.id).join(", ")}.`,
       )
   }
-  // Build sub-agents branch from the parent's files as they are now, uncommitted changes included.
+  // build sub-agents branch from the parent's files as they are now, uncommitted changes included.
   let forkedAt: string | null = null
   if (tasks.some((t) => t.role === "build")) {
     if (!pi.repoPath)
@@ -128,7 +128,7 @@ export async function startSubagents(
   return started
 }
 
-/** What a finished sub-agent said, from its agent's records, else its screen. */
+/** what a finished sub-agent said, from its agent's records, else its screen. */
 export async function subagentMessage(d: Daemon, rt: Runtime): Promise<{ text: string; source: string } | null> {
   const i = rt.info
   const db =
@@ -143,7 +143,7 @@ export async function subagentMessage(d: Daemon, rt: Runtime): Promise<{ text: s
   return screen ? { text: screen.split("\n").slice(-60).join("\n"), source: "screen" } : null
 }
 
-/** A build sub-agent's changes since it started (or since it was last pulled). */
+/** a build sub-agent's changes since it started (or since it was last pulled). */
 export async function subagentChanges(rt: Runtime) {
   const i = rt.info
   const base = String(i.meta.pulledCommit ?? i.meta.forkedAt ?? "")
@@ -165,9 +165,9 @@ export async function subagentReport(d: Daemon, rt: Runtime, withMessage: boolea
 }
 
 /**
- * Wait until every sub-agent has finished its turn or ended, or with `any` until one has, or until
- * the timeout. One waiting on a person (a permission or trust prompt) keeps the wait going: the user
- * answers it in arco and the parent carries on. Without ids: the parent's sub-agents that are
+ * wait until every sub-agent has finished its turn or ended, or with `any` until one has, or until
+ * the timeout. one waiting on a person (a permission or trust prompt) keeps the wait going: the user
+ * answers it in arco and the parent carries on. without ids: the parent's sub-agents that are
  * working or haven't been reported since they finished.
  */
 export async function waitSubagents(
@@ -203,7 +203,7 @@ export async function waitSubagents(
   return { timedOut, agents }
 }
 
-/** Send a sub-agent more work (or an answer); it counts as running until it ends that turn. */
+/** send a sub-agent more work (or an answer); it counts as running until it ends that turn. */
 export async function messageSubagent(d: Daemon, p: { parentId?: string; id: string; text: string }) {
   const rt = childOf(d, p.parentId, p.id)
   const text = String(p.text ?? "").trim()
@@ -216,7 +216,7 @@ export async function messageSubagent(d: Daemon, p: { parentId?: string; id: str
     await Bun.sleep(1500)
   }
   await inject(d, rt, text, true)
-  // A limit its records reported is for the records to lift: asked again, it is at work until they
+  // a limit its records reported is for the records to lift: asked again, it is at work until they
   // say how this turn went.
   const lift = rt.info.meta.blockerFrom === "records" ? { blocker: null, blockerFrom: null, lastError: null } : {}
   d.patch(
@@ -232,8 +232,8 @@ export async function messageSubagent(d: Daemon, p: { parentId?: string; id: str
 }
 
 /**
- * Bring a build sub-agent's changes into its parent's checkout: a three-way merge of the parent's
- * files and the sub-agent's, from where the sub-agent started (or was last pulled). The result is
+ * bring a build sub-agent's changes into its parent's checkout: a three-way merge of the parent's
+ * files and the sub-agent's, from where the sub-agent started (or was last pulled). the result is
  * written as uncommitted changes; conflicting files keep both sides between conflict markers.
  */
 export async function pullSubagent(d: Daemon, p: { parentId?: string; id: string }): Promise<PullResult> {

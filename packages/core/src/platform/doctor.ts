@@ -1,6 +1,6 @@
 /**
  * arco doctor: probes that run inside the daemon, so they see exactly what agents will see.
- * Each check says ok, warn (works, but something is missing), fail (arco can't do its job), or
+ * each check says ok, warn (works, but something is missing), fail (arco can't do its job), or
  * info, and gives one command that fixes it when there is one.
  */
 import os from "node:os"
@@ -44,7 +44,7 @@ async function run(argv: string[], ms = 10000): Promise<{ code: number | null; o
   }
 }
 
-/** A real round trip through the PTY sessions use: what every agent session depends on. */
+/** a real round trip through the PTY sessions use: what every agent session depends on. */
 async function ptyProbe(): Promise<Check> {
   const label = "terminal (PTY)"
   if (ptyBackend() === "windows-console" && typeof (Bun as any).Terminal !== "function") {
@@ -106,7 +106,7 @@ async function ptyProbe(): Promise<Check> {
   }
 }
 
-/** Whether the colours agents ask for are known (an attached terminal or the dashboard reports them). */
+/** whether the colours agents ask for are known (an attached terminal or the dashboard reports them). */
 function colorsCheck(known: boolean): Check | null {
   if (ptyBackend() !== "conpty") return null
   return {
@@ -147,7 +147,7 @@ export async function runDoctor(opts: {
   const colors = colorsCheck(Boolean(opts.colorsKnown))
   if (colors) add(colors)
 
-  // Agents and their versions.
+  // agents and their versions.
   const agents = await detectAgents()
   let anyAgent = false
   for (const kind of ["claude", "codex", "opencode", "antigravity", "grok", "fx"] as AgentKind[]) {
@@ -184,7 +184,7 @@ export async function runDoctor(opts: {
       detail: "no coding agent found on PATH",
       fix: "npm install -g @anthropic-ai/claude-code",
     })
-  // Agents with a newer release (from the npm registry; unknown offline, and then not said).
+  // agents with a newer release (from the npm registry; unknown offline, and then not said).
   for (const v of await agentVersions()) {
     if (!v.outdated) continue
     const owned = v.owner !== "manual"
@@ -229,11 +229,11 @@ export async function runDoctor(opts: {
     }
   }
 
-  // Accounts with their own profile folders.
+  // accounts with their own profile folders.
   for (const a of opts.accounts.filter((x) => x.profileDir)) {
     const ok = existsSync(a.profileDir!)
     if (ok && a.gateway) {
-      // Whether it has a key, not whether the gateway takes it (account ls --refresh asks that).
+      // whether it has a key, not whether the gateway takes it (account ls --refresh asks that).
       const key = await loadGatewayKey(a)
       const via = GATEWAYS[a.gateway].label
       add({
@@ -256,7 +256,7 @@ export async function runDoctor(opts: {
     })
   }
 
-  // Where outside agents' records are read from.
+  // where outside agents' records are read from.
   const roots = watchRoots({ listAccounts: () => opts.accounts })
   const watch = loadUserConfig().watch
   const present = roots.filter((r) => existsSync(r.dir))
@@ -270,7 +270,7 @@ export async function runDoctor(opts: {
     fix: null,
   })
 
-  // Global hooks for Claude Code sessions started elsewhere.
+  // global hooks for Claude Code sessions started elsewhere.
   for (const a of opts.accounts.filter((x) => x.provider === "claude" && agents.claude.installed)) {
     const h = hookStatus(a, selfCommand())
     add({
@@ -309,7 +309,7 @@ export async function runDoctor(opts: {
     })
   }
 
-  // This repository.
+  // this repository.
   const repo = await G.mainRepoRoot(opts.cwd)
   if (!repo)
     add({
@@ -341,7 +341,7 @@ export async function runDoctor(opts: {
       const base = G.worktreeBase(repo, location)
       let writable = true
       try {
-        // Check the nearest folder that exists; the doctor itself creates nothing.
+        // check the nearest folder that exists; the doctor itself creates nothing.
         let dir = base
         while (!existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir)
         accessSync(dir, constants.W_OK)
@@ -360,7 +360,7 @@ export async function runDoctor(opts: {
       add({ id: "config", label: "arco.toml", status: "fail", detail: (e as Error).message, fix: null })
     }
     if (cfgOk) add({ id: "repo", label: "repository", status: "ok", detail: repo, fix: null })
-    // What agents find in this checkout: instructions, skills, MCP servers.
+    // what agents find in this checkout: instructions, skills, MCP servers.
     const checkout = (await G.worktreeRoot(opts.cwd)) ?? repo
     const tracked = await G.git(["ls-files", "--", ".agents/skills"], { cwd: checkout, allowFail: true })
     const committed = new Set(tracked.stdout.split(/\r?\n/).filter(Boolean))
@@ -380,7 +380,7 @@ export async function runDoctor(opts: {
     }
   }
 
-  // Opening sessions in their own terminal window.
+  // opening sessions in their own terminal window.
   try {
     const t = terminalCommand("doctor", "arco", opts.cwd)
     add({ id: "terminal", label: "arco open", status: "ok", detail: `opens sessions with ${t.terminal}`, fix: null })

@@ -6,7 +6,7 @@ import * as G from "../git/git.ts"
 import { samePath } from "../coordination/projects.ts"
 import type { SessionInfo } from "../types.ts"
 
-/** Stops the session's agent, takes its views off it, and removes it (and its worktree, when arco made it). */
+/** stops the session's agent, takes its views off it, and removes it (and its worktree, when arco made it). */
 export async function removeSession(d: Daemon, rt: Runtime, opts: { worktree: boolean; deleteBranch: boolean }) {
   rt.stopRequested = true
   rt.pty?.kill(true)
@@ -37,9 +37,9 @@ export async function removeSession(d: Daemon, rt: Runtime, opts: { worktree: bo
 }
 
 /**
- * What arco clean would remove: worktrees arco made for work that's finished (marked done, its
+ * what arco clean would remove: worktrees arco made for work that's finished (marked done, its
  * pull request merged or closed, its branch merged, or a review that's over) and not running.
- * Anything with uncommitted or untracked changes stays, and says so. Its branch goes only when
+ * anything with uncommitted or untracked changes stays, and says so. its branch goes only when
  * merged; otherwise the branch, and every commit on it, stays.
  */
 export async function cleanPlan(d: Daemon, repoPath: string | null) {
@@ -94,10 +94,10 @@ export async function cleanPlan(d: Daemon, repoPath: string | null) {
   return { go, keep }
 }
 
-/** The session's branch made commits, and every one of them is in its base. */
+/** the session's branch made commits, and every one of them is in its base. */
 export async function branchLanded(i: SessionInfo): Promise<boolean> {
   const cwd = i.repoPath!
-  // Where it started: recorded when the worktree was made, else the oldest entry of the branch's reflog.
+  // where it started: recorded when the worktree was made, else the oldest entry of the branch's reflog.
   let start = typeof i.meta.startCommit === "string" ? i.meta.startCommit : null
   if (!start)
     start =
@@ -109,11 +109,11 @@ export async function branchLanded(i: SessionInfo): Promise<boolean> {
   const made = await G.git(["rev-list", "--count", `${start}..${i.branch}`], { cwd, allowFail: true })
   const ahead = await G.git(["rev-list", "--count", `${i.baseRef}..${i.branch}`], { cwd, allowFail: true })
   if (made.code !== 0 || ahead.code !== 0) return false
-  // A branch that never did anything hasn't landed.
+  // a branch that never did anything hasn't landed.
   return Number(made.stdout.trim()) > 0 && ahead.stdout.trim() === "0"
 }
 
-/** Snoozes that have run out end; the session comes back into sight. */
+/** snoozes that have run out end; the session comes back into sight. */
 export function wakeSnoozed(d: Daemon) {
   const now = Date.now()
   for (const rt of d.runtimes.values()) {

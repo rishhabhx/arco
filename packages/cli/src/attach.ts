@@ -1,11 +1,11 @@
 /**
  * `arco attach <id>`: connect this terminal to a running session.
  *
- * Several terminals can attach to one session at once; they mirror the same PTY. The PTY takes the
+ * several terminals can attach to one session at once; they mirror the same PTY. the PTY takes the
  * size of whichever attached terminal typed most recently. Ctrl+] detaches (the agent keeps running).
  *
- * The daemon answers the agent's terminal queries itself, so this terminal's answers to the same
- * queries are not passed on (the agent would read a second answer as typing). The colours this
+ * the daemon answers the agent's terminal queries itself, so this terminal's answers to the same
+ * queries are not passed on (the agent would read a second answer as typing). the colours this
  * terminal reports are handed to the daemon, which answers colour queries with them.
  */
 import {
@@ -30,10 +30,10 @@ const RESET =
   "\x1b[?1049l" // leave the alternate screen we entered
 
 /**
- * Where Ctrl+] is in a chunk of input, or null. It comes as a raw byte; as the kitty keyboard
+ * where Ctrl+] is in a chunk of input, or null. it comes as a raw byte; as the kitty keyboard
  * protocol encodes it when an agent turned that on; or, on Windows, as a key record once a
  * session's console asked the terminal for win32-input-mode (a console does as it starts), with
- * Ctrl's own press just before it. Keys typed in quick succession can arrive in one chunk, so it's
+ * Ctrl's own press just before it. keys typed in quick succession can arrive in one chunk, so it's
  * looked for anywhere in it. `keep`: how much of what came before goes on to the agent (not a
  * modifier's press that belongs to the detach key).
  */
@@ -87,7 +87,7 @@ export async function attach(id: string, opts: { view?: boolean } = {}): Promise
   }
 
   const replies = new ReplyFilter()
-  // Null while the daemon restarts: typing then goes nowhere.
+  // null while the daemon restarts: typing then goes nowhere.
   let att: Attachment | null = null
 
   const attachTo = async (c: ArcoClient) => {
@@ -105,14 +105,14 @@ export async function attach(id: string, opts: { view?: boolean } = {}): Promise
     att = a
     session = a.session
     c.on("session.exit", (e: { channel: number; code: number | null; daemonStopping?: boolean }) => {
-      // Ended by the daemon stopping: whether it goes on is for the next daemon to say.
+      // ended by the daemon stopping: whether it goes on is for the next daemon to say.
       if (e.channel !== a.channel || e.daemonStopping) return
       setTimeout(() => cleanup(`Session ${session.id} ended${e.code === null ? "" : ` (exit ${e.code})`}.`), 400)
     })
     onDaemonGone(c, (why) => void comeBack(why))
   }
 
-  /** The daemon went away. After a restart the session continues in the new one: attach to it there. */
+  /** the daemon went away. after a restart the session continues in the new one: attach to it there. */
   const comeBack = async (why: DaemonGone) => {
     att = null
     if (cleaned) return
@@ -158,7 +158,7 @@ export async function attach(id: string, opts: { view?: boolean } = {}): Promise
     const buf = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
     const key = detachKey(buf)
     if (!key) return forward(buf)
-    // What was typed before it still goes to the agent.
+    // what was typed before it still goes to the agent.
     forward(buf.subarray(0, key.keep))
     const leave = () =>
       cleanup(`Detached from ${session.id} (${session.title}). It keeps running: arco attach ${session.id}`)

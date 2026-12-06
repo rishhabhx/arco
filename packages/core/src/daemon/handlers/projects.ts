@@ -1,4 +1,4 @@
-/** The daemon's requests about projects, their repositories, scripts and schedules. */
+/** the daemon's requests about projects, their repositories, scripts and schedules. */
 import path from "node:path"
 import { existsSync, statSync } from "node:fs"
 import type { Daemon } from "../../daemon.ts"
@@ -17,7 +17,7 @@ import { findProject, projectView } from "../projects.ts"
 
 export function projectsHandlers(d: Daemon) {
   return {
-    // Schedules in the saved projects' repositories (or the folder's), with when each is next due.
+    // schedules in the saved projects' repositories (or the folder's), with when each is next due.
     "schedule.list": async (_c, p: { cwd?: string }) => {
       const repo = p?.cwd ? await G.mainRepoRoot(path.resolve(String(p.cwd))) : null
       const state = scheduleState()
@@ -37,7 +37,7 @@ export function projectsHandlers(d: Daemon) {
         }
       })
     },
-    // One schedule now, by name, in the folder's repository.
+    // one schedule now, by name, in the folder's repository.
     "schedule.run": async (_c, p: { name: string; cwd?: string }) => {
       const repo = await G.mainRepoRoot(path.resolve(String(p.cwd ?? ".")))
       if (!repo) throw new ArcoError("not_a_repo", "Schedules live in a repository's arco.toml.")
@@ -45,13 +45,13 @@ export function projectsHandlers(d: Daemon) {
       if (!started) throw new ArcoError("not_found", `No schedule ${p.name} in ${repo}/arco.toml.`, "arco schedules")
       return started
     },
-    // A project's scripts ([scripts] in arco.toml), for a folder or a session's worktree.
+    // a project's scripts ([scripts] in arco.toml), for a folder or a session's worktree.
     "script.list": async (_c, p: { cwd?: string; id?: string }) => {
       const where = p.id ? d.infoOf(p.id).worktreePath : path.resolve(String(p.cwd ?? "."))
       const root = (await G.worktreeRoot(where)) ?? (await G.mainRepoRoot(where))
       return { scripts: loadRepoConfig(root).scripts ?? {}, repo: root }
     },
-    // Runs one in a shell session, in that session's worktree (nested under it) or the folder's repository.
+    // runs one in a shell session, in that session's worktree (nested under it) or the folder's repository.
     "script.run": async (_c, p: { name?: string; id?: string; cwd?: string; cols?: number; rows?: number }) => {
       const parent = p.id ? d.rt(p.id) : null
       const where = parent ? parent.info.worktreePath : path.resolve(String(p.cwd ?? "."))
@@ -69,7 +69,7 @@ export function projectsHandlers(d: Daemon) {
           known.length ? `arco script ${known[0]}` : undefined,
         )
       }
-      // The user's own command, run as a terminal would: the shell reads it.
+      // the user's own command, run as a terminal would: the shell reads it.
       const shell =
         process.platform === "win32"
           ? [Bun.which("pwsh") ?? "powershell.exe", "-NoLogo", "-NoProfile", "-Command", cmd]
@@ -134,14 +134,14 @@ export function projectsHandlers(d: Daemon) {
       d.repoScans.delete(project.path)
       return { removed: project }
     },
-    // Opened in the dashboard: remembered, so the projects list starts with the recent ones.
+    // opened in the dashboard: remembered, so the projects list starts with the recent ones.
     "project.open": (_c, p: { id: string }) => {
       const project = findProject(d, p.id)
       const openedAt = Date.now()
       d.store.updateProject(project.id, { openedAt })
       return projectView(d, { ...project, openedAt })
     },
-    // An agent-ready layout for the repository (projectsetup.ts); with write, an agent fills in AGENTS.md.
+    // an agent-ready layout for the repository (projectsetup.ts); with write, an agent fills in AGENTS.md.
     "project.init": async (
       _c,
       p: { cwd: string; write?: boolean; agent?: AgentKind | null; model?: string | null },

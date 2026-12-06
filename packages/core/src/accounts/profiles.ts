@@ -1,7 +1,7 @@
 /**
- * Task types and profiles: which agent, account, model and effort a kind of work gets.
+ * task types and profiles: which agent, account, model and effort a kind of work gets.
  *
- * The user picks a task type for every new agent (never guessed). Each type, and review, has a
+ * the user picks a task type for every new agent (never guessed). each type, and review, has a
  * profile in ~/.arco/config.toml:
  *
  *   [tasks]
@@ -12,8 +12,8 @@
  *   model = "opus"
  *   effort = "high"
  *
- * Missing values mean the agent's own default (for the account: the provider's default account).
- * Explicit choices (a flag, the new-agent form) win over the profile, and a profile's account, model
+ * missing values mean the agent's own default (for the account: the provider's default account).
+ * explicit choices (a flag, the new-agent form) win over the profile, and a profile's account, model
  * and effort only apply to the agent they were set for.
  */
 import path from "node:path"
@@ -50,7 +50,7 @@ export const PROFILE_LABELS: Record<ProfileId, string> = {
 export interface Profile {
   /** null: the default agent (review: "auto", a different provider than the author). */
   agent: AgentKind | "auto" | null
-  /** An account label of the agent's provider, or "auto" (the least busy); null: the provider's default. */
+  /** an account label of the agent's provider, or "auto" (the least busy); null: the provider's default. */
   account: string | null
   /** null: the agent's own default model. */
   model: string | null
@@ -96,7 +96,7 @@ export function loadSettings(): Settings {
   return { defaultType: isTaskType(def) ? def : "general", profiles }
 }
 
-/** What a new agent of this type runs with, after explicit choices. */
+/** what a new agent of this type runs with, after explicit choices. */
 export function resolveTask(
   type: TaskType | null,
   explicit: { agent?: AgentKind | null; account?: string | null; model?: string | null; effort?: string | null },
@@ -106,7 +106,7 @@ export function resolveTask(
   const fallback = loadUserConfig().agents.default
   const profAgent = prof?.agent && prof.agent !== "auto" ? prof.agent : fallback
   const agent: AgentKind = explicit.agent ?? profAgent
-  // A profile's account, model and effort were chosen for its agent; another agent keeps its own defaults.
+  // a profile's account, model and effort were chosen for its agent; another agent keeps its own defaults.
   const fits = prof !== null && profAgent === agent
   return {
     agent,
@@ -120,7 +120,7 @@ export function resolveTask(
 // ---------------------------------------------------------------- writing config.toml
 
 /**
- * Write the profiles and default type into ~/.arco/config.toml. Only the [tasks] and [profiles.*]
+ * write the profiles and default type into ~/.arco/config.toml. only the [tasks] and [profiles.*]
  * tables are rewritten; everything else in the file, comments included, stays as it was.
  */
 const MARKER = "# Task types and profiles: written by arco's settings (arco settings, or the Settings tab)."
@@ -174,23 +174,23 @@ export function setDefaultType(type: TaskType) {
 export interface ModelChoice {
   id: string
   label: string
-  /** Effort levels this model accepts; null when not known. */
+  /** effort levels this model accepts; null when not known. */
   efforts: string[] | null
 }
 
 export interface AgentModels {
   agent: AgentKind
   models: ModelChoice[]
-  /** Effort levels the agent accepts when the model doesn't say; [] when arco can't set effort for it. */
+  /** effort levels the agent accepts when the model doesn't say; [] when arco can't set effort for it. */
   efforts: string[]
-  /** Where the list came from, shown next to it. */
+  /** where the list came from, shown next to it. */
   source: string
 }
 
-/** What the model manifest says for an agent (its models and effort levels), where the agent doesn't say. */
+/** what the model manifest says for an agent (its models and effort levels), where the agent doesn't say. */
 const manifestFor = (agent: string) => modelManifest().agents[agent] ?? {}
 
-/** Run a command and return its stdout, or null if it isn't installed, fails or takes too long. */
+/** run a command and return its stdout, or null if it isn't installed, fails or takes too long. */
 async function output(argv: string[], timeoutMs: number): Promise<string | null> {
   try {
     const r = await capture(resolveArgv(argv), { timeoutMs })
@@ -249,7 +249,7 @@ async function codexModels(): Promise<AgentModels> {
   }
 }
 
-/** `opencode models`: provider/model ids. Effort is part of an OpenCode model (provider/model#variant). */
+/** `opencode models`: provider/model ids. effort is part of an OpenCode model (provider/model#variant). */
 async function opencodeModels(): Promise<AgentModels> {
   const out = await output(["opencode", "models"], 20_000)
   if (out === null)
@@ -271,7 +271,7 @@ async function opencodeModels(): Promise<AgentModels> {
   }
 }
 
-/** Effort levels agy's --effort takes (its reference page, kept in arco's model list). */
+/** effort levels agy's --effort takes (its reference page, kept in arco's model list). */
 const ANTIGRAVITY_EFFORTS = manifestFor("antigravity").efforts ?? ["low", "medium", "high", "xhigh", "max"]
 
 /**
@@ -303,7 +303,7 @@ async function antigravityModels(): Promise<AgentModels> {
 }
 
 /**
- * The plan's limits as `agy usage` reports them (it starts agy's backend: a few seconds). agy
+ * the plan's limits as `agy usage` reports them (it starts agy's backend: a few seconds). agy
  * reports the account signed in under ~/.gemini; with arco reading records from another folder
  * (ARCO_GEMINI_HOME) that account may not be theirs, so it isn't asked.
  */
@@ -315,7 +315,7 @@ export async function antigravityPlanLimits(): Promise<UsageInfo["limits"]> {
 
 /**
  * `grok models`: a login line, the default, then one model per line ("  * grok-4.7 (default)",
- * "  - grok-4.5"); older versions gave bare ids. Its effort levels aren't documented.
+ * "  - grok-4.5"); older versions gave bare ids. its effort levels aren't documented.
  */
 export function parseGrokModels(out: string): string[] {
   const ids = out
@@ -358,11 +358,11 @@ export function listModels(agent: AgentKind, maxAgeMs = 10 * 60_000): Promise<Ag
   return value
 }
 
-/** Agents arco can set effort for (OpenCode takes it in the model, as provider/model#variant). */
+/** agents arco can set effort for (OpenCode takes it in the model, as provider/model#variant). */
 export const EFFORT_AGENTS: AgentKind[] = ["claude", "codex", "antigravity", "grok"]
 
 /**
- * Change a profile, checking it against what the agent accepts. Switching the agent clears a model
+ * change a profile, checking it against what the agent accepts. switching the agent clears a model
  * and effort chosen for the previous one unless new ones are given. "default" (or null) clears.
  */
 export async function updateProfile(
@@ -388,7 +388,7 @@ export async function updateProfile(
   }
   const account = clear(patch.account)
   if (account !== undefined) {
-    // Account ids (claude:work) name the provider too; the profile keeps the label.
+    // account ids (claude:work) name the provider too; the profile keeps the label.
     const label = account?.includes(":") ? account.split(":").slice(1).join(":") : account
     if (label !== null && label !== "auto" && !/^[A-Za-z0-9_-]{1,32}$/.test(label)) {
       throw new ArcoError(

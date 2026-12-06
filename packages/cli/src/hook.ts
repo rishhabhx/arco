@@ -1,6 +1,6 @@
 /**
- * `arco hook <agent> <event> [arg]`: what agents run on every prompt, turn and notification. It
- * loads only the daemon client, not the CLI, so the agent waits as little as possible. It must
+ * `arco hook <agent> <event> [arg]`: what agents run on every prompt, turn and notification. it
+ * loads only the daemon client, not the CLI, so the agent waits as little as possible. it must
  * stay silent on stdout (Claude adds hook stdout to its context), never exit non-zero, and never
  * start the daemon.
  */
@@ -17,15 +17,15 @@ async function readStdin(): Promise<string> {
   }
 }
 
-/** argv as given to arco, `hook` included. Always 0. */
+/** argv as given to arco, `hook` included. always 0. */
 export async function runHook(argv: string[]): Promise<number> {
   const { positionals, flags } = parseArgs(argv, [])
   const [agent, event, arg] = positionals.slice(positionals.indexOf("hook") + 1)
   const sessionId = process.env.ARCO_SESSION_ID
   if (!agent || !event) return 0
-  // A run arco made for itself (naming a task) isn't a session to report.
+  // a run arco made for itself (naming a task) isn't a session to report.
   if (process.env[HELPER_ENV]) return 0
-  // Global hooks (`arco hooks install`) also fire inside arco's own sessions, which report through
+  // global hooks (`arco hooks install`) also fire inside arco's own sessions, which report through
   // their per-session hooks already.
   if (flags.external && sessionId) return 0
   // agy's and grok's hooks are global (arco's entries in their config): only arco's sessions report.
@@ -54,7 +54,7 @@ export async function runHook(argv: string[]): Promise<number> {
       c.close()
     }
   }
-  // A daemon that takes the connection but never answers, or input that never ends, must not hold
+  // a daemon that takes the connection but never answers, or input that never ends, must not hold
   // the agent up: past a few seconds the report is dropped (well inside the agents' hook timeouts).
   await Promise.race([report().catch(() => {}), Bun.sleep(5000)])
   return 0

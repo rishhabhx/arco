@@ -1,8 +1,8 @@
 /**
- * Agent adapters: how to launch, resume, and observe each coding agent.
+ * agent adapters: how to launch, resume, and observe each coding agent.
  *
- * Every agent runs as its real interactive TUI inside a PTY, so `arco open` gives the user the
- * exact tool they know. Status comes from the agent's own hook mechanism where one exists:
+ * every agent runs as its real interactive TUI inside a PTY, so `arco open` gives the user the
+ * exact tool they know. status comes from the agent's own hook mechanism where one exists:
  *
  *   Claude Code  --settings <file> adds hooks (SessionStart, UserPromptSubmit, Stop, Notification)
  *                that call `arco hook claude <event>`. --session-id pre-assigns the id we resume.
@@ -36,22 +36,22 @@ export interface LaunchContext {
   sessionDir: string
   cwd: string
   prompt: string | null
-  /** Native agent session id to resume, if resuming. */
+  /** native agent session id to resume, if resuming. */
   resumeId: string | null
-  /** Native id to assign to a new session (agents that accept one). */
+  /** native id to assign to a new session (agents that accept one). */
   newAgentSessionId: string | null
   account: AccountInfo | null
   /** argv that runs `arco` (hooks append "hook <agent> <event>"). */
   selfArgv: string[]
-  /** Model override for this session. */
+  /** model override for this session. */
   model: string | null
-  /** Effort override (Claude --effort, Codex model_reasoning_effort); null: the agent's default. */
+  /** effort override (Claude --effort, Codex model_reasoning_effort); null: the agent's default. */
   effort: string | null
-  /** Main repository, when the session is in one (for carrying over folder trust). */
+  /** main repository, when the session is in one (for carrying over folder trust). */
   repoPath: string | null
-  /** A sub-agent's role: research agents get no file-editing tools. */
+  /** a sub-agent's role: research agents get no file-editing tools. */
   role?: SubagentRole | null
-  /** The arco tools (arco mcp) this agent gets, with the environment they need. */
+  /** the arco tools (arco mcp) this agent gets, with the environment they need. */
   mcp?: { argv: string[]; env: Record<string, string> } | null
 }
 
@@ -59,7 +59,7 @@ export interface LaunchSpec {
   argv: string[]
   env: Record<string, string>
   files: { path: string; content: string }[]
-  /** Shown in the session's terminal before the agent starts (something arco couldn't set up). */
+  /** shown in the session's terminal before the agent starts (something arco couldn't set up). */
   notes?: string[]
 }
 
@@ -69,9 +69,9 @@ export interface AgentAdapter {
   kind: AgentKind
   label: string
   binary: string
-  /** Where status comes from, shown in the UI so users know how much to trust it. */
+  /** where status comes from, shown in the UI so users know how much to trust it. */
   statusSource: StatusSource
-  /** Can we assign the native session id ourselves before launch? */
+  /** can we assign the native session id ourselves before launch? */
   preassignsId: boolean
   /** "acp": run over ACP unless a session asks for the terminal UI (agents without hooks). */
   defaultTransport?: "tui" | "acp"
@@ -104,10 +104,10 @@ const claude: AgentAdapter = {
     const hooks: Record<string, unknown> = {}
     for (const e of events)
       hooks[e] = [{ hooks: [{ type: "command", command: hookCommand(ctx.selfArgv, "claude", e), timeout: 10 }] }]
-    // An account's own profile gets the machine's skills linked, any added since (by any tool).
+    // an account's own profile gets the machine's skills linked, any added since (by any tool).
     if (ctx.account?.profileDir) linkGlobalSkillsInto(ctx.account.profileDir)
     const settingsPath = path.join(ctx.sessionDir, "claude-settings.json")
-    // The project's skills it wouldn't find in this checkout (git on Windows keeps no links): given
+    // the project's skills it wouldn't find in this checkout (git on Windows keeps no links): given
     // as an added folder. --add-dir takes several values, so a flag must follow it.
     const view = claudeSkillsView(ctx.cwd, ctx.sessionDir)
     const argv = ["claude", ...(view ? ["--add-dir", view] : []), "--settings", settingsPath]
@@ -158,16 +158,16 @@ const codex: AgentAdapter = {
   preassignsId: false,
   launch(ctx) {
     const notify = tomlArray([...ctx.selfArgv, "hook", "codex", "notify"])
-    // Background sessions have nobody to answer an update prompt, and Enter on it runs a global
+    // background sessions have nobody to answer an update prompt, and Enter on it runs a global
     // npm install; users update Codex from their own terminal.
     const argv = ["codex", "-c", `notify=${notify}`, "-c", "check_for_update_on_startup=false"]
-    // A gateway account's models come from the gateway, with the key from the variable arco sets.
+    // a gateway account's models come from the gateway, with the key from the variable arco sets.
     if (ctx.account?.gateway) argv.push(...codexGatewayArgs(ctx.account.gateway))
     // Codex's hooks, only where they're trusted: untrusted, Codex would stop on its review first.
     if (codexHooksTrust(codexHome(ctx.account?.profileDir ?? null), ctx.selfArgv).state === "trusted")
       argv.push(...codexHookArgs(ctx.selfArgv))
-    // A worktree of a repository the user already trusts gets the same trust, instead of a prompt
-    // for every new worktree path. So does a sub-agent: its parent already works in that checkout.
+    // a worktree of a repository the user already trusts gets the same trust, instead of a prompt
+    // for every new worktree path. so does a sub-agent: its parent already works in that checkout.
     const trusted =
       ctx.repoPath &&
       !samePathLoose(ctx.repoPath, ctx.cwd) &&
@@ -196,7 +196,7 @@ const codex: AgentAdapter = {
       )
     }
     if (ctx.role === "research") argv.push("-s", "read-only")
-    // The project's MCP servers (.mcp.json), which Codex doesn't read itself.
+    // the project's MCP servers (.mcp.json), which Codex doesn't read itself.
     const notes: string[] = []
     const root = checkoutRoot(ctx.cwd)
     if (root) {
@@ -239,7 +239,7 @@ const opencode: AgentAdapter = {
   statusSource: "activity",
   preassignsId: true,
   launch(ctx) {
-    // A private server per session: it gets this session's environment (model, account) instead
+    // a private server per session: it gets this session's environment (model, account) instead
     // of the shared background service's.
     const argv = ["opencode", "--standalone"]
     const id = ctx.resumeId ?? ctx.newAgentSessionId
@@ -251,12 +251,12 @@ const opencode: AgentAdapter = {
     const notes: string[] = []
     if (ctx.model) config.model = gw ? opencodeGatewayModel(gw, ctx.model) : ctx.model
     else if (gw && !ctx.resumeId) {
-      // Which of the gateway's models to use is the user's call: OpenCode picks its own default.
+      // which of the gateway's models to use is the user's call: OpenCode picks its own default.
       notes.push(
         `No model given: OpenCode picks its default. Give one as ${GATEWAYS[gw].opencodeProvider}/<model> to use ${GATEWAYS[gw].label}.`,
       )
     }
-    // The project's MCP servers (.mcp.json), and arco's own tools.
+    // the project's MCP servers (.mcp.json), and arco's own tools.
     const root = checkoutRoot(ctx.cwd)
     const project = root ? opencodeMcp(readProjectMcp(root).servers) : { mcp: {}, skipped: [] }
     for (const s of project.skipped)
@@ -297,13 +297,13 @@ const antigravity: AgentAdapter = {
     }
     if (ctx.model) argv.push("--model", ctx.model)
     if (ctx.effort) argv.push("--effort", ctx.effort)
-    // Research sub-agents can't write files (settings above); build ones don't ask before editing.
+    // research sub-agents can't write files (settings above); build ones don't ask before editing.
     // agy's own auto mode already edits without asking and runs safe commands, which accept-edits
     // would ask about one by one, so a build sub-agent keeps it unless the user chose another mode.
     if (ctx.role === "build" && !antigravityAutoMode()) argv.push("--mode", "accept-edits")
     if (ctx.resumeId) argv.push("--conversation", ctx.resumeId)
     else if (ctx.prompt) argv.push("-i", ctx.prompt)
-    // The arco tools come from the global MCP entry; this says whether this session may use them.
+    // the arco tools come from the global MCP entry; this says whether this session may use them.
     return { argv, env: { ARCO_TOOLS: ctx.mcp ? "1" : "0" }, files, notes }
   },
   canResume: (s) => Boolean(s.agentSessionId),
@@ -324,7 +324,7 @@ const grok: AgentAdapter = {
     if (ctx.model) argv.push("--model", ctx.model)
     if (ctx.effort) argv.push("--effort", ctx.effort)
     if (ctx.role === "research") argv.push("--sandbox", "read-only")
-    // Its auto-review can't judge MCP tools and asks about each call; arco's own are allowed.
+    // its auto-review can't judge MCP tools and asks about each call; arco's own are allowed.
     if (ctx.mcp) argv.push("--allow", "MCPTool(arco__*)")
     if (ctx.resumeId) argv.push("--resume", ctx.resumeId)
     else {
@@ -332,7 +332,7 @@ const grok: AgentAdapter = {
       if (ctx.prompt) argv.push(ctx.prompt)
     }
     // grok asks for folder trust per repository (a worktree counts as its main checkout, so one
-    // grant covers arco's worktrees). A sub-agent works where its parent already does: it skips the
+    // grant covers arco's worktrees). a sub-agent works where its parent already does: it skips the
     // question for this run only, instead of a prompt nobody may be watching.
     const env: Record<string, string> = { ARCO_TOOLS: ctx.mcp ? "1" : "0" }
     if (ctx.role) env.GROK_FOLDER_TRUST = "0"
@@ -388,7 +388,7 @@ export function adapterFor(kind: AgentKind): AgentAdapter {
   return a
 }
 
-/** Native session ids we assign up front: Claude wants a UUID; OpenCode accepts its own `ses_` style. */
+/** native session ids we assign up front: Claude wants a UUID; OpenCode accepts its own `ses_` style. */
 export function newAgentSessionId(kind: AgentKind): string | null {
   if (kind === "claude" || kind === "grok") return crypto.randomUUID()
   if (kind === "opencode") return `ses_arco${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`
@@ -396,7 +396,7 @@ export function newAgentSessionId(kind: AgentKind): string | null {
 }
 
 /**
- * Resolve argv[0] to something CreateProcess can run directly.
+ * resolve argv[0] to something CreateProcess can run directly.
  * npm installs `.cmd` shims on Windows; running those through cmd.exe would re-parse the prompt
  * argument, so we read the shim and launch its target (an .exe, or node + script).
  */
@@ -422,7 +422,7 @@ export function resolveArgv(argv: string[]): string[] {
 }
 
 /**
- * Find a command on PATH. On Windows the daemon's PATH is the one it started with, so an agent
+ * find a command on PATH. on Windows the daemon's PATH is the one it started with, so an agent
  * installed since (winget and installers add to the user's PATH) is looked up again on the PATH
  * Windows has now, read from the registry. ARCO_FRESH_PATH=0 keeps to the PATH given (tests set it,
  * so an agent installed on the machine never stands in for a missing one).

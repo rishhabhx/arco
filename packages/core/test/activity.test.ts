@@ -1,10 +1,10 @@
 /**
- * Activity over time, from the records the agents keep: prompts, finished turns and tokens per
+ * activity over time, from the records the agents keep: prompts, finished turns and tokens per
  * day (a streamed message counted once, cache reads left out, Codex totals turned into per-day
  * amounts), tokens per model by kind, read incrementally (again when the window widens), mapped to projects (worktrees beside a repo count as the repo),
  * a year's history (active days, streaks, conversations),
  * plus reviews, verdicts and merges from arco's events. Antigravity's conversations are placed by the
- * folder in their store. OpenCode's days are unknown, not zero. A conversation carried to another
+ * folder in their store. OpenCode's days are unknown, not zero. a conversation carried to another
  * account counts each turn once, for the account that took it.
  */
 import { afterAll, expect, test } from "bun:test"
@@ -144,11 +144,11 @@ test("prompts, turns and tokens per day from Claude and Codex records", async ()
   const claude = records.find((r) => r.agent === "claude")!
   const codex = records.find((r) => r.agent === "codex")!
   const y = dayKey(yesterday)
-  // Typed prompts only (a tool result isn't one); the streamed message counts once, without cache reads.
+  // typed prompts only (a tool result isn't one); the streamed message counts once, without cache reads.
   expect(claude.days.get(y)).toEqual({ prompts: 2, turns: 1, tokens: 100 + 50 + 40 })
   expect(codex.days.get(y)).toEqual({ prompts: 1, turns: 1, tokens: 700 })
   expect(codex.nativeId).toBe("x-1")
-  // Per model, by kind: Claude reports cache writes, this Codex doesn't (unknown, not zero).
+  // per model, by kind: Claude reports cache writes, this Codex doesn't (unknown, not zero).
   expect(claude.models.get("claude-opus-5-5")!.get(y)).toEqual({
     total: 190,
     input: 100,
@@ -164,7 +164,7 @@ test("prompts, turns and tokens per day from Claude and Codex records", async ()
     cacheWrite: null,
   })
 
-  // Appended lines are read on the next scan; a running total becomes today's amount.
+  // appended lines are read on the next scan; a running total becomes today's amount.
   appendFileSync(
     rollout,
     JSON.stringify({ type: "event_msg", timestamp: iso(now), payload: { type: "task_started" } }) + "\n",
@@ -215,7 +215,7 @@ test("the report: agents, accounts, projects (worktrees count as their repo), re
   expect(opencode.prompts.every((v) => v === null)).toBe(true)
   expect(report.notes.join(" ")).toContain("OpenCode")
   expect(report.byAccount.map((a) => a.label).sort()).toEqual(["claude:default", "codex:default"])
-  // The Claude transcript ran in product.arco/fix-login (a worktree beside product), the Codex one in product/backend.
+  // the Claude transcript ran in product.arco/fix-login (a worktree beside product), the Codex one in product/backend.
   const p = report.byProject.find((x) => x.projectId === "p1")!
   expect(p.prompts[iy]).toBe(3)
   expect(p.live.working).toBe(1)
@@ -223,7 +223,7 @@ test("the report: agents, accounts, projects (worktrees count as their repo), re
   expect(report.reviews.changesRequested[iy]).toBe(1)
   expect(report.reviews.approved[13]).toBe(1)
   expect(report.reviews.merges[13]).toBe(1) // a merge that stopped at a conflict doesn't count
-  // Models, most tokens first: Codex's running totals add up to 1900 fresh tokens over two days.
+  // models, most tokens first: Codex's running totals add up to 1900 fresh tokens over two days.
   expect(report.byModel.map((m) => [m.agent, m.model])).toEqual([
     ["codex", "gpt-6-luna"],
     ["claude", "claude-opus-5-5"],
@@ -264,7 +264,7 @@ test("a conversation carried to another account counts each turn once, for the a
       },
       { type: "system", subtype: "turn_duration", timestamp: iso(ts + 2000) },
     ])
-  // Turn 1 on account a; the record carried to b, where turn 2 is taken.
+  // turn 1 on account a; the record carried to b, where turn 2 is taken.
   const claudeRel = ["projects", "p", "c-2.jsonl"]
   put(at("a", "claude", ...claudeRel), turn(1, yesterday))
   put(at("b", "claude", ...claudeRel), turn(1, yesterday) + turn(2, yesterday + 10_000))
@@ -307,7 +307,7 @@ test("Antigravity: prompts, finished turns and tokens per day, placed by the fol
     agyAsk("make the page", iso(yesterday)),
     agyReply(iso(yesterday + 1000), { input: 1000, cacheRead: 5000, output: 20 }, ["write_file"]),
     agyReply(iso(yesterday + 2000), { input: 200, cacheRead: 800, output: 14 }),
-    // Not typed by the user: no prompt.
+    // not typed by the user: no prompt.
     agyAsk("a sub-agent's report", iso(now - 4000), "SYSTEM"),
     agyAsk("now the footer", iso(now - 3000)),
     agyReply(iso(now - 2000), { input: 300, cacheRead: 0, output: 30 }),
@@ -320,7 +320,7 @@ test("Antigravity: prompts, finished turns and tokens per day, placed by the fol
   const agy = records.find((r) => r.agent === "antigravity")!
   expect(agy.nativeId).toBe("agy-1")
   expect(path.resolve(agy.cwd!).toLowerCase()).toBe(path.resolve(product, "web").toLowerCase())
-  // A reply that calls no tool ends a turn; tokens leave out cache reads, as for the others.
+  // a reply that calls no tool ends a turn; tokens leave out cache reads, as for the others.
   expect(agy.days.get(dayKey(yesterday))).toEqual({ prompts: 1, turns: 1, tokens: 1000 + 20 + 200 + 14 })
   expect(agy.days.get(dayKey(now))).toEqual({ prompts: 1, turns: 1, tokens: 330 })
 
@@ -337,10 +337,10 @@ test("Antigravity: prompts, finished turns and tokens per day, placed by the fol
   const series = report.byAgent.find((s) => s.agent === "antigravity")!
   expect(series.prompts[days.indexOf(dayKey(yesterday))]).toBe(1)
   expect(series.prompts[13]).toBe(1)
-  // Its days are known, so no note calls them unknown.
+  // its days are known, so no note calls them unknown.
   expect(report.notes.join(" ")).not.toContain("Antigravity")
   expect(report.byProject.find((x) => x.projectId === "p1")!.prompts[13]).toBe(1)
-  // Its model and kinds: agy reports cache reads but not writes.
+  // its model and kinds: agy reports cache reads but not writes.
   expect(report.byModel).toHaveLength(1)
   const m = report.byModel[0]!
   expect([m.agent, m.model, m.input, m.output, m.cacheRead, m.cacheWrite]).toEqual([
@@ -365,7 +365,7 @@ test("history: active days, streaks and conversations; a record without work in 
     days: new Map(Object.entries(work).map(([day, n]) => [day, { prompts: n, turns: n, tokens: n * 10 }])),
     models: new Map(),
   })
-  // Work on days 1-3 (three in a row), 6 and 8; none yet today (day 9). An old record has work
+  // work on days 1-3 (three in a row), 6 and 8; none yet today (day 9). an old record has work
   // only before the window.
   const records = [
     record("a", { [d[1]!]: 2, [d[2]!]: 1, [d[3]!]: 4, [d[8]!]: 1 }),
@@ -377,7 +377,7 @@ test("history: active days, streaks and conversations; a record without work in 
   expect(h.prompts).toEqual([0, 2, 1, 4, 0, 0, 3, 0, 1, 0])
   expect(h.tokens[3]).toBe(40)
   expect([h.first, h.activeDays, h.longestStreak, h.currentStreak, h.conversations]).toEqual([d[1]!, 5, 3, 1, 2])
-  // Today's work extends the streak; a day without work ends it.
+  // today's work extends the streak; a day without work ends it.
   expect(buildHistory({ records: [...records, record("c", { [d[9]!]: 1 })], days: 10, now: at }).currentStreak).toBe(2)
   expect(buildHistory({ records: [record("d", { [d[7]!]: 1 })], days: 10, now: at }).currentStreak).toBe(0)
   expect(buildHistory({ records: [], days: 10, now: at })).toMatchObject({
@@ -387,7 +387,7 @@ test("history: active days, streaks and conversations; a record without work in 
     currentStreak: 0,
     conversations: 0,
   })
-  // The last three days: only "a" (day 8) has work there; "b" and "old" add no line at zero.
+  // the last three days: only "a" (day 8) has work there; "b" and "old" add no line at zero.
   const recent = buildActivity({ days: 3, now: at, records, sessions: [], events: [], projects: [], accounts: [] })
   expect(recent.byAgent.map((a) => [a.agent, a.prompts])).toEqual([["claude", [0, 1, 0]]])
   expect(recent.byAccount).toHaveLength(1)
@@ -420,7 +420,7 @@ test("a record the agent deletes stays in the history: kept in arco's home, merg
   const first = await new ActivityScanner({ historyFile }).scan(mine, 14, now)
   expect(first.map((r) => r.days.get(old))).toEqual([{ prompts: 1, turns: 1, tokens: 30 }])
 
-  // A narrower read (the window starts after that day) keeps the day an earlier read found.
+  // a narrower read (the window starts after that day) keeps the day an earlier read found.
   await new ActivityScanner({ historyFile }).scan(mine, 1, now)
   rmSync(file)
   const after = await new ActivityScanner({ historyFile }).scan(mine, 14, now)
@@ -435,7 +435,7 @@ test("a record the agent deletes stays in the history: kept in arco's home, merg
     cacheRead: 5,
     cacheWrite: 0,
   })
-  // It counts like a live record: in the report (by its project) and in the year's history.
+  // it counts like a live record: in the report (by its project) and in the year's history.
   const report = buildActivity({
     days: 14,
     now,
@@ -448,7 +448,7 @@ test("a record the agent deletes stays in the history: kept in arco's home, merg
   expect(report.byProject[0]!.prompts[11]).toBe(1)
   expect(buildHistory({ records: after, days: 14, now }).first).toBe(old)
 
-  // A second process saving other records keeps this one.
+  // a second process saving other records keeps this one.
   const otherDir = path.join(home, "claude-2")
   const other = path.join(otherDir, "projects", "q", "new.jsonl")
   mkdirSync(path.dirname(other), { recursive: true })
@@ -465,7 +465,7 @@ test("a record the agent deletes stays in the history: kept in arco's home, merg
   )
   expect(both.map((r) => r.nativeId).sort()).toEqual(["c-new", "c-old"])
 
-  // Records with no work in the days kept are dropped from the file.
+  // records with no work in the days kept are dropped from the file.
   const later = now + 30 * DAY
   await new ActivityScanner({ historyFile, keepDays: 10 }).scan(mine, 60, later)
   const saved = JSON.parse(readFileSync(historyFile, "utf8")).records

@@ -1,6 +1,6 @@
 /**
- * End-to-end: a real daemon, real PTYs, real git worktrees, and `arco attach` driven through a PTY.
- * Isolated by ARCO_HOME and ARCO_SOCKET, so it never touches a real arco install.
+ * end-to-end: a real daemon, real PTYs, real git worktrees, and `arco attach` driven through a PTY.
+ * isolated by ARCO_HOME and ARCO_SOCKET, so it never touches a real arco install.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
@@ -12,11 +12,11 @@ const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-e2e-"))
 const home = path.join(tmp, "home")
 const repo = path.join(tmp, "demo")
 const socket = process.platform === "win32" ? `\\\\.\\pipe\\arco-e2e-${process.pid}` : path.join(tmp, "arcod.sock")
-// Agent record stores point at empty dirs, so agents running on this machine never show up here.
+// agent record stores point at empty dirs, so agents running on this machine never show up here.
 const env = {
   ...process.env,
   ARCO_HOME: home,
-  // Skills of the machine's own stay out of it (Claude launches link them).
+  // skills of the machine's own stay out of it (Claude launches link them).
   ARCO_AGENTS_DIR: path.join(home, "agents"),
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: socket,
@@ -38,7 +38,7 @@ async function git(...args: string[]) {
   await p.exited
 }
 
-/** Poll until fn gives something. A throw counts as "not yet" (on Windows a file being written is locked). */
+/** poll until fn gives something. a throw counts as "not yet" (on Windows a file being written is locked). */
 async function waitFor<T>(fn: () => Promise<T | undefined | false>, ms = 15000): Promise<T> {
   const end = Date.now() + ms
   let last: unknown = null
@@ -54,7 +54,7 @@ async function waitFor<T>(fn: () => Promise<T | undefined | false>, ms = 15000):
   throw new Error(`timed out${last ? `; last error: ${(last as Error).message ?? last}` : ""}`)
 }
 
-/** Run `arco attach` inside a PTY, like a user in a terminal would. */
+/** run `arco attach` inside a PTY, like a user in a terminal would. */
 function ptyAttach(id: string) {
   let output = ""
   const proc = Bun.spawn([process.execPath, MAIN, "attach", id], {
@@ -105,7 +105,7 @@ test("daemon autostarts and creates sessions in separate worktrees", async () =>
   const { sessions } = await arco("ls")
   expect(sessions.length).toBe(2)
   await waitFor(async () => (await arco("ls")).sessions.every((s: any) => s.status === "waiting"))
-  // The first output byte can arrive before the shell reads input; wait for its prompt on screen.
+  // the first output byte can arrive before the shell reads input; wait for its prompt on screen.
   const promptRe = process.platform === "win32" ? /PS [A-Z]:\\.*>/ : /[$#] ?$/m
   const { ArcoClient } = await import("@arco/core")
   Object.assign(process.env, { ARCO_HOME: home, ARCO_SOCKET: socket })
@@ -181,14 +181,14 @@ test("daemon restart: running sessions continue in the new daemon, or wait to be
     .map((s: any) => s.id)
     .sort()
   expect(running).toContain(s1.id)
-  // Stopping says which agents were running and stopped with it, and that they continue.
+  // stopping says which agents were running and stopped with it, and that they continue.
   const stop = await arco("daemon", "stop")
   expect(stop.stopped).toBe(true)
   expect(stop.continueOnStart).toBe(true)
   expect(stop.sessions.map((s: any) => s.id).sort()).toEqual(running)
   const one = stop.sessions.find((s: any) => s.id === s1.id)
   expect([one.agent, one.title, one.repoPath]).toEqual([s1.agent, s1.title, s1.repoPath])
-  // The next command starts a fresh daemon, which starts them again (a shell: a new one, same folder).
+  // the next command starts a fresh daemon, which starts them again (a shell: a new one, same folder).
   await waitFor(async () => {
     const { sessions } = await arco("ls")
     return running.every((id: string) => {
@@ -197,7 +197,7 @@ test("daemon restart: running sessions continue in the new daemon, or wait to be
     })
   })
 
-  // Turned off, a restart leaves them detached, saying why, until resumed.
+  // turned off, a restart leaves them detached, saying why, until resumed.
   const config = path.join(home, "config.toml")
   writeFileSync(config, "[sessions]\ncontinueAfterRestart = false\n")
   try {
@@ -220,7 +220,7 @@ test("an attached terminal follows its session through a daemon restart", async 
   const r = await arco("daemon", "restart")
   expect(r.continued.map((s: any) => s.id)).toContain(s1.id)
   await waitFor(async () => t.output.includes("the arco daemon is restarting"))
-  // Typing reaches the session's new shell once attached again; until it's up, ask again.
+  // typing reaches the session's new shell once attached again; until it's up, ask again.
   const line = shellLine(process.platform === "win32" ? "echo after-restart-$(7*11)" : "echo after-restart-$((7*11))")
   await waitFor(async () => {
     t.write(line)
@@ -235,7 +235,7 @@ test("Ctrl+] detaches when it arrives together with what was typed just before i
   const t = ptyAttach(s1.id)
   await waitFor(async () => t.output.length > 0)
   await Bun.sleep(500)
-  // One write: the line and the detach key reach attach in the same read.
+  // one write: the line and the detach key reach attach in the same read.
   t.write(shellLine("echo together > together.txt") + "\x1d")
   expect(await t.proc.exited).toBe(0)
   expect(t.output).toContain("Detached from")

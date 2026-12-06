@@ -1,4 +1,4 @@
-/** A skill's files, their hash and copy, and the lock files that pin what's installed (the skills-lock.json format). */
+/** a skill's files, their hash and copy, and the lock files that pin what's installed (the skills-lock.json format). */
 import path from "node:path"
 import { createHash, randomBytes } from "node:crypto"
 import {
@@ -24,7 +24,7 @@ export const EXCLUDED_FILES = new Set(["metadata.json"])
 
 export const EXCLUDED_DIRS = new Set([".git", "__pycache__", "__pypackages__"])
 
-/** A skill's files as the installer writes them: relative `/` paths, excluded names left out. */
+/** a skill's files as the installer writes them: relative `/` paths, excluded names left out. */
 export function skillFiles(dir: string): { rel: string; abs: string }[] {
   const out: { rel: string; abs: string }[] = []
   const walk = (d: string, prefix: string) => {
@@ -40,7 +40,7 @@ export function skillFiles(dir: string): { rel: string; abs: string }[] {
 }
 
 /**
- * The skills tool's computedHash: files sorted by the UTF-8 bytes of their paths, each hashed as
+ * the skills tool's computedHash: files sorted by the UTF-8 bytes of their paths, each hashed as
  * `path NUL length NUL content`, with CRLF turned into LF in text files (those without a NUL byte).
  */
 export function skillHash(dir: string): string {
@@ -62,7 +62,7 @@ export function skillHash(dir: string): string {
   return h.digest("hex")
 }
 
-/** A copy being written, beside the folder it will replace; never a skill of its own. */
+/** a copy being written, beside the folder it will replace; never a skill of its own. */
 export const isPartialCopy = (name: string) => /\.arco-[0-9a-f]{8}$/.test(name)
 
 export function copyFiles(src: string, dest: string) {
@@ -74,8 +74,8 @@ export function copyFiles(src: string, dest: string) {
 }
 
 /**
- * Copies a skill's files to `dest` (replacing it), as the installer writes them: into a folder
- * beside it, renamed into place. When Windows keeps refusing the rename (something holds the new
+ * copies a skill's files to `dest` (replacing it), as the installer writes them: into a folder
+ * beside it, renamed into place. when Windows keeps refusing the rename (something holds the new
  * folder open), the files are copied straight into `dest` instead.
  */
 export async function copySkill(src: string, dest: string) {
@@ -126,7 +126,7 @@ export function readLock<E>(file: string, version: number): LockShape<E> {
   return data
 }
 
-/** Keys sorted at every level, as the skills tool writes them, so diffs stay small. */
+/** keys sorted at every level, as the skills tool writes them, so diffs stay small. */
 export function stringifyLock(lock: unknown): string {
   return JSON.stringify(
     lock,
@@ -139,8 +139,8 @@ export function stringifyLock(lock: unknown): string {
 }
 
 /**
- * Reads, changes and writes a lock while holding `<file>.lock`, the mutex the skills tool uses too,
- * so neither drops the other's change. The write is atomic (a temp file renamed over it).
+ * reads, changes and writes a lock while holding `<file>.lock`, the mutex the skills tool uses too,
+ * so neither drops the other's change. the write is atomic (a temp file renamed over it).
  */
 export async function updateLock<E, T>(file: string, version: number, change: (lock: LockShape<E>) => T): Promise<T> {
   mkdirSync(path.dirname(file), { recursive: true })
@@ -160,7 +160,7 @@ export async function updateLock<E, T>(file: string, version: number, change: (l
           return null
         }
       })()
-      // Held longer than any read-and-write takes: left by a process that died.
+      // held longer than any read-and-write takes: left by a process that died.
       if (st && Date.now() - st.mtimeMs > 5_000) {
         rmSync(mutex, { force: true })
         continue

@@ -1,4 +1,4 @@
-/** The Activity tab's Projects: every project, its days, its share of the work and what runs in it now; reviews and merges per day. */
+/** the Activity tab's Projects: every project, its days, its share of the work and what runs in it now; reviews and merges per day. */
 import { For, Show } from "solid-js"
 import { C } from "../../ui/theme.ts"
 import { compact, fit, right, runs, sparkCells } from "../../ui/meters.ts"
@@ -69,7 +69,7 @@ export function ProjectsView(p: { a: ActivityState }) {
         { label: "pull requests", values: r.reviews.prs, color: C.cyan },
       ]
     }
-    // The count ends at the card's edge.
+    // the count ends at the card's edge.
     const gap = () => " ".repeat(Math.max(0, inner(width()) - REVIEW_LABEL_W - days() - TOK_W - 2))
     return (
       <Card title="Reviews and merges · per day" icon="review" width={width()}>

@@ -1,7 +1,7 @@
 /**
- * The Settings tab: for each kind of work (task type), the agent, account, model and effort it
+ * the Settings tab: for each kind of work (task type), the agent, account, model and effort it
  * gets; every session's defaults; notifications and keeping the computer awake; and the icons.
- * Changes are saved to config.toml at once.
+ * changes are saved to config.toml at once.
  */
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
@@ -54,7 +54,7 @@ export function Settings(props: {
   onQuit: () => void
 }) {
   const dims = useTerminalDimensions()
-  // Room for the table and its longest hint inside a card.
+  // room for the table and its longest hint inside a card.
   const width = () => Math.max(60, Math.min(126, dims().width - 4))
   const [settings, setSettings] = createSignal<SettingsData>(loadSettings())
   const fallback = loadUserConfig().agents.default
@@ -66,7 +66,7 @@ export function Settings(props: {
   const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
   const [accounts, setAccounts] = createSignal<AccountRow[]>([])
   onMount(() => void props.client.request("account.list", { status: true }).then(setAccounts, () => {}))
-  /** What every session does unless set for it ([sessions]). */
+  /** what every session does unless set for it ([sessions]). */
   const [defaults, setDefaults] = createSignal(loadUserConfig().sessions)
   const PREF_KEYS: Record<string, SessionPref> = {
     c: "continueAfterRestart",
@@ -119,13 +119,13 @@ export function Settings(props: {
   }
   const id = (): ProfileId => PROFILE_IDS[row()]!
   const prof = (pid: ProfileId = id()) => settings().profiles[pid]
-  /** The agent a profile's model and effort are for; "auto" when review picks one per review. */
+  /** the agent a profile's model and effort are for; "auto" when review picks one per review. */
   const agentOf = (pid: ProfileId = id()): AgentKind | "auto" =>
     prof(pid).agent ?? (pid === "review" ? "auto" : fallback)
   const loadModels = (agent: AgentKind | "auto") => {
     if (agent !== "auto" && !models[agent]) void listModels(agent).then((m) => setModels(agent, m))
   }
-  // The models of every agent in use, so the table and pickers can show what each takes.
+  // the models of every agent in use, so the table and pickers can show what each takes.
   for (const pid of PROFILE_IDS) loadModels(agentOf(pid))
 
   const save = async (patch: {
@@ -148,7 +148,7 @@ export function Settings(props: {
     if (agent === "auto" || !EFFORT_AGENTS.includes(agent)) return null
     const m = models[agent]
     const own = m?.models.find((x) => x.id === prof(pid).model)?.efforts
-    // A model whose name carries its effort (Antigravity's gemini-…-low) takes none on top.
+    // a model whose name carries its effort (Antigravity's gemini-…-low) takes none on top.
     if (own && !own.length) return null
     return own ?? m?.efforts ?? []
   }

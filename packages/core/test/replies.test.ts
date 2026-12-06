@@ -1,5 +1,5 @@
 /**
- * The daemon as the session's terminal: colour queries answered with the user's colours, the
+ * the daemon as the session's terminal: colour queries answered with the user's colours, the
  * replies clients leave out, whose replies go through when the daemon can't answer (only the
  * owning terminal's), and (on Windows) how ConPTY processes get their command line and environment.
  */
@@ -44,9 +44,9 @@ test("colour queries are answered with the known colours, in the query's own ter
   expect(q.answer(enc("\x1b]10;?\x07"), colors)).toBe("\x1b]10;rgb:cccc/cccc/cccc\x07")
   // OSC 10;?;? asks for the text colour and then the background.
   expect(q.answer(enc("\x1b]10;?;?\x07"), colors)).toBe("\x1b]10;rgb:cccc/cccc/cccc\x07\x1b]11;rgb:1010/2020/3030\x07")
-  // Palette entries come in pairs; unknown ones get no answer.
+  // palette entries come in pairs; unknown ones get no answer.
   expect(q.answer(enc("\x1b]4;1;?;0;?;300;?\x07"), colors)).toBe("\x1b]4;1;rgb:aaaa/0000/0000\x07")
-  // Setting a colour is not a query.
+  // setting a colour is not a query.
   expect(q.answer(enc("\x1b]11;#ffffff\x07"), colors)).toBe("")
   expect(q.answer(enc("plain output \x1b[31mred\x1b[0m"), colors)).toBe("")
 })
@@ -60,7 +60,7 @@ test("a query split across output chunks is answered once it completes", () => {
   expect(q.answer(enc("text \x1b]1"), colors)).toBe("")
   expect(q.answer(enc("1;?\x1b"), colors)).toBe("")
   expect(q.answer(enc("\\ more"), colors)).toBe("\x1b]11;rgb:1010/2020/3030\x1b\\")
-  // Split right after the escape.
+  // split right after the escape.
   expect(q.answer(enc("abc\x1b"), colors)).toBe("")
   expect(q.answer(enc("]10;?\x07"), colors)).toBe("\x1b]10;rgb:cccc/cccc/cccc\x07")
 })
@@ -76,7 +76,7 @@ test("clients leave out the replies the daemon gives and keep everything typed",
     "\x1bP1$r0m\x1b\\", // DECRQSS
     "\x1b[?5;10;1R", // DECXCPR
   ]
-  // Typing that arrives between replies.
+  // typing that arrives between replies.
   const out = f.filter(enc(replies.slice(0, 2).join("") + typed + replies.slice(2).join("")))
   expect(dec(out.data)).toBe(typed)
   expect(out.colors).toBeNull()
@@ -108,16 +108,16 @@ test("when the daemon can't answer, only the owning terminal's answers reach the
   gate.add(1)
   gate.add(2)
   const da = "\x1b[?61;4c"
-  // Both terminals answer the agent's device-attributes query: only the owner's goes through.
+  // both terminals answer the agent's device-attributes query: only the owner's goes through.
   expect(gate.input(1, enc(da), 1)).toEqual({ data: enc(da), typed: false })
   const other = gate.input(2, enc(da), 1)
   expect([dec(other.data), other.typed]).toEqual(["", false])
-  // With no owner yet, a terminal's answers go through.
+  // with no owner yet, a terminal's answers go through.
   expect(dec(gate.input(2, enc(da), null).data)).toBe(da)
-  // Typing from the other terminal goes through without its answers, and counts as typing.
+  // typing from the other terminal goes through without its answers, and counts as typing.
   const mixed = gate.input(2, enc("ls" + da + "\r"), 1)
   expect([dec(mixed.data), mixed.typed]).toEqual(["ls\r", true])
-  // A cursor position report is an answer only after the session asked; before that it is a key.
+  // a cursor position report is an answer only after the session asked; before that it is a key.
   const cpr = "\x1b[12;40R"
   expect(gate.input(2, enc(cpr), 1)).toEqual({ data: enc(cpr), typed: true })
   gate.noteOutput("\x1b[6n")

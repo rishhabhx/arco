@@ -1,4 +1,4 @@
-//! The store opens what the TypeScript daemon makes, migrates as spec/store.md says, and reads rows the same.
+//! the store opens what the TypeScript daemon makes, migrates as spec/store.md says, and reads rows the same.
 #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
 use arco_store::{MIGRATIONS, Store, StoreError};
@@ -34,7 +34,7 @@ fn an_older_store_is_copied_then_migrated_and_three_copies_are_kept() {
         }
         let store = Store::open(&file).unwrap();
         assert_eq!(store.version().unwrap(), 3);
-        // Copies made in the same millisecond still get names of their own.
+        // copies made in the same millisecond still get names of their own.
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let copies = backups(dir.path());

@@ -1,5 +1,5 @@
 /**
- * Telling the user when an agent needs them: what counts (a session's change of state), the words
+ * telling the user when an agent needs them: what counts (a session's change of state), the words
  * for it, and the ways it reaches them: a desktop notification (a hidden helper per platform), and,
  * only when the user configured one, an ntfy topic or a webhook (that sends the session's title
  * and what it needs to the address they gave).
@@ -10,7 +10,7 @@ import type { SessionInfo } from "../types.ts"
 import { paths } from "./paths.ts"
 import { ICON_PNG } from "./icon.ts"
 
-/** What happened that needs the user, or that they wait on. */
+/** what happened that needs the user, or that they wait on. */
 export type NotifyKind = "approval" | "input" | "failed" | "finished" | "limit" | "pr"
 export const NOTIFY_KINDS: NotifyKind[] = ["approval", "input", "failed", "finished", "limit", "pr"]
 
@@ -20,13 +20,13 @@ export interface Notice {
   agent: string
   title: string
   project: string | null
-  /** One line: what it needs, or what happened. */
+  /** one line: what it needs, or what happened. */
   text: string
   at: number
 }
 
 /**
- * What a session's change of state tells the user, or null. Only a change counts: a session that
+ * what a session's change of state tells the user, or null. only a change counts: a session that
  * still needs approval is not news again.
  */
 export function noticeKind(
@@ -43,12 +43,12 @@ export function noticeKind(
     return null
   }
   if (next.status === "failed" && prev.status !== "failed") return "failed"
-  // A turn ended: it waits for the next instruction.
+  // a turn ended: it waits for the next instruction.
   if (prev.status === "working" && next.status === "waiting" && !next.attention) return "finished"
   return null
 }
 
-/** The words for a notice: "claude needs approval · fix the login test". */
+/** the words for a notice: "claude needs approval · fix the login test". */
 export function noticeText(
   s: Pick<SessionInfo, "agent" | "title" | "meta">,
   kind: NotifyKind,
@@ -77,13 +77,13 @@ function defaultClock(at: number) {
 }
 
 /**
- * Several notices as one notification: the first one's words, or how many agents and what they
- * need. Titles stay out of the heading; they're the body.
+ * several notices as one notification: the first one's words, or how many agents and what they
+ * need. titles stay out of the heading; they're the body.
  */
 export function summarize(notices: Notice[]): { title: string; body: string } {
   const sessions = [...new Set(notices.map((n) => n.id))]
   if (sessions.length === 1) {
-    // One session: its most pressing news leads, the rest follows.
+    // one session: its most pressing news leads, the rest follows.
     const [n, ...rest] = [...notices].sort((a, b) => URGENCY.indexOf(a.kind) - URGENCY.indexOf(b.kind))
     return {
       title: `arco · ${n!.text}`,
@@ -97,12 +97,12 @@ export function summarize(notices: Notice[]): { title: string; body: string } {
   return { title, body: notices.map((n) => `${n.text}: ${n.title}`).join("\n") }
 }
 
-/** Which news leads when one session has several. */
+/** which news leads when one session has several. */
 const URGENCY: NotifyKind[] = ["approval", "input", "failed", "limit", "pr", "finished"]
 
 /**
- * The command that shows a desktop notification, with the words in its environment (never in the
- * command line, where a shell might read them). Null where arco knows no way.
+ * the command that shows a desktop notification, with the words in its environment (never in the
+ * command line, where a shell might read them). null where arco knows no way.
  */
 export function desktopCommand(
   platform: NodeJS.Platform,
@@ -111,11 +111,11 @@ export function desktopCommand(
   has: (bin: string) => boolean,
   icon: string | null = null,
 ): { argv: string[]; env: Record<string, string> } | null {
-  // Where the system shows who it's from (arco code, with its icon), the title doesn't say it again.
+  // where the system shows who it's from (arco code, with its icon), the title doesn't say it again.
   const named = platform === "win32" || platform === "linux" ? title.replace(/^arco · /, "") : title
   const env: Record<string, string> = { ARCO_NOTIFY_TITLE: named, ARCO_NOTIFY_BODY: body }
   if (platform === "win32") {
-    // Windows PowerShell 5.1 projects the toast API (PowerShell 7 doesn't). A toast is shown under
+    // Windows PowerShell 5.1 projects the toast API (PowerShell 7 doesn't). a toast is shown under
     // an app id, and Windows names it from the id's key in the user's registry: arco registers its
     // own (its name and icon) rather than borrowing PowerShell's.
     if (icon) env.ARCO_NOTIFY_ICON = icon
@@ -157,7 +157,7 @@ export function desktopCommand(
   return null
 }
 
-/** The name notifications show as from, and the id Windows keeps it under. */
+/** the name notifications show as from, and the id Windows keeps it under. */
 export const APP_NAME = "arco code"
 export const APP_ID = "arcocode.arco"
 
@@ -175,7 +175,7 @@ export function notifyIcon(file = path.join(paths.home, "icon.png")): string | n
   }
 }
 
-/** An ntfy message: the body is the text, the rest goes in headers. */
+/** an ntfy message: the body is the text, the rest goes in headers. */
 export function ntfyRequest(
   url: string,
   n: { title: string; body: string },
@@ -195,7 +195,7 @@ export function ntfyRequest(
   }
 }
 
-/** Headers must be ASCII: anything else becomes "?". */
+/** headers must be ASCII: anything else becomes "?". */
 function asciiHeader(s: string) {
   return s.replace(/[^\x20-\x7e]/g, "?")
 }

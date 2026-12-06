@@ -2,11 +2,11 @@
  * arco's command line: run Claude Code, Codex, OpenCode and other coding agents in parallel, each
  * in its own git worktree, from one dashboard.
  *
- * This file parses the arguments, answers help and version, and runs the command, whose code is
+ * this file parses the arguments, answers help and version, and runs the command, whose code is
  * loaded only when it runs (commands/<area>.ts).
  *
- * Output contract: stdout holds only the result, everything else goes to stderr;
- * --json prints exactly one JSON document; exit 0 done, 1 failed, 2 usage error. Errors say what
+ * output contract: stdout holds only the result, everything else goes to stderr;
+ * --json prints exactly one JSON document; exit 0 done, 1 failed, 2 usage error. errors say what
  * failed and give one exact next command when there is one.
  */
 import { ArcoClient } from "@arco/core/client"
@@ -54,11 +54,11 @@ const areas: [() => Promise<CommandModule>, string[]][] = [
   [skills, ["skills", "plugins", "hooks"]],
   [system, ["daemon", "update", "doctor", "triage"]],
 ]
-/** Where each command's code is (aliases included). */
+/** where each command's code is (aliases included). */
 const COMMANDS = new Map(areas.flatMap(([load, names]) => names.map((n) => [n, load] as const)))
 
 async function main(argv: string[]): Promise<number> {
-  // Runs inside an ACP session's terminal; its arguments belong to the agent command, unparsed.
+  // runs inside an ACP session's terminal; its arguments belong to the agent command, unparsed.
   if (argv[0] === "acp-bridge") return (await import("./acp-bridge.ts")).acpBridge(argv.slice(1))
   const { positionals, flags } = parseArgs(argv, VALUE_FLAGS)
   const json = Boolean(flags.json)
@@ -69,13 +69,13 @@ async function main(argv: string[]): Promise<number> {
     return 0
   }
   if (flags.version || flags.v) {
-    // As the commands print a result: indented on a terminal.
+    // as the commands print a result: indented on a terminal.
     process.stdout.write(
       (json ? JSON.stringify({ version: VERSION }, null, process.stdout.isTTY ? 2 : 0) : VERSION) + "\n",
     )
     return 0
   }
-  // Agents run this on every prompt and turn; main.ts sends it straight to hook.ts, this is for
+  // agents run this on every prompt and turn; main.ts sends it straight to hook.ts, this is for
   // the same command with its flags first.
   if (cmd === "hook") return runHook(argv)
   if (!cmd) {
@@ -85,7 +85,7 @@ async function main(argv: string[]): Promise<number> {
   }
 
   const mod = await COMMANDS.get(cmd)?.()
-  // A few make their own connection, or need none (the daemon's own commands, attach, mcp).
+  // a few make their own connection, or need none (the daemon's own commands, attach, mcp).
   const own = mod?.offline[cmd]
   if (own) return own({ rest, flags, json, cmd, argv })
   const command = mod?.commands[cmd]
@@ -103,7 +103,7 @@ const USAGE_REASONS = new Set(["missing_argument", "invalid_arguments", "unknown
 main(process.argv.slice(2)).then(
   (code) => {
     // main() resolves only when the command is finished (attach and the TUI resolve on detach/quit;
-    // `daemon run` never resolves), so exiting here never cuts anything short. It exits once what
+    // `daemon run` never resolves), so exiting here never cuts anything short. it exits once what
     // was printed has been handed on (a command can leave a timer or socket behind), or after a
     // moment if stdout never says so.
     process.exitCode = code
@@ -115,7 +115,7 @@ main(process.argv.slice(2)).then(
     const reason = e instanceof ArcoError ? e.reason : "internal_error"
     let message = e?.message ?? String(e)
     let next = e instanceof ArcoError ? e.next : undefined
-    // A daemon started by an older arco keeps running it, and doesn't know newer requests.
+    // a daemon started by an older arco keeps running it, and doesn't know newer requests.
     if (reason === "unknown_method") {
       message +=
         ": the running daemon is from an older arco. Restart it to run this one: its agents continue where they were if it saved them to, otherwise they wait to be resumed"

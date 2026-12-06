@@ -1,19 +1,19 @@
-# The Rust side of arco: the daemon, moving here from packages/core behind the protocol in spec/protocol.md.
-# Every crate is in crates/ and takes its version, lints and dependency versions from here.
+# the Rust side of arco: the daemon, moving here from packages/core behind the protocol in spec/protocol.md.
+# every crate is in crates/ and takes its version, lints and dependency versions from here.
 
 [workspace]
 resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-# Kept equal to arco's version by `bun scripts/npm.ts version`.
+# kept equal to arco's version by `bun scripts/npm.ts version`.
 version = "0.2.2"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
 publish = false
 
-# Every dependency is named once, here; a crate adds only the features it needs.
+# every dependency is named once, here; a crate adds only the features it needs.
 [workspace.dependencies]
 arco-protocol = { path = "crates/arco-protocol" }
 arco-store = { path = "crates/arco-store" }
@@ -58,7 +58,7 @@ unwrap_used = "warn"
 lto = true
 codegen-units = 1
 strip = true
-# Line tables in a separate file, so a crash report can still be read.
+# line tables in a separate file, so a crash report can still be read.
 debug = "line-tables-only"
 split-debuginfo = "packed"
 overflow-checks = true

@@ -1,7 +1,7 @@
 /**
- * The lines of an agent's record file (JSONL), read a piece at a time. Records reach hundreds of
+ * the lines of an agent's record file (JSONL), read a piece at a time. records reach hundreds of
  * megabytes, mostly tool output; read whole, one cold pass held the file, its text and its lines
- * at once. Here only one piece and the line being gathered are in memory, and a line (or a
+ * at once. here only one piece and the line being gathered are in memory, and a line (or a
  * character) that a piece cuts in two is joined before it's decoded.
  */
 import { closeSync, openSync, readSync } from "node:fs"
@@ -10,9 +10,9 @@ const PIECE = 1 << 20
 let shared: Buffer | null = null
 
 /**
- * Calls onLine with each whole line from byte `from` up to `size`, with the byte it starts at.
+ * calls onLine with each whole line from byte `from` up to `size`, with the byte it starts at.
  * `end` is just past the last whole line: a line still being written is read again whole next
- * time. With `budget`, stops at the first line end after that many bytes (`more`: there's more).
+ * time. with `budget`, stops at the first line end after that many bytes (`more`: there's more).
  */
 export function readLines(
   file: string,
@@ -22,11 +22,11 @@ export function readLines(
   budget = Number.POSITIVE_INFINITY,
 ): { end: number; more: boolean } {
   if (size <= from) return { end: from, more: false }
-  // Reused: a call reads synchronously from start to end, so no other read shares it meanwhile.
+  // reused: a call reads synchronously from start to end, so no other read shares it meanwhile.
   const buf = (shared ??= Buffer.allocUnsafe(PIECE))
   let lineStart = from
   let pos = from
-  // A line longer than a piece, gathered (copies: the piece is reused).
+  // a line longer than a piece, gathered (copies: the piece is reused).
   let held: Buffer[] = []
   const fd = openSync(file, "r")
   try {

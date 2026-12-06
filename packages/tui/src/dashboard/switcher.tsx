@@ -1,10 +1,10 @@
 /**
- * Switch a session to another account or model (w on the dashboard).
+ * switch a session to another account or model (w on the dashboard).
  *
- * Another account of the same provider, or another model or effort: the same conversation goes on
- * (the agent stops between turns and resumes it). An account of another provider can't take a
+ * another account of the same provider, or another model or effort: the same conversation goes on
+ * (the agent stops between turns and resumes it). an account of another provider can't take a
  * conversation over, so that is a hand-off: the other agent starts in the same worktree, told the
- * task, the changes so far and the last screen. The dialog says which one each choice is.
+ * task, the changes so far and the last screen. the dialog says which one each choice is.
  */
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
@@ -42,7 +42,7 @@ export function Switcher(props: {
   const s = () => props.session
   const curModel = () => (typeof s().meta.model === "string" ? (s().meta.model as string) : "default")
   const curEffort = () => (typeof s().meta.effort === "string" ? (s().meta.effort as string) : "default")
-  /** Its own provider's accounts first (the current one first), then the other providers'. */
+  /** its own provider's accounts first (the current one first), then the other providers'. */
   const targets = createMemo(() => {
     const mine = props.accounts.filter((a) => a.provider === s().agent)
     const others = props.accounts.filter((a) => a.provider !== s().agent)
@@ -63,7 +63,7 @@ export function Switcher(props: {
   const [armed, setArmed] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
 
-  /** What Enter does for the chosen account. */
+  /** what Enter does for the chosen account. */
   const mode = createMemo((): "switch" | "handoff" | "none" => {
     const t = target()
     if (!t) return "none"
@@ -92,7 +92,7 @@ export function Switcher(props: {
     const before = agentOf()
     setIndex(next)
     setArmed(false)
-    // Another agent's models: start from its default.
+    // another agent's models: start from its default.
     if (agentOf() !== before) {
       load(agentOf())
       setModel(agentOf() === s().agent ? curModel() : "default")

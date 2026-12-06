@@ -1,6 +1,6 @@
 /**
- * Prompts and pipelines that start on a schedule ([[schedules]] in a repository's arco.toml), and
- * when each is next due. A schedule never runs just because arco first saw it; a time missed while
+ * prompts and pipelines that start on a schedule ([[schedules]] in a repository's arco.toml), and
+ * when each is next due. a schedule never runs just because arco first saw it; a time missed while
  * the computer was off runs once when it's back.
  *
  *   [[schedules]]
@@ -30,14 +30,14 @@ export type Every =
 
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
 
-/** How often: "30m", "6h", "2d", "day 03:00", "week mon 09:00"; null when it isn't one of those. */
+/** how often: "30m", "6h", "2d", "day 03:00", "week mon 09:00"; null when it isn't one of those. */
 export function parseEvery(s: string): Every | null {
   const t = s.trim().toLowerCase()
   const iv = /^(\d+)\s*(m|min|minutes?|h|hours?|d|days?)$/.exec(t)
   if (iv) {
     const n = Number(iv[1])
     const ms = n * (iv[2]!.startsWith("d") ? 86_400_000 : iv[2]!.startsWith("h") ? 3_600_000 : 60_000)
-    // Less often than every 5 minutes: each run starts an agent.
+    // less often than every 5 minutes: each run starts an agent.
     return ms >= 5 * 60_000 ? { kind: "interval", ms } : null
   }
   const at = (h: string, m: string) => {
@@ -58,7 +58,7 @@ export function parseEvery(s: string): Every | null {
   return null
 }
 
-/** What's wrong with a schedule, or null. */
+/** what's wrong with a schedule, or null. */
 export function checkSchedule(s: Partial<ScheduleDef>, pipelines: string[]): string | null {
   if (!s.name || !/^[\w-]+$/.test(s.name)) return "a schedule needs a name of letters, digits, - and _"
   if (!s.every || !parseEvery(s.every))
@@ -71,7 +71,7 @@ export function checkSchedule(s: Partial<ScheduleDef>, pipelines: string[]): str
 }
 
 /**
- * The time it's due after `since` (its last run, or when arco first saw it): the next interval
+ * the time it's due after `since` (its last run, or when arco first saw it): the next interval
  * end, or the next daily or weekly time after it, local time.
  */
 export function dueAfter(

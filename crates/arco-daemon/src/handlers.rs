@@ -1,4 +1,4 @@
-//! One function per request the daemon answers, as `packages/core/src/daemon.ts` and
+//! one function per request the daemon answers, as `packages/core/src/daemon.ts` and
 //! `daemon/handlers/sessions.ts` answer them.
 
 use arco_protocol::{ErrorBody, PROTOCOL_VERSION};
@@ -6,10 +6,10 @@ use serde_json::{Value, json};
 
 use crate::{Daemon, VERSION};
 
-/// What a request comes to: its result, or the error it failed with.
+/// what a request comes to: its result, or the error it failed with.
 pub(crate) type Answer = Result<Value, ErrorBody>;
 
-/// Answers one request from connection `conn`.
+/// answers one request from connection `conn`.
 pub(crate) fn answer(d: &Daemon, conn: u64, method: &str, params: &Value) -> Answer {
     match method {
         "hello" => hello(d, conn, params),
@@ -47,7 +47,7 @@ fn sessions(d: &Daemon) -> Answer {
     serde_json::to_value(list).map_err(internal)
 }
 
-/// A session by its id, or the one its id starts with.
+/// a session by its id, or the one its id starts with.
 fn session(d: &Daemon, params: &Value) -> Answer {
     let id = params.get("id").and_then(Value::as_str).unwrap_or_default();
     let list = d.store().list_sessions().map_err(internal)?;

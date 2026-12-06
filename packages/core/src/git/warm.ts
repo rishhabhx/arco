@@ -1,5 +1,5 @@
 /**
- * Warm worktrees: copy ignored build state (node_modules, .venv, target, ...) from the main
+ * warm worktrees: copy ignored build state (node_modules, .venv, target, ...) from the main
  * checkout into a new worktree before the agent starts, so its first step isn't a full reinstall.
  *
  *  - Copy-on-write where the platform has it: `cp -c` (APFS clones) on macOS, `cp --reflink=auto`

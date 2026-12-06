@@ -1,6 +1,6 @@
 /**
- * The start screen: the ARCO wordmark with its pickaxe, what is happening while the dashboard gets
- * ready, then Enter to start. Each step line is a real step, shown as it happens (the daemon
+ * the start screen: the ARCO wordmark with its pickaxe, what is happening while the dashboard gets
+ * ready, then Enter to start. each step line is a real step, shown as it happens (the daemon
  * starting or already running, the sessions loaded). Enter swings the pickaxe while a short
  * "starting arco code" bar fills, then the dashboard opens; Enter again skips the swing.
  */
@@ -10,13 +10,13 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "so
 import { LOCKUP, lockupRows, REST, swingAt, SWING_MS, TAGLINE } from "./ui/art.ts"
 import { C, SPIN } from "./ui/theme.ts"
 
-/** The wordmark for terminals too small for the full art. */
+/** the wordmark for terminals too small for the full art. */
 export const WORDMARK = ["▄▀█ █▀█ █▀▀ █▀█   █▀▀ █▀█ █▀▄ █▀▀", "█▀█ █▀▄ █▄▄ █▄█   █▄▄ █▄█ █▄▀ ██▄"]
 
 export interface Step {
   label: string
   state: "running" | "done" | "failed"
-  /** More about the step: why it failed, where to look. */
+  /** more about the step: why it failed, where to look. */
   detail?: string
 }
 
@@ -28,7 +28,7 @@ export function Splash(props: {
   onQuit: () => void
 }) {
   const dims = useTerminalDimensions()
-  // The art with the tagline, steps and prompt below it needs about 16 rows.
+  // the art with the tagline, steps and prompt below it needs about 16 rows.
   const big = () => dims().width >= LOCKUP.width + 4 && dims().height >= 20
   const width = () => (big() ? LOCKUP.width : TAGLINE.length + 2)
 
@@ -47,7 +47,7 @@ export function Splash(props: {
     return at === null ? null : Math.max(0, now() - at)
   }
   let started = false
-  // Started on the next turn, so a key never reaches the dashboard that replaces this screen.
+  // started on the next turn, so a key never reaches the dashboard that replaces this screen.
   const start = () => {
     if (started) return
     started = true
@@ -83,7 +83,7 @@ export function Splash(props: {
       : s.state === "failed"
         ? { text: "✗", color: C.red }
         : { text: SPIN[tick() % SPIN.length]!, color: C.cyan }
-  // A slow pulse on the prompt: bright most of the time, briefly dim.
+  // a slow pulse on the prompt: bright most of the time, briefly dim.
   const promptColor = () => (tick() % 16 < 11 ? C.text : C.dim)
   const bar = () => {
     const total = Math.max(0, width() - " starting arco code  ".length - 1)

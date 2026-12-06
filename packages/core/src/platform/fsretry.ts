@@ -1,14 +1,14 @@
 /**
- * Renames and removals that ride out Windows' brief locks. While another program has a file or a
+ * renames and removals that ride out Windows' brief locks. while another program has a file or a
  * folder open for a moment (an editor's git status reading a new folder, an antivirus scan of
  * files just written, the search indexer), Windows refuses to rename or remove it: the call fails
- * with EPERM, EACCES or EBUSY and works a moment later. Elsewhere these are plain calls.
+ * with EPERM, EACCES or EBUSY and works a moment later. elsewhere these are plain calls.
  */
 import { renameSync, rmSync } from "node:fs"
 
 const BUSY = new Set(["EPERM", "EACCES", "EBUSY", "ENOTEMPTY"])
 
-/** Whether `e` is Windows refusing because something has the path open. */
+/** whether `e` is Windows refusing because something has the path open. */
 export function isBusy(e: unknown): boolean {
   return process.platform === "win32" && BUSY.has((e as NodeJS.ErrnoException)?.code ?? "")
 }
@@ -41,12 +41,12 @@ export function renameRetrying(from: string, to: string, budgetMs = 5000): Promi
   return retrying(() => renameSync(from, to), budgetMs)
 }
 
-/** Removes a file or folder (nothing there is fine). */
+/** removes a file or folder (nothing there is fine). */
 export function removeRetrying(p: string, budgetMs = 5000): Promise<void> {
   return retrying(() => rmSync(p, { recursive: true, force: true }), budgetMs)
 }
 
-/** For callers that can't wait asynchronously; the wait is short, as it holds up the caller. */
+/** for callers that can't wait asynchronously; the wait is short, as it holds up the caller. */
 export function renameRetryingSync(from: string, to: string, budgetMs = 1000): void {
   retryingSync(() => renameSync(from, to), budgetMs)
 }

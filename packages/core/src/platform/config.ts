@@ -1,5 +1,5 @@
 /**
- * Configuration.
+ * configuration.
  *   ~/.arco/config.toml   personal preferences (terminal, default agents, display)
  *   <repo>/arco.toml      project settings a team can commit (worktree setup, review guidelines)
  */
@@ -13,46 +13,46 @@ import type { ScheduleDef } from "../coordination/schedules.ts"
 
 export interface RepoConfig {
   worktree: {
-    /** Untracked files to copy from the main checkout into each new worktree. */
+    /** untracked files to copy from the main checkout into each new worktree. */
     copy: string[]
-    /** Command run in a new worktree before the agent starts, e.g. "bun install". */
+    /** command run in a new worktree before the agent starts, e.g. "bun install". */
     setup: string | null
-    /** Ignored build state copied from the main checkout first (copy-on-write where available), e.g. ["node_modules"]. */
+    /** ignored build state copied from the main checkout first (copy-on-write where available), e.g. ["node_modules"]. */
     warm: string[]
-    /** Where worktrees go: "beside" the repo (<repo>.arco/), "inside" it (<repo>/.arco/worktrees), or a directory. */
+    /** where worktrees go: "beside" the repo (<repo>.arco/), "inside" it (<repo>/.arco/worktrees), or a directory. */
     location: string | null
   }
   review: {
-    /** Extra instructions given to every reviewer agent. */
+    /** extra instructions given to every reviewer agent. */
     guidelines: string | null
-    /** Default reviewer: an agent kind, or "auto" to prefer a different provider than the author. */
+    /** default reviewer: an agent kind, or "auto" to prefer a different provider than the author. */
     agent: AgentKind | "auto"
   }
   naming: {
-    /** How this repository names things, told to the model that names sessions ("feat/<x> or fix/<x>"). */
+    /** how this repository names things, told to the model that names sessions ("feat/<x> or fix/<x>"). */
     instructions: string | null
   }
-  /** Prompts and pipelines that start on a schedule ([[schedules]]; see schedules.ts). */
+  /** prompts and pipelines that start on a schedule ([[schedules]]; see schedules.ts). */
   schedules: ScheduleDef[]
-  /** Named commands for the project ([scripts] dev = "bun run dev"), run in a session's worktree. */
+  /** named commands for the project ([scripts] dev = "bun run dev"), run in a session's worktree. */
   scripts: Record<string, string>
-  /** Named pipelines: [[pipelines.<name>.steps]] tables, run with `arco run <name> "<task>"`. */
+  /** named pipelines: [[pipelines.<name>.steps]] tables, run with `arco run <name> "<task>"`. */
   pipelines: Record<string, { description?: string; steps?: StepDef[] }>
-  /** Agent plugins the team uses ([[plugins]] source, plugin, agents): `arco plugins sync` installs them. */
+  /** agent plugins the team uses ([[plugins]] source, plugin, agents): `arco plugins sync` installs them. */
   plugins: { source: string; plugin: string; agents?: string[] }[]
 }
 
 export interface UserConfig {
   worktree: {
-    /** Personal default for worktree placement; a repo's arco.toml wins. */
+    /** personal default for worktree placement; a repo's arco.toml wins. */
     location: string
   }
   watch: {
-    /** Show agents arco did not start (other terminals, editor windows), found in their session records. */
+    /** show agents arco did not start (other terminals, editor windows), found in their session records. */
     enabled: boolean
     /** false: only read records of arco's own sessions (usage, status), never list outside agents. */
     external: boolean
-    /** How far back to look for activity. */
+    /** how far back to look for activity. */
     windowHours: number
   }
   terminal: {
@@ -65,69 +65,69 @@ export interface UserConfig {
     default: AgentKind
   }
   acp: {
-    /** Command that speaks ACP for each agent kind, e.g. { claude = ["claude-code-acp"] }. */
+    /** command that speaks ACP for each agent kind, e.g. { claude = ["claude-code-acp"] }. */
     commands: Record<string, string[]>
   }
   queue: {
-    /** Most agents per account starting or working at once; more wait as "queued". 0: no limit. */
+    /** most agents per account starting or working at once; more wait as "queued". 0: no limit. */
     perAccount: number
-    /** Per-account overrides, e.g. { "claude:work" = 1 }. */
+    /** per-account overrides, e.g. { "claude:work" = 1 }. */
     accounts: Record<string, number>
   }
   keys: {
-    /** Detach from an attached terminal (arco attach) or leave the embedded terminal (TUI). */
+    /** detach from an attached terminal (arco attach) or leave the embedded terminal (TUI). */
     detach: string
   }
   subagents: {
-    /** Give every agent arco starts the arco tools (arco mcp), so it can start sub-agents. */
+    /** give every agent arco starts the arco tools (arco mcp), so it can start sub-agents. */
     enabled: boolean
   }
   sessions: {
     /**
-     * When the daemon starts again after it stopped (an update, a restart, a crash, a reboot), the
+     * when the daemon starts again after it stopped (an update, a restart, a crash, a reboot), the
      * agents it ran resume their conversations, and one cut off mid-turn is asked to go on.
      * false: they wait as "detached" until resumed (arco resume <id>).
      */
     continueAfterRestart: boolean
     /**
-     * When an agent hits its plan's usage limit and says when it resets, arco asks it to go on a
+     * when an agent hits its plan's usage limit and says when it resets, arco asks it to go on a
      * minute after the reset. false: only when asked (arco resume <id> --at-reset).
      */
     resumeAtLimitReset: boolean
-    /** Tell the user when it needs them, by the ways in [notify]. */
+    /** tell the user when it needs them, by the ways in [notify]. */
     notify: boolean
     /**
-     * Watch the pull request of its branch (through gh): a failed check, a conflict, or a review
+     * watch the pull request of its branch (through gh): a failed check, a conflict, or a review
      * or comment from someone else wakes the agent; a merge marks it done.
      */
     watchPr: boolean
   }
   notify: {
-    /** A desktop notification when an agent needs you (approval, input, a failure, its usage limit). */
+    /** a desktop notification when an agent needs you (approval, input, a failure, its usage limit). */
     desktop: boolean
-    /** The dashboard rings the terminal's bell then. */
+    /** the dashboard rings the terminal's bell then. */
     bell: boolean
-    /** Also when an agent finishes its turn, not only when it needs you. */
+    /** also when an agent finishes its turn, not only when it needs you. */
     finished: boolean
     /**
-     * An ntfy topic to send each notification to, for your phone: https://ntfy.sh/<topic> or your
-     * own server. Empty: none. It sends the session's title and what it needs to that address.
+     * an ntfy topic to send each notification to, for your phone: https://ntfy.sh/<topic> or your
+     * own server. empty: none. it sends the session's title and what it needs to that address.
      */
     ntfy: string
-    /** A URL each notification is POSTed to as JSON. Empty: none. */
+    /** A URL each notification is POSTed to as JSON. empty: none. */
     webhook: string
   }
   power: {
-    /** Keep the computer from sleeping while any agent is at work (released a minute after). */
+    /** keep the computer from sleeping while any agent is at work (released a minute after). */
     keepAwake: boolean
   }
   naming: {
     /**
-     * A new task given a prompt and no title gets its title and branch name from a cheap model
-     * (a few tokens each), following the repository's [naming] instructions. Off by default.
+     * a new task given a prompt and no title gets its title and branch name from a cheap model
+     * (a few tokens each), following the repository's [naming] instructions. off by default.
      */
     auto: boolean
-    /** The agent asked (claude, through claude -p) and its model. */
+    /** the agent asked (claude, through claude -p) and its model. */
     agent: string
     model: string
   }
@@ -136,11 +136,11 @@ export interface UserConfig {
     icons: "plain" | "nerd"
   }
   skills: {
-    /** Read the skill catalogs again about once a day, to say what's new and what has updates. */
+    /** read the skill catalogs again about once a day, to say what's new and what has updates. */
     refresh: boolean
-    /** Catalogs of your own (owner/repo or git URLs), searched alongside the built-in ones. */
+    /** catalogs of your own (owner/repo or git URLs), searched alongside the built-in ones. */
     catalogs: string[]
-    /** Built-in catalogs to leave out (owner/repo). */
+    /** built-in catalogs to leave out (owner/repo). */
     hide: string[]
     /** "weekly": a research agent looks for new skills and plugins for each saved project once a week (spends tokens). */
     scout: "off" | "weekly"
@@ -205,18 +205,18 @@ export function loadUserConfig(): UserConfig {
 }
 
 /**
- * Write the [display] table into ~/.arco/config.toml. Only that table is rewritten; everything
+ * write the [display] table into ~/.arco/config.toml. only that table is rewritten; everything
  * else in the file, comments included, stays as it was.
  */
 export function saveDisplay(display: UserConfig["display"], file = paths.config) {
   saveTable("display", display, file)
 }
 
-/** What a session does on its own; each follows its default in [sessions] unless set for the session. */
+/** what a session does on its own; each follows its default in [sessions] unless set for the session. */
 export type SessionPref = "continueAfterRestart" | "resumeAtLimitReset" | "notify" | "watchPr"
 export const SESSION_PREFS: SessionPref[] = ["continueAfterRestart", "resumeAtLimitReset", "notify", "watchPr"]
 
-/** A session's own choice (meta.prefs), else the default. */
+/** a session's own choice (meta.prefs), else the default. */
 export function sessionPref(
   meta: Record<string, unknown>,
   key: SessionPref,
@@ -226,7 +226,7 @@ export function sessionPref(
   return typeof own === "boolean" ? own : cfg.sessions[key] !== false
 }
 
-/** Change the session defaults in ~/.arco/config.toml's [sessions] table, the rest of the file as it was. */
+/** change the session defaults in ~/.arco/config.toml's [sessions] table, the rest of the file as it was. */
 export function saveSessionDefaults(
   patch: Partial<UserConfig["sessions"]>,
   file = paths.config,
@@ -236,28 +236,28 @@ export function saveSessionDefaults(
   return next
 }
 
-/** Change ~/.arco/config.toml's [notify] table, the rest of the file as it was. */
+/** change ~/.arco/config.toml's [notify] table, the rest of the file as it was. */
 export function saveNotify(patch: Partial<UserConfig["notify"]>, file = paths.config): UserConfig["notify"] {
   const next = { ...loadUserConfig().notify, ...patch }
   saveTable("notify", next, file)
   return next
 }
 
-/** Change ~/.arco/config.toml's [naming] table, the rest of the file as it was. */
+/** change ~/.arco/config.toml's [naming] table, the rest of the file as it was. */
 export function saveNaming(patch: Partial<UserConfig["naming"]>, file = paths.config): UserConfig["naming"] {
   const next = { ...loadUserConfig().naming, ...patch }
   saveTable("naming", next, file)
   return next
 }
 
-/** Change ~/.arco/config.toml's [power] table, the rest of the file as it was. */
+/** change ~/.arco/config.toml's [power] table, the rest of the file as it was. */
 export function savePower(patch: Partial<UserConfig["power"]>, file = paths.config): UserConfig["power"] {
   const next = { ...loadUserConfig().power, ...patch }
   saveTable("power", next, file)
   return next
 }
 
-/** Write the [skills] table into ~/.arco/config.toml, the rest of the file as it was. */
+/** write the [skills] table into ~/.arco/config.toml, the rest of the file as it was. */
 export function saveSkills(skills: UserConfig["skills"], file = paths.config) {
   saveTable("skills", skills, file)
 }

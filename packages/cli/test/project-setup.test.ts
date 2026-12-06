@@ -1,7 +1,7 @@
 /**
- * An agent-ready repository: arco init's layout, the readiness checks, and what each agent gets in
+ * an agent-ready repository: arco init's layout, the readiness checks, and what each agent gets in
  * arco's sessions that it doesn't read itself (Claude Code the project's skills through --add-dir,
- * Codex and OpenCode the servers in .mcp.json). The agents are stand-ins that record how they started.
+ * Codex and OpenCode the servers in .mcp.json). the agents are stand-ins that record how they started.
  */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
@@ -106,7 +106,7 @@ beforeAll(() => {
   git(legacy, "init", "-q", "-b", "main")
   git(legacy, "add", "-A")
   git(legacy, "commit", "-q", "-m", "init")
-  // Agents: stand-ins that record how they were started.
+  // agents: stand-ins that record how they were started.
   mkdirSync(fakeBin, { recursive: true })
   mkdirSync(path.join(tmp, "claude"), { recursive: true })
   for (const agent of ["claude", "codex", "opencode"]) {
@@ -158,7 +158,7 @@ test("arco init lays the repository out for agents, from what it can tell, and r
 })
 
 test("a repository with only CLAUDE.md keeps it, and hears why AGENTS.md would help", async () => {
-  // An empty .agents/skills (one git wouldn't keep) still gets its .gitkeep.
+  // an empty .agents/skills (one git wouldn't keep) still gets its .gitkeep.
   mkdirSync(path.join(legacy, ".agents", "skills"), { recursive: true })
   const r = await arco(["init"], legacy)
   expect(r.kept).toContain("CLAUDE.md")
@@ -185,7 +185,7 @@ test("doctor says what agents find here: instructions, uncommitted skills, a bro
   expect(by("mcp-json")).toMatchObject({ status: "warn" })
   expect(by("skill-links")).toMatchObject({ status: "info", fix: "arco skills restore" })
 
-  // A copy of the skill where Claude's link belongs, as git on Windows commits a junction: doctor
+  // a copy of the skill where Claude's link belongs, as git on Windows commits a junction: doctor
   // says so, and restore makes it the link again.
   const claudeLink = path.join(app, ".claude", "skills", "house-style")
   cpSync(path.join(app, ".agents", "skills", "house-style"), claudeLink, { recursive: true })
@@ -203,7 +203,7 @@ test("doctor says what agents find here: instructions, uncommitted skills, a bro
     opened: false,
     project: { root: realpathSync(app), changes: [] },
   })
-  // The next test needs a checkout without a working link.
+  // the next test needs a checkout without a working link.
   unlinkSync(claudeLink)
 
   writeFileSync(path.join(app, "CLAUDE.md"), "# My notes\n")
@@ -226,7 +226,7 @@ test("in arco's sessions Claude gets the project's skills, Codex and OpenCode it
   git(app, "add", "-A")
   git(app, "commit", "-q", "-m", "agent setup")
 
-  // A worktree has the committed skill but no link to it for Claude: it comes as an added folder.
+  // a worktree has the committed skill but no link to it for Claude: it comes as an added folder.
   const s = (await arco(["new", "--agent", "claude", "--title", "claude here", "look around"])).session
   const l = await launched(s.id)
   const i = l.args.indexOf("--add-dir")
@@ -250,7 +250,7 @@ test("in arco's sessions Claude gets the project's skills, Codex and OpenCode it
       'mcp_servers.docs.url="https://docs.example.com/mcp"',
     ]),
   )
-  // A server whose settings carry a ${...} secret isn't put on a command line.
+  // a server whose settings carry a ${...} secret isn't put on a command line.
   expect(ca.some((a) => a.includes("mcp_servers.secret"))).toBe(false)
   await arco(["stop", cx.id])
 

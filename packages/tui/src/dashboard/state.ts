@@ -1,5 +1,5 @@
 /**
- * The dashboard's state and what acts on it, for its keys and its view to share. Each part is a
+ * the dashboard's state and what acts on it, for its keys and its view to share. each part is a
  * module of this folder:
  *   screen    what's shown and what's open over it (view, typing, the footer's message, dialogs)
  *   sessions  the sessions, what's selected, conflicts, accounts; the title and the bell
@@ -7,7 +7,7 @@
  *   changes   the selected session's diff and events
  *   terminal  its embedded terminal, attached to the daemon's PTY
  *   form      the new-session form
- * This module puts them together, with what spans several: what opens first, and what happens
+ * this module puts them together, with what spans several: what opens first, and what happens
  * when another session or view is chosen.
  */
 import { createEffect, on, onMount } from "solid-js"
@@ -28,13 +28,13 @@ export function createDashboard(props: DashboardProps) {
   const form = createForm(screen, sessions, layout)
   const { client, mode, view, setView } = screen
   const { state, selectedId, setSelectedId, selected, ordered } = sessions
-  // As it is now: selecting the first session as they load reports that selection back up.
+  // as it is now: selecting the first session as they load reports that selection back up.
   const reselect = props.select
 
   onMount(async () => {
     await sessions.load()
     if (props.focus && state.sessions.some((x) => x.id === props.focus)) {
-      // Opened to sign in: straight into the login's terminal, once it is attached.
+      // opened to sign in: straight into the login's terminal, once it is attached.
       setSelectedId(props.focus)
       setView("terminal")
       const tryEnter = (n: number) =>
@@ -47,7 +47,7 @@ export function createDashboard(props: DashboardProps) {
     void sessions.refreshAccounts()
     void client.request("conflicts.scan", {}).catch(() => {})
   })
-  // Another session or view: its terminal attached, or its diff or events loaded.
+  // another session or view: its terminal attached, or its diff or events loaded.
   createEffect(
     on([selectedId, view], ([id, v]) => {
       if (mode() === "terminal") terminal.leaveTerminal()

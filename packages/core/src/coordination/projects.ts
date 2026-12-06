@@ -1,14 +1,14 @@
 /**
- * Projects: folders the user works in, saved under a name. A project is one git repository or a
+ * projects: folders the user works in, saved under a name. a project is one git repository or a
  * parent folder holding several (a product with its backend, frontend and admin repos, each with
- * its own history). Its repositories are found by looking through the folder, and a session
+ * its own history). its repositories are found by looking through the folder, and a session
  * belongs to the project its repository (or, outside git, its folder) is in.
  */
 import { existsSync, readdirSync, readFileSync, statSync, type Dirent } from "node:fs"
 import path from "node:path"
 import type { ProjectRepo, SessionInfo } from "../types.ts"
 
-// Folders that hold dependencies or build output, never a project's own repositories.
+// folders that hold dependencies or build output, never a project's own repositories.
 const SKIP = new Set([
   "node_modules",
   "vendor",
@@ -22,13 +22,13 @@ const SKIP = new Set([
   "DerivedData",
 ])
 
-// Paths compare case-insensitively on Windows and macOS default volumes.
+// paths compare case-insensitively on Windows and macOS default volumes.
 const norm = (p: string) => {
   const r = path.resolve(p).replace(/[\\/]+$/, "")
   return process.platform === "linux" ? r : r.toLowerCase()
 }
 
-/** Whether `p` is `root` or inside it. */
+/** whether `p` is `root` or inside it. */
 export function isInside(root: string, p: string | null | undefined): boolean {
   if (!p) return false
   const a = norm(root)
@@ -36,18 +36,18 @@ export function isInside(root: string, p: string | null | undefined): boolean {
   return b === a || b.startsWith(a + path.sep)
 }
 
-/** Whether two paths name the same folder. */
+/** whether two paths name the same folder. */
 export const samePath = (a: string, b: string) => norm(a) === norm(b)
 
-/** The folder a session works for: its main repository, or its folder when it isn't in one. */
+/** the folder a session works for: its main repository, or its folder when it isn't in one. */
 export const sessionHome = (s: SessionInfo) => s.repoPath ?? s.worktreePath
 
-/** The checked-out branch of the repository at `dir`, read from HEAD (no git process). */
+/** the checked-out branch of the repository at `dir`, read from HEAD (no git process). */
 export function headBranch(dir: string): string | null {
   try {
     let gitDir = path.join(dir, ".git")
     if (statSync(gitDir).isFile()) {
-      // A worktree or submodule: .git is a file pointing at the real git directory.
+      // a worktree or submodule: .git is a file pointing at the real git directory.
       const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(gitDir, "utf8"))
       if (!m) return null
       gitDir = path.resolve(dir, m[1]!.trim())
@@ -60,8 +60,8 @@ export function headBranch(dir: string): string | null {
 }
 
 /**
- * The git repositories in a project folder: the folder itself when it is one, and those below it,
- * nested ones included, down to `maxDepth` levels. Hidden folders, dependency and build folders
+ * the git repositories in a project folder: the folder itself when it is one, and those below it,
+ * nested ones included, down to `maxDepth` levels. hidden folders, dependency and build folders
  * and arco's own worktree folders are skipped, and at most `maxDirs` folders are read, so a large
  * folder stays quick.
  */
@@ -89,7 +89,7 @@ export function findRepos(root: string, maxDepth = 3, maxDirs = 3000): ProjectRe
   )
 }
 
-/** The top folder of the git repository `dir` is in, or null when it isn't in one. */
+/** the top folder of the git repository `dir` is in, or null when it isn't in one. */
 export function repoRootOf(dir: string): string | null {
   let d = path.resolve(dir)
   for (;;) {
@@ -100,16 +100,16 @@ export function repoRootOf(dir: string): string | null {
   }
 }
 
-/** One level of a folder, for choosing a project folder. */
+/** one level of a folder, for choosing a project folder. */
 export interface FolderList {
-  /** The folder listed; "" lists the drives (Windows). */
+  /** the folder listed; "" lists the drives (Windows). */
   path: string
-  /** One level up; "" for the drives, null at the top. */
+  /** one level up; "" for the drives, null at the top. */
   parent: string | null
   folders: { name: string; path: string; repo: boolean }[]
 }
 
-/** The visible folders in `dir` (hidden and system ones left out), each marked if it is a repo. */
+/** the visible folders in `dir` (hidden and system ones left out), each marked if it is a repo. */
 export function listFolders(dir: string): FolderList {
   if (dir === "") {
     const drives = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((l) => `${l}:\\`).filter((d) => existsSync(d))

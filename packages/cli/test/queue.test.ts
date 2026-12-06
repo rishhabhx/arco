@@ -1,6 +1,6 @@
 /**
- * Per-account queue: with a limit of one agent at work per account, a second session waits as
- * "queued" and starts when the first one's slot frees up. A stand-in "claude" on PATH plays the
+ * per-account queue: with a limit of one agent at work per account, a second session waits as
+ * "queued" and starts when the first one's slot frees up. a stand-in "claude" on PATH plays the
  * agent, so no real agent runs and no tokens are spent.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
@@ -44,7 +44,7 @@ beforeAll(() => {
   git("add", "-A")
   git("-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "init")
 
-  // A stand-in agent that prints and stays up until stopped.
+  // a stand-in agent that prints and stays up until stopped.
   mkdirSync(fakeBin, { recursive: true })
   const script = `process.stdout.write("fake agent ready\\r\\n"); setInterval(() => {}, 1000)\n`
   writeFileSync(path.join(fakeBin, "fake-agent.js"), script)
@@ -72,12 +72,12 @@ test.skipIf(win && !hasNode)(
     expect(a.status).toBe("starting")
     const b = (await arco("new", "second task", "--title", "second")).session
     expect(b.status).toBe("queued")
-    // Another account is not affected by claude:default's limit.
+    // another account is not affected by claude:default's limit.
     const other = (await arco("account", "add", "claude", "work")).account
     const c = (await arco("new", "third task", "--title", "third", "--account", other.id)).session
     expect(c.status).toBe("starting")
 
-    // Still queued while the first holds the slot.
+    // still queued while the first holds the slot.
     await Bun.sleep(800)
     expect(await statusOf(b.id)).toBe("queued")
 
@@ -103,7 +103,7 @@ test.skipIf(win && !hasNode)(
     expect(d.status).toBe("queued")
     await arco("stop", d.id)
     expect(await statusOf(d.id)).toBe("stopped")
-    // Resuming re-queues it while the slot is still taken...
+    // resuming re-queues it while the slot is still taken...
     await arco("resume", d.id)
     expect(await statusOf(d.id)).toBe("queued")
     // ...and it starts once the slot frees.

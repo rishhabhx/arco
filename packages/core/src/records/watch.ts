@@ -1,5 +1,5 @@
 /**
- * Watches the session records coding agents already keep on disk, so arco sees every agent on the
+ * watches the session records coding agents already keep on disk, so arco sees every agent on the
  * machine: the ones it started and the ones started elsewhere (another terminal, an editor window,
  * a desktop app), in any repository.
  *
@@ -9,7 +9,7 @@
  *   OpenCode     <data>/opencode.db (session_v2)             busy/idle times, directory, tokens, cost
  *   Antigravity  <home>/brain/<id>/…/transcript_full.jsonl   turn steps, tokens; the folder from <home>/conversations/<id>.db
  *
- * Files are parsed incrementally (only appended bytes are read). Every number keeps its provenance.
+ * files are parsed incrementally (only appended bytes are read). every number keeps its provenance.
  */
 import type { Database } from "bun:sqlite"
 import { type WatchRoot, type Observed, SLICE_MS } from "./observed.ts"
@@ -39,7 +39,7 @@ export class AgentWatcher {
   lastFull = 0
   sliceStart = 0
 
-  /** Make the next scan list directories again (new files appear only on a full pass). */
+  /** make the next scan list directories again (new files appear only on a full pass). */
   requestFull() {
     this.lastFull = 0
   }
@@ -47,9 +47,9 @@ export class AgentWatcher {
   constructor(readonly opts: { windowMs: number }) {}
 
   /**
-   * Re-read whatever changed. A full pass (directory listing) runs at most every `fullEveryMs`. The
+   * re-read whatever changed. a full pass (directory listing) runs at most every `fullEveryMs`. the
    * first pass reads hours of records; it pauses every few milliseconds so the daemon stays responsive.
-   * One scan at a time.
+   * one scan at a time.
    */
   async scan(roots: WatchRoot[], fullEveryMs = 15_000): Promise<Observed[]> {
     const now = Date.now()
@@ -64,13 +64,13 @@ export class AgentWatcher {
         else if (r.provider === "antigravity") out.push(...(await scanAntigravity(this, r, full, now)))
         else if (r.provider === "opencode") out.push(...scanOpencode(this, r, now))
       } catch {
-        // A store we can't read is skipped, never reported as "no sessions".
+        // a store we can't read is skipped, never reported as "no sessions".
       }
     }
     return out
   }
 
-  /** Between pieces of a pass: once a slice of time is used, lets the event loop run first. */
+  /** between pieces of a pass: once a slice of time is used, lets the event loop run first. */
   pace = async () => {
     if (performance.now() - this.sliceStart < SLICE_MS) return
     await new Promise<void>((r) => setTimeout(r, 0))
@@ -83,7 +83,7 @@ export class AgentWatcher {
     this.columns.clear()
   }
 
-  /** One Claude or Codex record read whole, as it stands now (other agents' records aren't files). */
+  /** one Claude or Codex record read whole, as it stands now (other agents' records aren't files). */
   static async readRecord(root: WatchRoot, file: string): Promise<Observed | null> {
     const w = new AgentWatcher({ windowMs: Number.POSITIVE_INFINITY })
     try {

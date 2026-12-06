@@ -1,7 +1,7 @@
 /**
- * The projects screen: the folders the user works in, saved under names, most recently opened
- * first. Choosing one opens its dashboard. A new one is a folder chosen here (the repo arco was
- * started in is offered directly), named (the folder's name by default), then opened. A project is
+ * the projects screen: the folders the user works in, saved under names, most recently opened
+ * first. choosing one opens its dashboard. a new one is a folder chosen here (the repo arco was
+ * started in is offered directly), named (the folder's name by default), then opened. a project is
  * one repo or a parent folder holding several, each with its own history.
  */
 import path from "node:path"
@@ -53,7 +53,7 @@ function summary(repos: number | null, sessions: SessionInfo[]): Seg[] {
 export function Projects(props: {
   client: ArcoClient
   cwd: string
-  /** The project to have selected, e.g. the one just left. */
+  /** the project to have selected, e.g. the one just left. */
   lastId: string | null
   onOpen: (p: ProjectView) => void
   onTab: (t: HomeTab) => void
@@ -75,7 +75,7 @@ export function Projects(props: {
   const [fsel, setFsel] = createSignal(0)
   const [chosen, setChosen] = createSignal<{ path: string; repos: ProjectRepo[]; from: "list" | "browse" } | null>(null)
 
-  // A daemon started by an older arco keeps running until it is stopped, and knows no projects.
+  // a daemon started by an older arco keeps running until it is stopped, and knows no projects.
   const [outdated, setOutdated] = createSignal(false)
   const OUTDATED =
     "The running daemon is from an older arco: q, then arco daemon restart (its agents wait to be resumed), then arco"
@@ -93,7 +93,7 @@ export function Projects(props: {
     }
   }
 
-  // The repo arco was started in (or a folder of repos), offered when no saved project holds it.
+  // the repo arco was started in (or a folder of repos), offered when no saved project holds it.
   const candidate = repoRootOf(props.cwd) ?? (findRepos(props.cwd, 1).length ? path.resolve(props.cwd) : null)
   const sorted = createMemo(() =>
     [...projects()].sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0) || b.createdAt - a.createdAt),
@@ -124,7 +124,7 @@ export function Projects(props: {
     const list = items()
     let i = props.lastId ? list.findIndex((it) => it.kind === "project" && it.p.id === props.lastId) : -1
     if (i < 0) {
-      // The deepest saved project that holds the folder arco was started in.
+      // the deepest saved project that holds the folder arco was started in.
       let best = -1
       list.forEach((it, k) => {
         if (
@@ -145,7 +145,7 @@ export function Projects(props: {
 
   // ---- actions
 
-  // Opened on the next turn, so the key that opened it never reaches the dashboard.
+  // opened on the next turn, so the key that opened it never reaches the dashboard.
   const open = (p: ProjectView) =>
     run(async () => {
       if (!p.exists) throw new Error(`${p.path} is gone; x removes ${p.name} from the list`)
@@ -233,7 +233,7 @@ export function Projects(props: {
       key.preventDefault()
       return
     }
-    // The list and the browser own the keyboard: no key may also reach an input that opens now.
+    // the list and the browser own the keyboard: no key may also reach an input that opens now.
     key.stopPropagation()
     key.preventDefault()
     if (key.ctrl && key.name === "c") return props.onQuit()
@@ -306,7 +306,7 @@ export function Projects(props: {
 
   // ---- render
 
-  // Wide enough for "+ open a folder…" and the names, up to a limit.
+  // wide enough for "+ open a folder…" and the names, up to a limit.
   const nameW = () =>
     Math.min(28, Math.max(16, ...sorted().map((p) => p.name.length), here() ? path.basename(here()!).length + 2 : 0))
   const SUMMARY_W = 38

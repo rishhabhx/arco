@@ -1,7 +1,7 @@
 /**
- * Gateway accounts end to end: Claude Code, Codex and OpenCode accounts that run their models
- * through Vercel AI Gateway or OpenRouter with an API key. A stand-in gateway (in this process)
- * answers the key checks; stand-in agents (fake-launch.cjs) say how they were started. Keys are kept
+ * gateway accounts end to end: Claude Code, Codex and OpenCode accounts that run their models
+ * through Vercel AI Gateway or OpenRouter with an API key. a stand-in gateway (in this process)
+ * answers the key checks; stand-in agents (fake-launch.cjs) say how they were started. keys are kept
  * in files here (ARCO_KEYSTORE=file), so the test never touches the system's credential store.
  */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
@@ -32,7 +32,7 @@ const canRun = Boolean(Bun.which("node"))
 
 const KEYS = { vercel: "vck_good_0123456789", openrouter: "sk-or-v1-good-0123456789" }
 
-// The gateways' key checks: Vercel's GET /v1/credits and OpenRouter's GET /api/v1/key.
+// the gateways' key checks: Vercel's GET /v1/credits and OpenRouter's GET /api/v1/key.
 const gateway = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -70,7 +70,7 @@ const env: Record<string, string> = isolatedEnv(tmp, "gateways", {
     ARCO_GATEWAY_ORIGIN_VERCEL: origin,
     ARCO_GATEWAY_ORIGIN_OPENROUTER: origin,
     GROK_HOME: path.join(tmp, "grok"),
-    // A key of the user's own in the daemon's environment must not reach a gateway account's Claude.
+    // a key of the user's own in the daemon's environment must not reach a gateway account's Claude.
     ANTHROPIC_API_KEY: "sk-ant-users-own-key",
     FAKE_LAUNCH_LOG: launches,
   },
@@ -158,7 +158,7 @@ test.skipIf(!canRun)(
     expect(claudeGw).toMatchObject({ id: "claude:vercel", provider: "claude", gateway: "vercel" })
     expect(existsSync(claudeGw.profileDir!)).toBe(true)
 
-    // Nothing runs on it, and nobody signs it in, until it has a key.
+    // nothing runs on it, and nobody signs it in, until it has a key.
     const early = await run(["new", "--agent", "claude", "--account", "claude:vercel", "look around"])
     expect(early.code).toBe(1)
     expect(early.err).toMatchObject({ reason: "no_key", next: "arco account key claude:vercel" })
@@ -168,7 +168,7 @@ test.skipIf(!canRun)(
       (await arco("account", "ls", "--refresh")).accounts.find((a: any) => a.id === "claude:vercel").status,
     ).toMatchObject({ signedIn: false, source: "no Vercel AI Gateway key yet" })
 
-    // A key the gateway refuses isn't kept.
+    // a key the gateway refuses isn't kept.
     const bad = await run(["account", "key", "claude:vercel"], "vck_wrong_key\n")
     expect(bad.code).toBe(1)
     expect(bad.err).toMatchObject({ reason: "key_refused", next: "arco account key claude:vercel" })
@@ -269,7 +269,7 @@ test.skipIf(!canRun)("each agent is pointed at its gateway with the key, and onl
   expect(ol.env.AI_GATEWAY_API_KEY).toBe(KEYS.vercel)
   expect(ol.env.XDG_DATA_HOME).toBe(path.join(ocGw.profileDir!, "data"))
 
-  // The normal login runs as before: no gateway, and the user's own key untouched.
+  // the normal login runs as before: no gateway, and the user's own key untouched.
   const plain = (await arco("new", "--agent", "claude", "--title", "plain", "look around")).session
   const pl = await launched(plain.id)
   expect(pl.env).toMatchObject({
@@ -291,10 +291,10 @@ test.skipIf(!canRun)("forgetting a key stops new agents on the account until it 
     status: "warn",
     fix: "arco account key claude:vercel",
   })
-  // Removing an account forgets its key too.
+  // removing an account forgets its key too.
   await arco("account", "rm", "codex:openrouter")
   expect((await arco("account", "ls")).accounts.some((a: any) => a.id === "codex:openrouter")).toBe(false)
-  // Gateways are for the agents that can be pointed at one.
+  // gateways are for the agents that can be pointed at one.
   const agy = await run(["account", "add", "antigravity", "gw", "--gateway", "vercel"])
   expect(agy.err?.reason).toBe("unsupported")
   const unknown = await run(["account", "add", "claude", "x", "--gateway", "nowhere"])
@@ -313,11 +313,11 @@ test("auto never picks a gateway account unless it is the default", () => {
   })
   const list = [acc("claude:default", true), acc("claude:vercel", false, "vercel")]
   const store = { listAccounts: () => list } as any
-  // The default is busy and the gateway account idle: auto still stays off the gateway.
+  // the default is busy and the gateway account idle: auto still stays off the gateway.
   expect(resolveAccount(store, "claude", "auto", new Map([["claude:default", 3]]))?.id).toBe("claude:default")
-  // Avoiding the default (a reviewer) leaves no free account but the default itself.
+  // avoiding the default (a reviewer) leaves no free account but the default itself.
   expect(resolveAccount(store, "claude", "auto", new Map(), ["claude:default"])?.id).toBe("claude:default")
-  // Named, it runs; made the default, auto takes it.
+  // named, it runs; made the default, auto takes it.
   expect(resolveAccount(store, "claude", "claude:vercel")?.id).toBe("claude:vercel")
   const gwDefault = [acc("claude:default", false), acc("claude:vercel", true, "vercel")]
   expect(resolveAccount({ listAccounts: () => gwDefault } as any, "claude", "auto")?.id).toBe("claude:vercel")
@@ -367,11 +367,11 @@ test("a Codex conversation moving onto a gateway account is copied as recorded w
     .map((l) => JSON.parse(l))
   expect(copied[0].payload.model_provider).toBe("vercel")
   expect(copied[1].payload.thread_settings.model_provider_id).toBe("vercel")
-  // Everything else is as it was, and the original is untouched.
+  // everything else is as it was, and the original is untouched.
   expect(copied[2]).toEqual(lines[2])
   expect(c.to).toBe(statSync(c.file).size)
   expect(readFileSync(path.join(from, rel), "utf8")).toContain('"model_provider":"openai"')
-  // An account without a gateway runs what its config.toml names, else openai.
+  // an account without a gateway runs what its config.toml names, else openai.
   mkdirSync(path.join(tmp, "cx-plain"), { recursive: true })
   const plain: AccountInfo = { ...gw, id: "codex:plain", gateway: null, profileDir: path.join(tmp, "cx-plain") }
   expect(codexProviderOf(plain)).toBe("openai")

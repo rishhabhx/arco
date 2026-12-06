@@ -1,6 +1,6 @@
 /**
- * The dashboard entry. Solid's JSX transform is a Bun plugin, registered here before any .tsx
- * module loads, so the CLI can run from anywhere without a bunfig preload. The executable's .tsx
+ * the dashboard entry. Solid's JSX transform is a Bun plugin, registered here before any .tsx
+ * module loads, so the CLI can run from anywhere without a bunfig preload. the executable's .tsx
  * was transformed when it was built, so it leaves the transform (and its compiler) out.
  */
 export async function runTui(opts: { cwd: string }): Promise<void> {

@@ -1,4 +1,4 @@
-/** A new task's title and branch from a cheap model, when naming is on. */
+/** a new task's title and branch from a cheap model, when naming is on. */
 import type { Daemon } from "../daemon.ts"
 import type { Runtime } from "./shared.ts"
 import * as G from "../git/git.ts"
@@ -7,7 +7,7 @@ import { nameTask } from "../coordination/naming.ts"
 import type { SessionInfo } from "../types.ts"
 
 /**
- * Its title and branch from a cheap model ([naming] auto), in the background: the branch is
+ * its title and branch from a cheap model ([naming] auto), in the background: the branch is
  * renamed only while it has no commits of its own, and never onto one that exists.
  */
 export async function autoName(d: Daemon, rt: Runtime) {
@@ -20,7 +20,7 @@ export async function autoName(d: Daemon, rt: Runtime) {
     cwd: asked.worktreePath,
   })
   if (!r || !d.runtimes.has(asked.id)) return
-  // Renamed by the user while the model was answering: theirs stays.
+  // renamed by the user while the model was answering: theirs stays.
   const i = rt.info
   const p: Partial<SessionInfo> = {}
   if (i.title === asked.title) p.title = r.title

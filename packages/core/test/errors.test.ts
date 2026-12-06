@@ -1,6 +1,6 @@
 /**
- * How a turn's error is read: the plan's limit (limited until it resets), a passing error (tried once
- * more, a little later), or anything else (it needs a person). Each line is an agent's own wording.
+ * how a turn's error is read: the plan's limit (limited until it resets), a passing error (tried once
+ * more, a little later), or anything else (it needs a person). each line is an agent's own wording.
  */
 import { expect, test } from "bun:test"
 import { isLimitError, isTransientError, retryDelayMs } from "../src/records/watch.ts"

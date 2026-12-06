@@ -4,11 +4,11 @@
  * grok loads hooks from every file in ~/.grok/hooks/ (all of them, merged, once the folder is
  * trusted) and MCP servers from ~/.grok/config.toml; neither can be given per run. arco keeps a hooks
  * file of its own (~/.grok/hooks/arco.json) and one table in config.toml, [mcp_servers.arco]
- * (agentconfig.ts). They are there only while arco runs grok (the daemon removes them when the last
+ * (agentconfig.ts). they are there only while arco runs grok (the daemon removes them when the last
  * session ends, unless the user installed them to stay): while any hook of the user's exists, grok
  * asks for folder trust in nearly every folder, arco's sessions or not.
  *
- *  - hooks: `arco hook grok <event>`, which exits at once outside an arco session. Each entry gives
+ *  - hooks: `arco hook grok <event>`, which exits at once outside an arco session. each entry gives
  *    the program and its `args`, so grok starts it directly: no shell (on Windows pwsh, Windows
  *    PowerShell or Git Bash, whichever it finds) and no quoting. Stop carries the turn's last
  *    message; an interrupted turn ends with StopCancelled instead.
@@ -34,8 +34,8 @@ export function grokHome(): string {
 }
 
 /**
- * A session's tokens and cost as grok keeps them: <GROK_HOME>/sessions/<folder, URL-encoded>/<id>/usage.json.
- * Its cost is in ticks of 1e-10 USD; input tokens include the cached ones, as in OpenAI's usage.
+ * a session's tokens and cost as grok keeps them: <GROK_HOME>/sessions/<folder, URL-encoded>/<id>/usage.json.
+ * its cost is in ticks of 1e-10 USD; input tokens include the cached ones, as in OpenAI's usage.
  */
 export function grokSessionUsage(sessionId: string, cwd: string | null): UsageInfo | null {
   const root = path.join(grokHome(), "sessions")
@@ -87,7 +87,7 @@ export function grokFiles() {
   return { hooks: path.join(grokHome(), "hooks", "arco.json"), config: path.join(grokHome(), "config.toml") }
 }
 
-/** A hook entry that runs `arco hook grok <event>`: the program, and its arguments in `args`. */
+/** a hook entry that runs `arco hook grok <event>`: the program, and its arguments in `args`. */
 export function grokHookEntry(selfArgv: string[], event: string) {
   const [command, ...rest] = selfArgv
   return { type: "command", command: command!, args: [...rest, "hook", "grok", event], timeout: 10 }
@@ -108,7 +108,7 @@ function mcpTable(selfArgv: string[]) {
     args: [...args, "mcp"],
     env: Object.fromEntries(SESSION_VARS.map((v) => [v, `\${${v}}`])),
     startup_timeout_sec: 30,
-    // A wait for sub-agents can take as long as they do.
+    // a wait for sub-agents can take as long as they do.
     tool_timeout_sec: 3600,
   }
 }

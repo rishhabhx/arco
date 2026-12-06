@@ -1,4 +1,4 @@
-/** What the selected session changed (the Diff view: every change, or one turn's) and what happened to it (the Activity view's events). */
+/** what the selected session changed (the Diff view: every change, or one turn's) and what happened to it (the Activity view's events). */
 import { RGBA, SyntaxStyle } from "@opentui/core"
 import { createEffect, createSignal, on } from "solid-js"
 import { C, splitPatch } from "../ui/theme.ts"
@@ -11,10 +11,10 @@ export function createChanges(screen: Screen, sessions: Sessions) {
   const { selectedId } = sessions
   const [diff, setDiff] = createSignal<DiffState | null>(null)
   const [diffIndex, setDiffIndex] = createSignal(0)
-  /** The diff view shows every change (null), or what one turn changed; with the session's turns. */
+  /** the diff view shows every change (null), or what one turn changed; with the session's turns. */
   const [diffTurn, setDiffTurn] = createSignal<number | null>(null)
   const [turns, setTurns] = createSignal<{ n: number; at: number; files: number | null }[]>([])
-  // Another session: its every change again.
+  // another session: its every change again.
   createEffect(on(selectedId, () => setDiffTurn(null), { defer: true }))
   const [events, setEvents] = createSignal<{ ts: number; type: string; data: any }[]>([])
   const loadDiff = async (id: string, turn: number | null = diffTurn()) => {

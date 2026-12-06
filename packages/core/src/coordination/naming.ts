@@ -1,7 +1,7 @@
 /**
- * A session's title and branch name from a cheap model, when the user turned it on ([naming] in
+ * a session's title and branch name from a cheap model, when the user turned it on ([naming] in
  * config.toml): asked once, in the background, of `claude -p` (haiku by default), following the
- * repository's own conventions ([naming] instructions in arco.toml). It costs a few tokens per
+ * repository's own conventions ([naming] instructions in arco.toml). it costs a few tokens per
  * session, so it's off unless asked for.
  */
 import { resolveArgv } from "../agents/adapters.ts"
@@ -13,7 +13,7 @@ export interface Naming {
   branch: string
 }
 
-/** What the model is asked: one line of JSON, nothing else. */
+/** what the model is asked: one line of JSON, nothing else. */
 export function namingPrompt(task: string, instructions: string | null): string {
   return [
     "Name this coding task. Reply with exactly one line of JSON and nothing else:",
@@ -26,7 +26,7 @@ export function namingPrompt(task: string, instructions: string | null): string 
   ].join("\n")
 }
 
-/** The model's reply, checked: a title and a valid-looking branch name, or null. */
+/** the model's reply, checked: a title and a valid-looking branch name, or null. */
 export function parseNaming(out: string): Naming | null {
   const m = /\{[^{}]*"title"[^{}]*\}/s.exec(out)
   if (!m) return null
@@ -41,7 +41,7 @@ export function parseNaming(out: string): Naming | null {
   }
 }
 
-/** Asks the model; null when it isn't there, fails, or answers something else. */
+/** asks the model; null when it isn't there, fails, or answers something else. */
 export async function nameTask(
   task: string,
   opts: { agent: string; model: string; instructions: string | null; cwd: string; timeoutMs?: number },
@@ -49,7 +49,7 @@ export async function nameTask(
   if (opts.agent !== "claude") return null
   let argv: string[]
   try {
-    // Not saved as a conversation: a saved one would show up as a Claude session of its own.
+    // not saved as a conversation: a saved one would show up as a Claude session of its own.
     argv = resolveArgv([
       "claude",
       "-p",

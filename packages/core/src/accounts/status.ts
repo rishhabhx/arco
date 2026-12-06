@@ -1,6 +1,6 @@
 /**
- * Who an account is signed in as: from the agent's own status command, run with that account's
- * profile (never from a guess), such as `claude auth status` or `codex login status`. Anything
+ * who an account is signed in as: from the agent's own status command, run with that account's
+ * profile (never from a guess), such as `claude auth status` or `codex login status`. anything
  * the agent doesn't say stays null; an agent that doesn't answer gives unknown.
  */
 import path from "node:path"
@@ -10,7 +10,7 @@ import { gatewayStatus, loadGatewayKey } from "./gateways.ts"
 import type { AccountInfo, AccountStatus } from "../types.ts"
 import { accountEnv, agentHome, runAndRead } from "./accounts.ts"
 
-/** The claims of a JSON web token, unverified: only to name the account it was issued to. */
+/** the claims of a JSON web token, unverified: only to name the account it was issued to. */
 function jwtClaims(token: unknown): Record<string, any> | null {
   if (typeof token !== "string") return null
   try {
@@ -31,11 +31,11 @@ const unknownStatus = (source: string): AccountStatus => ({
 })
 
 /**
- * Who an account is signed in as, from the agent's own status command run with the account's
- * profile. Anything the agent doesn't say stays null; an agent that doesn't answer gives unknown.
+ * who an account is signed in as, from the agent's own status command run with the account's
+ * profile. anything the agent doesn't say stays null; an agent that doesn't answer gives unknown.
  */
 export async function accountStatus(acc: AccountInfo): Promise<AccountStatus> {
-  // A gateway account has no sign-in: its key, asked of the gateway.
+  // a gateway account has no sign-in: its key, asked of the gateway.
   if (acc.gateway) return gatewayStatus(acc, await loadGatewayKey(acc))
   const env = accountEnv(acc)
   if (acc.provider === "claude") {
@@ -79,7 +79,7 @@ export async function accountStatus(acc: AccountInfo): Promise<AccountStatus> {
     if (!r) return unknownStatus("codex didn't answer (is it installed?)")
     const out = r.out
     const signedIn = /not logged in/i.test(out) ? false : /logged in/i.test(out) ? true : null
-    // The key itself is never kept, only how the account signs in.
+    // the key itself is never kept, only how the account signs in.
     const method = !signedIn
       ? null
       : /chatgpt/i.test(out)
@@ -129,7 +129,7 @@ export async function accountStatus(acc: AccountInfo): Promise<AccountStatus> {
     const signedIn = /not authenticated|not logged in/i.test(r.out) ? false : how ? true : null
     let email: string | null = null
     if (signedIn) {
-      // Its sign-in, keyed by issuer and client, names the account.
+      // its sign-in, keyed by issuer and client, names the account.
       try {
         const auth = JSON.parse(readFileSync(path.join(grokHome(), "auth.json"), "utf8"))
         const first = Object.values(auth ?? {}).find((v: any) => typeof v?.email === "string") as

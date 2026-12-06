@@ -1,15 +1,15 @@
 /**
- * The Accounts tab: every login arco can run agents with, per provider, and who each is signed in
+ * the Accounts tab: every login arco can run agents with, per provider, and who each is signed in
  * as (asked of the agent itself: `claude auth status`, `codex login status`).
  *
  * Claude Code, Codex and OpenCode take more than one account: each extra one is its own profile
- * folder, signed in with the agent's own login flow, which runs here in a terminal. The default
+ * folder, signed in with the agent's own login flow, which runs here in a terminal. the default
  * account is the user's normal login. Enter signs in an account that isn't; one that is only says
  * so, and signing it in again (l) or out (o) asks first, since both touch a login in use (Codex
- * even signs the old login out as soon as a new sign-in starts). The other agents sign in on their
+ * even signs the old login out as soon as a new sign-in starts). the other agents sign in on their
  * own and run with the user's normal login.
  *
- * An account can instead run its agent's models through Vercel AI Gateway or OpenRouter (↑↓ when
+ * an account can instead run its agent's models through Vercel AI Gateway or OpenRouter (↑↓ when
  * adding one): it takes an API key, typed or pasted here into a field that shows only dots, kept
  * by arco where the system keeps secrets. l gives it a new key, o forgets it.
  *
@@ -51,7 +51,7 @@ export function Accounts(props: {
   client: ArcoClient
   tab: HomeTab
   onTab: (t: HomeTab) => void
-  /** A sign-in started: open its terminal. */
+  /** a sign-in started: open its terminal. */
   onSignIn: (s: SessionInfo) => void
   onBack: () => void
   onQuit: () => void
@@ -63,17 +63,17 @@ export function Accounts(props: {
   const [loaded, setLoaded] = createSignal(false)
   const [checking, setChecking] = createSignal(false)
   const [sel, setSel] = createSignal(0)
-  /** A key that needs pressing again for this account: sign in again, sign out, remove. */
+  /** a key that needs pressing again for this account: sign in again, sign out, remove. */
   const [confirm, setConfirm] = createSignal<{ key: "l" | "o" | "x"; id: string } | null>(null)
   const armed = (key: "l" | "o" | "x", id: string) => confirm()?.key === key && confirm()?.id === id
   const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
-  /** Adding an account: which provider, the label being typed, and the gateway it runs through (null: its own sign-in). */
+  /** adding an account: which provider, the label being typed, and the gateway it runs through (null: its own sign-in). */
   const [adding, setAdding] = createSignal<{
     provider: AccountProvider
     label: string
     gateway: Gateway | null
   } | null>(null)
-  /** Giving a gateway account its key: what's been typed or pasted so far (shown only as dots). */
+  /** giving a gateway account its key: what's been typed or pasted so far (shown only as dots). */
   const [keying, setKeying] = createSignal<{ id: string; gateway: Gateway; key: string } | null>(null)
   const [savingKey, setSavingKey] = createSignal(false)
 
@@ -83,7 +83,7 @@ export function Accounts(props: {
   }
   const fail = (what: string, e: any) => flash(`${what}: ${e?.message ?? e}${e?.next ? `  (${e.next})` : ""}`, true)
 
-  /** In order: the providers that take several accounts, each one's default first; then the rest. */
+  /** in order: the providers that take several accounts, each one's default first; then the rest. */
   const ordered = createMemo(() => {
     const byProvider = (p: AccountProvider) => {
       const list = accounts().filter((a) => a.provider === p)
@@ -94,7 +94,7 @@ export function Accounts(props: {
   const selected = () => ordered()[Math.min(sel(), Math.max(0, ordered().length - 1))]
 
   const load = async (refresh = false) => {
-    // The list at once, then who each is signed in as (the agents take a moment to answer).
+    // the list at once, then who each is signed in as (the agents take a moment to answer).
     try {
       const plain: AccountRow[] = await props.client.request("account.list")
       if (!accounts().length) setAccounts(plain)
@@ -115,13 +115,13 @@ export function Accounts(props: {
     }
   }
   onMount(() => void load())
-  // Agents with a newer release, said under their accounts (asked once per visit: it reads the registry).
+  // agents with a newer release, said under their accounts (asked once per visit: it reads the registry).
   const [versions, setVersions] = createSignal<Awaited<ReturnType<typeof agentVersions>>>([])
   onMount(() => void agentVersions().then(setVersions, () => {}))
   const timer = setInterval(() => void load(), 60_000)
   onCleanup(() => clearInterval(timer))
 
-  /** Start a sign-in (or open the one in progress) and show its terminal. */
+  /** start a sign-in (or open the one in progress) and show its terminal. */
   const signIn = async (id: string, force = false) => {
     try {
       const s: SessionInfo = await props.client.request("account.login", { id, cwd: paths.home, force })
@@ -151,7 +151,7 @@ export function Accounts(props: {
 
   const add = async () => {
     const a = adding()!
-    // A gateway account is named after its gateway unless named otherwise.
+    // a gateway account is named after its gateway unless named otherwise.
     const label = a.label.trim() || a.gateway || ""
     if (!label) return flash("Type a name for the account, e.g. work or personal.", true)
     try {
@@ -164,7 +164,7 @@ export function Accounts(props: {
       await load()
       const i = ordered().findIndex((x) => x.id === made.id)
       if (i >= 0) setSel(i)
-      // A new profile has no login yet: sign it in (or give it its key) straight away.
+      // a new profile has no login yet: sign it in (or give it its key) straight away.
       if (made.gateway) setKeying({ id: made.id, gateway: made.gateway, key: "" })
       else await signIn(made.id)
     } catch (e) {
@@ -172,7 +172,7 @@ export function Accounts(props: {
     }
   }
 
-  /** Send the typed key: the gateway is asked about it first, and one it refuses isn't kept. */
+  /** send the typed key: the gateway is asked about it first, and one it refuses isn't kept. */
   const saveKey = async () => {
     const k = keying()!
     if (!k.key.trim()) return flash("Paste or type the key first.", true)
@@ -260,14 +260,14 @@ export function Accounts(props: {
             return flash(`${s.id} has a key that works${as(s)}. l gives it a new one, o forgets it.`)
           return setKeying({ id: s.id, gateway: s.gateway, key: "" })
         }
-        // A sign-in in progress opens again; a signed-in account is left alone.
+        // a sign-in in progress opens again; a signed-in account is left alone.
         if (s.signingIn) return void signIn(s.id)
         if (!s.status) return flash(`Still asking ${label} who ${s.id} is signed in as…`)
         if (s.status.signedIn) return flash(`${s.id} is signed in${as(s)}. l signs in again, o signs out.`)
         return void signIn(s.id)
       case "l":
         if (!s) return
-        // A new key replaces the old one only once the gateway takes it.
+        // a new key replaces the old one only once the gateway takes it.
         if (s.gateway) return setKeying({ id: s.id, gateway: s.gateway, key: "" })
         if (s.signingIn || !s.status?.signedIn) return void signIn(s.id)
         if (!armed("l", s.id)) {
@@ -420,7 +420,7 @@ export function Accounts(props: {
     if (adding())
       return `←→ provider  ↑↓ sign-in or gateway  type a name  ⏎ ${adding()!.gateway ? "add, then its key" : "add and sign in"}  esc cancel`
     const s = selected()
-    // The sign-in keys that fit the selected account.
+    // the sign-in keys that fit the selected account.
     const signing = !s
       ? null
       : s.gateway

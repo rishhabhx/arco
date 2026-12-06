@@ -1,4 +1,4 @@
-/** The daemon's requests about skills, plugins, agent configuration and agent hooks. */
+/** the daemon's requests about skills, plugins, agent configuration and agent hooks. */
 import { writeFileSync, rmSync } from "node:fs"
 import type { Daemon } from "../../daemon.ts"
 import { type Handler, globalSetup, grokKeepFile } from "../shared.ts"
@@ -62,17 +62,17 @@ export function skillsHandlers(d: Daemon) {
       claudeAccounts(d, p?.account).map((a) => installHooks(a, selfCommand())),
     "hooks.uninstall": (_c, p: { account?: string | null }) =>
       claudeAccounts(d, p?.account).map((a) => uninstallHooks(a, selfCommand())),
-    // Skills (skills.ts): machine-wide in ~/.agents/skills, or a project's in .agents/skills.
+    // skills (skills.ts): machine-wide in ~/.agents/skills, or a project's in .agents/skills.
     "skills.list": async (_c, p: { cwd?: string }) => {
       const project = await skillScope(d, { cwd: p?.cwd }).catch(() => null)
       return {
         global: listSkills(await skillScope(d, { global: true })),
         project: project?.scope === "project" ? { root: project.root, skills: listSkills(project) } : null,
-        // What a project's links are made as here (on Windows, junctions until symlinks can be made).
+        // what a project's links are made as here (on Windows, junctions until symlinks can be made).
         links: linkKind(),
       }
     },
-    // A project's skill links: what they can be here, put right; with enable, on Windows without
+    // a project's skill links: what they can be here, put right; with enable, on Windows without
     // symlinks, Settings opens where Developer Mode is turned on (the user does that, Windows asks).
     "skills.links": async (_c, p: { cwd?: string; enable?: boolean }) => {
       const opened = Boolean(p?.enable) && linkKind() === "junction" && openDeveloperSettings()
@@ -138,11 +138,11 @@ export function skillsHandlers(d: Daemon) {
     "skills.restore": async (_c, p: { cwd?: string; force?: boolean }) => {
       const project = await skillScope(d, { cwd: p?.cwd })
       const r = await restoreSkills(project, Boolean(p?.force))
-      // The machine's skills get their links too (an account added since, an agent set up since).
+      // the machine's skills get their links too (an account added since, an agent set up since).
       const global = await restoreSkills(await skillScope(d, { global: true }), false)
       return { root: project.root, ...r, globalLinked: global.linked }
     },
-    // Agent plugins (plugins.ts), through each agent's own plugin command, for every account on it.
+    // agent plugins (plugins.ts), through each agent's own plugin command, for every account on it.
     "plugins.list": async (_c, p: { cwd?: string }) => {
       const installed = await detectAgents()
       const root = p?.cwd ? await G.worktreeRoot(p.cwd).catch(() => null) : null
@@ -222,7 +222,7 @@ export function skillsHandlers(d: Daemon) {
       }
       return { root, results }
     },
-    // Catalogs and discovery (catalog.ts): search, what fits a project, what's new, the scout.
+    // catalogs and discovery (catalog.ts): search, what fits a project, what's new, the scout.
     "skills.search": async (_c, p: { query: string; online?: boolean; limit?: number }) => {
       await catalogsRead(d)
       return searchSkills(String(p?.query ?? ""), { limit: p?.limit ?? 25, online: p?.online !== false })
@@ -268,7 +268,7 @@ export function skillsHandlers(d: Daemon) {
       const official = catalogList().some((c) => c.official && c.source.toLowerCase() === source.toLowerCase())
       if (own.length === cfg.catalogs.length && !official)
         throw new ArcoError("not_found", `${source} isn't one of the catalogs.`, "arco skills catalogs")
-      // A built-in catalog is hidden; one of the user's own is dropped.
+      // a built-in catalog is hidden; one of the user's own is dropped.
       saveSkills({ ...cfg, catalogs: own, hide: official ? [...cfg.hide, source] : cfg.hide })
       const index = readIndex()
       delete index.catalogs[source]
@@ -302,7 +302,7 @@ export function skillsHandlers(d: Daemon) {
         .map((f) => ({ ...f, changed: false })),
     "agentconfig.install": (_c, p: { agent: string }) => {
       const r = globalSetup(p?.agent).ensure(selfCommand())
-      // Installed on purpose: it stays when no session runs.
+      // installed on purpose: it stays when no session runs.
       if (p?.agent === "grok") writeFileSync(grokKeepFile(), "")
       return [r.hooks, r.mcp].map((f) => ({
         file: f.file,

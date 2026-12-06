@@ -1,5 +1,5 @@
 /**
- * Projects: saved folders, each one repo or a parent of several. Repositories are found inside
+ * projects: saved folders, each one repo or a parent of several. repositories are found inside
  * (nested ones too; dependency, hidden and worktree folders are not), names default to the folder's
  * and stay unique, and a session belongs to the project its repository is in.
  */
@@ -33,19 +33,19 @@ function repo(dir: string) {
 }
 
 beforeAll(() => {
-  // A product folder that is a repo itself, with its own repos inside (one nested two deep).
+  // a product folder that is a repo itself, with its own repos inside (one nested two deep).
   repo(product)
   repo(path.join(product, "backend"))
   repo(path.join(product, "frontend"))
   repo(path.join(product, "admin", "panel"))
   mkdirSync(path.join(product, "docs"), { recursive: true })
-  // Never a project's own repos: dependencies, hidden folders, arco's worktree folders.
+  // never a project's own repos: dependencies, hidden folders, arco's worktree folders.
   repo(path.join(product, "node_modules", "dep"))
   repo(path.join(product, ".cache", "thing"))
   repo(path.join(product, "backend.arco", "some-task"))
   repo(solo)
   repo(path.join(tmp, "elsewhere", "product"))
-  // Nine repos: a busy machine takes longer than the default 5 seconds.
+  // nine repos: a busy machine takes longer than the default 5 seconds.
 }, 60000)
 
 afterAll(async () => {
@@ -68,7 +68,7 @@ test("a parent folder is saved with every repo inside it", async () => {
     "frontend",
   ])
   expect(r.project.repos.every((x: any) => x.branch === "main")).toBe(true)
-  // The same folder again is the same project.
+  // the same folder again is the same project.
   const again = await arco("project", "add", product + path.sep)
   expect([again.added, again.project.id]).toEqual([false, r.project.id])
 }, 30000)

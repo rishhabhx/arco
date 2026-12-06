@@ -1,7 +1,7 @@
 /**
- * A checkpoint of a session's files at each turn's end: refs/arco/turns/<id>/<n>, each a snapshot
+ * a checkpoint of a session's files at each turn's end: refs/arco/turns/<id>/<n>, each a snapshot
  * commit made through a temporary index (the user's index and files are never touched to take
- * one). Turn 0 is how the files were when the agent started. They say what each turn changed,
+ * one). turn 0 is how the files were when the agent started. they say what each turn changed,
  * and let the files go back to how they were after any turn.
  */
 import { rmSync } from "node:fs"
@@ -14,17 +14,17 @@ export const turnRef = (id: string, n: number) => `refs/arco/turns/${id}/${n}`
 export interface Turn {
   n: number
   commit: string
-  /** When it was taken (epoch ms). */
+  /** when it was taken (epoch ms). */
   at: number
 }
 
-/** Takes the checkpoint for turn n. */
+/** takes the checkpoint for turn n. */
 export async function recordTurn(worktree: string, id: string, n: number): Promise<Turn> {
   const s = await snapshot(worktree, turnRef(id, n))
   return { n, commit: s.commit, at: Date.now() }
 }
 
-/** The session's checkpoints, in order. */
+/** the session's checkpoints, in order. */
 export async function listTurns(cwd: string, id: string): Promise<Turn[]> {
   const r = await git(
     ["for-each-ref", "--format=%(refname) %(objectname) %(committerdate:unix)", `refs/arco/turns/${id}/`],
@@ -41,7 +41,7 @@ export async function listTurns(cwd: string, id: string): Promise<Turn[]> {
     .sort((a, b) => a.n - b.n)
 }
 
-/** What turn n changed: from the checkpoint before it to its own. */
+/** what turn n changed: from the checkpoint before it to its own. */
 export async function turnChanges(
   cwd: string,
   turns: Turn[],
@@ -55,8 +55,8 @@ export async function turnChanges(
 }
 
 /**
- * Puts the worktree's files back as they were in `commit`: changed and removed files come back
- * from it, files made since are deleted. Only the files change: the index, HEAD and branch stay.
+ * puts the worktree's files back as they were in `commit`: changed and removed files come back
+ * from it, files made since are deleted. only the files change: the index, HEAD and branch stay.
  */
 export async function restoreFiles(
   worktree: string,
@@ -74,7 +74,7 @@ export async function restoreFiles(
     else restored.push(file)
   }
   for (const f of deleted) rmSync(path.join(worktree, f), { force: true })
-  // In batches: a long list of paths can pass the command line's limit.
+  // in batches: a long list of paths can pass the command line's limit.
   for (let i = 0; i < restored.length; i += 100) {
     await git(["restore", `--source=${commit}`, "--worktree", "--", ...restored.slice(i, i + 100)], { cwd: worktree })
   }

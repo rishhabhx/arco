@@ -1,4 +1,4 @@
-/** The per-account queue: how many agents run at once on an account, and starting the next one. */
+/** the per-account queue: how many agents run at once on an account, and starting the next one. */
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, type Launch, ACTIVE } from "./shared.ts"
 import { loadUserConfig } from "../platform/config.ts"
@@ -12,7 +12,7 @@ export function limitFor(rt: Runtime): number {
   return Math.max(0, Number(q.accounts?.[accountId] ?? q.perAccount ?? 0) || 0)
 }
 
-/** Agents at work on this account, not counting `except` (the one deciding whether to start). */
+/** agents at work on this account, not counting `except` (the one deciding whether to start). */
 export function activeOn(d: Daemon, accountId: string | null, except: Runtime): number {
   let n = 0
   for (const rt of d.runtimes.values())
@@ -20,7 +20,7 @@ export function activeOn(d: Daemon, accountId: string | null, except: Runtime): 
   return n
 }
 
-/** Start the agent now, or queue it while its account already has its limit of agents at work. */
+/** start the agent now, or queue it while its account already has its limit of agents at work. */
 export function launch(d: Daemon, rt: Runtime, how: Launch) {
   const limit = limitFor(rt)
   if (limit > 0 && activeOn(d, rt.info.accountId, rt) >= limit) {

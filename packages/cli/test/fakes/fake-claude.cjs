@@ -1,10 +1,10 @@
-// A stand-in for Claude Code in tests: no model, no tokens. It takes the same arguments, runs the
+// a stand-in for Claude Code in tests: no model, no tokens. it takes the same arguments, runs the
 // hooks from --settings the way Claude Code does, and "works" on each prompt:
 //   - a review prompt (mentions ARCO_REVIEW.md) writes a review; the verdict is "approve" when the
 //     reviewed task contains [approve], otherwise "changes_requested"
 //   - a reviewer's findings write fixed.txt
 //   - any other prompt writes every file named like "write <name>.txt"
-// With CLAUDE_CONFIG_DIR set it also keeps the conversation's record there, as
+// with CLAUDE_CONFIG_DIR set it also keeps the conversation's record there, as
 // projects/<folder>/<id>.jsonl, and `auth status` / `auth login` read and write a login in it.
 // FAKE_CLAUDE_STRICT_RESUME=1 makes --resume fail when that folder has no record of the id. A
 // config folder holding fake-first-run gets Claude Code's first-run setup (its theme, then its
@@ -18,7 +18,7 @@ if (args.includes("--version")) {
   process.stdout.write("0.0.0 (stand-in)\n")
   process.exit(0)
 }
-// -p: one answer and out. Asked to name a task, it names it, but only in a run arco marks as its
+// -p: one answer and out. asked to name a task, it names it, but only in a run arco marks as its
 // own and that leaves no saved conversation behind (one would show up as a session).
 if (args.includes("-p")) {
   const prompt = args[args.length - 1] || ""
@@ -38,7 +38,7 @@ if (args[0] === "auth") {
     process.exit(login ? 0 : 1)
   }
   if (args[1] === "login" && loginFile) {
-    // Like the real one, it waits for the code from the browser.
+    // like the real one, it waits for the code from the browser.
     process.stdout.write("Paste code here if prompted > ")
     process.stdin.setEncoding("utf8")
     process.stdin.on("data", (d) => {
@@ -64,7 +64,7 @@ const opt = (name) => {
 const settings = JSON.parse(fs.readFileSync(opt("--settings"), "utf8"))
 const sessionId = opt("--session-id") || opt("--resume") || "fake-session"
 
-// The conversation's record: found by id in any project folder, as Claude Code finds it.
+// the conversation's record: found by id in any project folder, as Claude Code finds it.
 function findRecord() {
   if (!configDir) return null
   const projects = path.join(configDir, "projects")
@@ -128,7 +128,7 @@ function work(prompt) {
   // Claude Code's Stop hook carries the turn's last message.
   const report = written.length ? `Report: wrote ${written.join(", ")}` : "Report: looked around, changed nothing"
   written = []
-  // An API error ends the turn with StopFailure instead of Stop: [overloaded] a passing one,
+  // an API error ends the turn with StopFailure instead of Stop: [overloaded] a passing one,
   // [badkey] one that needs a person, [5h] the plan's limit.
   // [limit <words>] (or a fake-limit file in the config folder, for every prompt): the plan's limit,
   // with those words after Claude Code's own.
@@ -162,7 +162,7 @@ const setup = firstRunFile && fs.existsSync(firstRunFile) ? ["theme", "notes"] :
 if (setup.length) process.stdout.write("\x1b[2J\x1b[H" + SETUP[setup[0]])
 else begin()
 
-// Typed prompts: collect until input goes quiet (pastes arrive in pieces), then work on them.
+// typed prompts: collect until input goes quiet (pastes arrive in pieces), then work on them.
 let buf = ""
 let timer = null
 process.stdin.setEncoding("utf8")

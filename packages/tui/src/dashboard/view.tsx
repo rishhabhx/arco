@@ -1,6 +1,6 @@
 /**
- * What the dashboard draws: the header, the sessions on the left, the selected session on the
- * right, the keys (or a message) at the bottom, and the dialogs over them. Each part is a module
+ * what the dashboard draws: the header, the sessions on the left, the selected session on the
+ * right, the keys (or a message) at the bottom, and the dialogs over them. each part is a module
  * of this folder: header, sidebar, session (with diff and details), newsession.
  */
 import { Show } from "solid-js"
@@ -88,7 +88,7 @@ export function DashboardView(p: { d: DashboardState }) {
       <Header d={d} />
       <box flexDirection="row" flexGrow={1}>
         <Sidebar d={d} />
-        {/* The column between the cards is the sidebar's edge: drag it to resize. */}
+        {/* the column between the cards is the sidebar's edge: drag it to resize. */}
         <box
           width={1}
           flexShrink={0}

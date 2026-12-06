@@ -1,5 +1,5 @@
 /**
- * The Activity tab's Accounts and models: pick a provider (↑↓), then its accounts with cost and
+ * the Activity tab's Accounts and models: pick a provider (↑↓), then its accounts with cost and
  * plan limits, its tokens per day by model, and each model's input, output and cache.
  */
 import { createMemo, For, Show } from "solid-js"
@@ -29,7 +29,7 @@ type ShownModel = ModelUsage & { color: string; share: number }
 export function AccountsView(p: { a: ActivityState }) {
   const { dims, width, report, days, providers, chosen, mine, tileRows, noteLines } = p.a
   const accounts = () => mine(report()!.byAccount)
-  /** The provider's models, most tokens first, each with its colour and share of the tokens. */
+  /** the provider's models, most tokens first, each with its colour and share of the tokens. */
   const models = createMemo((): ShownModel[] => {
     const r = report()
     if (!r) return []
@@ -110,7 +110,7 @@ export function AccountsView(p: { a: ActivityState }) {
 
   const Accounts = () => {
     const nameW = () => Math.max(10, Math.min(24, Math.max(0, ...accounts().map((a) => a.label.length))))
-    // Spare room goes between the trend and the numbers, so the numbers end at the card's edge.
+    // spare room goes between the trend and the numbers, so the numbers end at the card's edge.
     const gap = () => " ".repeat(Math.max(0, inner(width()) - nameW() - days() - TOK_W - COST_W - 3))
     const costText = (a: { costUSD: number | null; costSource: string }) =>
       a.costUSD === null ? "unknown" : `${a.costSource === "estimated" ? "~" : ""}${money(a.costUSD)}`
@@ -141,7 +141,7 @@ export function AccountsView(p: { a: ActivityState }) {
                   >{` ${right(known(a.tokens) ? compact(sum(a.tokens)) : "unknown", TOK_W)}`}</span>
                   <span style={{ fg: a.costUSD === null ? C.faint : C.text }}>{` ${right(costText(a), COST_W)}`}</span>
                 </text>
-                {/* Plan limits under their account, in the same columns: meter, share used, reset. */}
+                {/* plan limits under their account, in the same columns: meter, share used, reset. */}
                 <For each={limitRows(a.limits as any, days())}>
                   {(l) => (
                     <text wrapMode="none">
@@ -165,7 +165,7 @@ export function AccountsView(p: { a: ActivityState }) {
   }
 
   const modelLabel = (m: ModelUsage) => (chosen() === "all" ? `${modelName(m.model)} · ${m.agent}` : modelName(m.model))
-  /** The five busiest models get a line each; the rest share one. */
+  /** the five busiest models get a line each; the rest share one. */
   const modelSeries = (): LineSeries[] => {
     const list = models()
     const top = list
@@ -180,7 +180,7 @@ export function AccountsView(p: { a: ActivityState }) {
     ]
   }
   const modelsPerRow = () => Math.max(1, Math.floor((inner(width()) + 2) / (MODEL_MIN_W + 2)))
-  /** The model chart's rows: what the terminal leaves once the rest of the view has its rows; 6 to 12. */
+  /** the model chart's rows: what the terminal leaves once the rest of the view has its rows; 6 to 12. */
   const modelsChartH = () => {
     const r = report()
     if (!r) return 6
@@ -202,7 +202,7 @@ export function AccountsView(p: { a: ActivityState }) {
 
   const Models = () => {
     const perRow = modelsPerRow
-    /** Blocks share the card's width: the leftover columns go to each block evenly. */
+    /** blocks share the card's width: the leftover columns go to each block evenly. */
     const blockW = () => Math.floor((inner(width()) + 2) / perRow()) - 2
     const grid = () => {
       const out: ShownModel[][] = []

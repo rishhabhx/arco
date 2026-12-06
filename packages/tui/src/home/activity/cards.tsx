@@ -1,4 +1,4 @@
-/** The Activity tab's cards: number tiles, laid out to fit, and line charts with their legends. */
+/** the Activity tab's cards: number tiles, laid out to fit, and line charts with their legends. */
 import { createMemo, For, Show } from "solid-js"
 import { C } from "../../ui/theme.ts"
 import { axisLabels, dayLabels, fit, lineChart, right, runs } from "../../ui/meters.ts"
@@ -6,7 +6,7 @@ import { Card } from "../../ui/card.tsx"
 import type { IconName } from "../../ui/icons.ts"
 import { AXIS_W, known, inner } from "./shared.ts"
 
-/** One total: its name in the border, the number large, what it's made of under it. */
+/** one total: its name in the border, the number large, what it's made of under it. */
 export function Tile(p: { label: string; value: string; color: string; sub: string; width: number }) {
   const w = () => Math.max(1, p.width - 4)
   return (
@@ -34,13 +34,13 @@ export function Tile(p: { label: string; value: string; color: string; sub: stri
   )
 }
 
-/** Tiles to a row: as many as the width takes, spread evenly over the rows (four are two and two, not three and one). */
+/** tiles to a row: as many as the width takes, spread evenly over the rows (four are two and two, not three and one). */
 export function tilesPerRow(n: number, width: number): number {
   const most = Math.min(n, width >= 108 ? 6 : width >= 66 ? 3 : 2)
   return Math.max(1, Math.ceil(n / Math.ceil(n / Math.max(1, most))))
 }
 
-/** Tiles across the full width, the leftover columns one each to the first tiles. */
+/** tiles across the full width, the leftover columns one each to the first tiles. */
 export function Tiles(p: {
   width: number
   tiles: { label: string; value: string; color: string; sub: string | string[] }[]
@@ -51,7 +51,7 @@ export function Tiles(p: {
     const base = Math.floor(free / perRow())
     return base + (i % perRow() < free - base * perRow() ? 1 : 0)
   }
-  /** The first wording, longest first, that fits its tile. */
+  /** the first wording, longest first, that fits its tile. */
   const sub = (s: string | string[], i: number) =>
     typeof s === "string" ? s : (s.find((x) => x.length <= tileW(i) - 4) ?? s[s.length - 1]!)
   return (
@@ -67,14 +67,14 @@ export interface LineSeries {
   label: string
   values: (number | null)[]
   color: string
-  /** What the legend says beside the name: its total, a share, or "unknown". */
+  /** what the legend says beside the name: its total, a share, or "unknown". */
   note: string
 }
 
-/** The columns a line card's plot gets, after the value axis. */
+/** the columns a line card's plot gets, after the value axis. */
 export const plotWidth = (cardW: number) => inner(cardW) - AXIS_W - 2
 
-/** A chart's legend as columns: name padded, note right-aligned, as many to a line as fit. */
+/** a chart's legend as columns: name padded, note right-aligned, as many to a line as fit. */
 export function legendLayout(series: LineSeries[], plotW: number) {
   const nameW = Math.max(4, ...series.map((s) => s.label.length))
   const noteW = Math.max(1, ...series.map((s) => s.note.length))
@@ -85,11 +85,11 @@ export function legendLayout(series: LineSeries[], plotW: number) {
   return { lines, nameW, noteW }
 }
 
-/** The rows a line card takes besides its plot: the borders, the dates and the legend. */
+/** the rows a line card takes besides its plot: the borders, the dates and the legend. */
 export const lineCardChrome = (cardW: number, series: LineSeries[]) =>
   3 + legendLayout(series, plotWidth(cardW)).lines.length
 
-/** A line chart in a card: values up the left, dates under it, a legend of every series. */
+/** a line chart in a card: values up the left, dates under it, a legend of every series. */
 export function LineCard(p: {
   title: string
   icon?: IconName

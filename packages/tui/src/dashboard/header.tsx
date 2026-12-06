@@ -1,4 +1,4 @@
-/** The dashboard's top line: arco, the project and its views; the project's folder and what its agents are doing. */
+/** the dashboard's top line: arco, the project and its views; the project's folder and what its agents are doing. */
 import { createMemo, For } from "solid-js"
 import { C, sessionCounts, shortPath } from "../ui/theme.ts"
 import type { Seg } from "../ui/card.tsx"
@@ -21,7 +21,7 @@ export function Header(p: { d: DashboardState }) {
       ...(n ? [{ text: `  ${lead("cross")}${n} conflict${n > 1 ? "s" : ""}`, fg: C.red }] : []),
     ]
   }
-  /** The project's folder, shortened to the room the header leaves; left out when there's too little. */
+  /** the project's folder, shortened to the room the header leaves; left out when there's too little. */
   const headerPath = () => {
     const left = 4 + 2 + props.project.name.length + 3 + VIEWS.reduce((n, v, i) => n + viewTab(v, i).length, 0)
     const room = dims().width - 2 - left - countSegs().reduce((n, s) => n + s.text.length, 0) - 4

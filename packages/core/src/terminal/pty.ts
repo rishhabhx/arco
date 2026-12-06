@@ -1,13 +1,13 @@
 /**
- * One PTY process plus a headless terminal mirror.
+ * one PTY process plus a headless terminal mirror.
  *
- * The mirror (xterm headless, the approach VS Code uses for terminal reconnection) parses every
+ * the mirror (xterm headless, the approach VS Code uses for terminal reconnection) parses every
  * byte the agent writes, so a client that attaches later gets the current screen, alternate
  * buffer, and modes in one serialized blob instead of a raw replay that may start mid-sequence.
  *
- * The daemon is also the session's terminal: what the agent asks the terminal (device attributes,
+ * the daemon is also the session's terminal: what the agent asks the terminal (device attributes,
  * cursor position, modes, colours) is answered here, whether or not anyone is watching, and clients
- * leave those questions to it (replies.ts). On Windows that needs Microsoft's ConPTY (conpty.ts);
+ * leave those questions to it (replies.ts). on Windows that needs Microsoft's ConPTY (conpty.ts);
  * on Bun's built-in Windows console the console host answers and swallows queries itself, so the
  * daemon stays out of it there.
  */
@@ -27,19 +27,19 @@ export interface PtyOptions {
   cols: number
   rows: number
   logFile?: string
-  /** The user's terminal colours, for answering colour queries; null while unknown. */
+  /** the user's terminal colours, for answering colour queries; null while unknown. */
   colors?: () => TerminalColors | null
   onData: (data: Uint8Array) => void
   onExit: (code: number) => void
 }
 
-/** Which PTY sessions get: Microsoft's ConPTY, Bun's built-in Windows console, or a POSIX pty. */
+/** which PTY sessions get: Microsoft's ConPTY, Bun's built-in Windows console, or a POSIX pty. */
 export function ptyBackend(): "conpty" | "windows-console" | "posix" {
   if (process.platform !== "win32") return "posix"
   return conptyStatus().available ? "conpty" : "windows-console"
 }
 
-/** Whether the daemon answers terminal queries for its sessions (clients then leave them to it). */
+/** whether the daemon answers terminal queries for its sessions (clients then leave them to it). */
 export const answersQueries = () => ptyBackend() !== "windows-console"
 
 interface Backend {
@@ -49,9 +49,9 @@ interface Backend {
 }
 
 export class PtyProcess {
-  /** Set once the process runs (at once on Bun's PTY; ConPTY connects its pipes first). */
+  /** set once the process runs (at once on Bun's PTY; ConPTY connects its pipes first). */
   pid: number | null = null
-  /** Resolves with the pid when the process runs; rejects when it couldn't be started. */
+  /** resolves with the pid when the process runs; rejects when it couldn't be started. */
   readonly started: Promise<number>
   private backend: Backend | null = null
   private queued: (Uint8Array | string)[] = []
@@ -70,7 +70,7 @@ export class PtyProcess {
     const env = { ...cleanInheritedEnv(process.env), ...opts.env, TERM: "xterm-256color", COLORTERM: "truecolor" }
     const backend = ptyBackend()
     if (backend !== "windows-console") {
-      // The mirror's replies to the agent's queries go back to the agent (not those to a replayed past).
+      // the mirror's replies to the agent's queries go back to the agent (not those to a replayed past).
       this.replies = mirror.term.onData((reply) => {
         if (!mirror.replaying) this.write(reply)
       })
@@ -103,7 +103,7 @@ export class PtyProcess {
     if (opts.logFile) this.logTimer = setInterval(() => this.flushLog(), 500)
   }
 
-  /** Whether the daemon answers this session's terminal queries (clients then leave them to it). */
+  /** whether the daemon answers this session's terminal queries (clients then leave them to it). */
   get answersQueries(): boolean {
     return this.replies !== null
   }
@@ -124,7 +124,7 @@ export class PtyProcess {
           proc.kill(force ? "SIGKILL" : "SIGTERM")
         } catch {}
         if (force) proc.terminal?.close()
-        // An interactive shell ignores SIGTERM; a hangup, as when its terminal closes, ends it.
+        // an interactive shell ignores SIGTERM; a hangup, as when its terminal closes, ends it.
         else
           setTimeout(() => {
             if (proc.exitCode === null && proc.signalCode === null) {
@@ -175,7 +175,7 @@ export class PtyProcess {
       if (existsSync(file) && statSync(file).size > LOG_CAP) renameSync(file, file + ".1")
       appendFileSync(file, Buffer.concat(chunks))
     } catch {
-      // Logging is best effort; the live stream and mirror are the source of truth.
+      // logging is best effort; the live stream and mirror are the source of truth.
     }
   }
 
@@ -202,13 +202,13 @@ export class PtyProcess {
   }
 }
 
-/** The headless screen model for a session. Outlives individual processes (setup, then agent). */
+/** the headless screen model for a session. outlives individual processes (setup, then agent). */
 export class Mirror {
   readonly term: Terminal
   private serializer = new SerializeAddon()
   /**
-   * How the program wants mouse reports encoded (DECSET 1005 utf8, 1006 SGR, 1015 urxvt, 1016 SGR
-   * pixels), or null for the default. The serializer restores mouse tracking but not this, and a
+   * how the program wants mouse reports encoded (DECSET 1005 utf8, 1006 SGR, 1015 urxvt, 1016 SGR
+   * pixels), or null for the default. the serializer restores mouse tracking but not this, and a
    * view left on the default sends reports the program can't read: ConPTY, which asks for SGR,
    * passes the old `ESC [ M` reports on as typing.
    */
@@ -238,10 +238,10 @@ export class Mirror {
     this.term.write(data)
   }
 
-  /** Replaying a past process's output: its queries were answered then, and none go to the next one. */
+  /** replaying a past process's output: its queries were answered then, and none go to the next one. */
   replaying = false
 
-  /** Restore a screen from output an earlier process wrote (its last log). */
+  /** restore a screen from output an earlier process wrote (its last log). */
   replay(data: Uint8Array | string) {
     this.replaying = true
     this.term.write(data, () => (this.replaying = false))
@@ -251,7 +251,7 @@ export class Mirror {
     if (cols > 0 && rows > 0 && (cols !== this.term.cols || rows !== this.term.rows)) this.term.resize(cols, rows)
   }
 
-  /** Wait for queued writes to be parsed, then serialize screen + recent scrollback + modes. */
+  /** wait for queued writes to be parsed, then serialize screen + recent scrollback + modes. */
   async snapshot(scrollback = 500): Promise<string> {
     await new Promise<void>((r) => this.term.write("", r))
     const s = this.serializer.serialize({ scrollback })
@@ -262,7 +262,7 @@ export class Mirror {
     return Boolean(this.term.modes.bracketedPasteMode)
   }
 
-  /** Plain text of the visible screen, for status heuristics and previews. */
+  /** plain text of the visible screen, for status heuristics and previews. */
   screenText(): string {
     const buf = this.term.buffer.active
     const lines: string[] = []
