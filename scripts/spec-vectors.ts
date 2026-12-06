@@ -110,6 +110,7 @@ function pipes() {
   const cases: [string, string][] = [
     ["ada", "C:\\Users\\ada\\.arco"],
     ["Ada Lovelace", "C:\\Users\\Ada Lovelace\\.arco"],
+    ["zoë", "C:\\Users\\zoë\\.arco"],
     ["zoë.dev", "D:\\arco home\\ünïcode 世界"],
     ["ci-runner_2", "/home/runner/.arco"],
     ["ada", "C:\\Users\\ada\\AppData\\Local\\Temp\\arco-test-1\\home"],
