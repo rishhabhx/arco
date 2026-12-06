@@ -9,6 +9,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Tests only read the repository; a pull request from a fork never gets more.
+permissions:
+  contents: read
+
 # A newer push makes the run for the one before it moot.
 concurrency:
   group: ci-${{ github.ref }}
