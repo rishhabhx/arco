@@ -6,6 +6,7 @@ import type { KeyEvent } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { C } from "./theme.ts"
+import { rowClick, wheel } from "./mouse.ts"
 
 export interface PickItem {
   label: string
@@ -78,6 +79,7 @@ export function Picker(props: {
       flexDirection="column"
       paddingLeft={1}
       paddingRight={1}
+      onMouseScroll={wheel((d) => setSel((s) => Math.max(0, Math.min(shown().length - 1, s + d))))}
     >
       <text wrapMode="none">
         <span style={{ fg: C.accent }}>{"› "}</span>
@@ -89,7 +91,13 @@ export function Picker(props: {
           {(r, k) => {
             const on = () => start() + k() === sel()
             return (
-              <box backgroundColor={on() ? C.selection : undefined}>
+              <box
+                backgroundColor={on() ? C.selection : undefined}
+                {...rowClick(
+                  () => false,
+                  () => props.onPick(r.i),
+                )}
+              >
                 <text wrapMode="none">
                   <span style={{ fg: on() ? C.accent : C.faint }}>{on() ? "▸ " : "  "}</span>
                   <span style={{ fg: r.it.fg ?? C.text }}>{r.it.label}</span>

@@ -5,9 +5,10 @@ import type { Seg } from "../ui/card.tsx"
 import { lead } from "../ui/icons.ts"
 import { VIEWS } from "./shared.ts"
 import type { DashboardState } from "./state.ts"
+import { click } from "../ui/mouse.ts"
 
 export function Header(p: { d: DashboardState }) {
-  const { props, dims, view, visibleSessions, conflictCount } = p.d
+  const { props, dims, view, setView, visibleSessions, conflictCount } = p.d
   const counts = createMemo(() => sessionCounts(visibleSessions()))
   const viewTab = (v: (typeof VIEWS)[number], i: number) => ` ${i + 1} ${lead(v.icon)}${v.label} `
   const countSegs = (): Seg[] => {
@@ -35,14 +36,16 @@ export function Header(p: { d: DashboardState }) {
         </b>
         <span style={{ fg: C.text }}>{`  ${props.project.name}`}</span>
         <span>{"   "}</span>
-        <For each={VIEWS}>
-          {(v, i) => (
+      </text>
+      <For each={VIEWS}>
+        {(v, i) => (
+          <text wrapMode="none" {...click(() => setView(v.id))}>
             <span style={{ fg: view() === v.id ? C.bg : C.dim, bg: view() === v.id ? C.accent : undefined }}>
               {viewTab(v, i())}
             </span>
-          )}
-        </For>
-      </text>
+          </text>
+        )}
+      </For>
       <box flexGrow={1} />
       <text wrapMode="none">
         <span style={{ fg: C.faint }}>{headerPath() ? headerPath() + "  " : ""}</span>

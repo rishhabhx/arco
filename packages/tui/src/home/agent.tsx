@@ -14,6 +14,7 @@ import { FramedCard, type Seg } from "../ui/card.tsx"
 import { fitHints } from "../ui/meters.ts"
 import { paletteSequences } from "../ui/palette.ts"
 import { isDetachKey, type Renderer } from "../ui/terminal.ts"
+import { click } from "../ui/mouse.ts"
 import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
 
 const LIVE = ["starting", "working", "waiting"]
@@ -226,7 +227,7 @@ export function AgentTab(props: {
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
-      <HomeHeader tab="agent" right={busy() ?? (typing() ? "typing into the arco agent" : "")} />
+      <HomeHeader onTab={props.onTab} tab="agent" right={busy() ?? (typing() ? "typing into the arco agent" : "")} />
       <FramedCard
         width={dims().width}
         title={title()}
@@ -237,7 +238,7 @@ export function AgentTab(props: {
         pad={0}
       >
         <Show when={loaded() && !session()}>
-          <box flexDirection="column" paddingLeft={2} paddingTop={1} flexShrink={0}>
+          <box flexDirection="column" paddingLeft={2} paddingTop={1} flexShrink={0} {...click(() => start(false))}>
             <text fg={C.text}>The arco agent runs arco for you, in a chat.</text>
             <text fg={C.dim}> </text>
             <text fg={C.dim}>
@@ -251,7 +252,7 @@ export function AgentTab(props: {
             <text fg={C.dim}>{`It runs on ${profile()} (Settings, the arco agent row), with arco's tools.`}</text>
             <text fg={C.dim}>It asks you before merging, stopping or anything else that can't be undone.</text>
             <text fg={C.dim}> </text>
-            <text fg={C.accent}>⏎ start it</text>
+            <text fg={C.accent}>⏎ start it (or click here)</text>
           </box>
         </Show>
         <box

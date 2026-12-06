@@ -23,6 +23,7 @@ import {
 } from "@arco/core"
 import { AGENT_COLOR, C } from "../ui/theme.ts"
 import { whoIs, type AccountRow } from "../ui/accounts.ts"
+import { click } from "../ui/mouse.ts"
 
 const FIELDS = ["account", "model", "effort"] as const
 type Field = (typeof FIELDS)[number]
@@ -143,6 +144,13 @@ export function Switcher(props: {
     }
   }
 
+  /** the model `d` steps along its choices; an effort the new model doesn't take goes back to the default. */
+  const nextModel = (d: number) => {
+    setModel(cycle(modelChoices(), model(), d))
+    setArmed(false)
+    if (!effortChoices().includes(effort())) setEffort("default")
+  }
+
   useKeyboard((key: KeyEvent) => {
     key.stopPropagation()
     key.preventDefault()
@@ -154,11 +162,8 @@ export function Switcher(props: {
       setField(FIELDS[(FIELDS.indexOf(f) + step + FIELDS.length) % FIELDS.length]!)
     } else if (key.name === "return") void submit()
     else if (d && f === "account") chooseAccount(d)
-    else if (d && f === "model") {
-      setModel(cycle(modelChoices(), model(), d))
-      setArmed(false)
-      if (!effortChoices().includes(effort())) setEffort("default")
-    } else if (d && f === "effort" && effortChoices().length) {
+    else if (d && f === "model") nextModel(d)
+    else if (d && f === "effort" && effortChoices().length) {
       setEffort(cycle(effortChoices(), effort(), d))
       setArmed(false)
     }
@@ -212,7 +217,7 @@ export function Switcher(props: {
         <span style={{ fg: AGENT_COLOR[s().agent] ?? C.text }}>{now()}</span>
       </text>
       <text> </text>
-      <text wrapMode="none">
+      <text wrapMode="none" {...click(() => (field() === "account" ? chooseAccount(1) : setField("account")))}>
         {label("account", "account")}
         <span style={arrows("account", targets().length > 1)}>◂ </span>
         <span
@@ -229,7 +234,7 @@ export function Switcher(props: {
       <text wrapMode="none" fg={mode() === "switch" ? C.green : mode() === "handoff" ? C.yellow : C.red}>
         {`             ${explain()}`.slice(0, SWITCH_W - 4)}
       </text>
-      <text wrapMode="none">
+      <text wrapMode="none" {...click(() => (field() === "model" ? nextModel(1) : setField("model")))}>
         {label("model", "model")}
         <span style={arrows("model", true)}>◂ </span>
         <span style={{ fg: model() === "default" ? C.dim : C.text }}>
@@ -242,20 +247,31 @@ export function Switcher(props: {
             : "  finding models…"}
         </span>
       </text>
-      <text wrapMode="none">
-        {label("effort", "effort")}
-        <Show when={effortChoices().length} fallback={<span style={{ fg: C.faint }}>{"n/a"}</span>}>
+      <box flexDirection="row" height={1}>
+        <text wrapMode="none" {...click(() => setField("effort"))}>
+          {label("effort", "effort")}
+        </text>
+        <Show when={effortChoices().length} fallback={<text fg={C.faint}>{"n/a"}</text>}>
           <For each={effortChoices()}>
             {(e) => (
-              <span
-                style={{ fg: effort() === e ? C.bg : C.text, bg: effort() === e ? C.accent : undefined }}
-              >{` ${e} `}</span>
+              <text
+                wrapMode="none"
+                {...click(() => {
+                  setField("effort")
+                  setEffort(e)
+                  setArmed(false)
+                })}
+              >
+                <span
+                  style={{ fg: effort() === e ? C.bg : C.text, bg: effort() === e ? C.accent : undefined }}
+                >{` ${e} `}</span>
+              </text>
             )}
           </For>
         </Show>
-      </text>
+      </box>
       <text> </text>
-      <text wrapMode="none" fg={armed() ? C.yellow : C.faint}>
+      <text wrapMode="none" fg={armed() ? C.yellow : C.faint} {...click(() => void submit())}>
         {armed()
           ? `  ${s().id} is mid-turn: ⏎ again stops that turn and switches`
           : busy()

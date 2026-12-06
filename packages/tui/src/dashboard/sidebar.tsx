@@ -6,6 +6,7 @@ import { fit, right } from "../ui/meters.ts"
 import { Card } from "../ui/card.tsx"
 import { icon, lead, type IconName } from "../ui/icons.ts"
 import type { DashboardState } from "./state.ts"
+import { rowClick } from "../ui/mouse.ts"
 
 /** its pull request at a glance: #12 ✓ passing, ✗ a check failed, ! conflicts, … running. */
 function prBadge(s: SessionInfo): { text: string; fg: string } | null {
@@ -42,6 +43,18 @@ function SessionRow(p: { d: DashboardState; s: SessionInfo; depth: number }) {
       backgroundColor={isSel() ? C.selection : undefined}
       paddingLeft={1 + p.depth * 2}
       paddingRight={1}
+      {...rowClick(
+        isSel,
+        () => {
+          // typing into another session's terminal: back to the dashboard's keys first.
+          if (p.d.mode() === "terminal") p.d.leaveTerminal()
+          p.d.setSelectedId(p.s.id)
+        },
+        () => {
+          p.d.setView("terminal")
+          setTimeout(p.d.enterTerminal, 50)
+        },
+      )}
     >
       {/* one line each: what doesn't fit is cut at the edge, never wrapped under the row. */}
       <text wrapMode="none">
@@ -132,9 +145,18 @@ export function Sidebar(p: { d: DashboardState }) {
       >
         <scrollbox flexGrow={1}>
           <Show when={ordered().length === 0}>
-            <box paddingLeft={1} paddingRight={1} flexDirection="column" flexShrink={0}>
+            <box
+              paddingLeft={1}
+              paddingRight={1}
+              flexDirection="column"
+              flexShrink={0}
+              {...rowClick(
+                () => false,
+                () => p.d.openDialog(),
+              )}
+            >
               <text fg={C.dim}>{`No agents in ${props.project.name} yet.`}</text>
-              <text fg={C.dim}>{"Press n to start one in"}</text>
+              <text fg={C.dim}>{"Press n (or click) to start one in"}</text>
               <text fg={C.dim}>{props.project.repos.length > 1 ? "any of its repos." : "its own worktree."}</text>
             </box>
           </Show>

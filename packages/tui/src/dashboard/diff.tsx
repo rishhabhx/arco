@@ -4,9 +4,10 @@ import { C, filetypeOf } from "../ui/theme.ts"
 import { fileLead } from "../ui/icons.ts"
 import { FILES_W } from "./shared.ts"
 import type { DashboardState } from "./state.ts"
+import { click } from "../ui/mouse.ts"
 
 export function DiffView(p: { d: DashboardState }) {
-  const { diff, diffIndex, syntax } = p.d
+  const { diff, diffIndex, setDiffIndex, syntax } = p.d
   return (
     <box flexDirection="row" flexGrow={1}>
       <box
@@ -35,7 +36,7 @@ export function DiffView(p: { d: DashboardState }) {
               return f.path.length > room ? "…" + f.path.slice(-(room - 1)) : f.path
             }
             return (
-              <text wrapMode="none">
+              <text wrapMode="none" {...click(() => idx() >= 0 && setDiffIndex(idx()))}>
                 <span style={{ fg: idx() === diffIndex() ? C.accent : C.dim }}>
                   {idx() === diffIndex() ? "▸ " : "  "}
                 </span>

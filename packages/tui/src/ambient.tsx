@@ -10,6 +10,7 @@ import { LOCKUP, lockupRows, REST, swingAt, SWING_MS, TAGLINE, toRuns } from "./
 import { createField, fieldPixels, stepField } from "./ui/field.ts"
 import { C } from "./ui/theme.ts"
 import { WORDMARK } from "./splash.tsx"
+import { click } from "./ui/mouse.ts"
 
 /** how often the field moves, and how often the pickaxe swings. */
 const FRAME_MS = 90
@@ -52,18 +53,20 @@ export function Ambient(props: { version: string; onBack: () => void; onQuit: ()
   const pulse = () => (frame() % 22 < 15 ? C.dim : C.faint)
 
   let leaving = false
+  // on the next turn, so the key (or click) never reaches the tab this goes back to.
+  const leave = (quit: boolean) => {
+    if (leaving) return
+    leaving = true
+    setTimeout(quit ? props.onQuit : props.onBack, 0)
+  }
   useKeyboard((key: KeyEvent) => {
     key.preventDefault()
     key.stopPropagation()
-    if (leaving) return
-    leaving = true
-    // on the next turn, so the key never reaches the tab this goes back to.
-    if (key.name === "q" || (key.ctrl && key.name === "c")) setTimeout(props.onQuit, 0)
-    else setTimeout(props.onBack, 0)
+    leave(key.name === "q" || (key.ctrl && key.name === "c"))
   })
 
   return (
-    <box width="100%" height="100%" backgroundColor={C.bg}>
+    <box width="100%" height="100%" backgroundColor={C.bg} {...click(() => leave(false))}>
       <box flexDirection="column" width="100%" height="100%">
         <Index each={background()}>
           {(row) => (
@@ -109,7 +112,7 @@ export function Ambient(props: { version: string; onBack: () => void; onQuit: ()
           <span style={{ fg: C.text }}>{TAGLINE}</span>
           <span style={{ fg: C.faint }}>{`   ${props.version}`}</span>
         </text>
-        <text fg={pulse()}>any key to go back · q quit · your agents keep working</text>
+        <text fg={pulse()}>any key or a click to go back · q quit · your agents keep working</text>
       </box>
     </box>
   )

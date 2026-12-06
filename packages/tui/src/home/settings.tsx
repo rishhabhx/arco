@@ -3,7 +3,7 @@
  * gets; every session's defaults; notifications and keeping the computer awake; and the icons.
  * changes are saved to config.toml at once.
  */
-import type { KeyEvent } from "@opentui/core"
+import type { KeyEvent, MouseEvent } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, onMount, Show } from "solid-js"
 import { createStore } from "solid-js/store"
@@ -38,6 +38,7 @@ import { whoIs, type AccountRow } from "../ui/accounts.ts"
 import { PREF_TEXT } from "../ui/prefs.ts"
 import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
 import { ContinueCard } from "./settings/continue.tsx"
+import { click, onClick } from "../ui/mouse.ts"
 
 type Col = "agent" | "account" | "model" | "effort"
 const COLS: Col[] = ["agent", "account", "model", "effort"]
@@ -116,6 +117,38 @@ export function Settings(props: {
     } catch (e: any) {
       flash(`sessions: ${e?.message ?? e}`, true)
     }
+  }
+
+  const toggleIcons = () => {
+    const next = iconStyle() === "nerd" ? "plain" : "nerd"
+    try {
+      setIconStyle(next)
+    } catch (e: any) {
+      return flash(`icons: ${e?.message ?? e}`, true)
+    }
+    flash(
+      next === "nerd"
+        ? "Nerd Font icons: if you see boxes, your terminal's font has none; i switches back"
+        : "Plain symbols",
+    )
+  }
+  /** a click on a profile's row: a cell selects it, the selected cell opens its choices; the name selects the row. */
+  const rowMouse = (i: number) => (e: MouseEvent) => {
+    const at = e.x - (e.currentTarget?.screenX ?? 0) - 3
+    let edge = NAME_W
+    let c: Col | null = null
+    for (const [k, w] of [
+      ["agent", AGENT_W],
+      ["account", ACCOUNT_W],
+      ["model", MODEL_W],
+      ["effort", EFFORT_W],
+    ] as [Col, number][]) {
+      if (at >= edge && at < edge + w) c = k
+      edge += w
+    }
+    if (c && row() === i && col() === c) return openPicker()
+    setRow(i)
+    if (c) setCol(c)
   }
 
   const flash = (text: string, error = false) => {
@@ -301,19 +334,8 @@ export function Settings(props: {
         return toggleNotify(NOTIFY_KEYS[key.name])
       case "a":
         return toggleAwake()
-      case "i": {
-        const next = iconStyle() === "nerd" ? "plain" : "nerd"
-        try {
-          setIconStyle(next)
-        } catch (e: any) {
-          return flash(`icons: ${e?.message ?? e}`, true)
-        }
-        return flash(
-          next === "nerd"
-            ? "Nerd Font icons: if you see boxes, your terminal's font has none; i switches back"
-            : "Plain symbols",
-        )
-      }
+      case "i":
+        return toggleIcons()
       case "escape":
         return props.onBack()
       case "q":
@@ -363,7 +385,7 @@ export function Settings(props: {
     }
     const label = () => `${PROFILE_LABELS[p.pid]}${p.pid === settings().defaultType ? " ·default" : ""}`
     return (
-      <box backgroundColor={selected() ? C.selection : undefined} paddingLeft={1}>
+      <box backgroundColor={selected() ? C.selection : undefined} paddingLeft={1} {...onClick(rowMouse(p.i))}>
         <text>
           <span style={{ fg: selected() ? C.accent : C.faint }}>{selected() ? "› " : "  "}</span>
           <span style={{ fg: C.text }}>{label().slice(0, NAME_W).padEnd(NAME_W)}</span>
@@ -400,7 +422,7 @@ export function Settings(props: {
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
-      <HomeHeader tab="settings" right={shortPath(paths.config, 60)} />
+      <HomeHeader onTab={props.onTab} tab="settings" right={shortPath(paths.config, 60)} />
       <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="column" width={width()}>
           <Card
@@ -447,7 +469,7 @@ export function Settings(props: {
           >
             <For each={SESSION_PREFS.filter((k) => k !== "autoContinue")}>
               {(k) => (
-                <text wrapMode="none">
+                <text wrapMode="none" {...click(() => toggleDefault(k))}>
                   <span style={{ fg: C.dim }}>{`${PREF_KEY_OF[k]}  ${PREF_TEXT[k].name}`.padEnd(NAME_W + 12)}</span>
                   <For each={[true, false]}>
                     {(o) => (
@@ -476,6 +498,7 @@ export function Settings(props: {
             models={models}
             loadModels={(a) => loadModels(a)}
             on={() => defaults().autoContinue}
+            onToggle={() => toggleDefault("autoContinue")}
             editing={editingContinue}
             setEditing={setEditingContinue}
             flash={flash}
@@ -511,7 +534,12 @@ export function Settings(props: {
               ]}
             >
               {(r) => (
-                <text wrapMode="none">
+                <text
+                  wrapMode="none"
+                  {...click(() =>
+                    r.key === "a" ? toggleAwake() : toggleNotify(NOTIFY_KEYS[r.key as "o" | "b" | "f"]),
+                  )}
+                >
                   <span style={{ fg: C.dim }}>{`${r.key}  ${r.name}`.padEnd(NAME_W + 12)}</span>
                   <For each={[true, false]}>
                     {(o) => (
@@ -533,7 +561,7 @@ export function Settings(props: {
           </Card>
 
           <Card title="Display" icon="views" hint="i switches" width={width()}>
-            <text wrapMode="none">
+            <text wrapMode="none" {...click(toggleIcons)}>
               <span style={{ fg: C.dim }}>{"icons".padEnd(NAME_W + 2)}</span>
               <For each={["plain", "nerd"] as const}>
                 {(o) => (
@@ -565,7 +593,11 @@ export function Settings(props: {
             >
               <For each={pickerRows()}>
                 {({ c, i }) => (
-                  <box backgroundColor={i === picker()!.sel ? C.selection : undefined} paddingLeft={1}>
+                  <box
+                    backgroundColor={i === picker()!.sel ? C.selection : undefined}
+                    paddingLeft={1}
+                    {...click(() => pick(c))}
+                  >
                     <text>
                       <span style={{ fg: i === picker()!.sel ? C.accent : C.faint }}>
                         {i === picker()!.sel ? "› " : "  "}

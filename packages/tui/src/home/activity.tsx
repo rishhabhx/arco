@@ -21,6 +21,7 @@ import { C } from "../ui/theme.ts"
 import { fitHints } from "../ui/meters.ts"
 import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
 import { METRICS, RANGES, step, VIEWS } from "./activity/shared.ts"
+import { click } from "../ui/mouse.ts"
 import { createActivity } from "./activity/state.ts"
 import { OverviewView } from "./activity/overview.tsx"
 import { AccountsView } from "./activity/accounts.tsx"
@@ -104,36 +105,41 @@ export function Activity(props: {
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
       <HomeHeader
+        onTab={props.onTab}
         tab="activity"
         right={loading() ? "reading the agents' records…" : report() ? `last ${days()} days` : ""}
       />
       {/* the views, in line with the cards. */}
       <box flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="row" width={width()}>
-          <text wrapMode="none">
-            <For each={VIEWS}>
-              {(v) => {
-                const on = () => v.id === view()
-                return (
-                  <>
-                    <span style={{ fg: on() ? C.bg : C.dim, bg: on() ? C.accent : undefined }}>{` ${v.label} `}</span>
-                    <span>{"  "}</span>
-                  </>
-                )
-              }}
-            </For>
-          </text>
+          <For each={VIEWS}>
+            {(v) => {
+              const on = () => v.id === view()
+              return (
+                <text wrapMode="none" {...click(() => setView(v.id))}>
+                  <span style={{ fg: on() ? C.bg : C.dim, bg: on() ? C.accent : undefined }}>{` ${v.label} `}</span>
+                  <span>{"  "}</span>
+                </text>
+              )
+            }}
+          </For>
           <box flexGrow={1} />
-          <text wrapMode="none">
-            <For each={RANGES}>
-              {(n, i) => (
-                <>
-                  <span style={{ fg: C.faint }}>{i() ? " · " : ""}</span>
-                  <span style={{ fg: n === days() ? C.accent : C.faint }}>{`${n} days`}</span>
-                </>
-              )}
-            </For>
-          </text>
+          <For each={RANGES}>
+            {(n, i) => (
+              <text
+                wrapMode="none"
+                {...click(() => {
+                  if (n === days()) return
+                  setDays(n)
+                  setLoading(true)
+                  void load()
+                })}
+              >
+                <span style={{ fg: C.faint }}>{i() ? " · " : ""}</span>
+                <span style={{ fg: n === days() ? C.accent : C.faint }}>{`${n} days`}</span>
+              </text>
+            )}
+          </For>
         </box>
       </box>
       <scrollbox flexGrow={1}>

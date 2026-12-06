@@ -21,6 +21,7 @@ import { C, shortPath } from "../ui/theme.ts"
 import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
 import { Card, CARD_CHROME } from "../ui/card.tsx"
 import { fitHints } from "../ui/meters.ts"
+import { click, rowClick } from "../ui/mouse.ts"
 
 type View = "installed" | "discover" | "plugins"
 const VIEWS: { id: View; label: string }[] = [
@@ -373,7 +374,12 @@ export function Skills(props: {
     const upd = () => updates().get(`${p.s.scope}:${p.s.name}`)
     const state = () => (p.s.state !== "tracked" ? p.s.state : upd() === "update" ? "update available" : "")
     return (
-      <box backgroundColor={on() ? C.selection : undefined} paddingLeft={1} flexDirection="column">
+      <box
+        backgroundColor={on() ? C.selection : undefined}
+        paddingLeft={1}
+        flexDirection="column"
+        {...rowClick(on, () => setSelI(p.i))}
+      >
         <text wrapMode="none">
           <span style={{ fg: on() ? C.accent : C.faint }}>{on() ? "› " : "  "}</span>
           <span style={{ fg: C.text }}>{p.s.name.slice(0, 33).padEnd(34)}</span>
@@ -414,7 +420,12 @@ export function Skills(props: {
         .filter(Boolean)
         .join(" · ")
     return (
-      <box backgroundColor={on() ? C.selection : undefined} paddingLeft={1} flexDirection="column">
+      <box
+        backgroundColor={on() ? C.selection : undefined}
+        paddingLeft={1}
+        flexDirection="column"
+        {...rowClick(on, () => setSelD(p.i))}
+      >
         <text wrapMode="none">
           <span style={{ fg: on() ? C.accent : C.faint }}>{on() ? "› " : "  "}</span>
           <span style={{ fg: C.text }}>{p.h.id.slice(0, 55).padEnd(56)}</span>
@@ -466,18 +477,24 @@ export function Skills(props: {
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
-      <HomeHeader tab="skills" right={busy() ? `${busy()}…` : root() ? shortPath(root()!, 40) : ""} />
+      <HomeHeader
+        onTab={props.onTab}
+        tab="skills"
+        right={busy() ? `${busy()}…` : root() ? shortPath(root()!, 40) : ""}
+      />
       <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="column" width={width()}>
-          <text wrapMode="none">
+          <box flexDirection="row" height={1}>
             <For each={VIEWS}>
               {(v) => (
-                <span
-                  style={{ fg: v.id === view() ? C.bg : C.dim, bg: v.id === view() ? C.accent : undefined }}
-                >{` ${v.label} `}</span>
+                <text wrapMode="none" {...click(() => switchView(v.id))}>
+                  <span
+                    style={{ fg: v.id === view() ? C.bg : C.dim, bg: v.id === view() ? C.accent : undefined }}
+                  >{` ${v.label} `}</span>
+                </text>
               )}
             </For>
-          </text>
+          </box>
           <box height={1} />
           <Show when={view() === "installed"}>
             <Card
@@ -579,7 +596,14 @@ export function Skills(props: {
             <Card title="Plugins" icon="skills" hint="through each agent's own plugin command" width={width()}>
               <For each={plugins()}>
                 {(p, i) => (
-                  <box backgroundColor={selP() === i() ? C.selection : undefined} paddingLeft={1}>
+                  <box
+                    backgroundColor={selP() === i() ? C.selection : undefined}
+                    paddingLeft={1}
+                    {...rowClick(
+                      () => selP() === i(),
+                      () => setSelP(i()),
+                    )}
+                  >
                     <text wrapMode="none">
                       <span style={{ fg: selP() === i() ? C.accent : C.faint }}>{selP() === i() ? "› " : "  "}</span>
                       <span style={{ fg: C.text }}>

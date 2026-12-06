@@ -6,11 +6,19 @@ import { whoIs } from "../ui/accounts.ts"
 import { AGENTS, FORM_H, FORM_W } from "./shared.ts"
 import { field } from "./form.ts"
 import type { DashboardState } from "./state.ts"
+import { handleKey } from "./keys.ts"
+import { click, pressed } from "../ui/mouse.ts"
 
 export function NewSession(p: { d: DashboardState }) {
   const { dims, form, setForm, modelCount, modelLabel, effortChoices, modelSetsEffort, accountChoices, formAccount } =
     p.d
   const { target, targets } = p.d
+  /** a click on a field's line focuses it; on the focused one, it steps to the next value (as → does). */
+  const pick = (i: number) =>
+    click(() => {
+      if (form.field !== i) return setForm("field", i)
+      if (i !== field("title") && i !== field("prompt")) handleKey(p.d, pressed("right"))
+    })
   const label = (i: number, text: string) => (
     <span style={{ fg: form.field === i ? C.accent : C.dim }}>
       {(form.field === i ? "▸ " : "  ") + text.padEnd(10)}
@@ -32,7 +40,7 @@ export function NewSession(p: { d: DashboardState }) {
       paddingLeft={1}
       paddingRight={1}
     >
-      <text>
+      <text {...pick(field("type"))}>
         {label(field("type"), "type")}
         <span style={{ fg: form.field === field("type") ? C.accent : C.faint }}>◂ </span>
         <span
@@ -43,7 +51,7 @@ export function NewSession(p: { d: DashboardState }) {
           {`  ${TASK_TYPES.find((t) => t.id === form.type)?.hint ?? ""}`.slice(0, 44)}
         </span>
       </text>
-      <text>
+      <text {...pick(field("agent"))}>
         {label(field("agent"), "agent")}
         <For each={AGENTS}>
           {(a) => (
@@ -61,7 +69,7 @@ export function NewSession(p: { d: DashboardState }) {
           ? `             also with ${form.also.filter((x) => x !== form.agent).join(", ")}, each in its own worktree (space on an agent adds or removes it)`
           : "             space: give the same task to this agent too, each in its own worktree"}
       </text>
-      <text>
+      <text {...pick(field("model"))}>
         {label(field("model"), "model")}
         <Show when={form.agent !== "shell"} fallback={<span style={{ fg: C.faint }}>n/a</span>}>
           <span style={{ fg: form.field === field("model") ? C.accent : C.faint }}>◂ </span>
@@ -73,7 +81,7 @@ export function NewSession(p: { d: DashboardState }) {
           <span style={{ fg: C.dim }}>{modelLabel()}</span>
         </Show>
       </text>
-      <text>
+      <text {...pick(field("effort"))}>
         {label(field("effort"), "effort")}
         <Show
           when={effortChoices().length}
@@ -99,7 +107,7 @@ export function NewSession(p: { d: DashboardState }) {
           </For>
         </Show>
       </text>
-      <text>
+      <text {...pick(field("repo"))}>
         {label(field("repo"), "repo")}
         <span style={{ fg: form.field === field("repo") ? C.accent : C.faint }}>◂ </span>
         <span style={{ fg: C.bg, bg: target().repo ? C.purple : C.yellow }}>{` ${target().label} `}</span>
@@ -108,7 +116,7 @@ export function NewSession(p: { d: DashboardState }) {
           {targets().length > 1 ? `  ${Math.min(form.target, targets().length - 1) + 1} of ${targets().length}` : ""}
         </span>
       </text>
-      <text>
+      <text {...pick(field("account"))}>
         {label(field("account"), "account")}
         <Show when={form.agent !== "shell"} fallback={<span style={{ fg: C.faint }}>n/a</span>}>
           <For each={accountChoices()}>
@@ -130,7 +138,7 @@ export function NewSession(p: { d: DashboardState }) {
           </span>
         </Show>
       </text>
-      <text>
+      <text {...pick(field("worktree"))}>
         {label(field("worktree"), "worktree")}
         <Show
           when={target().repo}
@@ -143,7 +151,7 @@ export function NewSession(p: { d: DashboardState }) {
       </text>
       {/* inputs sit on their label's row, in the column every other value uses. */}
       <box flexDirection="row">
-        <text>{label(field("title"), "title")}</text>
+        <text {...pick(field("title"))}>{label(field("title"), "title")}</text>
         <input
           flexGrow={1}
           focused={form.field === field("title")}
@@ -155,7 +163,7 @@ export function NewSession(p: { d: DashboardState }) {
         />
       </box>
       <box flexDirection="row">
-        <text>{label(field("prompt"), "prompt")}</text>
+        <text {...pick(field("prompt"))}>{label(field("prompt"), "prompt")}</text>
         <input
           flexGrow={1}
           focused={form.field === field("prompt")}

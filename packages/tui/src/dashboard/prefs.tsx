@@ -9,6 +9,7 @@ import { createSignal, For } from "solid-js"
 import { loadUserConfig, SESSION_PREFS, type ArcoClient, type SessionInfo, type SessionPref } from "@arco/core"
 import { C } from "../ui/theme.ts"
 import { PREF_TEXT } from "../ui/prefs.ts"
+import { click } from "../ui/mouse.ts"
 
 export const PREFS_W = 78
 export const PREFS_H = 4 + SESSION_PREFS.length * 2
@@ -86,23 +87,33 @@ export function SessionPrefs(props: {
           const on = () => field() === i()
           return (
             <>
-              <text wrapMode="none">
-                <span style={{ fg: on() ? C.accent : C.dim }}>
-                  {(on() ? "▸ " : "  ") + PREF_TEXT[k].name.padEnd(30)}
-                </span>
+              <box flexDirection="row" height={1}>
+                <text wrapMode="none" {...click(() => setField(i()))}>
+                  <span style={{ fg: on() ? C.accent : C.dim }}>
+                    {(on() ? "▸ " : "  ") + PREF_TEXT[k].name.padEnd(30)}
+                  </span>
+                </text>
                 <For each={CHOICES}>
                   {(c) => (
-                    <span
-                      style={{
-                        fg: choice(k) === c ? C.bg : c === "default" ? C.dim : C.text,
-                        bg: choice(k) === c ? (on() ? C.accent : C.dim) : undefined,
-                      }}
+                    <text
+                      wrapMode="none"
+                      {...click(() => {
+                        setField(i())
+                        if (choice(k) !== c) void set(k, c)
+                      })}
                     >
-                      {c === "default" ? ` default (${byDefault(k) ? "on" : "off"}) ` : ` ${c} `}
-                    </span>
+                      <span
+                        style={{
+                          fg: choice(k) === c ? C.bg : c === "default" ? C.dim : C.text,
+                          bg: choice(k) === c ? (on() ? C.accent : C.dim) : undefined,
+                        }}
+                      >
+                        {c === "default" ? ` default (${byDefault(k) ? "on" : "off"}) ` : ` ${c} `}
+                      </span>
+                    </text>
                   )}
                 </For>
-              </text>
+              </box>
               <text wrapMode="none" fg={C.faint}>
                 {`    ${PREF_TEXT[k].hint}`.slice(0, PREFS_W - 4)}
               </text>

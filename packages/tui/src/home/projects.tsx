@@ -26,6 +26,7 @@ import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
 import { Card, CARD_CHROME } from "../ui/card.tsx"
 import { lead } from "../ui/icons.ts"
 import { fitHints } from "../ui/meters.ts"
+import { rowClick, wheel } from "../ui/mouse.ts"
 
 export { shortPath }
 
@@ -246,10 +247,8 @@ export function Projects(props: {
       else if (key.name === "down") setFsel((i) => Math.min(rows.length - 1, i + 1))
       else if (key.name === "pageup") setFsel((i) => Math.max(0, i - 10))
       else if (key.name === "pagedown") setFsel((i) => Math.min(rows.length - 1, i + 10))
-      else if (key.name === "return" && row) {
-        if (row.kind === "use") startNaming(row.path)
-        else browse(row.path)
-      } else if (key.name === "right" && row?.kind === "dir") browse(row.path)
+      else if (key.name === "return" && row) enterFolder(row)
+      else if (key.name === "right" && row?.kind === "dir") browse(row.path)
       else if (key.name === "tab" && row && row.kind !== "up") startNaming(row.path)
       else if ((key.name === "left" || (key.name === "backspace" && !filter())) && f.parent !== null) browse(f.parent)
       else if (key.name === "backspace") {
@@ -278,10 +277,7 @@ export function Projects(props: {
       case "j":
         return setSel((i) => Math.min(items().length - 1, i + 1))
       case "return":
-        if (!it) return
-        if (it.kind === "project") return void open(it.p)
-        if (it.kind === "here") return startNaming(it.path)
-        return browse(props.cwd)
+        return activate(it)
       case "n":
       case "o":
         return browse(props.cwd)
@@ -312,7 +308,20 @@ export function Projects(props: {
   const SUMMARY_W = 38
   const pathW = () => width() - CARD_CHROME - nameW() - SUMMARY_W - 8
 
-  const Row = (p: { item: Item; selected: boolean }) => {
+  /** Enter (or a click on the row selected): open the project, name this folder, or browse for one. */
+  const activate = (it: Item | undefined) => {
+    if (!it) return
+    if (it.kind === "project") return void open(it.p)
+    if (it.kind === "here") return startNaming(it.path)
+    return browse(props.cwd)
+  }
+  /** a folder row chosen: the folder itself to save, else into it. */
+  const enterFolder = (row: { kind: string; path: string }) => {
+    if (row.kind === "use") startNaming(row.path)
+    else browse(row.path)
+  }
+
+  const Row = (p: { item: Item; selected: boolean; index: number }) => {
     const it = p.item
     const name =
       it.kind === "project" ? it.p.name : it.kind === "here" ? path.basename(it.path) || it.path : "open a folder…"
@@ -325,7 +334,15 @@ export function Projects(props: {
     const used = () => segs().reduce((n, s) => n + s.text.length, 0)
     const where = it.kind === "browse" ? "" : shortPath(it.kind === "project" ? it.p.path : it.path, pathW())
     return (
-      <box backgroundColor={p.selected ? C.selection : undefined} paddingLeft={1}>
+      <box
+        backgroundColor={p.selected ? C.selection : undefined}
+        paddingLeft={1}
+        {...rowClick(
+          () => p.selected,
+          () => setSel(p.index),
+          () => activate(it),
+        )}
+      >
         <text>
           <span style={{ fg: p.selected ? C.accent : C.faint }}>{p.selected ? "› " : "  "}</span>
           <span style={{ fg: it.kind === "project" ? C.text : C.accent }}>
@@ -352,6 +369,7 @@ export function Projects(props: {
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
       <HomeHeader
+        onTab={props.onTab}
         tab="projects"
         right={loaded() && !outdated() ? `${plural(projects().length, "project")} saved` : ""}
       />
@@ -374,7 +392,12 @@ export function Projects(props: {
               <Show when={loaded() && !outdated() && !projects().length}>
                 <text fg={C.dim}> No projects yet. Save the folder you work in, or choose one.</text>
               </Show>
-              <For each={items()}>{(it, i) => <Row item={it} selected={i() === sel()} />}</For>
+              <box
+                flexDirection="column"
+                onMouseScroll={wheel((d) => setSel((i) => Math.max(0, Math.min(items().length - 1, i + d))))}
+              >
+                <For each={items()}>{(it, i) => <Row item={it} selected={i() === sel()} index={i()} />}</For>
+              </box>
             </Card>
             <Show when={mode() === "rename"}>
               <Card
@@ -405,21 +428,34 @@ export function Projects(props: {
               <Show when={!folderRows().some((r) => r.kind === "dir")}>
                 <text fg={C.dim}>{filter() ? " No folder matches." : " No folders inside."}</text>
               </Show>
-              <For each={visibleRows()}>
-                {({ r, i }) => (
-                  <box backgroundColor={i === fsel() ? C.selection : undefined} paddingLeft={1}>
-                    <text>
-                      <span style={{ fg: i === fsel() ? C.accent : C.faint }}>{i === fsel() ? "› " : "  "}</span>
-                      <span style={{ fg: r.kind === "use" ? C.green : r.kind === "up" ? C.dim : C.text }}>
-                        {(r.kind === "use" ? "✓ " : "") + r.name}
-                      </span>
-                      <Show when={r.repo}>
-                        <span style={{ fg: C.purple }}>{"  git"}</span>
-                      </Show>
-                    </text>
-                  </box>
-                )}
-              </For>
+              <box
+                flexDirection="column"
+                onMouseScroll={wheel((d) => setFsel((i) => Math.max(0, Math.min(folderRows().length - 1, i + d))))}
+              >
+                <For each={visibleRows()}>
+                  {({ r, i }) => (
+                    <box
+                      backgroundColor={i === fsel() ? C.selection : undefined}
+                      paddingLeft={1}
+                      {...rowClick(
+                        () => i === fsel(),
+                        () => setFsel(i),
+                        () => enterFolder(r),
+                      )}
+                    >
+                      <text>
+                        <span style={{ fg: i === fsel() ? C.accent : C.faint }}>{i === fsel() ? "› " : "  "}</span>
+                        <span style={{ fg: r.kind === "use" ? C.green : r.kind === "up" ? C.dim : C.text }}>
+                          {(r.kind === "use" ? "✓ " : "") + r.name}
+                        </span>
+                        <Show when={r.repo}>
+                          <span style={{ fg: C.purple }}>{"  git"}</span>
+                        </Show>
+                      </text>
+                    </box>
+                  )}
+                </For>
+              </box>
             </Card>
           </Show>
 

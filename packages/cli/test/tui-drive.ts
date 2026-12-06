@@ -419,7 +419,11 @@ try {
   await key("w", 600)
   check("w turns going on elsewhere on for every session", screenText().includes("go on elsewhere at its limit, on"))
   await key("w", 400)
-  await key("6", 800)
+  // a click on a tab opens it.
+  const agentTab = find("6 Agent")!
+  mouse("down", agentTab.x + 1, agentTab.y)
+  mouse("up", agentTab.x + 1, agentTab.y)
+  await Bun.sleep(800)
   await show("agent tab")
   check(
     "6 shows the arco agent's chat, ready to start, with the profile it runs on",
@@ -451,7 +455,7 @@ try {
   check(
     "esc on the home tabs shows arco code over shuffling pixels",
     ambient.includes("parallel coding agents, orchestrated") &&
-      ambient.includes("any key to go back") &&
+      ambient.includes("to go back") &&
       !ambient.includes("enter to start") &&
       /[▀▄█]/.test(ambient.split("\n").slice(0, 3).join("")),
   )
@@ -486,7 +490,11 @@ try {
     screenText().includes("Ctrl+C again to quit") && tui.exitCode === null,
   )
   await Bun.sleep(1600)
-  await key("\r", 600)
+  // a click on the row already selected opens it, as Enter does.
+  const here = find("› + demo")!
+  mouse("down", here.x + 2, here.y)
+  mouse("up", here.x + 2, here.y)
+  await Bun.sleep(600)
   await show("naming the new project")
   check(
     "a new project is named after its folder by default",
@@ -498,6 +506,15 @@ try {
   check("saving it opens its dashboard", screenText().includes("─ Sessions · ") && Boolean(find("arco code  demo")))
   await Bun.sleep(1500) // let the embedded terminal attach and draw
   await show("dashboard")
+  const diffTab = find("2 Diff")!
+  mouse("down", diffTab.x + 1, diffTab.y)
+  mouse("up", diffTab.x + 1, diffTab.y)
+  await Bun.sleep(800)
+  check("a click on a view tab opens it", screenText().includes("[ ] file"))
+  const termTab = find("1 Terminal")!
+  mouse("down", termTab.x + 1, termTab.y)
+  mouse("up", termTab.x + 1, termTab.y)
+  await Bun.sleep(800)
   await key("\r", 1200) // focus the embedded terminal of the selected session
   await key(
     process.platform === "win32" ? "Write-Output ('typed-from-' + 'dashboard')\r" : "echo typed-from-dashboard\r",

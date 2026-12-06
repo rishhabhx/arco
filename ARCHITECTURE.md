@@ -83,8 +83,9 @@ the arco code screen Esc opens on the home tabs (`ambient.tsx`).
   does; `view.tsx` draws it from `header`, `sidebar`, `session` (with `diff` and `details`) and `newsession`, with
   the dialogs over it (`switcher`, `prefs`).
 - `ui/`: what every screen uses: colours and status looks (`theme.ts`), icons, cards, meters and charts, the
-  picker, the wordmark and the shuffling pixel field behind it (`art.ts`, `field.ts`), and what an embedded terminal
-  needs (`terminal.ts`).
+  picker, the wordmark and the shuffling pixel field behind it (`art.ts`, `field.ts`), what an embedded terminal
+  needs (`terminal.ts`), the mouse (`mouse.ts`: a click selects or opens, the wheel scrolls, a drag copies) and the
+  clipboard (`clipboard.ts`).
 
 A screen with parts follows the daemon's pattern: `x.tsx` is its entry and `x/` holds its parts, each given the
 screen's state and doing one thing. The home tabs and the dashboard share code only through `ui/`.

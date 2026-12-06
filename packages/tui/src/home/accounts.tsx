@@ -43,6 +43,7 @@ import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
 import { Card, CARD_CHROME } from "../ui/card.tsx"
 import { fitHints } from "../ui/meters.ts"
 import { whoIs, type AccountRow } from "../ui/accounts.ts"
+import { rowClick, wheel } from "../ui/mouse.ts"
 
 const LABEL_W = 14
 const WHO_W = 34
@@ -346,7 +347,12 @@ export function Accounts(props: {
           : "your normal login"
     const lim = () => limits().get(p.a.id)
     return (
-      <box backgroundColor={on() ? C.selection : undefined} paddingLeft={1} flexDirection="column">
+      <box
+        backgroundColor={on() ? C.selection : undefined}
+        paddingLeft={1}
+        flexDirection="column"
+        {...rowClick(on, () => setSel(p.i))}
+      >
         <text wrapMode="none">
           <span style={{ fg: on() ? C.accent : C.faint }}>{on() ? "› " : "  "}</span>
           <span style={{ fg: p.a.isDefault ? C.yellow : C.faint }}>{p.a.isDefault ? "★ " : "  "}</span>
@@ -388,7 +394,12 @@ export function Accounts(props: {
     return (
       <Show when={rows().length}>
         <Card title={ADAPTERS[p.provider].label} icon="accounts" hint={hint()} width={width()}>
-          <For each={rows()}>{(x) => <Row a={x.a} i={x.i} />}</For>
+          <box
+            flexDirection="column"
+            onMouseScroll={wheel((d) => setSel((i) => Math.max(0, Math.min(ordered().length - 1, i + d))))}
+          >
+            <For each={rows()}>{(x) => <Row a={x.a} i={x.i} />}</For>
+          </box>
           <Show when={!many}>
             <text fg={C.faint} wrapMode="none">
               {`    ${ADAPTERS[p.provider].label} signs in on its own and has no profile setting, so arco runs it with your normal login.`.slice(
@@ -451,7 +462,7 @@ export function Accounts(props: {
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
-      <HomeHeader tab="accounts" right={checking() ? "asking who each account is…" : ""} />
+      <HomeHeader onTab={props.onTab} tab="accounts" right={checking() ? "asking who each account is…" : ""} />
       <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="column" width={width()}>
           <Show when={loaded()} fallback={<text fg={C.dim}>Loading accounts…</text>}>

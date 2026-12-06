@@ -8,6 +8,7 @@ import type { KeyEvent } from "@opentui/core"
 import { For } from "solid-js"
 import { C } from "../ui/theme.ts"
 import { lead, type IconName } from "../ui/icons.ts"
+import { click } from "../ui/mouse.ts"
 
 export type HomeTab = "projects" | "accounts" | "skills" | "activity" | "settings" | "agent"
 export const HOME_TABS: { id: HomeTab; label: string; icon: IconName }[] = [
@@ -39,7 +40,8 @@ export function tabKey(key: KeyEvent, current: HomeTab, go: (t: HomeTab) => void
   return false
 }
 
-export function HomeHeader(props: { tab: HomeTab; right?: string }) {
+/** the tab bar: arco code, then each tab (a click opens it), and what the tab says on the right. */
+export function HomeHeader(props: { tab: HomeTab; right?: string; onTab?: (t: HomeTab) => void }) {
   return (
     <box flexDirection="row" height={1} backgroundColor={C.panelAlt} paddingLeft={1} paddingRight={1}>
       <text>
@@ -47,14 +49,16 @@ export function HomeHeader(props: { tab: HomeTab; right?: string }) {
           <span style={{ fg: C.accent }}>arco code</span>
         </b>
         <span>{"  "}</span>
-        <For each={HOME_TABS}>
-          {(t, i) => (
+      </text>
+      <For each={HOME_TABS}>
+        {(t, i) => (
+          <text {...click(() => props.onTab?.(t.id))}>
             <span
               style={{ fg: t.id === props.tab ? C.bg : C.dim, bg: t.id === props.tab ? C.accent : undefined }}
             >{` ${i() + 1} ${lead(t.icon)}${t.label} `}</span>
-          )}
-        </For>
-      </text>
+          </text>
+        )}
+      </For>
       <box flexGrow={1} />
       <text fg={C.dim}>{props.right ?? ""}</text>
     </box>

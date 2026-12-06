@@ -17,6 +17,7 @@ import {
 } from "@arco/core"
 import { AGENT_COLOR, C, clockAt } from "../../ui/theme.ts"
 import { Card } from "../../ui/card.tsx"
+import { click } from "../../ui/mouse.ts"
 import type { AccountRow } from "../../ui/accounts.ts"
 
 interface Choice {
@@ -41,6 +42,8 @@ export function ContinueCard(props: {
   loadModels: (agent: AgentKind) => void
   /** whether every session goes on elsewhere at its limit ([sessions] autoContinue). */
   on: () => boolean
+  /** turns that on or off (w, or a click on its line). */
+  onToggle: () => void
   editing: () => boolean
   setEditing: (on: boolean) => void
   flash: (text: string, error?: boolean) => void
@@ -187,7 +190,7 @@ export function ContinueCard(props: {
       width={props.width}
       accent={props.editing()}
     >
-      <text wrapMode="none">
+      <text wrapMode="none" {...click(props.onToggle)}>
         <span style={{ fg: C.dim }}>{"w  go on elsewhere by itself".padEnd(34)}</span>
         <For each={[true, false]}>
           {(o) => (
@@ -203,8 +206,17 @@ export function ContinueCard(props: {
       <Show
         when={list().length}
         fallback={
-          <text fg={C.faint} wrapMode="none">
-            {"   No accounts yet: W, then a, adds one. A session goes on with the first that isn't at its limit too."}
+          <text
+            fg={C.faint}
+            wrapMode="none"
+            {...click(() => {
+              props.setEditing(true)
+              add()
+            })}
+          >
+            {
+              "   No accounts yet: W, then a, adds one (or click here). A session goes on with the first that isn't at its limit too."
+            }
           </text>
         }
       >
@@ -213,7 +225,13 @@ export function ContinueCard(props: {
             const on = () => props.editing() && sel() === i()
             const agent = t.account.split(":")[0]!
             return (
-              <box backgroundColor={on() ? C.selection : undefined}>
+              <box
+                backgroundColor={on() ? C.selection : undefined}
+                {...click(() => {
+                  props.setEditing(true)
+                  setSel(i())
+                })}
+              >
                 <text wrapMode="none">
                   <span style={{ fg: on() ? C.accent : C.faint }}>{on() ? " › " : "   "}</span>
                   <span style={{ fg: C.faint }}>{`${i() + 1}  `}</span>
@@ -240,7 +258,14 @@ export function ContinueCard(props: {
         <text fg={C.accent}>{`   ${pick()!.title}`}</text>
         <For each={pickRows()}>
           {({ c, i }) => (
-            <box backgroundColor={i === pick()!.sel ? C.selection : undefined}>
+            <box
+              backgroundColor={i === pick()!.sel ? C.selection : undefined}
+              {...click(() => {
+                const p = pick()!
+                setPick(null)
+                p.done(c)
+              })}
+            >
               <text wrapMode="none">
                 <span style={{ fg: i === pick()!.sel ? C.accent : C.faint }}>
                   {i === pick()!.sel ? "   › " : "     "}

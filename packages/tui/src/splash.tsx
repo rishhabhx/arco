@@ -10,6 +10,7 @@ import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { LOCKUP, lockupRows, REST, swingAt, SWING_MS, TAGLINE } from "./ui/art.ts"
 import { C, SPIN } from "./ui/theme.ts"
+import { click } from "./ui/mouse.ts"
 
 /** the wordmark for terminals too small for the full art. */
 export const WORDMARK = ["▄▀█ █▀█ █▀▀ █▀█   █▀▀ █▀█ █▀▄ █▀▀", "█▀█ █▀▄ █▄▄ █▄█   █▄▄ █▄█ █▄▀ ██▄"]
@@ -91,14 +92,17 @@ export function Splash(props: {
     if (e !== null && e >= SWING_MS) start()
   })
 
+  /** Enter, or a click: start (at once if it's already swinging; else as soon as it's ready). */
+  const go = () => {
+    if (failed()) return
+    if (launchedAt() !== null) start()
+    else setWanted(true)
+  }
   useKeyboard((key: KeyEvent) => {
     key.preventDefault()
     key.stopPropagation()
-    if (key.name === "return") {
-      if (failed()) return
-      if (launchedAt() !== null) start()
-      else setWanted(true)
-    } else if (key.name === "q" || key.name === "escape" || (key.ctrl && key.name === "c")) setTimeout(props.onQuit, 0)
+    if (key.name === "return") go()
+    else if (key.name === "q" || key.name === "escape" || (key.ctrl && key.name === "c")) setTimeout(props.onQuit, 0)
   })
 
   const rows = createMemo(() => {
@@ -121,7 +125,7 @@ export function Splash(props: {
   }
 
   return (
-    <box width="100%" height="100%" backgroundColor={C.bg} justifyContent="center" alignItems="center">
+    <box width="100%" height="100%" backgroundColor={C.bg} justifyContent="center" alignItems="center" {...click(go)}>
       <box flexDirection="column" width={width()}>
         <Show
           when={big()}
