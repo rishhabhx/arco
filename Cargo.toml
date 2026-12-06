@@ -20,6 +20,9 @@ arco-os = { path = "crates/arco-os" }
 arco-store = { path = "crates/arco-store" }
 arco-terminal = { path = "crates/arco-terminal" }
 arco-daemon = { path = "crates/arco-daemon" }
+# terminals: ConPTY on Windows (a conpty.dll beside the executable when there is one), a pseudo-terminal
+# elsewhere, with the environment given exactly.
+portable-pty = "0.9"
 proptest = "1"
 # the screen mirror: of the emulators tried on recorded agent output, the one that matched xterm.js cell for cell.
 alacritty_terminal = { version = "0.25", default-features = false }

@@ -94,7 +94,9 @@ The Rust side, a Cargo workspace (the root `Cargo.toml`). The daemon is moving h
   cell for cell on recorded agent output; a scan of the same bytes keeps what xterm.js reports (modes, cursor
   style, scroll region) and answers the agent's queries at the point it asked, held to
   `spec/vectors/replies.json`. Snapshots write the normal screen with its scrollback, the alternate screen when
-  it is shown, and the modes, as `spec/terminal.md` says.
+  it is shown, and the modes, as `spec/terminal.md` says. Its `PtyProcess` runs one process in a terminal
+  (portable-pty: ConPTY on Windows, with a `conpty.dll` beside the executable when there is one) with exactly
+  the environment given, logs its output, and reports its end after its output.
 - `arco-daemon` and its executable `arcod`: listens where the TypeScript daemon would and answers the requests that
   need no terminals or agents: the daemon's own, `session.list` and `session.get`, `project.*` (finding the
   repositories in a project folder as `coordination/projects.ts` does) and `account.list`. Its layout follows the

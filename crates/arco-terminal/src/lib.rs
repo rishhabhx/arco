@@ -7,12 +7,15 @@
 //!   xterm      the terminal's modes and settings, reported as xterm.js reports them
 //!   snapshot   the screen as one blob a client writes into an empty terminal
 //!   colors     colour queries, answered with the user's colours
+//!   pty        one process in a terminal: ConPTY on Windows, a pseudo-terminal elsewhere
 
 mod colors;
 mod mirror;
+mod pty;
 mod scan;
 mod snapshot;
 mod xterm;
 
 pub use colors::{ColorQueries, TerminalColors};
 pub use mirror::Mirror;
+pub use pty::{PtyEvent, PtyOptions, PtyProcess};

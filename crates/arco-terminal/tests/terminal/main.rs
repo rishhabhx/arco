@@ -1,6 +1,8 @@
-//! the mirror against spec/vectors/replies.json (what the TypeScript daemon's terminal answers), and its
-//! snapshots written back into an empty mirror.
+//! the mirror against spec/vectors/replies.json (what the TypeScript daemon's terminal answers), its snapshots
+//! written back into an empty mirror, and processes in real terminals (pty).
 #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+
+mod pty;
 
 use arco_terminal::{ColorQueries, Mirror, TerminalColors};
 use serde_json::Value;

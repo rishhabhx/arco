@@ -107,8 +107,8 @@ async fn end_tree(child: &mut Child, env: &[(String, String)]) {
 /// asks the process to end: SIGTERM on Unix, as Bun's `kill()` sends; on Windows it is ended outright.
 fn terminate(child: &mut Child) {
     #[cfg(unix)]
-    if let Some(pid) = child.id().and_then(|p| rustix::process::Pid::from_raw(p.cast_signed())) {
-        let _sent = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+    if let Some(pid) = child.id() {
+        let _sent = crate::signal(pid, crate::Signal::Term);
         return;
     }
     let _sent = child.start_kill();
