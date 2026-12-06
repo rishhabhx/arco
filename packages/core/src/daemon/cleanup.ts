@@ -1,0 +1,99 @@
+/** Putting work away: removing sessions and their worktrees, and what's safe to clean. */
+import path from "node:path"
+import { existsSync, rmSync } from "node:fs"
+import type { Daemon } from "../daemon.ts"
+import { type Runtime, type PrWatch, dirSize } from "./shared.ts"
+import { paths } from "../paths.ts"
+import * as G from "../git.ts"
+import { samePath } from "../projects.ts"
+import type { SessionInfo } from "../types.ts"
+
+// ---------------------------------------------------------------- putting work away
+
+/** Stops the session's agent, takes its views off it, and removes it (and its worktree, when arco made it). */
+export async function removeSession(d: Daemon, rt: Runtime, opts: { worktree: boolean; deleteBranch: boolean }) {
+  rt.stopRequested = true
+  rt.pty?.kill(true)
+  for (const ch of [...rt.channels]) {
+    d.send(ch.conn, { t: "evt", event: "session.exit", data: { id: rt.info.id, channel: ch.id, code: null } })
+    d.dropChannel(ch)
+  }
+  if (opts.worktree && rt.info.meta.ownsWorktree && rt.info.repoPath) {
+    await Bun.sleep(300)
+    await G.removeWorktree(rt.info.repoPath, rt.info.worktreePath, { deleteBranch: opts.deleteBranch ? rt.info.branch : null })
+    await G.git(["update-ref", "-d", `refs/arco/snapshots/${rt.info.id}`], { cwd: rt.info.repoPath, allowFail: true })
+  }
+  if (rt.info.repoPath) {
+    const r = await G.git(["for-each-ref", "--format=%(refname)", `refs/arco/turns/${rt.info.id}/`], { cwd: rt.info.repoPath, allowFail: true })
+    for (const ref of r.stdout.split("\n").filter(Boolean)) await G.git(["update-ref", "-d", ref], { cwd: rt.info.repoPath, allowFail: true })
+  }
+  rt.mirror.dispose()
+  d.runtimes.delete(rt.info.id)
+  d.store.deleteSession(rt.info.id)
+  rmSync(paths.sessionDir(rt.info.id), { recursive: true, force: true })
+  d.emit("session.removed", { id: rt.info.id })
+}
+
+/**
+ * What arco clean would remove: worktrees arco made for work that's finished (marked done, its
+ * pull request merged or closed, its branch merged, or a review that's over) and not running.
+ * Anything with uncommitted or untracked changes stays, and says so. Its branch goes only when
+ * merged; otherwise the branch, and every commit on it, stays.
+ */
+export async function cleanPlan(d: Daemon, repoPath: string | null) {
+  const go: { id: string; title: string; path: string; why: string; bytes: number | null; deleteBranch: boolean }[] = []
+  const keep: { id: string; title: string; path: string; why: string }[] = []
+  for (const rt of d.runtimes.values()) {
+    const i = rt.info
+    if (!["task", "shell", "review"].includes(i.kind) || !i.meta.ownsWorktree || !i.repoPath || !existsSync(i.worktreePath)) continue
+    if (repoPath && !samePath(i.repoPath, repoPath)) continue
+    if ((rt.pty && !rt.pty.exited) || i.status === "queued") continue
+    const prState = (i.meta.pr as PrWatch | undefined)?.snapshot?.state
+    const merged = i.branch && i.baseRef ? await branchLanded(d, i) : false
+    const why = i.done
+      ? "marked done"
+      : prState === "MERGED"
+        ? "its pull request was merged"
+        : prState === "CLOSED"
+          ? "its pull request was closed"
+          : merged
+            ? "its branch was merged"
+            : i.kind === "review"
+              ? "a review that's over"
+              : null
+    if (!why) continue
+    const dirty = (await G.git(["status", "--porcelain"], { cwd: i.worktreePath, allowFail: true })).stdout.split("\n").filter(Boolean)
+    if (dirty.length) {
+      keep.push({ id: i.id, title: i.title, path: i.worktreePath, why: `${dirty.length} ${dirty.length === 1 ? "file has" : "files have"} uncommitted changes` })
+      continue
+    }
+    go.push({ id: i.id, title: i.title, path: i.worktreePath, why, bytes: dirSize(i.worktreePath), deleteBranch: merged && i.kind !== "review" })
+  }
+  return { go, keep }
+}
+
+/** The session's branch made commits, and every one of them is in its base. */
+export async function branchLanded(d: Daemon, i: SessionInfo): Promise<boolean> {
+  const cwd = i.repoPath!
+  // Where it started: recorded when the worktree was made, else the oldest entry of the branch's reflog.
+  let start = typeof i.meta.startCommit === "string" ? i.meta.startCommit : null
+  if (!start) start = (await G.git(["reflog", "show", "--format=%H", i.branch!], { cwd, allowFail: true })).stdout.trim().split("\n").pop() || null
+  if (!start) return false
+  const made = await G.git(["rev-list", "--count", `${start}..${i.branch}`], { cwd, allowFail: true })
+  const ahead = await G.git(["rev-list", "--count", `${i.baseRef}..${i.branch}`], { cwd, allowFail: true })
+  if (made.code !== 0 || ahead.code !== 0) return false
+  // A branch that never did anything hasn't landed.
+  return Number(made.stdout.trim()) > 0 && ahead.stdout.trim() === "0"
+}
+
+/** Snoozes that have run out end; the session comes back into sight. */
+export function wakeSnoozed(d: Daemon) {
+  const now = Date.now()
+  for (const rt of d.runtimes.values()) {
+    const until = rt.info.meta.snoozedUntil
+    if (typeof until === "number" && until <= now) {
+      d.setMeta(rt, { snoozedUntil: null })
+      d.store.addEvent(rt.info.id, "unsnoozed", { reason: "time" })
+    }
+  }
+}

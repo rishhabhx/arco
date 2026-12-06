@@ -13,6 +13,10 @@ import type { ActivityEvent } from "../../activity.ts"
 import type { LimitReset } from "../../limits.ts"
 import { listTurns, restoreFiles, turnChanges } from "../../turns.ts"
 import type { ConflictReport, CreateSessionParams, SessionInfo } from "../../types.ts"
+import { resumeAfterLimit, scheduleLimitResume } from "../limits.ts"
+import { sendNotices } from "../notices.ts"
+import { cleanPlan, removeSession } from "../cleanup.ts"
+import { deliverQueue, lookAtPr } from "../prs.ts"
 
 export function sessionsHandlers(d: Daemon): Record<string, Handler> {
   return {
@@ -117,8 +121,8 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       const rt = d.rt(p.id)
       // Running, held by its usage limit: the user says it has reset, so it goes on now.
       if (rt.pty && !rt.pty.exited && rt.info.meta.blocker === "usage limit") {
-        await d.resumeAfterLimit(rt)
-        d.scheduleLimitResume()
+        await resumeAfterLimit(d, rt)
+        scheduleLimitResume(d)
         return d.view(rt)
       }
       if (rt.pty && !rt.pty.exited) return d.view(rt)
@@ -140,7 +144,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
     "notify.test": async () => {
       // Settings just changed are what's tested.
       d.cfg.at = 0
-      return d.sendNotices([{ id: "test", kind: "approval", agent: "arco", title: "a test notification", project: null, text: "arco can reach you here", at: Date.now() }])
+      return sendNotices(d, [{ id: "test", kind: "approval", agent: "arco", title: "a test notification", project: null, text: "arco can reach you here", at: Date.now() }])
     },
     // A session's own choices: true or false, or null to follow the default in [sessions].
     "session.prefs": (_c, p) => {
@@ -158,7 +162,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       // Held by its limit now: turning resuming on or off schedules or cancels this reset's resume.
       if ("resumeAtLimitReset" in given && rt.info.meta.blocker === "usage limit") {
         d.setMeta(rt, { resumeAtReset: Boolean(rt.info.meta.limitReset) && sessionPref(rt.info.meta, "resumeAtLimitReset") })
-        d.scheduleLimitResume()
+        scheduleLimitResume(d)
       }
       return d.view(rt)
     },
@@ -177,7 +181,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
         d.setMeta(rt, { resumeAtReset: true })
         d.store.addEvent(rt.info.id, "limit_resume_scheduled", { resetAt: r.at })
       }
-      d.scheduleLimitResume()
+      scheduleLimitResume(d)
       return d.view(rt)
     },
     "session.done": (_c, p) => {
@@ -197,7 +201,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       return d.view(rt)
     },
     "session.remove": async (_c, p) => {
-      await d.removeSession(d.rt(p.id), { worktree: p.worktree !== false, deleteBranch: Boolean(p.deleteBranch) })
+      await removeSession(d, d.rt(p.id), { worktree: p.worktree !== false, deleteBranch: Boolean(p.deleteBranch) })
       return { ok: true }
     },
     // Put a session out of sight until a time (null: back now). Something it needs you for wakes it early.
@@ -211,11 +215,11 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
     },
     // Finished work's worktrees, removed (or, dryRun, what would be), and what's kept and why.
     clean: async (_c, p) => {
-      const plan = await d.cleanPlan(typeof p?.repoPath === "string" ? path.resolve(p.repoPath) : null)
+      const plan = await cleanPlan(d, typeof p?.repoPath === "string" ? path.resolve(p.repoPath) : null)
       if (!p?.dryRun) {
         for (const g of plan.go) {
           const rt = d.runtimes.get(g.id)
-          if (rt) await d.removeSession(rt, { worktree: true, deleteBranch: g.deleteBranch })
+          if (rt) await removeSession(d, rt, { worktree: true, deleteBranch: g.deleteBranch })
         }
       }
       return { ...plan, dryRun: Boolean(p?.dryRun), bytes: plan.go.reduce((n, g) => n + (g.bytes ?? 0), 0) }
@@ -235,7 +239,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       // Waiting now with nothing else to say first: it goes in at once.
       let sent = false
       if (text && q.length === 1 && rt.pty && !rt.pty.exited && rt.info.status === "waiting" && !rt.info.attention && typeof rt.info.meta.prPending !== "string") {
-        await d.deliverQueue(rt)
+        await deliverQueue(d, rt)
         sent = !queueOf(rt.info).length
       }
       return { queue: queueOf(rt.info), sent }
@@ -437,7 +441,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       d.setMeta(rt, { prefs, ...(on ? { pr: null } : {}) })
       if (!on) return d.view(rt)
       if (!Bun.which("gh")) throw new ArcoError("no_gh", "Watching a pull request needs GitHub's gh, signed in.", "gh auth login")
-      const w = await d.lookAtPr(rt)
+      const w = await lookAtPr(d, rt)
       if (!w?.snapshot) throw new ArcoError("no_pr", `No pull request for ${i.branch} yet: arco watches it once there is one.`, `arco pr ${i.id}`)
       return d.view(rt)
     },

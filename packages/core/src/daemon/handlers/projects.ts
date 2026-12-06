@@ -10,14 +10,16 @@ import { loadRepoConfig } from "../../config.ts"
 import { dueAfter, parseEvery } from "../../schedules.ts"
 import { samePath, uniqueName } from "../../projects.ts"
 import type { CreateSessionParams, ProjectInfo, SessionInfo } from "../../types.ts"
+import { runSchedules, scheduleState, schedulesIn } from "../schedules.ts"
+import { repoInfo } from "../watching.ts"
 
 export function projectsHandlers(d: Daemon): Record<string, Handler> {
   return {
     // Schedules in the saved projects' repositories (or the folder's), with when each is next due.
     "schedule.list": async (_c, p) => {
       const repo = p?.cwd ? await G.mainRepoRoot(path.resolve(String(p.cwd))) : null
-      const state = d.scheduleState()
-      const listed = d.schedulesIn(repo ? [...new Set([repo, ...d.schedulesIn().map((s) => s.repo)])] : undefined)
+      const state = scheduleState(d)
+      const listed = schedulesIn(d, repo ? [...new Set([repo, ...schedulesIn(d).map((s) => s.repo)])] : undefined)
       return listed.map((s) => {
         const st = state[s.key]
         const every = s.error ? null : parseEvery(s.def.every)
@@ -37,7 +39,7 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
     "schedule.run": async (_c, p) => {
       const repo = await G.mainRepoRoot(path.resolve(String(p.cwd ?? ".")))
       if (!repo) throw new ArcoError("not_a_repo", "Schedules live in a repository's arco.toml.")
-      const started = await d.runSchedules({ repo, name: String(p.name ?? "") })
+      const started = await runSchedules(d, { repo, name: String(p.name ?? "") })
       if (!started.length) throw new ArcoError("not_found", `No schedule ${p.name} in ${repo}/arco.toml.`, "arco schedules")
       return started[0]
     },
@@ -136,7 +138,7 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
       return { ...r, session }
     },
     "repo.info": async (_c, p) => {
-      const r = await d.repoInfo(path.resolve(String(p.cwd ?? ".")))
+      const r = await repoInfo(d, path.resolve(String(p.cwd ?? ".")))
       return { repoPath: r.repoPath, root: r.root, branch: r.branch, baseRef: r.baseRef }
     },
   }

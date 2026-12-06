@@ -8,7 +8,7 @@
  */
 import net from "node:net"
 import path from "node:path"
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, appendFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, statSync, writeFileSync, rmSync } from "node:fs"
 import { Store } from "./store.ts"
 import { ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
 import { ArcoError, encodeData, encodeJson, FRAME_DATA, FrameDecoder, type Message, type Request } from "./protocol.ts"
@@ -42,20 +42,17 @@ import { detectStack } from "./stack.ts"
 import { inspectPluginSource, installPlugin, listPlugins, PLUGIN_AGENTS, type Home, type PluginAgent, type PluginResult } from "./plugins.ts"
 import { loadRepoConfig, loadUserConfig, sessionPref } from "./config.ts"
 import { antigravityPlanLimits, EFFORT_AGENTS, isTaskType, loadSettings, resolveTask, TASK_TYPES } from "./profiles.ts"
-import { resetFromLimits, resetFromText, type LimitReset } from "./limits.ts"
-import { desktopCommand, noticeKind, noticeText, notifyIcon, ntfyRequest, summarize, type Notice, type NotifyKind } from "./notify.ts"
+import { noticeKind, type Notice } from "./notify.ts"
 import { holdAwake, type AwakeHold } from "./awake.ts"
-import { mergePrNews, prNews, prNotice, prPrompt, PR_FIELDS, readPr, wakesAgent, type PrNews, type PrSnapshot } from "./prwatch.ts"
 import { recordTurn } from "./turns.ts"
 import { refreshModelManifest } from "./manifest.ts"
-import { checkSchedule, dueAfter, parseEvery, type ScheduleDef } from "./schedules.ts"
 import { nameTask } from "./naming.ts"
 import { warmWorktree } from "./warm.ts"
 import { DEFAULT_ACP_COMMANDS } from "./acp.ts"
 import { handoffPrompt } from "./handoff.ts"
-import { BUILTIN_PIPELINES, PipelineEngine, resolvePipeline } from "./pipeline.ts"
+import { PipelineEngine } from "./pipeline.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
-import { AgentWatcher, isLimitError, isTransientError, retryDelayMs, type Observed } from "./watch.ts"
+import { AgentWatcher, isLimitError, isTransientError, retryDelayMs } from "./watch.ts"
 import { findRepos, samePath } from "./projects.ts"
 import {
   childState,
@@ -94,24 +91,14 @@ import {
   type Conn,
   type Channel,
   type Runtime,
-  type PrWatch,
   type Continuation,
   type Launch,
   type Handler,
   ACTIVE,
   RETRY_PROMPT,
   CONTINUE_PROMPT,
-  LIMIT_RESUME_PROMPT,
-  LIMIT_RESUME_GRACE_MS,
-  LIMIT_RESUME_RETRY_MS,
-  LIMIT_RESUME_OVERDUE_MS,
-  NOTICE_GATHER_MS,
-  NOTICE_REPEAT_MS,
-  NOTICE_LOOKING_MS,
   AWAKE_GRACE_MS,
   PR_POLL_MS,
-  PR_MAX_COMMENT_WAKES,
-  PR_MAX_FAILURES,
   SCHEDULE_TICK_MS,
   CONTINUE_LIMIT,
   CONTINUE_WINDOW_MS,
@@ -126,10 +113,15 @@ import {
   grokKeepFile,
   loadColors,
   queueOf,
-  dirSize,
   readTail,
   summarizePayload,
 } from "./daemon/shared.ts"
+import { watchTick } from "./daemon/watching.ts"
+import { wakeSnoozed } from "./daemon/cleanup.ts"
+import { nextUp, watchPrs } from "./daemon/prs.ts"
+import { runSchedules } from "./daemon/schedules.ts"
+import { onLimit, scheduleLimitResume } from "./daemon/limits.ts"
+import { notice } from "./daemon/notices.ts"
 
 export class Daemon {
   readonly store = new Store()
@@ -206,8 +198,8 @@ export class Daemon {
     if (watchCfg.enabled && process.env.ARCO_WATCH !== "0") {
       this.watchExternal = watchCfg.external && process.env.ARCO_WATCH !== "managed"
       this.watcher = new AgentWatcher({ windowMs: watchCfg.windowHours * 3_600_000 })
-      this.watchTimer = setInterval(() => void this.watchTick(), 3000)
-      setTimeout(() => void this.watchTick(), 200)
+      this.watchTimer = setInterval(() => void watchTick(this), 3000)
+      setTimeout(() => void watchTick(this), 200)
     }
 
     const sock = socketPath()
@@ -222,18 +214,18 @@ export class Daemon {
       this.persistActivity()
       // Also picks up keepAwake changed in the settings.
       this.updateAwake()
-      this.wakeSnoozed()
+      wakeSnoozed(this)
     }, 2000)
     this.skillsTimer = setInterval(() => void this.skillsTick(), 3_600_000)
-    this.prTimer = setInterval(() => void this.watchPrs(), PR_POLL_MS)
-    this.scheduleTimer = setInterval(() => void this.runSchedules().catch((e) => log("schedules", String((e as Error).message))), SCHEDULE_TICK_MS)
+    this.prTimer = setInterval(() => void watchPrs(this), PR_POLL_MS)
+    this.scheduleTimer = setInterval(() => void runSchedules(this).catch((e) => log("schedules", String((e as Error).message))), SCHEDULE_TICK_MS)
     setTimeout(() => void this.skillsTick(), 90_000)
     // Executables an update moved aside (Windows can't replace a running one) go once nothing runs them.
     if (isCompiled()) cleanupMovedAside()
     log(`arcod ${VERSION} listening on ${sock} (pid ${process.pid})`)
     // Only once it answers: agents starting again never hold up the clients waiting for it.
     this.continueSessions()
-    this.scheduleLimitResume()
+    scheduleLimitResume(this)
   }
 
   /**
@@ -366,87 +358,7 @@ export class Daemon {
     }
   }
 
-  // ---------------------------------------------------------------- usage limits
-
-  /**
-   * The agent hit its plan's usage limit: when that resets, from its records or what it said. With
-   * resuming at the reset on for it (its own choice, else [sessions] resumeAtLimitReset), or when
-   * asked (arco resume --at-reset), arco asks it to go on then. A reset nothing names stays
-   * unknown, and nothing is scheduled.
-   */
-  onLimit(rt: Runtime, texts: (string | null | undefined)[]) {
-    const now = Date.now()
-    const usage = rt.info.meta.usage as UsageInfo | null | undefined
-    let reset = resetFromLimits(usage?.limits, now)
-    for (const t of texts) if (!reset && t) reset = resetFromText(t, now)
-    const resumed = rt.info.meta.limitResumedAt
-    // Limited again right after arco resumed it: the reset it read was wrong, or the plan is still
-    // out. That's for a person now.
-    const again = typeof resumed === "number" && now - resumed < LIMIT_RESUME_RETRY_MS
-    const wanted = sessionPref(rt.info.meta, "resumeAtLimitReset") || Boolean(rt.info.meta.resumeAtReset)
-    const armed = Boolean(reset) && wanted && !again
-    this.setMeta(rt, { limitReset: reset, resumeAtReset: armed })
-    this.store.addEvent(rt.info.id, "limit", { resetAt: reset?.at ?? null, source: reset?.source ?? null, armed, again })
-    this.scheduleLimitResume()
-  }
-
   limitTimer: ReturnType<typeof setTimeout> | null = null
-
-  /** Sets the timer for the next session due to be asked to go on once its limit has reset. */
-  scheduleLimitResume() {
-    if (this.limitTimer) clearTimeout(this.limitTimer)
-    this.limitTimer = null
-    if (this.stopping) return
-    let next = Infinity
-    for (const rt of this.runtimes.values()) {
-      const r = rt.info.meta.limitReset as LimitReset | null | undefined
-      if (rt.info.meta.resumeAtReset && r) next = Math.min(next, r.at + LIMIT_RESUME_GRACE_MS)
-    }
-    if (next === Infinity) return
-    // At least hourly: a timer runs late after the machine sleeps, and can't wait past ~24 days.
-    this.limitTimer = setTimeout(() => this.resumeLimited(), Math.max(1000, Math.min(next - Date.now(), 3_600_000)))
-  }
-
-  /** Each session whose limit has reset since it was scheduled is asked to go on, once. */
-  resumeLimited() {
-    this.limitTimer = null
-    const now = Date.now()
-    for (const rt of [...this.runtimes.values()]) {
-      const r = rt.info.meta.limitReset as LimitReset | null | undefined
-      if (!rt.info.meta.resumeAtReset || !r || r.at + LIMIT_RESUME_GRACE_MS > now) continue
-      this.setMeta(rt, { resumeAtReset: false })
-      const why =
-        rt.info.meta.blocker !== "usage limit"
-          ? "it is no longer limited"
-          : rt.info.status === "stopped" || rt.stopRequested
-            ? "it was stopped"
-            : rt.info.done
-              ? "it was marked done"
-              : now - r.at > LIMIT_RESUME_OVERDUE_MS
-                ? "the reset was more than a day ago"
-                : null
-      if (why) this.store.addEvent(rt.info.id, "limit_resume_skipped", { reason: why })
-      else void this.resumeAfterLimit(rt).catch((e) => log(`session ${rt.info.id}: resuming after its limit failed: ${(e as Error).message}`))
-    }
-    this.scheduleLimitResume()
-  }
-
-  /** Asks an agent to go on now that its limit has reset, resuming its conversation first if it isn't running. */
-  async resumeAfterLimit(rt: Runtime) {
-    this.setMeta(rt, { resumeAtReset: false, limitResumedAt: Date.now() })
-    this.store.addEvent(rt.info.id, "limit_resumed", {})
-    if (!rt.pty || rt.pty.exited) {
-      const adapter = adapterFor(rt.info.agent)
-      if (!existsSync(rt.info.worktreePath) || !adapter.canResume(rt.info)) {
-        throw new ArcoError("not_resumable", `${rt.info.id} can't be resumed: ${existsSync(rt.info.worktreePath) ? `arco never learned ${adapter.label}'s conversation id` : `${rt.info.worktreePath} no longer exists`}.`)
-      }
-      rt.mirror.write(`\x1b[2m[arco] its usage limit has reset: resuming its conversation\x1b[0m\r\n`)
-      this.launch(rt, { resume: true, setup: null, warm: [] })
-      if (!(await this.untilReady(rt))) return
-    }
-    await this.inject(rt, LIMIT_RESUME_PROMPT, true)
-    this.setMeta(rt, { askedAt: Date.now() })
-  }
 
   newRuntime(info: SessionInfo, mirror = new Mirror(info.cols, info.rows)): Runtime {
     return {
@@ -477,193 +389,6 @@ export class Daemon {
       delivering: false,
       deliverMissed: false,
     }
-  }
-
-  // ---------------------------------------------------------------- agents seen on disk
-
-  async watchTick() {
-    if (this.watching || !this.watcher || this.stopping) return
-    this.watching = true
-    try {
-      const byNative = new Map<string, Runtime>()
-      for (const rt of this.runtimes.values()) if (rt.info.agentSessionId) byNative.set(`${rt.info.agent}:${rt.info.agentSessionId}`, rt)
-      // A conversation switched to another account has a record under both; the one it lives on now
-      // (else the latest) is the conversation, the other a copy left behind.
-      const latest = new Map<string, Observed>()
-      for (const o of await this.watcher.scan(watchRoots(this.store))) {
-        const prev = latest.get(o.key)
-        const owner = byNative.get(o.key)?.info.accountId
-        const better = !prev || (owner ? (o.accountId === owner) > (prev.accountId === owner) || ((o.accountId === owner) === (prev.accountId === owner) && o.lastActivityAt > prev.lastActivityAt) : o.lastActivityAt > prev.lastActivityAt)
-        if (better) latest.set(o.key, o)
-      }
-      const observed = [...latest.values()]
-      const seen = new Set<string>()
-      for (const o of observed) {
-        // agy's records hold no plan limits: the latest `agy usage` reading goes with them, read
-        // again once a conversation has moved on since (at most every 10 minutes).
-        if (o.agent === "antigravity") {
-          if (o.lastActivityAt > this.agyLimits.at) this.refreshAntigravityLimits()
-          if (o.usage && this.agyLimits.limits) o.usage = { ...o.usage, limits: this.agyLimits.limits, limitsSource: "reported" }
-        }
-        const rt = byNative.get(o.key) ?? (o.agent === "codex" ? this.matchCodexRollout(o) : undefined)
-        if (rt) {
-          this.applyObserved(rt, o)
-          continue
-        }
-        if (!this.watchExternal) continue
-        // Its folder is gone (a worktree that was removed, such as a finished review's): nothing
-        // of it is left to show or open, so it isn't listed.
-        if (!existsSync(o.cwd)) continue
-        const id = externalId(o.key)
-        seen.add(id)
-        await this.upsertExternal(id, o)
-      }
-      for (const [id, info] of this.external) {
-        if (seen.has(id)) continue
-        this.external.delete(id)
-        this.emit("session.removed", { id })
-        if (info.repoPath) {
-          void G.git(["update-ref", "-d", `refs/arco/snapshots/${id}`], { cwd: info.repoPath, allowFail: true }).catch(() => {})
-          this.scheduleConflictScan(info.repoPath)
-        }
-      }
-    } catch (e) {
-      log("watch failed", String((e as Error)?.stack ?? e))
-    } finally {
-      this.watching = false
-    }
-  }
-
-  /** Codex picks its own thread id; its rollout appears in the session's worktree right after launch. */
-  matchCodexRollout(o: Observed): Runtime | undefined {
-    let best: Runtime | undefined
-    for (const rt of this.runtimes.values()) {
-      const i = rt.info
-      if (i.agent !== "codex" || i.agentSessionId || !rt.pty || !samePath(i.worktreePath, o.cwd)) continue
-      if (o.startedAt !== null && o.startedAt < i.updatedAt - 120_000 && o.startedAt < i.createdAt - 10_000) continue
-      if (!best || i.createdAt > best.info.createdAt) best = rt
-    }
-    return best
-  }
-
-  applyObserved(rt: Runtime, o: Observed) {
-    const p: Partial<SessionInfo> = {}
-    const meta: Record<string, unknown> = {}
-    if (!rt.info.agentSessionId) p.agentSessionId = o.nativeId
-    if (usageChanged(rt.info.meta.usage as UsageInfo | undefined, o.usage)) meta.usage = o.usage
-    if (!rt.info.meta.transcriptPath && o.source.endsWith(".jsonl")) meta.transcriptPath = o.source
-    // Claude's hooks are already exact; Codex's notify only reports turn ends; OpenCode has no hooks.
-    const live = rt.pty && !rt.pty.exited && rt.phase === "agent"
-    // Hooks (Claude's, agy's) and ACP turns are exact; the records only fill in what they don't say.
-    let turnEnded = false
-    if (live && adapterFor(rt.info.agent).statusSource !== "hooks" && rt.info.meta.transport !== "acp" && o.status !== "idle") {
-      if (!rt.recordsStatus) {
-        rt.recordsStatus = true
-        meta.statusSource = rt.info.agent === "codex" ? "notify+records" : "records"
-      }
-      // A turn the records say ended since arco last counted one or gave the agent work, even if the
-      // screen made it look idle first (then status alone shows no change).
-      const counted = Math.max(Number(rt.info.meta.turnEndedAt ?? 0), Number(rt.info.meta.askedAt ?? 0))
-      const ended = o.status === "waiting" && typeof o.turnEndedAt === "number" && o.turnEndedAt > counted
-      // Codex's hooks say when turns start and end and when it asks; a turn that failed ends with no
-      // hook, and only the records say so.
-      if (rt.codexHooks && !(ended && o.turnError)) {
-        if (Object.keys(meta).length) p.meta = { ...rt.info.meta, ...meta }
-        if (Object.keys(p).length) this.patch(rt, p)
-        return
-      }
-      if (ended && o.turnError?.limit) {
-        // It ended on the plan's usage limit: the records say so, whatever the screen shows now.
-        rt.heardFromAgent = true
-        const blocked = { ...rt.info.meta, ...meta, blocker: "usage limit", blockerFrom: "records", lastError: o.turnError.message }
-        this.patch(rt, { ...p, status: "waiting", attention: "input", meta: blocked }, rt.info.meta.blocker === "usage limit" ? undefined : "blocked")
-        this.onLimit(rt, [o.turnError.message])
-        this.afterTurn(rt)
-        return
-      }
-      if (rt.info.meta.blockerFrom === "records" && (o.status === "working" || ended)) {
-        // Working again, or another turn ended without it (another model, or the limit reset): the
-        // limit no longer holds.
-        Object.assign(meta, { blocker: null, blockerFrom: null, lastError: null })
-        p.attention = null
-      } else if (rt.info.meta.blocker) {
-        if (Object.keys(meta).length) this.patch(rt, { ...p, meta: { ...rt.info.meta, ...meta } })
-        return
-      }
-      rt.heardFromAgent = true
-      const status = o.status
-      if (status !== rt.info.status && (rt.info.status !== "starting" || ended) && !(rt.info.attention && status === "waiting")) {
-        p.status = status
-        if (status === "working") p.attention = null
-      }
-      // Records that say when turns end are exact (a session that hasn't taken a turn yet also reads
-      // as waiting); otherwise a turn ended when the records stop showing it working.
-      turnEnded = status === "waiting" && (o.turnEndedAt !== undefined ? ended : rt.info.status === "working")
-    }
-    if (Object.keys(meta).length) p.meta = { ...rt.info.meta, ...meta }
-    if (Object.keys(p).length) this.patch(rt, p)
-    if (turnEnded && o.turnError && !o.turnError.limit) this.failTurn(rt, o.turnError.type ?? "", o.turnError.message)
-    if (turnEnded) this.afterTurn(rt)
-  }
-
-  async repoInfo(cwd: string) {
-    const hit = this.repoCache.get(cwd)
-    if (hit && Date.now() - hit.at < 30_000) return hit
-    let v = { at: Date.now(), repoPath: null as string | null, root: null as string | null, branch: null as string | null, baseRef: null as string | null }
-    if (existsSync(cwd)) {
-      const repoPath = await G.mainRepoRoot(cwd).catch(() => null)
-      if (repoPath) {
-        const root = await G.worktreeRoot(cwd).catch(() => null)
-        const branch = await G.currentBranch(root ?? cwd).catch(() => null)
-        v = { ...v, repoPath, root, branch, baseRef: await G.inferBaseRef(root ?? cwd, branch).catch(() => null) }
-      }
-    }
-    this.repoCache.set(cwd, v)
-    return v
-  }
-
-  async upsertExternal(id: string, o: Observed) {
-    const prev = this.external.get(id)
-    const repo = await this.repoInfo(o.cwd)
-    const hookAttention = (prev?.meta.hookAttention as SessionInfo["attention"]) ?? null
-    const status = hookAttention && o.status !== "idle" ? "waiting" : o.status
-    const info: SessionInfo = {
-      id,
-      title: (o.title ?? path.basename(o.cwd)).slice(0, 80),
-      kind: "external",
-      agent: o.agent,
-      accountId: o.accountId,
-      repoPath: repo.repoPath,
-      worktreePath: repo.root ?? o.cwd,
-      branch: repo.repoPath ? (repo.branch ?? o.branch) : null,
-      baseRef: repo.baseRef,
-      status,
-      attention: status === "waiting" ? hookAttention : null,
-      done: false,
-      agentSessionId: o.nativeId,
-      pid: null,
-      exitCode: null,
-      prompt: null,
-      parentId: null,
-      createdAt: o.startedAt ?? o.lastActivityAt,
-      updatedAt: Date.now(),
-      lastActivityAt: o.lastActivityAt,
-      attached: 0,
-      cols: 120,
-      rows: 32,
-      meta: { ...(prev?.meta ?? {}), external: true, where: o.where, cwd: o.cwd, statusSource: "records", usage: o.usage, source: o.source },
-    }
-    const changed =
-      !prev ||
-      prev.status !== info.status ||
-      prev.title !== info.title ||
-      prev.branch !== info.branch ||
-      prev.lastActivityAt !== info.lastActivityAt ||
-      usageChanged(prev.meta.usage as UsageInfo | undefined, o.usage)
-    if (!changed) return
-    this.external.set(id, info)
-    this.emit("session.updated", info)
-    if (info.repoPath && (!prev || prev.status !== info.status)) this.scheduleConflictScan(info.repoPath, 4000)
   }
 
   /** Any session by id: arco's own, or one seen on disk. */
@@ -793,7 +518,7 @@ export class Daemon {
     if (wasActive && p.status && !ACTIVE.includes(p.status)) this.scheduleDrain()
     if (p.status !== undefined || p.attention !== undefined || p.meta) {
       const kind = noticeKind(before, rt.info)
-      if (kind) this.notice(rt, kind)
+      if (kind) notice(this, rt, kind)
     }
     if (p.status && p.status !== before.status) this.updateAwake()
   }
@@ -818,262 +543,11 @@ export class Daemon {
   noticeTimer: ReturnType<typeof setTimeout> | null = null
   lastNotice = new Map<string, number>()
 
-  /** Something the user waits on happened in a session: tell them shortly, with whatever else happens meanwhile. */
-  notice(rt: Runtime, kind: NotifyKind, text?: string) {
-    // Sub-agents report to the agent that started them, not to the user.
-    if (this.stopping || roleOf(rt.info)) return
-    // Snoozed: quiet, unless it needs the user, which ends the snooze (whether or not it notifies).
-    const snoozed = typeof rt.info.meta.snoozedUntil === "number" && rt.info.meta.snoozedUntil > Date.now()
-    if (snoozed) {
-      if (kind !== "approval" && kind !== "input" && kind !== "failed") return
-      this.setMeta(rt, { snoozedUntil: null })
-      this.store.addEvent(rt.info.id, "unsnoozed", { reason: kind })
-    }
-    const cfg = this.config()
-    if (!sessionPref(rt.info.meta, "notify", cfg)) return
-    if (kind === "finished" && !cfg.notify.finished) return
-    const now = Date.now()
-    for (const ch of rt.channels) if (ch.interactive && now - ch.claimedAt < NOTICE_LOOKING_MS) return
-    // The same news: different news of one kind (two PR events) still goes out.
-    const key = `${rt.info.id}:${kind}:${text ?? ""}`
-    if (now - (this.lastNotice.get(key) ?? 0) < NOTICE_REPEAT_MS) return
-    this.lastNotice.set(key, now)
-    const n: Notice = {
-      id: rt.info.id,
-      kind,
-      agent: rt.info.agent,
-      title: rt.info.title,
-      project: path.basename(rt.info.repoPath ?? rt.info.worktreePath),
-      text: text ?? noticeText(rt.info, kind),
-      at: now,
-    }
-    // The latest of each kind of news per session; news on a pull request adds up (each says what's new).
-    this.notices = [...this.notices.filter((x) => x.id !== n.id || x.kind !== n.kind || (n.kind === "pr" && x.text !== n.text)), n]
-    this.store.addEvent(rt.info.id, "notified", { kind })
-    if (!this.noticeTimer) this.noticeTimer = setTimeout(() => void this.sendNotices(), NOTICE_GATHER_MS)
-  }
-
-  /** Sends what gathered: a desktop notification, and to the phone topic and webhook the user set. */
-  async sendNotices(batch = this.notices): Promise<{ desktop: boolean; ntfy: string | null; webhook: string | null }> {
-    if (batch === this.notices) {
-      this.noticeTimer = null
-      this.notices = []
-    }
-    const sent = { desktop: false, ntfy: null as string | null, webhook: null as string | null }
-    if (!batch.length) return sent
-    // Worded now, not when it happened: what came with it (when a limit resets) is known by now.
-    batch = batch.map((n) => {
-      const rt = this.runtimes.get(n.id)
-      return rt && n.kind !== "pr" ? { ...n, text: noticeText(rt.info, n.kind) } : n
-    })
-    const cfg = this.config().notify
-    const sum = summarize(batch)
-    const urgent = batch.some((n) => n.kind !== "finished")
-    // Tests read what would have been shown instead of a desktop notification.
-    const record = process.env.ARCO_NOTIFY_LOG
-    if (record) {
-      appendFileSync(record, JSON.stringify({ ...sum, kinds: batch.map((n) => n.kind), ids: batch.map((n) => n.id) }) + "\n")
-      sent.desktop = true
-    } else if (cfg.desktop) {
-      const c = desktopCommand(process.platform, sum.title, sum.body, (b) => Boolean(Bun.which(b)), notifyIcon())
-      if (c) {
-        try {
-          Bun.spawn(c.argv, { env: { ...process.env, ...c.env }, stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true })
-          sent.desktop = true
-        } catch (e) {
-          log(`desktop notification: ${(e as Error).message}`)
-        }
-      }
-    }
-    const deliver = async (what: "ntfy" | "webhook", url: string, init: RequestInit) => {
-      try {
-        const r = await fetch(url, { ...init, signal: AbortSignal.timeout(8000) })
-        sent[what] = r.ok ? "sent" : `${r.status} ${r.statusText}`
-      } catch (e) {
-        sent[what] = (e as Error).message
-      }
-      if (sent[what] !== "sent") log(`${what} notification: ${sent[what]}`)
-    }
-    const posts: Promise<void>[] = []
-    if (cfg.ntfy) {
-      const r = ntfyRequest(cfg.ntfy, sum, urgent)
-      posts.push(deliver("ntfy", r.url, r.init))
-    }
-    if (cfg.webhook) posts.push(deliver("webhook", cfg.webhook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: sum.title, body: sum.body, notices: batch }) }))
-    await Promise.all(posts)
-    return sent
-  }
-
   // ---------------------------------------------------------------- watching pull requests
 
   prTimer: ReturnType<typeof setInterval> | null = null
   prPolling = false
   ghLogin: { at: number; login: string | null } | null = null
-
-  /** Looks at each watched session's pull request, and passes on what changed. */
-  async watchPrs() {
-    if (this.prPolling || this.stopping || !Bun.which("gh")) return
-    this.prPolling = true
-    try {
-      const cfg = this.config()
-      for (const rt of [...this.runtimes.values()]) {
-        const i = rt.info
-        if (i.kind !== "task" || !i.branch || !i.repoPath || roleOf(i) || !existsSync(i.worktreePath)) continue
-        if (!sessionPref(i.meta, "watchPr", cfg)) continue
-        const pr = i.meta.pr as PrWatch | undefined
-        if (pr && !pr.watching) continue
-        // Without a PR seen yet, only a branch pushed somewhere can have one.
-        if (!pr && !(await G.git(["config", "--get", `branch.${i.branch}.remote`], { cwd: i.worktreePath, allowFail: true })).stdout.trim()) continue
-        await this.lookAtPr(rt).catch((e) => log(`session ${i.id}: looking at its pull request: ${(e as Error).message}`))
-      }
-    } finally {
-      this.prPolling = false
-    }
-  }
-
-  async gh(cwd: string, args: string[]) {
-    const p = Bun.spawn(resolveArgv(["gh", ...args]), { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } })
-    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-    return { out, err, code }
-  }
-
-  /** One look at a session's pull request: news goes to the user, and what the agent should act on to it. */
-  async lookAtPr(rt: Runtime): Promise<PrWatch | null> {
-    const i = rt.info
-    const prev = (i.meta.pr as PrWatch | undefined) ?? null
-    const v = await this.gh(i.worktreePath, ["pr", "view", i.branch!, "--json", PR_FIELDS])
-    if (v.code !== 0) {
-      // No pull request for the branch: nothing to watch, and no failure.
-      if (/no (open )?pull requests? found/i.test(v.err)) return prev
-      if (!prev) return null
-      const failures = prev.failures + 1
-      const stop = failures >= PR_MAX_FAILURES
-      const next: PrWatch = { ...prev, failures, watching: !stop, note: stop ? `stopped watching: gh failed ${failures} times in a row (${v.err.trim().split("\n").pop()})` : prev.note, at: Date.now() }
-      this.setMeta(rt, { pr: next })
-      if (stop && prev.snapshot) this.notice(rt, "pr", `PR #${prev.snapshot.number}: ${next.note}`)
-      return next
-    }
-    const view = JSON.parse(v.out)
-    if (!this.ghLogin || Date.now() - this.ghLogin.at > 3_600_000) {
-      const u = await this.gh(i.worktreePath, ["api", "user", "--jq", ".login"])
-      this.ghLogin = { at: Date.now(), login: u.code === 0 ? u.out.trim() || null : null }
-    }
-    const l = await this.gh(i.worktreePath, ["api", `repos/{owner}/{repo}/pulls/${view.number}/comments`])
-    let lines: any[] = []
-    try {
-      lines = l.code === 0 ? JSON.parse(l.out) : []
-    } catch {}
-    const r = readPr(view, Array.isArray(lines) ? lines : [], this.ghLogin.login)
-    // Another PR on the branch than the one watched: it starts over.
-    const base = prev?.snapshot && prev.snapshot.number === r.snap.number ? prev.snapshot : null
-    const { news, seen } = prNews(base, r.snap, r.feedback)
-    const snapshot: PrSnapshot = { ...r.snap, seen }
-    let wakes = base && snapshot.head !== base.head ? 0 : (prev?.wakes ?? 0)
-    const wake = news.filter(wakesAgent)
-    if (wake.length && wake.every((n) => n.type === "feedback")) wakes++
-    let watching = !news.some((n) => n.type === "merged" || n.type === "closed")
-    let note: string | null = watching ? null : `stopped watching: the pull request was ${news.some((n) => n.type === "merged") ? "merged" : "closed"}`
-    if (wakes > PR_MAX_COMMENT_WAKES) {
-      watching = false
-      note = `stopped watching: ${PR_MAX_COMMENT_WAKES} wakes for comments in a row without a push`
-    }
-    const next: PrWatch = { snapshot, watching, wakes, failures: 0, note, at: Date.now() }
-    this.setMeta(rt, { pr: next })
-    if (!news.length) return next
-    this.store.addEvent(i.id, "pr_news", { number: snapshot.number, news: news.map((n) => n.type) })
-    this.notice(rt, "pr", prNotice(snapshot, news) + (note && !news.some((n) => n.type === "merged" || n.type === "closed") ? `; ${note}` : ""))
-    // Merged: the work landed.
-    if (news.some((n) => n.type === "merged") && !rt.info.done) this.patch(rt, { done: true }, "done")
-    // News not typed in yet (it was mid-turn) is kept, with this look's added to it.
-    const held = typeof rt.info.meta.prPending === "string" && Array.isArray(rt.info.meta.prPendingNews) ? (rt.info.meta.prPendingNews as PrNews[]) : []
-    if (watching && (wake.length || held.length)) {
-      const all = mergePrNews(held, news)
-      if (all.length) {
-        this.setMeta(rt, { prPending: prPrompt(snapshot, all), prPendingNews: all })
-        void this.deliverPr(rt)
-      } else this.setMeta(rt, { prPending: null, prPendingNews: null })
-    }
-    return next
-  }
-
-  /** What goes into the agent next, once it's between turns: news on its pull request, else the queue. */
-  async nextUp(rt: Runtime) {
-    if (typeof rt.info.meta.prPending === "string") return this.deliverPr(rt)
-    return this.deliverQueue(rt)
-  }
-
-  /** The next queued message, typed in when the agent waits with nothing it asked the user. */
-  async deliverQueue(rt: Runtime) {
-    const q = queueOf(rt.info)
-    const i = rt.info
-    if (rt.delivering) return void (rt.deliverMissed = true)
-    if (!q.length || this.stopping || !rt.pty || rt.pty.exited || i.status !== "waiting" || i.attention) return
-    const [text, ...rest] = q
-    this.setMeta(rt, { queue: rest })
-    rt.delivering = true
-    try {
-      await this.inject(rt, text!, true)
-      this.setMeta(rt, { askedAt: Date.now() })
-      this.store.addEvent(i.id, "queue_sent", { left: rest.length })
-    } catch (e) {
-      // A dialog is up: it waits for the next chance.
-      this.setMeta(rt, { queue: [text!, ...queueOf(rt.info)] })
-      log(`session ${i.id}: queued message not typed: ${(e as Error).message}`)
-    } finally {
-      this.delivered(rt)
-    }
-  }
-
-  /**
-   * Typing done. What came meanwhile goes in after the turn this started; it's tried again shortly
-   * too, in case none started (nextUp does nothing while the agent works).
-   */
-  delivered(rt: Runtime) {
-    rt.delivering = false
-    if (!rt.deliverMissed) return
-    rt.deliverMissed = false
-    setTimeout(() => void this.nextUp(rt), 5000)
-  }
-
-  /**
-   * Types the news on its pull request into the agent: now if it's waiting, after its turn if it's
-   * working, after resuming its conversation if it isn't running. Not into one the user stopped.
-   */
-  async deliverPr(rt: Runtime) {
-    const text = rt.info.meta.prPending
-    if (typeof text !== "string" || this.stopping) return
-    if (rt.delivering) return void (rt.deliverMissed = true)
-    const i = rt.info
-    if (i.status === "stopped" || rt.stopRequested || i.done) return this.setMeta(rt, { prPending: null, prPendingNews: null })
-    // Mid-turn, or asking the user something: after that.
-    if (rt.pty && !rt.pty.exited && (i.status === "working" || i.status === "starting" || i.attention)) return
-    if (!rt.pty || rt.pty.exited) {
-      const adapter = adapterFor(i.agent)
-      if (!existsSync(i.worktreePath) || !adapter.canResume(i)) return
-      rt.mirror.write(`\x1b[2m[arco] news on its pull request: resuming its conversation\x1b[0m\r\n`)
-      this.launch(rt, { resume: true, setup: null, warm: [] })
-      if (!(await this.untilReady(rt))) return
-    }
-    if (rt.info.meta.prPending !== text) return
-    if (rt.delivering) return void (rt.deliverMissed = true)
-    const news = rt.info.meta.prPendingNews ?? null
-    this.setMeta(rt, { prPending: null, prPendingNews: null })
-    rt.delivering = true
-    try {
-      await this.inject(rt, text, true)
-      this.setMeta(rt, { askedAt: Date.now() })
-      this.store.addEvent(i.id, "pr_woke", {})
-    } catch (e) {
-      // A dialog is up: keep it for later, with anything that came meanwhile.
-      const since = Array.isArray(rt.info.meta.prPendingNews) ? (rt.info.meta.prPendingNews as PrNews[]) : []
-      const all = Array.isArray(news) ? mergePrNews(news as PrNews[], since) : since
-      const pr = (rt.info.meta.pr as PrWatch | undefined)?.snapshot
-      this.setMeta(rt, all.length && pr ? { prPending: prPrompt(pr, all), prPendingNews: all } : { prPending: text, prPendingNews: news })
-      log(`session ${i.id}: pull request news not typed: ${(e as Error).message}`)
-    } finally {
-      this.delivered(rt)
-    }
-  }
 
   // ---------------------------------------------------------------- naming
 
@@ -1109,101 +583,6 @@ export class Daemon {
   scheduleTimer: ReturnType<typeof setInterval> | null = null
   scheduling = false
 
-  /** When each schedule was first seen and last run, and its last run's session (or pipeline run). */
-  scheduleState(): Record<string, { seen: number; last: number | null; started: string | null }> {
-    try {
-      return JSON.parse(readFileSync(path.join(paths.home, "schedules.json"), "utf8"))
-    } catch {
-      return {}
-    }
-  }
-
-  /** The schedules in the repositories of the user's saved projects (or one repository), checked. */
-  schedulesIn(repos?: string[]) {
-    const roots = repos ?? [...new Set(this.store.listProjects().flatMap((p) => (existsSync(p.path) ? findRepos(p.path).map((r) => r.path) : [])))]
-    const out: { repo: string; key: string; def: ScheduleDef; error: string | null }[] = []
-    for (const repo of roots) {
-      let cfg: ReturnType<typeof loadRepoConfig>
-      try {
-        cfg = loadRepoConfig(repo)
-      } catch (e) {
-        out.push({ repo, key: `${repo}::`, def: { name: "?", every: "" }, error: (e as Error).message })
-        continue
-      }
-      const pipelines = [...BUILTIN_PIPELINES.map((p) => p.name), ...Object.keys(cfg.pipelines ?? {})]
-      for (const def of Array.isArray(cfg.schedules) ? cfg.schedules : []) {
-        out.push({ repo, key: `${path.resolve(repo)}::${def.name}`, def, error: checkSchedule(def, pipelines) })
-      }
-    }
-    return out
-  }
-
-  /**
-   * Starts each schedule that's due (its time has come since its last run, or since arco first
-   * saw it). Skipped, and counted as run, when its previous run is still at work. `now` runs one
-   * by name at once.
-   */
-  async runSchedules(force?: { repo: string; name: string }) {
-    if (this.stopping || (this.scheduling && !force)) return []
-    this.scheduling = true
-    const started: { name: string; repo: string; id: string; kind: "session" | "pipeline" }[] = []
-    try {
-      const state = this.scheduleState()
-      const now = Date.now()
-      for (const s of this.schedulesIn(force ? [force.repo] : undefined)) {
-        if (force && s.def.name !== force.name) continue
-        if (s.error) {
-          if (force) throw new ArcoError("invalid_schedule", s.error)
-          continue
-        }
-        const st = state[s.key]
-        if (!st && !force) {
-          // First seen now: it waits for its first time.
-          state[s.key] = { seen: now, last: null, started: null }
-          continue
-        }
-        if (!force && now < dueAfter(parseEvery(s.def.every)!, st!.last ?? st!.seen)) continue
-        const prev = st?.started ? this.runtimes.get(st.started) : undefined
-        if (!force && prev && !prev.info.done && ACTIVE.includes(prev.info.status)) {
-          log(`schedule ${s.def.name} in ${s.repo}: its last run (${prev.info.id}) is still at work; skipped`)
-          state[s.key] = { ...st!, last: now }
-          continue
-        }
-        let id: string
-        let kind: "session" | "pipeline"
-        if (s.def.pipeline) {
-          const def = resolvePipeline(s.def.pipeline, loadRepoConfig(s.repo).pipelines ?? {})
-          let rid = shortId()
-          while (this.runtimes.has(rid)) rid = shortId()
-          const run = await this.pipelines.start(def, String(s.def.task), s.repo, rid)
-          id = (run as { id: string }).id
-          kind = "pipeline"
-        } else {
-          const info = await this.createSession({
-            agent: s.def.agent as AgentKind | undefined,
-            model: s.def.model,
-            taskType: s.def.type,
-            prompt: s.def.prompt,
-            title: `${s.def.name} (scheduled)`,
-            cwd: s.repo,
-            worktree: true,
-          } as CreateSessionParams)
-          this.setMeta(this.runtimes.get(info.id)!, { schedule: s.def.name })
-          id = info.id
-          kind = "session"
-        }
-        state[s.key] = { seen: st?.seen ?? now, last: now, started: kind === "session" ? id : null }
-        started.push({ name: s.def.name, repo: s.repo, id, kind })
-        log(`schedule ${s.def.name} in ${s.repo}: started ${kind} ${id}`)
-      }
-      ensureDir(paths.home)
-      writeFileSync(path.join(paths.home, "schedules.json"), JSON.stringify(state, null, 2))
-    } finally {
-      this.scheduling = false
-    }
-    return started
-  }
-
   // ---------------------------------------------------------------- turn checkpoints
 
   turnChains = new Map<string, Promise<unknown>>()
@@ -1230,96 +609,6 @@ export class Daemon {
     })
     this.turnChains.set(i.id, settled)
     return settled
-  }
-
-  // ---------------------------------------------------------------- putting work away
-
-  /** Stops the session's agent, takes its views off it, and removes it (and its worktree, when arco made it). */
-  async removeSession(rt: Runtime, opts: { worktree: boolean; deleteBranch: boolean }) {
-    rt.stopRequested = true
-    rt.pty?.kill(true)
-    for (const ch of [...rt.channels]) {
-      this.send(ch.conn, { t: "evt", event: "session.exit", data: { id: rt.info.id, channel: ch.id, code: null } })
-      this.dropChannel(ch)
-    }
-    if (opts.worktree && rt.info.meta.ownsWorktree && rt.info.repoPath) {
-      await Bun.sleep(300)
-      await G.removeWorktree(rt.info.repoPath, rt.info.worktreePath, { deleteBranch: opts.deleteBranch ? rt.info.branch : null })
-      await G.git(["update-ref", "-d", `refs/arco/snapshots/${rt.info.id}`], { cwd: rt.info.repoPath, allowFail: true })
-    }
-    if (rt.info.repoPath) {
-      const r = await G.git(["for-each-ref", "--format=%(refname)", `refs/arco/turns/${rt.info.id}/`], { cwd: rt.info.repoPath, allowFail: true })
-      for (const ref of r.stdout.split("\n").filter(Boolean)) await G.git(["update-ref", "-d", ref], { cwd: rt.info.repoPath, allowFail: true })
-    }
-    rt.mirror.dispose()
-    this.runtimes.delete(rt.info.id)
-    this.store.deleteSession(rt.info.id)
-    rmSync(paths.sessionDir(rt.info.id), { recursive: true, force: true })
-    this.emit("session.removed", { id: rt.info.id })
-  }
-
-  /**
-   * What arco clean would remove: worktrees arco made for work that's finished (marked done, its
-   * pull request merged or closed, its branch merged, or a review that's over) and not running.
-   * Anything with uncommitted or untracked changes stays, and says so. Its branch goes only when
-   * merged; otherwise the branch, and every commit on it, stays.
-   */
-  async cleanPlan(repoPath: string | null) {
-    const go: { id: string; title: string; path: string; why: string; bytes: number | null; deleteBranch: boolean }[] = []
-    const keep: { id: string; title: string; path: string; why: string }[] = []
-    for (const rt of this.runtimes.values()) {
-      const i = rt.info
-      if (!["task", "shell", "review"].includes(i.kind) || !i.meta.ownsWorktree || !i.repoPath || !existsSync(i.worktreePath)) continue
-      if (repoPath && !samePath(i.repoPath, repoPath)) continue
-      if ((rt.pty && !rt.pty.exited) || i.status === "queued") continue
-      const prState = (i.meta.pr as PrWatch | undefined)?.snapshot?.state
-      const merged = i.branch && i.baseRef ? await this.branchLanded(i) : false
-      const why = i.done
-        ? "marked done"
-        : prState === "MERGED"
-          ? "its pull request was merged"
-          : prState === "CLOSED"
-            ? "its pull request was closed"
-            : merged
-              ? "its branch was merged"
-              : i.kind === "review"
-                ? "a review that's over"
-                : null
-      if (!why) continue
-      const dirty = (await G.git(["status", "--porcelain"], { cwd: i.worktreePath, allowFail: true })).stdout.split("\n").filter(Boolean)
-      if (dirty.length) {
-        keep.push({ id: i.id, title: i.title, path: i.worktreePath, why: `${dirty.length} ${dirty.length === 1 ? "file has" : "files have"} uncommitted changes` })
-        continue
-      }
-      go.push({ id: i.id, title: i.title, path: i.worktreePath, why, bytes: dirSize(i.worktreePath), deleteBranch: merged && i.kind !== "review" })
-    }
-    return { go, keep }
-  }
-
-  /** The session's branch made commits, and every one of them is in its base. */
-  async branchLanded(i: SessionInfo): Promise<boolean> {
-    const cwd = i.repoPath!
-    // Where it started: recorded when the worktree was made, else the oldest entry of the branch's reflog.
-    let start = typeof i.meta.startCommit === "string" ? i.meta.startCommit : null
-    if (!start) start = (await G.git(["reflog", "show", "--format=%H", i.branch!], { cwd, allowFail: true })).stdout.trim().split("\n").pop() || null
-    if (!start) return false
-    const made = await G.git(["rev-list", "--count", `${start}..${i.branch}`], { cwd, allowFail: true })
-    const ahead = await G.git(["rev-list", "--count", `${i.baseRef}..${i.branch}`], { cwd, allowFail: true })
-    if (made.code !== 0 || ahead.code !== 0) return false
-    // A branch that never did anything hasn't landed.
-    return Number(made.stdout.trim()) > 0 && ahead.stdout.trim() === "0"
-  }
-
-  /** Snoozes that have run out end; the session comes back into sight. */
-  wakeSnoozed() {
-    const now = Date.now()
-    for (const rt of this.runtimes.values()) {
-      const until = rt.info.meta.snoozedUntil
-      if (typeof until === "number" && until <= now) {
-        this.setMeta(rt, { snoozedUntil: null })
-        this.store.addEvent(rt.info.id, "unsnoozed", { reason: "time" })
-      }
-    }
   }
 
   // ---------------------------------------------------------------- keeping the computer awake
@@ -1707,7 +996,7 @@ export class Daemon {
     // Resumed with messages queued while it was stopped: the next goes in once it's ready.
     if (ok && resume && queueOf(info).length) {
       void this.untilReady(rt).then((ready) => {
-        if (ready) void this.nextUp(rt)
+        if (ready) void nextUp(this, rt)
       })
     }
     if (ok) {
@@ -1810,7 +1099,7 @@ export class Daemon {
     const current = rt.info.meta.blocker as string | null | undefined
     if (hit && current !== hit.what) {
       this.patch(rt, { status: "waiting", attention: "input", meta: { ...rt.info.meta, blocker: hit.what } }, "blocked")
-      if (hit.what === "usage limit") this.onLimit(rt, [text])
+      if (hit.what === "usage limit") onLimit(this, rt, [text])
     } else if (!hit && current && !rt.info.meta.blockerFrom) {
       // A blocker the agent's records or hooks reported isn't the screen's to lift.
       const status = rt.heardFromAgent ? rt.info.status : rt.info.prompt && !rt.resumed ? "working" : "waiting"
@@ -1924,7 +1213,7 @@ export class Daemon {
     } else if (p.event === "UserPromptSubmit") status = "working"
     else if (p.event === "Stop") status = "waiting"
     if (!ext) {
-      setTimeout(() => void this.watchTick(), 300)
+      setTimeout(() => void watchTick(this), 300)
       return
     }
     const meta = { ...ext.meta, hookAttention: attention, where: p.payload?.__where ?? ext.meta.where }
@@ -2232,7 +1521,7 @@ export class Daemon {
   rescanSoon() {
     if (!this.watcher) return
     this.watcher.requestFull()
-    setTimeout(() => void this.watchTick(), 700)
+    setTimeout(() => void watchTick(this), 700)
   }
 
   /**
@@ -2261,7 +1550,7 @@ export class Daemon {
     const text = last && details && last.includes(details) ? last : [details, last].filter(Boolean).join(" · ")
     if (isLimitError(error, text)) {
       this.patch(rt, { status: "waiting", attention: "input", meta: { ...meta, blocker: "usage limit", blockerFrom: "hook", lastError: (details || last || error).slice(0, 500) } }, "blocked")
-      this.onLimit(rt, [details, last, error])
+      onLimit(this, rt, [details, last, error])
     } else {
       this.patch(rt, { status: "waiting", attention: null, meta })
       this.failTurn(rt, error, text || error)
@@ -2311,7 +1600,7 @@ export class Daemon {
     this.setMeta(rt, { turnEndedAt: Date.now(), recoveries: null })
     void this.checkpoint(rt)
     // News on its pull request that came mid-turn, else the next queued message.
-    if (typeof rt.info.meta.prPending === "string" || queueOf(rt.info).length) setTimeout(() => void this.nextUp(rt), 1500)
+    if (typeof rt.info.meta.prPending === "string" || queueOf(rt.info).length) setTimeout(() => void nextUp(this, rt), 1500)
     this.rescanSoon()
     // A turn can end because a plan limit was hit; only the screen says so.
     if (rt.pty && !rt.pty.exited) setTimeout(() => void this.probeScreen(rt).catch(() => {}), 600)
