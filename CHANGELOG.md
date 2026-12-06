@@ -1,0 +1,75 @@
+# Changelog
+
+What changed in each release of arco, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Changed
+
+- Commands finish about twice as fast (`arco ls` about 45 ms on Windows): a command exits as soon as its output is
+  out, and loads only the code it runs.
+- An unknown command is refused before the daemon is started for it.
+
+### Fixed
+
+- An option that takes a value, given without one (`arco new --model`), is a usage error instead of sending `true`
+  to the daemon.
+- Agent names and task types are checked where they're typed in `arco review`, `handoff`, `spawn`, `triage` and
+  `skills scout`, as `arco new` already did.
+- `arco --help` shows `arco send --keys` escapes as written (`"1\r"`, `"\e"`).
+
+## [0.2.1] - 2026-12-06
+
+### Changed
+
+- Faster starts: commands in about half the time, agent hooks in a quarter (about 50 ms), and the dashboard's start
+  screen in about 130 ms instead of 340.
+- The daemon uses far less memory: its first read of agents' records peaks at about 90 MB instead of 600, and it
+  stays responsive while it reads.
+
+### Fixed
+
+- arco failed to start in a folder whose `bunfig.toml` has a preload, and read that folder's `.env` into the daemon
+  and every agent after it.
+- Naming a task with a cheap model no longer leaves a Claude conversation behind that showed up as a session.
+- On Windows, a timed-out command (an agent's `--version`, a sign-in check) could hang doctor, Accounts, naming and
+  plugin installs while a process it started lived on.
+- Ctrl+] didn't detach `arco attach` when it arrived together with other keys, or on Windows after a session's
+  console asked the terminal for key records.
+
+## [0.2.0] - 2026-12-06
+
+### Added
+
+- Sessions continue after the daemon restarts (`arco daemon restart`); the dashboard and `arco attach` follow them.
+- An agent held by its usage limit continues a minute after the limit resets (`arco resume --at-reset`).
+- Notifications when an agent needs you (desktop, terminal bell, ntfy, webhook), and keeping the computer awake while
+  agents work.
+- Pull request watching: arco reads a session's pull request and hands its news to the agent (`arco pr --watch`).
+- A checkpoint at the end of every turn: `arco turns`, `arco rewind`, and stepping through turns in the diff view.
+- Snoozing sessions, and `arco clean` for finished work's worktrees.
+- Queued follow-ups, one task for several agents, Ctrl+K, project scripts, and `arco triage`.
+- Schedules: a prompt or pipeline that starts on its own, every so often.
+- Opt-in naming: a new task's title and branch from a cheap model.
+- Each session's own settings (`e` in the dashboard) and every session's defaults in Settings.
+- GitHub releases with each platform's archive and checksums.
+
+### Changed
+
+- Agents with a newer release are said, and updated only by the installer that owns them.
+- Settings saved apply at once.
+
+## [0.1.0] - 2026-12-05
+
+First release.
+
+- Claude Code, Codex, OpenCode, Antigravity, Grok Build, any ACP agent, or a shell, side by side, each in its own
+  git worktree, in one dashboard; agents keep running when the dashboard closes.
+- Agents arco didn't start (other terminals, editors) shown with their status and usage.
+- Several accounts per agent, gateway accounts, and switching a running conversation to another account or model.
+- Diffs, conflict prediction between sessions, merge, stack, sync, pull requests, review by another agent, handoff.
+- Sub-agents an agent starts through arco's tools, pipelines, and a queue per account.
+- Usage, plan limits and activity, with where each number came from.
+- Skills and plugins for every agent from one place, and `arco init` for a repository.
+- One executable per platform, installed with npm (`arcocode`) or the install scripts, with `arco update`.
