@@ -3,10 +3,10 @@
  * records already give status; hooks add what records can't: the exact moment a turn starts or
  * ends and when a permission prompt is waiting.
  *
- *  - Only entries arco wrote are touched (their command ends in "--external"); the user's own hooks
+ *  - only entries arco wrote are touched (their command ends in "--external"); the user's own hooks
  *    and every other setting stay as they are.
- *  - The file is backed up before the first change, and a file that isn't valid JSON is left alone.
- *  - Inside arco's own sessions these hooks exit at once: per-session hooks already report there.
+ *  - the file is backed up before the first change, and a file that isn't valid JSON is left alone.
+ *  - inside arco's own sessions these hooks exit at once: per-session hooks already report there.
  */
 import path from "node:path"
 import os from "node:os"

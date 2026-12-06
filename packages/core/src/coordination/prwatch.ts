@@ -3,7 +3,7 @@
  * and what to tell the agent and the user. the first look only records; news is what changes after.
  */
 
-/** A PR as one look saw it. */
+/** a PR as one look saw it. */
 export interface PrSnapshot {
   number: number
   url: string

@@ -98,7 +98,7 @@ function skill(dir: string, name: string, description: string) {
   mkdirSync(dir, { recursive: true })
   writeFileSync(path.join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\n\nBody.\n`)
 }
-/** A "GitHub" repository of skills: a working copy (to change later) and its bare origin. */
+/** a "GitHub" repository of skills: a working copy (to change later) and its bare origin. */
 function repo(ownerRepo: string, skills: [string, string][]) {
   const work = path.join(tmp, "work", ownerRepo)
   for (const [n, d] of skills) skill(path.join(work, "skills", n), n, d)
@@ -126,7 +126,7 @@ beforeAll(() => {
   mkdirSync(home, { recursive: true })
   const hide = OFFICIAL_CATALOGS.map((c) => c.source).filter((s) => s !== "supabase/agent-skills")
   writeFileSync(path.join(home, "config.toml"), `[skills]\nhide = ${JSON.stringify(hide)}\n`)
-  // A Next.js shop on Supabase.
+  // a Next.js shop on Supabase.
   mkdirSync(proj, { recursive: true })
   writeFileSync(
     path.join(proj, "package.json"),

@@ -155,7 +155,7 @@ export function quoteArg(arg: string): string {
   return out + "\\".repeat(backslashes * 2) + '"'
 }
 
-/** A Unicode environment block: NAME=value pairs sorted by name, case-insensitively, one per name. */
+/** a Unicode environment block: NAME=value pairs sorted by name, case-insensitively, one per name. */
 export function environmentBlock(env: Record<string, string>): Buffer {
   const byName = new Map<string, [string, string]>()
   for (const [k, v] of Object.entries(env)) {

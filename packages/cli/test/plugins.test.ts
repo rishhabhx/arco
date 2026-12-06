@@ -73,7 +73,7 @@ function write(file: string, value: unknown) {
   mkdirSync(path.dirname(file), { recursive: true })
   writeFileSync(file, typeof value === "string" ? value : JSON.stringify(value))
 }
-/** A "GitHub" repository of plugin manifests. */
+/** a "GitHub" repository of plugin manifests. */
 function repo(ownerRepo: string, files: Record<string, unknown>) {
   const work = path.join(tmp, "work", ownerRepo)
   for (const [f, v] of Object.entries(files)) write(path.join(work, f), v)

@@ -246,7 +246,7 @@ test("Ctrl+] detaches after the session asks the terminal for Windows' key recor
   const t = ptyAttach(s1.id)
   await waitFor(async () => t.output.length > 0)
   await Bun.sleep(500)
-  // A Windows console asks for it as it starts; from then on Windows sends Ctrl+] as a key record.
+  // a Windows console asks for it as it starts; from then on Windows sends Ctrl+] as a key record.
   t.write(
     shellLine(process.platform === "win32" ? 'Write-Host -NoNewline "$([char]27)[?9001h"' : "printf '\\033[?9001h'"),
   )

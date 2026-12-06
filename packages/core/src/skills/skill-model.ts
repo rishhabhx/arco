@@ -1,6 +1,6 @@
 export type SkillScope = "global" | "project"
 
-/** A SKILL.md folder found in a source or on disk. */
+/** a SKILL.md folder found in a source or on disk. */
 export interface SkillMeta {
   /** its name (frontmatter `name`, as the skills tool turns it into a folder name). */
   name: string

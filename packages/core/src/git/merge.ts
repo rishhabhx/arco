@@ -1,12 +1,12 @@
 /**
  * landing a session's work: merge into its base, bring the base in, or open a pull request.
  *
- *  - The result commit is built with `git merge-tree --write-tree` + `commit-tree`, so nothing is
+ *  - the result commit is built with `git merge-tree --write-tree` + `commit-tree`, so nothing is
  *    checked out to compute it and a predicted conflict leaves every branch and file untouched.
- *  - The target branch is then advanced with `update-ref` when no checkout has it, or with
+ *  - the target branch is then advanced with `update-ref` when no checkout has it, or with
  *    `git merge --ff-only <result>` in the checkout that does: git refuses rather than overwrite the
  *    user's local changes, and their unrelated edits stay where they are.
- *  - Bringing the base in happens in the agent's own worktree, where conflict markers are left for
+ *  - bringing the base in happens in the agent's own worktree, where conflict markers are left for
  *    the agent to resolve.
  */
 import { ArcoError } from "../protocol.ts"

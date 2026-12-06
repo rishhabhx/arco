@@ -29,10 +29,10 @@ pub enum FrameError {
     /// the length was below 1 or above [`MAX_FRAME`].
     #[error("arco protocol: bad frame length {0}")]
     BadLength(usize),
-    /// A JSON frame's body didn't parse, or a message couldn't be written as JSON.
+    /// a JSON frame's body didn't parse, or a message couldn't be written as JSON.
     #[error("arco protocol: {0}")]
     Json(#[from] serde_json::Error),
-    /// A DATA frame's body was shorter than its 4-byte channel.
+    /// a DATA frame's body was shorter than its 4-byte channel.
     #[error("arco protocol: a DATA frame of {0} bytes is shorter than its channel")]
     ShortData(usize),
     /// a frame to send is longer than [`MAX_FRAME`].

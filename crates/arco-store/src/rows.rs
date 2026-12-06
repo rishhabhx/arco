@@ -151,7 +151,7 @@ impl ProjectInfo {
     }
 }
 
-/// A JSON object column: `{}` when it's empty or not an object.
+/// a JSON object column: `{}` when it's empty or not an object.
 fn json_object(text: &str) -> Value {
     match serde_json::from_str::<Value>(text) {
         Ok(v @ Value::Object(_)) => v,

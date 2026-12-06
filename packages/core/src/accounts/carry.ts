@@ -81,7 +81,7 @@ export function codexProviderOf(acc: AccountInfo): string {
 }
 
 /**
- * A Codex rollout as if recorded with another model provider: the provider it names as the session
+ * a Codex rollout as if recorded with another model provider: the provider it names as the session
  * starts (session_meta) and each time its settings are applied (thread_settings_applied).
  */
 function setCodexProvider(file: string, provider: string) {

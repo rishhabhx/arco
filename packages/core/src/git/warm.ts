@@ -2,9 +2,9 @@
  * warm worktrees: copy ignored build state (node_modules, .venv, target, ...) from the main
  * checkout into a new worktree before the agent starts, so its first step isn't a full reinstall.
  *
- *  - Copy-on-write where the platform has it: `cp -c` (APFS clones) on macOS, `cp --reflink=auto`
+ *  - copy-on-write where the platform has it: `cp -c` (APFS clones) on macOS, `cp --reflink=auto`
  *    on Linux (btrfs, xfs); elsewhere a plain copy, multithreaded robocopy on Windows.
- *  - Only entries git ignores are copied, so tracked files are never overwritten, and an entry the
+ *  - only entries git ignores are copied, so tracked files are never overwritten, and an entry the
  *    worktree already has is left alone.
  */
 import path from "node:path"

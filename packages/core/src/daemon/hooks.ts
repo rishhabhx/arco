@@ -205,7 +205,7 @@ export function onHook(d: Daemon, p: { sessionId?: string | null; agent: string;
   }
 }
 
-/** A Codex turn its hooks say ended, counted once. */
+/** a Codex turn its hooks say ended, counted once. */
 export function endCodexTurn(d: Daemon, rt: Runtime, turn: string | null, last: string | null) {
   if (turn) rt.codexEndedTurns = [...rt.codexEndedTurns.slice(-19), turn]
   rt.turnPrompt = null

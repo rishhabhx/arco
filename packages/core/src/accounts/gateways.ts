@@ -9,9 +9,9 @@
  *                ANTHROPIC_AUTH_TOKEN, ANTHROPIC_API_KEY empty (a non-empty one would win), and the
  *                gateway's models offered in /model.
  *   Codex        a model provider of the gateway's (Responses API) given with -c, which reads the
- *                key from the variable it names. Models are the gateway's ids (openai/gpt-…).
+ *                key from the variable it names. models are the gateway's ids (openai/gpt-…).
  *   OpenCode     its own provider for the gateway (vercel, openrouter), which reads the key from its
- *                variable. Models are <provider>/<gateway model id>.
+ *                variable. models are <provider>/<gateway model id>.
  *
  * the key is the one secret arco keeps. it lives in the system's credential store (Keychain,
  * Windows Credential Manager, libsecret) or, where there is none, in a file only the user can read

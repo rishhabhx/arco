@@ -1,14 +1,14 @@
 /**
  * usage totals by provider, account and session, built only from what each agent records itself.
  *
- *  - A total is only as good as its weakest part: reported + counted reads "counted", anything with
+ *  - a total is only as good as its weakest part: reported + counted reads "counted", anything with
  *    an estimate reads "estimated".
- *  - Sessions without data are counted, never treated as zero: `withTokens < sessions` means the
+ *  - sessions without data are counted, never treated as zero: `withTokens < sessions` means the
  *    total is a lower bound.
- *  - Plan limits are per account, so they appear on account rows only, from that account's most
+ *  - plan limits are per account, so they appear on account rows only, from that account's most
  *    recent reading.
- *  - A conversation switched to another account carries its record along, so its totals keep
- *    growing across accounts. Each switch notes the totals so far; each account gets what the
+ *  - a conversation switched to another account carries its record along, so its totals keep
+ *    growing across accounts. each switch notes the totals so far; each account gets what the
  *    conversation used while it had it, and only the limits read while it had it.
  */
 import type { Provenance, SessionInfo, UsageInfo } from "../types.ts"

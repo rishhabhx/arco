@@ -46,7 +46,7 @@ pub(crate) fn copy_before_migrating(
     Ok(())
 }
 
-/// A UTC time as ISO 8601 with ":" and "." written as "-", as the TypeScript daemon names its copies:
+/// a UTC time as ISO 8601 with ":" and "." written as "-", as the TypeScript daemon names its copies:
 /// `2026-12-06T08-30-05-123Z`.
 pub(crate) fn file_time(at: SystemTime) -> String {
     let ms = at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());

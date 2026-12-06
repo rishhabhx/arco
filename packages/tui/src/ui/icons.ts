@@ -1,6 +1,6 @@
 /**
  * the icons the screens draw, in one of two sets. plain: symbols every terminal font has, and no
- * icon where a symbol would only decorate. Nerd: Nerd Font icons, for a terminal set in a font
+ * icon where a symbol would only decorate. nerd: Nerd Font icons, for a terminal set in a font
  * that has them ([display] icons = "nerd" in config.toml, or i on the Settings tab).
  *
  * every icon is one cell. `lead` puts a space after an icon that comes before text, and gives

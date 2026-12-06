@@ -114,7 +114,7 @@ export interface UserConfig {
      * own server. empty: none. it sends the session's title and what it needs to that address.
      */
     ntfy: string
-    /** A URL each notification is POSTed to as JSON. empty: none. */
+    /** a URL each notification is POSTed to as JSON. empty: none. */
     webhook: string
   }
   power: {

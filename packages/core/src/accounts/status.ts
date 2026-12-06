@@ -92,7 +92,7 @@ export async function accountStatus(acc: AccountInfo): Promise<AccountStatus> {
     let email: string | null = null
     let plan: string | null = null
     if (signedIn) {
-      // A ChatGPT sign-in names its account and plan in the token Codex keeps (when it keeps it in a file).
+      // a ChatGPT sign-in names its account and plan in the token Codex keeps (when it keeps it in a file).
       try {
         const auth = JSON.parse(readFileSync(path.join(agentHome(acc)!, "auth.json"), "utf8"))
         const claims = jwtClaims(auth?.tokens?.id_token)

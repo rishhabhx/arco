@@ -352,7 +352,7 @@ test("Codex and OpenCode get the arco tools and their role's limits in their own
     effort: null,
     repoPath: null,
   }
-  // A Windows path: its backslash must be escaped in the TOML string.
+  // a Windows path: its backslash must be escaped in the TOML string.
   const winHome = ["C:", "x y"].join(String.fromCharCode(92))
   const mcp = { argv: ["arco", "mcp"], env: { ARCO_SESSION_ID: "s1", ARCO_HOME: winHome } }
   const codex = ADAPTERS.codex.launch({ ...base, role: "research", mcp }).argv

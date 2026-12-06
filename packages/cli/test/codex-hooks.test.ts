@@ -163,7 +163,7 @@ test.skipIf(!canRun)(
     expect(done.meta.statusSource).not.toBe("hooks")
     await arco("stop", s.id)
 
-    // (Other checks may fail on a test machine: only this one matters here.)
+    // (other checks may fail on a test machine: only this one matters here.)
     const doc = (await run(["doctor"])).out
     const check = doc.checks.find((c: any) => c.id === "codexhooks:codex:default")
     expect(check).toMatchObject({ status: "info", fix: "arco hooks install --agent codex" })

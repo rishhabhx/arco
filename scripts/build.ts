@@ -124,7 +124,7 @@ mkdirSync(outDir, { recursive: true })
 const t0 = Date.now()
 const result = await Bun.build({
   entrypoints: [path.join(root, "packages/cli/src/main.ts")],
-  // A .env or bunfig.toml in the folder arco runs in belongs to that project, not to arco: loaded,
+  // a .env or bunfig.toml in the folder arco runs in belongs to that project, not to arco: loaded,
   // its preload could stop arco from starting and its variables would reach the daemon and agents.
   compile: {
     outfile,

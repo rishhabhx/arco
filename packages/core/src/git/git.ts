@@ -1,13 +1,13 @@
 /**
  * Git and worktree manager.
  *
- *  - Snapshots use a throwaway GIT_INDEX_FILE, so committed, staged,
+ *  - snapshots use a throwaway GIT_INDEX_FILE, so committed, staged,
  *    unstaged and untracked changes become one tree without touching the user's index or worktree.
- *    We seed it from the real index so git only re-hashes files that changed.
- *  - Snapshot commits live under refs/arco/snapshots/<session>, hidden from `git branch`.
- *  - Conflict prediction runs `git merge-tree --write-tree` on two snapshots: an exact answer
+ *    we seed it from the real index so git only re-hashes files that changed.
+ *  - snapshot commits live under refs/arco/snapshots/<session>, hidden from `git branch`.
+ *  - conflict prediction runs `git merge-tree --write-tree` on two snapshots: an exact answer
  *    from git's own merge, with no checkout and no side effects.
- *  - Report unknown rather than guess: failures surface as errors, never as "no changes".
+ *  - report unknown rather than guess: failures surface as errors, never as "no changes".
  */
 import path from "node:path"
 import os from "node:os"
