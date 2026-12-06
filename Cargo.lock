@@ -58,6 +58,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "arco-hook"
+version = "0.2.2"
+dependencies = [
+ "arco-protocol",
+ "serde_json",
+]
+
+[[package]]
 name = "arco-os"
 version = "0.2.2"
 dependencies = [
