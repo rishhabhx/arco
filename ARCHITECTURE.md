@@ -88,8 +88,12 @@ The Rust side, a Cargo workspace (the root `Cargo.toml`). The daemon is moving h
 - `arco-protocol`: the frames, messages and Windows pipe name, tested against `spec/vectors/`.
 - `arco-store`: the store, migrated with the shared files in `spec/store/` as `spec/store.md` says.
 - `arco-daemon` and its executable `arcod`: listens where the TypeScript daemon would and answers the requests that
-  need no terminals (`hello`, `daemon.info`, `daemon.stop`, `subscribe`, `session.list`, `session.get`).
-  `packages/cli/test/arcod.test.ts` runs the TypeScript CLI against it.
+  need no terminals or agents: the daemon's own, `session.list` and `session.get`, `project.*` (finding the
+  repositories in a project folder as `coordination/projects.ts` does) and `account.list`. Its layout follows the
+  TypeScript daemon's: `handlers/<area>.rs`, and modules named after the ones they port.
+  `packages/cli/test/arcod.test.ts` runs the TypeScript CLI against it, and against the TypeScript daemon side by
+  side; `bun scripts/parity.ts [--tests]` says which requests it answers and which end-to-end test files pass with
+  it.
 
 ### Tests and scripts
 

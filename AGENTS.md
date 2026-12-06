@@ -16,6 +16,7 @@ cargo fmt --all                    # Rust crates in crates/
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build -p arcod && bun test packages/cli/test/arcod.test.ts   # the TypeScript CLI against the Rust daemon
+bun scripts/parity.ts --tests      # the requests arcod answers, and which test files pass with it
 ```
 
 Tests isolate themselves (`isolatedEnv` in packages/cli/test/harness.ts sets `ARCO_HOME`, `ARCO_SOCKET` and every

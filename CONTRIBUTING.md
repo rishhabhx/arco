@@ -46,6 +46,7 @@ toolchain `rust-toolchain.toml` names. On Windows, Rust also needs the Visual St
 cargo fmt --all                                   # rustfmt.toml
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo build -p arcod && bun scripts/parity.ts --tests   # what the Rust daemon answers; which test files pass on it
 ```
 
 ## Where things are
