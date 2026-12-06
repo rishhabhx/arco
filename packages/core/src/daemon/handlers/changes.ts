@@ -106,7 +106,8 @@ export function changesHandlers(d: Daemon) {
       const plus = files.reduce((n, f) => n + (f.additions ?? 0), 0)
       const minus = files.reduce((n, f) => n + (f.deletions ?? 0), 0)
       setChanged(d, info.id, { files: files.length, plus, minus, at: Date.now() })
-      return { base, baseRef: info.baseRef, snapshot: snap.commit, files, patch, truncated }
+      // files another program held just now show as git last had them: the view says which.
+      return { base, baseRef: info.baseRef, snapshot: snap.commit, files, patch, truncated, held: snap.held ?? [] }
     },
     /** reviews, verdicts, merges and pull requests since a time, for the activity graphs. */
     "session.merge": async (

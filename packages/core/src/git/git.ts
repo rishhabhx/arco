@@ -183,6 +183,13 @@ export interface Snapshot {
   commit: string
   tree: string
   head: string | null
+  /** files another program held so they couldn't be read: in the snapshot as git last had them. */
+  held?: string[]
+}
+
+/** git couldn't read these files: another program has them open (an editor or formatter writing, an antivirus). */
+function heldFiles(stderr: string): string[] {
+  return [...stderr.matchAll(/unable to index file '([^']+)'/g)].map((m) => m[1]!)
 }
 
 /**
@@ -204,7 +211,17 @@ export async function snapshot(worktree: string, refName?: string): Promise<Snap
     const env = { GIT_INDEX_FILE: tmpIndex }
     const head = await headCommit(worktree)
     if (!existsSync(realIndex) && head) await git(["read-tree", head], { cwd: worktree, env })
-    await git(["add", "-A", "--", "."], { cwd: worktree, env })
+    // a file another program holds for a moment is tried again; one still held keeps the version git had of it, and
+    // the rest of the changes are snapshotted all the same.
+    let held: string[] = []
+    for (let attempt = 0; ; attempt++) {
+      const r = await git(["add", "-A", "--ignore-errors", "--", "."], { cwd: worktree, env, allowFail: true })
+      held = r.code === 0 ? [] : heldFiles(r.stderr)
+      if (r.code !== 0 && !held.length)
+        throw new ArcoError("git_failed", `git add -A failed: ${r.stderr.trim() || `exit ${r.code}`}`)
+      if (!held.length || attempt >= 2) break
+      await Bun.sleep(150 * (attempt + 1))
+    }
     const tree = await out(["write-tree"], worktree, env)
     const commitArgs = ["commit-tree", tree, "-m", "arco snapshot"]
     if (head) commitArgs.push("-p", head)
@@ -215,7 +232,7 @@ export async function snapshot(worktree: string, refName?: string): Promise<Snap
       GIT_COMMITTER_EMAIL: "arco@localhost",
     })
     if (refName) await git(["update-ref", refName, commit], { cwd: worktree })
-    return { commit, tree, head }
+    return { commit, tree, head, ...(held.length ? { held } : {}) }
   } finally {
     rmSync(tmpIndex, { force: true })
   }

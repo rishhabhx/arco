@@ -18,7 +18,7 @@ export function createChanges(screen: Screen, sessions: Sessions) {
   createEffect(on(selectedId, () => setDiffTurn(null), { defer: true }))
   const [events, setEvents] = createSignal<{ ts: number; type: string; data: any }[]>([])
   const loadDiff = async (id: string, turn: number | null = diffTurn()) => {
-    setDiff({ sessionId: id, files: [], patches: [], truncated: false, loading: true, error: null })
+    setDiff({ sessionId: id, files: [], patches: [], truncated: false, held: [], loading: true, error: null })
     void client.request("session.turns", { id }).then(
       (t: any[]) => selectedId() === id && setTurns(t),
       () => setTurns([]),
@@ -35,6 +35,7 @@ export function createChanges(screen: Screen, sessions: Sessions) {
         files: d.files,
         patches: splitPatch(d.patch),
         truncated: d.truncated,
+        held: "held" in d ? (d.held ?? []) : [],
         loading: false,
         error: null,
       })
@@ -44,6 +45,7 @@ export function createChanges(screen: Screen, sessions: Sessions) {
         files: [],
         patches: [],
         truncated: false,
+        held: [],
         loading: false,
         error: e?.message ?? String(e),
       })

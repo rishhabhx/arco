@@ -53,6 +53,11 @@ export function DiffView(p: { d: DashboardState }) {
         <Show when={diff()?.truncated}>
           <text fg={C.yellow}>patch truncated at 512 KiB</text>
         </Show>
+        <Show when={diff()?.held.length}>
+          <text fg={C.yellow}>
+            {`${diff()!.held.join(", ")}: in use by another program just now, shown as it was (g refreshes)`}
+          </text>
+        </Show>
       </box>
       <box flexGrow={1} overflow="hidden">
         <Show when={diff()?.patches[diffIndex()]}>

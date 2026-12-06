@@ -72,6 +72,8 @@ export interface DiffState {
   files: { path: string; status: string; additions: number | null; deletions: number | null }[]
   patches: { path: string; patch: string }[]
   truncated: boolean
+  /** files another program held while the diff was taken: shown as git last had them. */
+  held: string[]
   loading: boolean
   error: string | null
 }

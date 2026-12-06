@@ -43,6 +43,12 @@ What changed in each release of arco, newest first. The format follows
 - An account at its plan's limit is passed over when arco picks one (`--account auto`, a hand-off), until the limit
   resets.
 
+### Fixed
+
+- A session's diff no longer fails with "permission denied" when another program (an editor, a formatter, an
+  antivirus) has one of its files open for a moment: the file is tried again, and one still in use shows as it was,
+  and the diff says so.
+
 ## [0.2.3] - 2026-12-06
 
 ### Changed
