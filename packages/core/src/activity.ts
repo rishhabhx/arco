@@ -19,12 +19,13 @@
  * from there, and so are the days before the window a record was last read for.
  */
 import path from "node:path"
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
 import { isInside, sessionHome } from "./projects.ts"
 import type { AccountProvider, AgentKind, ProjectInfo, SessionInfo } from "./types.ts"
 import { antigravityConversationCwd, antigravityTranscript, parseAgyStep } from "./antigravity.ts"
 import { recordKey } from "./accounts.ts"
 import { renameRetryingSync } from "./fsretry.ts"
+import { readLines } from "./lines.ts"
 
 export interface DayCounts {
   prompts: number
@@ -137,7 +138,8 @@ export function lastDays(n: number, now = Date.now()): string[] {
 }
 
 const yieldNow = () => new Promise<void>((r) => setTimeout(r, 0))
-const CHUNK = 8 * 1024 * 1024
+/** How much a scan reads before it lets the dashboard draw. */
+const CHUNK = 4 * 1024 * 1024
 
 function textOfUserMessage(m: any): boolean {
   const c = m?.content
@@ -149,15 +151,13 @@ interface FileState {
   rec: RecordActivity
   /** The start of the window it was read for: a wider window reads it again. */
   since: number
+  /** Just past the last whole line read. */
   offset: number
-  partial: string
   /** Claude: tokens per message id (a message is written more than once as it streams). */
   messages: Map<string, { day: string; model: string; parts: TokenParts }>
   /** Codex: the last running totals, to turn totals into per-day amounts, and the model in use. */
   last: TokenParts
   model: string | null
-  /** Where `partial` starts in the file, to tell carried lines (copied from another account) apart. */
-  lineStart: number
   /** Claude: message ids first seen in carried lines, counted for the account they came from. */
   carriedMessages: Set<string>
 }
@@ -260,11 +260,9 @@ export class ActivityScanner {
             rec: { file, agent: root.provider as RecordActivity["agent"], accountId: root.accountId, nativeId: null, cwd: null, days: new Map(), models: new Map() },
             since,
             offset: 0,
-            partial: "",
             messages: new Map(),
             last: noTokens(),
             model: null,
-            lineStart: 0,
             carriedMessages: new Set(),
           }
           this.files.set(file, s)
@@ -359,30 +357,21 @@ export class ActivityScanner {
   }
 
   private async read(s: FileState, size: number, since: number, carried: [number, number][] | null) {
-    while (s.offset < size) {
-      const len = Math.min(CHUNK, size - s.offset)
-      const buf = Buffer.alloc(len)
-      const fd = openSync(s.rec.file, "r")
-      try {
-        readSync(fd, buf, 0, len, s.offset)
-      } finally {
-        closeSync(fd)
-      }
-      s.offset += len
-      const lines = (s.partial + buf.toString("utf8")).split("\n")
-      s.partial = lines.pop() ?? ""
-      for (const line of lines) {
-        let count = true
-        if (carried) {
-          const at = s.lineStart
-          s.lineStart += Buffer.byteLength(line) + 1
-          count = !carried.some(([from, to]) => at >= from && at < to)
-        }
-        if (s.rec.agent === "claude") claudeLine(s, line, since, count)
-        else if (s.rec.agent === "codex") codexLine(s, line, since, count)
-        else agyLine(s, line, since)
-      }
-      if (!carried) s.lineStart = s.offset - Buffer.byteLength(s.partial)
+    for (;;) {
+      const r = readLines(
+        s.rec.file,
+        s.offset,
+        size,
+        (line, at) => {
+          const count = !carried || !carried.some(([from, to]) => at >= from && at < to)
+          if (s.rec.agent === "claude") claudeLine(s, line, since, count)
+          else if (s.rec.agent === "codex") codexLine(s, line, since, count)
+          else agyLine(s, line, since)
+        },
+        CHUNK,
+      )
+      s.offset = r.end
+      if (!r.more) break
       await yieldNow()
     }
     if (s.rec.agent === "claude") {
