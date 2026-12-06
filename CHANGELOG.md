@@ -23,6 +23,8 @@ What changed in each release of arco, newest first. The format follows
 - The Windows installer (`install.ps1`) works when Git's `tar` comes before Windows' own on the PATH.
 - An OpenCode session no longer shows "starting" through its whole first turn when arco read OpenCode's records
   before the session showed anything (seen on Linux).
+- Attaching to a session shows its screen exactly as it is: no stray `-` at the start of an empty row, and the
+  cursor where the program left it (it could be a column short, or at the top left in origin mode).
 
 ## [0.2.2] - 2026-12-06
 

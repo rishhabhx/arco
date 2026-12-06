@@ -11,7 +11,7 @@
  * on Bun's built-in Windows console the console host answers and swallows queries itself, so the
  * daemon stays out of it there.
  */
-import { Terminal } from "@xterm/headless"
+import { type IBuffer, Terminal } from "@xterm/headless"
 import { SerializeAddon } from "@xterm/addon-serialize"
 import { appendFileSync, existsSync, renameSync, statSync } from "node:fs"
 import { cleanInheritedEnv } from "../platform/paths.ts"
@@ -254,7 +254,20 @@ export class Mirror {
   /** wait for queued writes to be parsed, then serialize screen + recent scrollback + modes. */
   async snapshot(scrollback = 500): Promise<string> {
     await new Promise<void>((r) => this.term.write("", r))
-    const s = this.serializer.serialize({ scrollback })
+    const t = this.term
+    // xterm's serializer keeps an empty row before a wrapped one by writing dashes that wrap and then erasing them,
+    // moving the cursor `CSI 0 C` / `CSI 0 D` where it means not to move. a terminal reads 0 as 1, so a dash
+    // was left at the row's start. every escape in the snapshot is the serializer's own: those moves go.
+    let s = this.serializer.serialize({ scrollback, excludeModes: true }).replace(/\x1b\[0[CD]/g, "")
+    // the serializer puts the cursor back with relative moves counted from just past a full row, where a terminal
+    // stops at the last column first: the cursor came out a column short. each buffer's cursor goes back by
+    // position instead, the normal one's before the switch to the alternate screen (which saves it).
+    if (t.buffer.active.type === "alternate") {
+      const at = s.indexOf("\x1b[?1049h")
+      if (at >= 0) s = s.slice(0, at) + cursorAt(t.buffer.normal, t.cols) + s.slice(at)
+    }
+    // modes before the cursor: turning on origin mode moves the cursor home.
+    s += terminalModes(t) + cursorAt(t.buffer.active, t.cols, Boolean(t.modes.originMode))
     return this.mouseEncoding ? `${s}\x1b[?${this.mouseEncoding}h` : s
   }
 
@@ -273,4 +286,30 @@ export class Mirror {
   dispose() {
     this.term.dispose()
   }
+}
+
+/**
+ * the escape that puts a terminal's cursor where this buffer's is. a cursor just past the last column (the next
+ * character wraps) has no position to name: the serializer left it there when nothing moved it after the row was
+ * written, so it stays as is, unless origin mode moved it home since.
+ */
+function cursorAt(b: IBuffer, cols: number, moved = false): string {
+  if (b.cursorX >= cols && !moved) return ""
+  return `\x1b[${b.cursorY + 1};${Math.min(b.cursorX, cols - 1) + 1}H`
+}
+
+/** the modes the serializer writes (excludeModes leaves them to this), in its order. */
+function terminalModes(t: Terminal): string {
+  const m = t.modes
+  let s = ""
+  if (m.applicationCursorKeysMode) s += "\x1b[?1h"
+  if (m.applicationKeypadMode) s += "\x1b[?66h"
+  if (m.bracketedPasteMode) s += "\x1b[?2004h"
+  if (m.insertMode) s += "\x1b[4h"
+  if (m.originMode) s += "\x1b[?6h"
+  if (m.reverseWraparoundMode) s += "\x1b[?45h"
+  if (m.sendFocusMode) s += "\x1b[?1004h"
+  if (m.wraparoundMode === false) s += "\x1b[?7l"
+  const mouse = { none: "", x10: "\x1b[?9h", vt200: "\x1b[?1000h", drag: "\x1b[?1002h", any: "\x1b[?1003h" }
+  return s + (mouse[m.mouseTrackingMode] ?? "")
 }
