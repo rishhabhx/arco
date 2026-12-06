@@ -220,6 +220,17 @@ test("an attached terminal follows its session through a daemon restart", async 
   expect(await t.proc.exited).toBe(0)
 }, 60000)
 
+test("Ctrl+] detaches when it arrives together with what was typed just before it, which still reaches the session", async () => {
+  const t = ptyAttach(s1.id)
+  await waitFor(async () => t.output.length > 0)
+  await Bun.sleep(500)
+  // One write: the line and the detach key reach attach in the same read.
+  t.write(shellLine("echo together > together.txt") + "\x1d")
+  expect(await t.proc.exited).toBe(0)
+  expect(t.output).toContain("Detached from")
+  await waitFor(async () => existsSync(path.join(s1.worktreePath, "together.txt")))
+}, 30000)
+
 test("an attached terminal leaves when the daemon is stopped, saying its session continues", async () => {
   const t = ptyAttach(s1.id)
   await waitFor(async () => t.output.length > 0)

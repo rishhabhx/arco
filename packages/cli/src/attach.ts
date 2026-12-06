@@ -19,11 +19,16 @@ const RESET =
   "\x1b[?25h" + // cursor visible
   "\x1b[?1049l" // leave the alternate screen we entered
 
-/** Ctrl+] as a raw byte, or as the kitty keyboard protocol encodes it when an agent enabled it. */
-function isDetachKey(buf: Uint8Array): boolean {
-  if (buf.length === 1 && buf[0] === 0x1d) return true
-  const s = new TextDecoder().decode(buf)
-  return /\x1b\[93;5(:1)?u/.test(s)
+/**
+ * Where Ctrl+] is in a chunk of input, as a raw byte or as the kitty keyboard protocol encodes it
+ * when an agent enabled it; -1 if it isn't there. Keys typed in quick succession (or over a slow
+ * link) can arrive in one chunk, so it's looked for anywhere in it.
+ */
+function detachKeyAt(buf: Uint8Array): number {
+  const raw = buf.indexOf(0x1d)
+  const kitty = /\x1b\[93;5(:1)?u/.exec(Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength).toString("latin1"))
+  if (raw < 0) return kitty ? kitty.index : -1
+  return kitty ? Math.min(raw, kitty.index) : raw
 }
 
 export async function attach(id: string, opts: { view?: boolean } = {}): Promise<number> {
@@ -114,19 +119,22 @@ export async function attach(id: string, opts: { view?: boolean } = {}): Promise
 
   stdin.setRawMode(true)
   stdin.resume()
-  stdin.on("data", (chunk: Buffer) => {
-    const buf = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
-    if (isDetachKey(buf)) {
-      const leave = () => cleanup(`Detached from ${session.id} (${session.title}). It keeps running: arco attach ${session.id}`)
-      if (att) void att.detach().finally(leave)
-      else leave()
-      return
-    }
-    if (opts.view || !att) return
+  const forward = (buf: Uint8Array) => {
+    if (opts.view || !att || !buf.length) return
     if (!att.answersQueries) return att.write(buf)
     const { data, colors } = replies.filter(buf)
     if (colors) void client.request("colors.set", colors).catch(() => {})
     if (data.length) att.write(data)
+  }
+  stdin.on("data", (chunk: Buffer) => {
+    const buf = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+    const at = detachKeyAt(buf)
+    if (at < 0) return forward(buf)
+    // What was typed before it still goes to the agent.
+    forward(buf.subarray(0, at))
+    const leave = () => cleanup(`Detached from ${session.id} (${session.title}). It keeps running: arco attach ${session.id}`)
+    if (att) void att.detach().finally(leave)
+    else leave()
   })
   stdout.on("resize", () => att?.resize(stdout.columns, stdout.rows))
 
