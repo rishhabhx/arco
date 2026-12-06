@@ -5,14 +5,19 @@
 //!   env       the environment a process gets: what ties arco to the session that launched it is left out
 //!   capture   running a command for its output, with a time limit
 //!   signal    signals on Unix, for processes another crate started (a terminal's)
+//!   dlls      on Windows, where DLLs are looked for (Microsoft's ConPTY beside its console host)
 
 mod capture;
+#[cfg(windows)]
+mod dlls;
 mod env;
 
 use std::path::Path;
 use std::process::Stdio;
 
 pub use capture::{Captured, capture};
+#[cfg(windows)]
+pub use dlls::prefer_dll_directory;
 pub use env::clean_inherited_env;
 
 /// a signal for `signal` to send.
@@ -58,4 +63,34 @@ pub fn command(argv: &[String], cwd: Option<&Path>, env: &[(String, String)]) ->
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     Some(cmd)
+}
+
+/// where `program` is on the `PATH` of `env` (on Windows also with the extensions in its `PATHEXT`), as
+/// `Bun.which` finds it; none when it isn't there.
+pub fn which(program: &str, env: &[(String, String)]) -> Option<std::path::PathBuf> {
+    let var = |name: &str| env.iter().rev().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str());
+    let path = var("PATH")?;
+    let extensions: Vec<String> = if cfg!(windows) {
+        let pathext = var("PATHEXT").unwrap_or(".COM;.EXE;.BAT;.CMD");
+        std::iter::once(String::new()).chain(pathext.split(';').map(str::to_lowercase)).collect()
+    } else {
+        vec![String::new()]
+    };
+    std::env::split_paths(path)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .find_map(|dir| extensions.iter().map(|ext| dir.join(format!("{program}{ext}"))).find(|p| p.is_file()))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+
+    #[test]
+    fn programs_are_found_on_the_path_given() {
+        let env: Vec<(String, String)> = std::env::vars().collect();
+        let git = super::which("git", &env).unwrap();
+        assert!(git.is_file(), "{git:?}");
+        assert!(super::which("no-such-program-arco", &env).is_none());
+        assert!(super::which("git", &[("PATH".into(), String::new())]).is_none());
+    }
 }

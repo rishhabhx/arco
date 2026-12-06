@@ -35,6 +35,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 thiserror = "2"
+# Windows' own API, for the few calls arco-os makes (the only crate with unsafe code).
+windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }

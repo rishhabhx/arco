@@ -48,6 +48,7 @@ dependencies = [
  "arco-os",
  "arco-protocol",
  "arco-store",
+ "arco-terminal",
  "serde",
  "serde_json",
  "tempfile",
@@ -62,6 +63,7 @@ version = "0.2.2"
 dependencies = [
  "rustix",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

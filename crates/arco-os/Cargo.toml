@@ -13,8 +13,34 @@ tokio.workspace = true
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }
 
-[lints]
-workspace = true
+# the workspace's lints, but unsafe code is denied rather than forbidden: this is the one crate allowed it,
+# block by block, each with a SAFETY comment saying why it holds.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+dbg_macro = "deny"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+let_underscore_must_use = "deny"
+undocumented_unsafe_blocks = "deny"
+allow_attributes_without_reason = "warn"
+expect_used = "warn"
+manual_let_else = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+redundant_else = "warn"
+semicolon_if_nothing_returned = "warn"
+todo = "warn"
+unwrap_used = "warn"
