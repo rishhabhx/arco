@@ -269,8 +269,9 @@ const timesWithDaemon = async (): Promise<Metrics> => ({
   ls_ms: timeRuns([exe, "ls", "--json"], Math.max(5, Math.floor(RUNS / 2))),
   dashboard_ms: await dashboardStart(9),
 })
-/** keeps the better of two measurements of each number. */
-const better = (a: Metrics, b: Metrics) => Object.fromEntries(Object.keys(a).map((k) => [k, Math.min(a[k]!, b[k]!)]))
+/** of the numbers measured again (b), the better of the two measurements; the others are left as they are. */
+const better = (a: Metrics, b: Metrics) =>
+  Object.fromEntries(Object.keys(b).map((k) => [k, Math.min(a[k] ?? Number.POSITIVE_INFINITY, b[k]!)]))
 
 let now: Metrics = {}
 try {
