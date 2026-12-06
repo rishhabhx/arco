@@ -103,9 +103,12 @@ const USAGE_REASONS = new Set(["missing_argument", "invalid_arguments", "unknown
 main(process.argv.slice(2)).then(
   (code) => {
     // main() resolves only when the command is finished (attach and the TUI resolve on detach/quit;
-    // `daemon run` never resolves), so exiting here never cuts anything short.
+    // `daemon run` never resolves), so exiting here never cuts anything short. It exits once what
+    // was printed has been handed on (a command can leave a timer or socket behind), or after a
+    // moment if stdout never says so.
     process.exitCode = code
-    setTimeout(() => process.exit(code), 50)
+    process.stdout.write("", () => process.exit(code))
+    setTimeout(() => process.exit(code), 500).unref()
   },
   (e) => {
     const json = process.argv.includes("--json")
