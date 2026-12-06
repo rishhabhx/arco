@@ -7,7 +7,8 @@
 // each turn is recorded all at once, FAKE_OPENCODE_TURN_MS (default 4000) after it starts: by then
 // the screen has been quiet for a while, so the records are the only way to tell the turn ended. a
 // prompt containing [hold] is recorded only once the file FAKE_OPENCODE_RELEASE exists, so a test
-// can look at the session in between without racing the clock.
+// can look at the session in between without racing the clock; one containing [late] shows nothing
+// for its first 4 s.
 process.emitWarning = () => {}
 const fs = require("node:fs")
 const os = require("node:os")
@@ -88,9 +89,15 @@ function work(prompt) {
   }, 100)
 }
 
-process.stdout.write("fake opencode ready\r\n")
+// a first prompt containing [late] keeps the screen empty for 4 s: its records are read before any output.
 const first = opt("--prompt")
-if (first) setTimeout(() => work(first), 200)
+setTimeout(
+  () => {
+    process.stdout.write("fake opencode ready\r\n")
+    if (first) setTimeout(() => work(first), 200)
+  },
+  first?.includes("[late]") ? 4000 : 0,
+)
 
 // typed prompts: collect until input goes quiet (pastes arrive in pieces), then work on them.
 let buf = ""

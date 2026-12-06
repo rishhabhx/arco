@@ -97,20 +97,24 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
   const live = rt.pty && !rt.pty.exited && rt.phase === "agent"
   // hooks (Claude's, agy's) and ACP turns are exact; the records only fill in what they don't say.
   let turnEnded = false
+  // a turn the records say ended since arco last counted one or gave the agent work, even if the
+  // screen made it look idle first (then status alone shows no change).
+  const counted = Math.max(Number(rt.info.meta.turnEndedAt ?? 0), Number(rt.info.meta.askedAt ?? 0))
+  const ended = o.status === "waiting" && typeof o.turnEndedAt === "number" && o.turnEndedAt > counted
+  // a new session reads as waiting in its records until its first turn: while it is starting that says
+  // nothing yet, and its screen keeps deciding (the records can be read before it has shown anything).
+  const nothingYet = rt.info.status === "starting" && o.status === "waiting" && !ended
   if (
     live &&
     adapterFor(rt.info.agent).statusSource !== "hooks" &&
     rt.info.meta.transport !== "acp" &&
-    o.status !== "idle"
+    o.status !== "idle" &&
+    !nothingYet
   ) {
     if (!rt.recordsStatus) {
       rt.recordsStatus = true
       meta.statusSource = rt.info.agent === "codex" ? "notify+records" : "records"
     }
-    // a turn the records say ended since arco last counted one or gave the agent work, even if the
-    // screen made it look idle first (then status alone shows no change).
-    const counted = Math.max(Number(rt.info.meta.turnEndedAt ?? 0), Number(rt.info.meta.askedAt ?? 0))
-    const ended = o.status === "waiting" && typeof o.turnEndedAt === "number" && o.turnEndedAt > counted
     // Codex's hooks say when turns start and end and when it asks; a turn that failed ends with no
     // hook, and only the records say so.
     if (rt.codexHooks && !(ended && o.turnError)) {
@@ -150,7 +154,7 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
     const status = o.status
     if (
       status !== rt.info.status &&
-      (rt.info.status !== "starting" || ended) &&
+      (rt.info.status !== "starting" || ended || status === "working") &&
       !(rt.info.attention && status === "waiting")
     ) {
       p.status = status

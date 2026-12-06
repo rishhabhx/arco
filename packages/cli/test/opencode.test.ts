@@ -86,9 +86,11 @@ test.skipIf(!canRun)(
   "a turn OpenCode records after its screen went quiet still finishes a sub-agent, with its report",
   async () => {
     parent = (await arco("new", "look around", "--agent", "opencode", "--no-worktree", "--title", "lead")).session
-    const child = (await arco("spawn", "--parent", parent.id, "--agent", "opencode", "--build", "[hold] write b.txt"))
-      .sessions[0]
-    // before the turn is recorded the screen has been quiet for seconds: that alone isn't the end.
+    const child = (
+      await arco("spawn", "--parent", parent.id, "--agent", "opencode", "--build", "[hold] [late] write b.txt")
+    ).sessions[0]
+    // its records are read before it shows anything ([late]); still, once its screen goes quiet it is
+    // waiting. before the turn is recorded the screen has been quiet for seconds: that alone isn't the end.
     await until("the screen to go quiet", async () => (await session(child.id))?.status === "waiting")
     expect((await arco("result", child.id)).state).toBe("running")
     // now the stand-in records the turn.

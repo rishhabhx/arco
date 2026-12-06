@@ -15,6 +15,8 @@ What changed in each release of arco, newest first. The format follows
 
 - A Grok Build session no longer keeps saying it needs you after its permission prompt was answered, when grok's
   report of the prompt arrives late.
+- An OpenCode session no longer shows "starting" through its whole first turn when arco read OpenCode's records
+  before the session showed anything (seen on Linux).
 
 ## [0.2.2] - 2026-12-06
 
