@@ -685,7 +685,7 @@ export class Daemon {
       // A conversation switched to another account has a record under both; the one it lives on now
       // (else the latest) is the conversation, the other a copy left behind.
       const latest = new Map<string, Observed>()
-      for (const o of this.watcher.scan(watchRoots(this.store))) {
+      for (const o of await this.watcher.scan(watchRoots(this.store))) {
         const prev = latest.get(o.key)
         const owner = byNative.get(o.key)?.info.accountId
         const better = !prev || (owner ? (o.accountId === owner) > (prev.accountId === owner) || ((o.accountId === owner) === (prev.accountId === owner) && o.lastActivityAt > prev.lastActivityAt) : o.lastActivityAt > prev.lastActivityAt)
@@ -2634,7 +2634,7 @@ export class Daemon {
     if (accountChanged) {
       // Copied after the agent stopped, so the copy has every last line.
       const source = findConversation(provider, fromHome!, a.agentSessionId)!
-      before = AgentWatcher.readRecord({ provider, accountId: current!.id, dir: fromHome! }, source)?.usage ?? null
+      before = (await AgentWatcher.readRecord({ provider, accountId: current!.id, dir: fromHome! }, source))?.usage ?? null
       const carried = carryConversation({ provider, source, fromHome: fromHome!, toHome: toHome!, codexProvider: provider === "codex" ? codexProviderOf(target!) : null })
       recordCarried(carried, { sessionId: a.id, fromAccount: current!.id, toAccount: target!.id })
       meta.transcriptPath = carried.file

@@ -11,10 +11,11 @@
  * Files are parsed incrementally (only appended bytes are read). Every number keeps its provenance.
  */
 import path from "node:path"
-import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs"
+import { existsSync, readdirSync, statSync } from "node:fs"
 import { Database } from "bun:sqlite"
 import type { AccountProvider, UsageInfo } from "./types.ts"
 import { agyUserRequest, antigravityConversationCwd, antigravityTranscript, parseAgyStep } from "./antigravity.ts"
+import { readLines } from "./lines.ts"
 
 export interface WatchRoot {
   provider: AccountProvider
@@ -88,8 +89,8 @@ const IDLE_MS = 45 * 60_000
 interface FileCursor {
   size: number
   mtimeMs: number
+  /** Just past the last whole line read. */
   offset: number
-  partial: string
 }
 
 interface ClaudeState extends FileCursor {
@@ -134,24 +135,18 @@ interface CodexState extends FileCursor {
   plan: string | null
 }
 
-function readAppended(file: string, cur: FileCursor, size: number): string[] {
-  if (size < cur.offset) {
-    cur.offset = 0
-    cur.partial = ""
-  }
-  const len = size - cur.offset
-  if (len <= 0) return []
-  const fd = openSync(file, "r")
-  try {
-    const buf = Buffer.alloc(len)
-    readSync(fd, buf, 0, len, cur.offset)
-    cur.offset = size
-    const text = cur.partial + buf.toString("utf8")
-    const lines = text.split("\n")
-    cur.partial = lines.pop() ?? ""
-    return lines
-  } finally {
-    closeSync(fd)
+/** How long a pass reads before it lets the daemon serve its clients, and how much between checks. */
+const SLICE_MS = 20
+const SLICE_BYTES = 4 * 1024 * 1024
+
+/** Reads what was appended since the cursor, a line at a time; a rewritten (shorter) file is read again. */
+async function readAppended(file: string, cur: FileCursor, size: number, onLine: (line: string) => void, pace: () => Promise<void>) {
+  if (size < cur.offset) cur.offset = 0
+  for (;;) {
+    const r = readLines(file, cur.offset, size, onLine, SLICE_BYTES)
+    cur.offset = r.end
+    if (!r.more) return
+    await pace()
   }
 }
 
@@ -194,6 +189,7 @@ export class AgentWatcher {
   private dbs = new Map<string, Database>()
   private columns = new Map<string, Set<string>>()
   private lastFull = 0
+  private sliceStart = 0
 
   /** Make the next scan list directories again (new files appear only on a full pass). */
   requestFull() {
@@ -202,23 +198,35 @@ export class AgentWatcher {
 
   constructor(private opts: { windowMs: number }) {}
 
-  /** Re-read whatever changed. A full pass (directory listing) runs at most every `fullEveryMs`. */
-  scan(roots: WatchRoot[], fullEveryMs = 15_000): Observed[] {
+  /**
+   * Re-read whatever changed. A full pass (directory listing) runs at most every `fullEveryMs`. The
+   * first pass reads hours of records; it pauses every few milliseconds so the daemon stays responsive.
+   * One scan at a time.
+   */
+  async scan(roots: WatchRoot[], fullEveryMs = 15_000): Promise<Observed[]> {
     const now = Date.now()
     const full = now - this.lastFull >= fullEveryMs
     if (full) this.lastFull = now
+    this.sliceStart = performance.now()
     const out: Observed[] = []
     for (const r of roots) {
       try {
-        if (r.provider === "claude") out.push(...this.scanClaude(r, full, now))
-        else if (r.provider === "codex") out.push(...this.scanCodex(r, full, now))
-        else if (r.provider === "antigravity") out.push(...this.scanAntigravity(r, full, now))
+        if (r.provider === "claude") out.push(...(await this.scanClaude(r, full, now)))
+        else if (r.provider === "codex") out.push(...(await this.scanCodex(r, full, now)))
+        else if (r.provider === "antigravity") out.push(...(await this.scanAntigravity(r, full, now)))
         else if (r.provider === "opencode") out.push(...this.scanOpencode(r, now))
       } catch {
         // A store we can't read is skipped, never reported as "no sessions".
       }
     }
     return out
+  }
+
+  /** Between pieces of a pass: once a slice of time is used, lets the event loop run first. */
+  private pace = async () => {
+    if (performance.now() - this.sliceStart < SLICE_MS) return
+    await new Promise<void>((r) => setTimeout(r, 0))
+    this.sliceStart = performance.now()
   }
 
   close() {
@@ -228,11 +236,11 @@ export class AgentWatcher {
   }
 
   /** One Claude or Codex record read whole, as it stands now (other agents' records aren't files). */
-  static readRecord(root: WatchRoot, file: string): Observed | null {
+  static async readRecord(root: WatchRoot, file: string): Promise<Observed | null> {
     const w = new AgentWatcher({ windowMs: Number.POSITIVE_INFINITY })
     try {
-      if (root.provider === "claude") return w.claudeFile(root, file, Date.now())
-      if (root.provider === "codex") return w.codexFile(root, file, Date.now())
+      if (root.provider === "claude") return await w.claudeFile(root, file, Date.now())
+      if (root.provider === "codex") return await w.codexFile(root, file, Date.now())
     } catch {}
     return null
   }
@@ -257,16 +265,17 @@ export class AgentWatcher {
     return files
   }
 
-  private scanClaude(root: WatchRoot, full: boolean, now: number): Observed[] {
+  private async scanClaude(root: WatchRoot, full: boolean, now: number): Promise<Observed[]> {
     const out: Observed[] = []
     for (const file of this.claudeFiles(root, full)) {
-      const o = this.claudeFile(root, file, now)
+      const o = await this.claudeFile(root, file, now)
       if (o) out.push(o)
+      await this.pace()
     }
     return out
   }
 
-  private claudeFile(root: WatchRoot, file: string, now: number): Observed | null {
+  private async claudeFile(root: WatchRoot, file: string, now: number): Promise<Observed | null> {
     let st
     try {
       st = statSync(file)
@@ -281,14 +290,14 @@ export class AgentWatcher {
     let s = this.claude.get(file)
     if (!s) {
       s = {
-        size: 0, mtimeMs: 0, offset: 0, partial: "",
+        size: 0, mtimeMs: 0, offset: 0,
         nativeId: null, cwd: null, branch: null, entrypoint: null, title: null, turn: "waiting",
         startedAt: null, model: null, perMessage: new Map(), costRuns: new Map(), cost: null,
       }
       this.claude.set(file, s)
     }
     if (st.size !== s.size || st.mtimeMs !== s.mtimeMs) {
-      for (const line of readAppended(file, s, st.size)) this.claudeLine(s, line)
+      await readAppended(file, s, st.size, (line) => this.claudeLine(s, line), this.pace)
       s.size = st.size
       s.mtimeMs = st.mtimeMs
     }
@@ -331,6 +340,9 @@ export class AgentWatcher {
 
   private claudeLine(s: ClaudeState, line: string) {
     if (!line.trim()) return
+    // Tool results are most of a transcript's bytes and change nothing here: the turn is already
+    // working (since the prompt), and every line carries the session's id and folder.
+    if (line.includes('"tool_use_id"') && !line.includes('"type":"assistant"')) return
     let j: any
     try {
       j = JSON.parse(line)
@@ -403,9 +415,10 @@ export class AgentWatcher {
     return files
   }
 
-  private scanAntigravity(root: WatchRoot, full: boolean, now: number): Observed[] {
+  private async scanAntigravity(root: WatchRoot, full: boolean, now: number): Promise<Observed[]> {
     const out: Observed[] = []
     for (const file of this.agyFiles(root, full)) {
+      await this.pace()
       let st
       try {
         st = statSync(file)
@@ -421,11 +434,11 @@ export class AgentWatcher {
       if (!s) {
         // <home>/brain/<conversation>/.system_generated/logs/<transcript>
         const nativeId = path.basename(path.dirname(path.dirname(path.dirname(file))))
-        s = { size: 0, mtimeMs: 0, offset: 0, partial: "", nativeId, cwd: null, title: null, turn: "waiting", startedAt: null, model: null, tokens: EMPTY_TOKENS(), counted: 0 }
+        s = { size: 0, mtimeMs: 0, offset: 0, nativeId, cwd: null, title: null, turn: "waiting", startedAt: null, model: null, tokens: EMPTY_TOKENS(), counted: 0 }
         this.agy.set(file, s)
       }
       if (st.size !== s.size || st.mtimeMs !== s.mtimeMs) {
-        for (const line of readAppended(file, s, st.size)) this.agyLine(s, line)
+        await readAppended(file, s, st.size, (line) => this.agyLine(s, line), this.pace)
         s.size = st.size
         s.mtimeMs = st.mtimeMs
         if (!s.cwd) s.cwd = antigravityConversationCwd(root.dir, s.nativeId)
@@ -500,16 +513,17 @@ export class AgentWatcher {
     return files
   }
 
-  private scanCodex(root: WatchRoot, full: boolean, now: number): Observed[] {
+  private async scanCodex(root: WatchRoot, full: boolean, now: number): Promise<Observed[]> {
     const out: Observed[] = []
     for (const file of this.codexFiles(root, full, now)) {
-      const o = this.codexFile(root, file, now)
+      const o = await this.codexFile(root, file, now)
       if (o) out.push(o)
+      await this.pace()
     }
     return out
   }
 
-  private codexFile(root: WatchRoot, file: string, now: number): Observed | null {
+  private async codexFile(root: WatchRoot, file: string, now: number): Promise<Observed | null> {
     let st
     try {
       st = statSync(file)
@@ -524,14 +538,14 @@ export class AgentWatcher {
     let s = this.codex.get(file)
     if (!s) {
       s = {
-        size: 0, mtimeMs: 0, offset: 0, partial: "",
+        size: 0, mtimeMs: 0, offset: 0,
         nativeId: null, cwd: null, originator: null, source: null, turn: "waiting",
         startedAt: null, model: null, tokens: null, limits: null, limitsAt: null, plan: null,
       }
       this.codex.set(file, s)
     }
     if (st.size !== s.size || st.mtimeMs !== s.mtimeMs) {
-      for (const line of readAppended(file, s, st.size)) this.codexLine(s, line)
+      await readAppended(file, s, st.size, (line) => this.codexLine(s, line), this.pace)
       s.size = st.size
       s.mtimeMs = st.mtimeMs
     }
