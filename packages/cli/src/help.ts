@@ -44,7 +44,7 @@ export const VALUE_FLAGS = [
   "m",
 ]
 
-export const HELP = `arco - parallel coding agents, one dashboard
+export const HELP = `arco - parallel coding agents, orchestrated
 
 Usage
   arco                          open arco: choose a project, then its dashboard

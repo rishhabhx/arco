@@ -6,7 +6,7 @@
  */
 
 /** the line under the art. */
-export const TAGLINE = "parallel coding agents, one dashboard"
+export const TAGLINE = "parallel coding agents, orchestrated"
 
 /** a pixel's colour, or null where the background shows. */
 export type Pixel = string | null

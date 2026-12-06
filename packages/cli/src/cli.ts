@@ -1,6 +1,6 @@
 /**
- * arco's command line: run Claude Code, Codex, OpenCode and other coding agents in parallel, each
- * in its own git worktree, from one dashboard.
+ * arco's command line: parallel coding agents, orchestrated. Claude Code, Codex, OpenCode and other
+ * coding agents run side by side, each in its own git worktree.
  *
  * this file parses the arguments, answers help and version, and runs the command, whose code is
  * loaded only when it runs (commands/<area>.ts).

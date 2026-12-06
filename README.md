@@ -2,6 +2,8 @@
 
 <img src="assets/arco.svg" alt="arco code" width="720">
 
+**Parallel coding agents, orchestrated.**
+
 Run Claude Code, Codex, OpenCode, Antigravity, Grok Build and fx side by side,
 each in its own git worktree, from one terminal.
 
@@ -12,12 +14,13 @@ each in its own git worktree, from one terminal.
 ## Why arco
 
 - **Parallel by default.** Every agent works in its own git worktree and branch, so agents never step on each other.
-- **One dashboard.** See who is working, waiting for you, finished or failed, with live terminals, diffs, tokens, cost and plan limits.
+- **Everything in view.** See who is working, waiting for you, finished or failed, with live terminals, diffs, tokens, cost and plan limits.
 - **The real agents.** Each agent runs its own interface in a real terminal. Attach from any terminal, as many views as you like; agents keep running when you close them all, and carry on where they were when arco restarts or updates.
 - **Nothing slips past.** arco tells you when an agent needs you or finishes: a desktop notification, the terminal's bell, or your phone through ntfy. Agents started in other terminals and editors show up too, and you can adopt one to continue it in arco. The computer stays awake while agents work.
 - **Review, then land.** Every turn is a checkpoint: see what one turn changed, or put the files back as they were after it. Agents review each other's work, conflicts are predicted before you merge, and merge, sync, stack and pull requests are one command each. arco watches each pull request: a failed check, a conflict or a reviewer's comment goes back to its agent.
-- **Your subscriptions, every account.** Keep several logins per provider and move a conversation to another account or model mid-task. An agent that hits its plan's limit picks up again when the limit resets. Usage numbers say where they came from.
-- **Agents that delegate.** Any agent can start sub-agents of any other kind through arco's built-in tools.
+- **Your subscriptions, every account.** Keep several logins per provider and move a conversation to another account or model mid-task. An agent that hits its plan's limit picks up again when the limit resets, or, with auto-continue on, goes on right away with the next account or agent in your list, given the whole conversation. Usage numbers say where they came from.
+- **Agents that delegate.** Any agent can start sub-agents of any other kind, on any of your accounts, through arco's built-in tools.
+- **The arco agent.** A chat that runs arco for you: ask what's going on, have it start work in your projects on the agent, account and model you name, and it tells you when that work finishes or needs you.
 - **Agent-ready projects.** `arco init` sets up AGENTS.md, shared skills and MCP servers for every agent, and skills and plugins install from one place.
 - **Local and private.** Everything runs on your machine: no account, no telemetry.
 

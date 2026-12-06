@@ -43,7 +43,7 @@ const versionFile = path.join(root, "packages", "core", "src", "version.ts")
 const readVersion = () => /VERSION = "([^"]+)"/.exec(readFileSync(versionFile, "utf8"))![1]!
 
 const DESCRIPTION =
-  "Run Claude Code, Codex, OpenCode and other coding agents in parallel, one git worktree each, from one terminal dashboard."
+  "Parallel coding agents, orchestrated: Claude Code, Codex, OpenCode and others side by side, one git worktree each, from your terminal."
 const KEYWORDS = ["coding-agents", "claude-code", "codex", "opencode", "git-worktree", "terminal", "tui", "cli"]
 const OS_NAME = { win32: "Windows", darwin: "macOS", linux: "Linux" } as const
 
