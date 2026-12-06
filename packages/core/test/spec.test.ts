@@ -13,8 +13,8 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString("hex")
 /** a decoded frame as the vectors write it. */
 const plain = (f: Frame) => (f.type === FRAME_DATA ? { channel: f.channel, data: hex(f.data) } : { message: f.msg })
 
-test("spec/ is what scripts/spec-vectors.ts makes of the code (run it after changing the protocol)", () => {
-  for (const [file, text] of Object.entries(specFiles()))
+test("spec/ is what scripts/spec-vectors.ts makes of the code (run it after changing the protocol)", async () => {
+  for (const [file, text] of Object.entries(await specFiles()))
     expect(readFileSync(path.join(root, file), "utf8").replaceAll("\r\n", "\n")).toBe(text)
 })
 

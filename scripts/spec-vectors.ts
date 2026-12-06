@@ -1,6 +1,7 @@
 /**
- * golden vectors for spec/protocol.md, made from the TypeScript implementation itself: frames as encodeJson and
- * encodeData write them, Windows pipe names as pipeName computes them, and the methods the daemon answers.
+ * golden vectors for spec/protocol.md and spec/terminal.md, made from the TypeScript implementation itself: frames as
+ * encodeJson and encodeData write them, Windows pipe names as pipeName computes them, the methods the daemon
+ * answers, and what a session's terminal sends back to the agent.
  * another implementation of the daemon or a client replays them; packages/core/test/spec.test.ts checks the TS
  * side still matches them.
  *
@@ -144,18 +145,120 @@ function methods() {
   }
 }
 
+const E = "\x1b"
+
+/** a query (after some setup) as the session's terminal answers it: the mirror's reports, as xterm.js makes them. */
+const REPORTS: [string, string[]][] = [
+  ["device attributes (DA1)", [`${E}[c`]],
+  ["DA1 with a 0", [`${E}[0c`]],
+  ["secondary device attributes (DA2)", [`${E}[>c`]],
+  ["DA2 with a 0", [`${E}[>0c`]],
+  ["tertiary device attributes: no answer", [`${E}[=c`]],
+  ["status (DSR 5)", [`${E}[5n`]],
+  ["cursor position (CPR)", [`${E}[5;10H${E}[6n`]],
+  ["CPR after text", [`hello${E}[6n`]],
+  ["CPR at the end of a full line", [`${"x".repeat(80)}${E}[6n`]],
+  ["CPR after a wrap", [`${"x".repeat(81)}${E}[6n`]],
+  ["CPR in origin mode, inside a scroll region", [`${E}[5;20r${E}[?6h${E}[3;4H${E}[6n`]],
+  ["CPR split across chunks", [`${E}[2;3H${E}[`, "6n"]],
+  ["extended cursor position (DECXCPR)", [`${E}[3;4H${E}[?6n`]],
+  ["two queries in one chunk", [`${E}[c${E}[6n`]],
+  ["the cursor position when asked, not after", [`${E}[6n${E}[10;10H`]],
+  ["a query in text that follows", [`ab${E}[6ncd`]],
+  ["graphic rendition setting (DECRQSS m)", [`${E}[1;31m${E}P$qm${E}\\`]],
+  ["scroll region setting (DECRQSS r)", [`${E}[2;10r${E}P$qr${E}\\`]],
+  ["scroll region, reset", [`${E}[2;10r${E}[r${E}P$qr${E}\\`]],
+  ["cursor style setting (DECRQSS SP q)", [`${E}[5 q${E}P$q q${E}\\`]],
+  ["cursor style, default", [`${E}P$q q${E}\\`]],
+  ['protection setting (DECRQSS " q)', [`${E}P$q"q${E}\\`]],
+  ['conformance level setting (DECRQSS " p)', [`${E}P$q"p${E}\\`]],
+  ["an unknown setting (DECRQSS)", [`${E}P$qx${E}\\`]],
+  ["XTVERSION: no answer", [`${E}[>q`]],
+  ["kitty keyboard flags: no answer", [`${E}[?u`]],
+  ["window size reports: no answer", [`${E}[14t${E}[16t${E}[18t${E}[19t`]],
+  ["colour queries: none from the mirror", [`${E}]10;?\x07${E}]11;?${E}\\${E}]4;1;?\x07`]],
+  ["XTGETTCAP: no answer", [`${E}P+q544e${E}\\`]],
+  ["ENQ: no answer", ["\x05"]],
+  ["after a full reset (RIS)", [`${E}[?1h${E}[5;10H${E}c${E}[?1$p${E}[6n`]],
+]
+
+/** the private modes (DECRQM `CSI ? n $ p`) and ANSI modes (`CSI n $ p`) whose reports are recorded. */
+const PRIVATE_MODES = [
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 25, 40, 45, 47, 66, 67, 69, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1010, 1011,
+  1015, 1016, 1034, 1035, 1036, 1039, 1042, 1046, 1047, 1048, 1049, 2004, 2026, 2027, 2031, 2048, 9999,
+]
+const ANSI_MODES = [1, 2, 3, 4, 5, 6, 7, 10, 12, 20]
+
+/** colour queries in a session's output, answered with the user's colours (ColorQueries in replies.ts). */
+const COLOURS = { palette: [null, "#aa0000", null, "#00bb00"], foreground: "#cccccc", background: "#101820" }
+const COLOUR_QUERIES: [string, string[]][] = [
+  ["default text colour (OSC 10)", [`${E}]10;?\x07`]],
+  ["background (OSC 11), ended with ST", [`${E}]11;?${E}\\`]],
+  ["OSC 10;?;? asks for 10, then 11", [`${E}]10;?;?\x07`]],
+  ["palette entries (OSC 4), known and not", [`${E}]4;1;?;2;?;3;?\x07`]],
+  ["a query split across chunks", [`${E}]1`, `1;?\x07`]],
+  ["split right after the escape", [`text${E}`, `]10;?\x07`]],
+  ["a colour being set, not asked", [`${E}]11;#ffffff\x07`]],
+  ["cursor colour (OSC 12): no answer", [`${E}]12;?\x07`]],
+]
+
+async function replies() {
+  const { Mirror } = await import("../packages/core/src/terminal/pty.ts")
+  const { ColorQueries } = await import("../packages/core/src/terminal/replies.ts")
+  /** what the mirror sends back for these chunks, written one after another. */
+  const report = async (chunks: string[], cols = 80, rows = 24) => {
+    const m = new Mirror(cols, rows)
+    let got = ""
+    m.term.onData((d: string) => (got += d))
+    for (const c of chunks) m.write(c)
+    await m.snapshot(0)
+    m.dispose()
+    return got
+  }
+  const state = (reply: string) => Number(/;(\d)\$y$/.exec(reply)?.[1] ?? -1)
+  const modes = async (prefix: string, list: number[]) => {
+    const out: { mode: number; unset: number; set: number }[] = []
+    for (const mode of list)
+      out.push({
+        mode,
+        unset: state(await report([`${E}[${prefix}${mode}$p`])),
+        set: state(await report([`${E}[${prefix}${mode}h${E}[${prefix}${mode}$p`])),
+      })
+    return out
+  }
+  return {
+    about:
+      "What a session's terminal sends back to the agent (spec/terminal.md), generated by scripts/spec-vectors.ts from the TypeScript daemon's mirror (xterm.js) and replies.ts. Terminals are 80x24. Do not edit by hand.",
+    reports: await Promise.all(REPORTS.map(async ([name, chunks]) => ({ name, chunks, reply: await report(chunks) }))),
+    modes: {
+      about:
+        "DECRQM: `CSI ? n $ p` (private) or `CSI n $ p` (ANSI) is answered `CSI ? n ; s $ y` / `CSI n ; s $ y`, s the state below: unset is the state at the start, set after `CSI ? n h` / `CSI n h`. 0 not recognized, 1 set, 2 reset, 3 permanently set, 4 permanently reset.",
+      private: await modes("?", PRIVATE_MODES),
+      ansi: await modes("", ANSI_MODES),
+    },
+    colours: {
+      colors: COLOURS,
+      cases: COLOUR_QUERIES.map(([name, chunks]) => {
+        const q = new ColorQueries()
+        return { name, chunks, reply: chunks.map((c) => q.answer(new TextEncoder().encode(c), COLOURS)).join("") }
+      }),
+    },
+  }
+}
+
 /** every generated file, by its path from the repository root. */
-export function specFiles(): Record<string, string> {
+export async function specFiles(): Promise<Record<string, string>> {
   const json = (v: unknown) => JSON.stringify(v, null, 2) + "\n"
   return {
     "spec/vectors/frames.json": json(frames()),
     "spec/vectors/pipes.json": json(pipes()),
+    "spec/vectors/replies.json": json(await replies()),
     "spec/methods.json": json(methods()),
   }
 }
 
 if (import.meta.main) {
-  for (const [file, text] of Object.entries(specFiles())) {
+  for (const [file, text] of Object.entries(await specFiles())) {
     writeFileSync(path.join(root, file), text)
     console.log(`wrote ${file}`)
   }
