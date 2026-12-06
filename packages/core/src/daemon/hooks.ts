@@ -72,8 +72,12 @@ export function onHook(d: Daemon, p: { sessionId?: string | null; agent: string;
   rt.heardFromAgent = true
   // hearing from the agent means a dialog the screen showed is gone; a limit the agent itself
   // reported holds until it takes a new prompt.
+  // what the dialog asked of the user goes with it: an agent started with nothing to do would show as needing input.
   if (rt.info.meta.blocker && (!rt.info.meta.blockerFrom || p.event === "UserPromptSubmit"))
-    d.setMeta(rt, { blocker: null, blockerFrom: null, lastError: null })
+    d.patch(rt, {
+      ...(rt.info.attention === "input" ? { attention: null } : {}),
+      meta: { ...rt.info.meta, blocker: null, blockerFrom: null, lastError: null },
+    })
   if (p.event === "SessionStart") rescanSoon(d)
   if (p.agent === "codex" && p.event !== "notify") {
     rt.codexHooks = true

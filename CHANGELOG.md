@@ -27,7 +27,8 @@ What changed in each release of arco, newest first. The format follows
 ### Changed
 
 - A Claude Code session started without a prompt shows as waiting at its prompt once it has started, instead of
-  starting until its first turn.
+  starting until its first turn, and no longer as needing your input once a dialog before it (folder trust, first-run
+  setup) is answered.
 - A hand-off (`arco handoff`, or `w` on the dashboard to another agent) gives the next agent the whole conversation so
   far: every request, answer and tool call, read from the agent's own record (Claude Code, Codex, OpenCode,
   Antigravity) into `.arco/conversations/<id>.md` in the worktree, which git doesn't see. It starts by reading it,

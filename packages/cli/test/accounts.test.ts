@@ -285,6 +285,24 @@ test.skipIf(!canRun)(
   },
 )
 
+test.skipIf(!canRun)("with nothing to do, it waits at its prompt once the setup is gone, needing no one", async () => {
+  const fresh = (await arco("account", "add", "claude", "idle")).account
+  writeFileSync(path.join(fresh.profileDir, "fake-first-run"), "")
+  const s = (await arco("new", "--agent", "claude", "--account", "claude:idle", "--title", "idle")).session
+  await waitFor("the first-run setup", async () => (await session(s.id))?.meta.blocker === "first-run setup")
+  await arco("send", s.id, "--keys", "\\r")
+  await Bun.sleep(1200)
+  await arco("send", s.id, "--keys", "\\r")
+  const ready = await waitFor("its prompt", async () => {
+    const x = await session(s.id)
+    return x?.agentSessionId && !x.meta.blocker ? x : null
+  })
+  await Bun.sleep(1000)
+  expect(await session(s.id)).toMatchObject({ status: "waiting", attention: null })
+  expect(ready.meta.blocker ?? null).toBeNull()
+  await arco("stop", s.id)
+})
+
 test.skipIf(!canRun)("signing out asks the agent to, and says so after", async () => {
   const { status } = await arco("account", "logout", "claude:work")
   expect(status).toMatchObject({ signedIn: false, email: null })
