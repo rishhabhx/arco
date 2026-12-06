@@ -94,8 +94,8 @@ cargo build -p arcod && bun scripts/parity.ts --tests   # what the Rust daemon a
 
 - One change per pull request, with a short description in your own words: what changed, why, and how you checked
   it.
-- `bun run typecheck`, `bun run lint` and `bun run test` pass. CI runs them on Linux; say if you could only test
-  one OS.
+- `bun run typecheck`, `bun run lint` and `bun run test` pass. CI runs them on Linux, macOS and Windows; say if
+  you could only test one OS.
 - Commit messages say what changed, as a sentence: "arco attach follows its session through a daemon restart".
 - Comments are in lowercase: a sentence starts small ("// the daemon answers once it's listening"). Names and
   acronyms keep their capitals (Claude Code, Windows, PTY, JSON), and so do identifiers.
