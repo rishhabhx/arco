@@ -252,11 +252,21 @@ fn connect(name: &str) -> Option<std::fs::File> {
     }
 }
 
-/// the daemon's Unix socket; none when no daemon listens.
+/// the daemon's Unix socket; none when no daemon listens. a path longer than a socket address holds (104 bytes on
+/// macOS, 108 on Linux) is reached from its folder, by its name alone, as arco reaches it.
 #[cfg(unix)]
 fn connect(path: &str) -> Option<std::os::unix::net::UnixStream> {
+    use std::os::unix::net::UnixStream;
     let _unused = (Instant::now(), PIPE_BUSY);
-    std::os::unix::net::UnixStream::connect(path).ok()
+    match UnixStream::connect(path) {
+        Ok(stream) => Some(stream),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {
+            let path = std::path::Path::new(path);
+            std::env::set_current_dir(path.parent()?).ok()?;
+            UnixStream::connect(path.file_name()?).ok()
+        }
+        Err(_) => None,
+    }
 }
 
 #[cfg(test)]
@@ -331,6 +341,27 @@ mod tests {
         );
         let empty_id = request(&argv(&["hook", "claude", "Stop"]), &in_session(""), String::new).unwrap();
         assert_eq!(empty_id["sessionId"], json!(""));
+    }
+
+    /// a daemon whose socket path is longer than an address holds still gets the hook.
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_path_too_long_for_an_address_is_reached_from_its_folder() {
+        let base = std::env::temp_dir().join(format!("arco-hook-long-{}", std::process::id()));
+        let dir = base.join("x".repeat(60)).join("y".repeat(40));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("arcod.sock");
+        assert!(path.as_os_str().len() > 108);
+        let here = std::env::current_dir().unwrap();
+        // bound from inside its folder, as a daemon binds a long path.
+        std::env::set_current_dir(&dir).unwrap();
+        let listener = std::os::unix::net::UnixListener::bind("arcod.sock").unwrap();
+        std::env::set_current_dir(&here).unwrap();
+        let reached = connect(path.to_str().unwrap()).is_some();
+        std::env::set_current_dir(&here).unwrap();
+        drop(listener);
+        let _removed = std::fs::remove_dir_all(&base);
+        assert!(reached);
     }
 
     #[test]
