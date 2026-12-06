@@ -1,6 +1,6 @@
 import os from "node:os"
 import path from "node:path"
-import { mkdirSync } from "node:fs"
+import { existsSync, mkdirSync } from "node:fs"
 
 /** root of all local arco state. override with ARCO_HOME. */
 export function arcoHome(): string {
@@ -63,6 +63,21 @@ export function selfCommand(): string[] {
   if (compiled) return [process.execPath]
   const cliMain = path.resolve(import.meta.dir, "../../../cli/src/main.ts")
   return [process.execPath, cliMain]
+}
+
+/**
+ * the argv agents' hooks run, followed by `hook <agent> <event>`: arco's own hook program (arco-hook, beside the
+ * arco executable), which starts in a few milliseconds where arco takes tens, or arco itself when there is none.
+ * ARCO_HOOK (a JSON argv) names another, as the tests do for a build of it.
+ */
+export function hookCommand(): string[] {
+  if (process.env.ARCO_HOOK) return JSON.parse(process.env.ARCO_HOOK)
+  const self = selfCommand()
+  if (self.length === 1) {
+    const hook = path.join(path.dirname(self[0]!), process.platform === "win32" ? "arco-hook.exe" : "arco-hook")
+    if (existsSync(hook)) return [hook]
+  }
+  return self
 }
 
 /**

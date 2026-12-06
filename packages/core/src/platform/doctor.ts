@@ -13,7 +13,7 @@ import { loadRepoConfig, loadUserConfig } from "./config.ts"
 import * as G from "../git/git.ts"
 import { hookStatus } from "../agents/hooks.ts"
 import { resolvePipeline } from "../coordination/pipeline.ts"
-import { selfCommand } from "./paths.ts"
+import { hookCommand, selfCommand } from "./paths.ts"
 import { terminalCommand } from "./launcher.ts"
 import { Mirror, ptyBackend, PtyProcess } from "../terminal/pty.ts"
 import { conptyStatus } from "../terminal/conpty.ts"
@@ -215,7 +215,7 @@ export async function runDoctor(opts: {
       stale: `arco's entry runs another arco; the next ${label} session updates it`,
       missing,
     }
-    for (const f of g.status(selfCommand())) {
+    for (const f of g.status(selfCommand(), hookCommand())) {
       add({
         id: `${g.kind}:${path.basename(f.file)}`,
         label: `${label} ${path.basename(f.file)}`,
@@ -272,7 +272,7 @@ export async function runDoctor(opts: {
 
   // global hooks for Claude Code sessions started elsewhere.
   for (const a of opts.accounts.filter((x) => x.provider === "claude" && agents.claude.installed)) {
-    const h = hookStatus(a, selfCommand())
+    const h = hookStatus(a, hookCommand())
     add({
       id: `hooks:${a.id}`,
       label: `hooks ${a.id}`,
@@ -290,7 +290,7 @@ export async function runDoctor(opts: {
 
   // Codex's own hooks in arco's Codex sessions: given only where the account trusts them.
   for (const a of opts.accounts.filter((x) => x.provider === "codex" && agents.codex.installed)) {
-    const t = codexHooksTrust(codexHome(a.profileDir), selfCommand())
+    const t = codexHooksTrust(codexHome(a.profileDir), hookCommand())
     const words = {
       trusted: "trusted: arco's Codex sessions report exact status",
       untrusted: "not trusted yet: arco follows Codex's turn ends and records",

@@ -113,6 +113,7 @@ test("effort reaches each agent's command line", () => {
     newAgentSessionId: null,
     account: null,
     selfArgv: ["arco"],
+    hookArgv: ["arco"],
     model: "gpt-6-luna",
     effort: "high",
     repoPath: null,
