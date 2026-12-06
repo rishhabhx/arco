@@ -60,3 +60,15 @@ export const money = (n: number) => `$${n.toFixed(2)}`
 
 /** Inside a card: less its border and padding. */
 export const inner = (w: number) => w - 4
+
+/** Rows above the cards: the header, the views and the space around them. */
+export const TOP_ROWS = 4
+
+/** The item `by` steps from `at` in `list`, round from the end to the start. */
+export const step = <T>(list: T[], at: T, by: number) => list[(list.indexOf(at) + by + list.length) % list.length]!
+
+/** A tile's number and the line under it: its total and today's, or that it isn't recorded. */
+export const count = (x: { total: number; today: number } | null, f = (n: number) => String(n)) => ({
+  value: x ? f(x.total) : "unknown",
+  sub: x ? `${f(x.today)} today` : "not recorded",
+})
