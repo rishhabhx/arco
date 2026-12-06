@@ -97,6 +97,9 @@ const INHERITED_SESSION_VARS = [
   /^CLICOLOR(_FORCE)?$/,
 ]
 
+/** Set in a run arco makes for its own use (naming a task): arco's global hooks fired by it report nothing. */
+export const HELPER_ENV = "ARCO_HELPER"
+
 export function cleanInheritedEnv(env: Record<string, string | undefined>): Record<string, string> {
   const out: Record<string, string> = {}
   // Windows names are case-insensitive: Path and PATH side by side would leave a child to read

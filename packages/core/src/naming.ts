@@ -5,14 +5,12 @@
  * session, so it's off unless asked for.
  */
 import { resolveArgv } from "./adapters.ts"
+import { HELPER_ENV } from "./paths.ts"
 
 export interface Naming {
   title: string
   branch: string
 }
-
-/** Set in a run arco makes for its own use: arco's global hooks fired by it report nothing. */
-export const HELPER_ENV = "ARCO_HELPER"
 
 /** What the model is asked: one line of JSON, nothing else. */
 export function namingPrompt(task: string, instructions: string | null): string {
