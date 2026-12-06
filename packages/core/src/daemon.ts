@@ -30,6 +30,7 @@ import { recordTurn } from "./records/turns.ts"
 import { PipelineEngine } from "./coordination/pipeline.ts"
 import { AgentWatcher } from "./records/watch.ts"
 import { sessionsHandlers } from "./daemon/handlers/sessions.ts"
+import { changesHandlers } from "./daemon/handlers/changes.ts"
 import { projectsHandlers } from "./daemon/handlers/projects.ts"
 import { workHandlers } from "./daemon/handlers/work.ts"
 import { accountsHandlers } from "./daemon/handlers/accounts.ts"
@@ -546,6 +547,7 @@ export class Daemon {
       return { ok: true }
     },
     ...sessionsHandlers(this),
+    ...changesHandlers(this),
     ...projectsHandlers(this),
     ...workHandlers(this),
     ...accountsHandlers(this),
