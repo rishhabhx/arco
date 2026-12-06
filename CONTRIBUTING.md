@@ -81,6 +81,13 @@ cargo test --workspace
 - A bug fix comes with a test that fails before the fix.
 - If you touch startup, hooks, the record readers or the daemon's memory, run `bun run bench` before and after
   (`--save` stores this machine's baseline). Nothing should get more than 15% worse.
+- The live checks run real agents with your own logins, on cheap models, and spend a few tokens; they're not part of
+  `bun run test`. Run them when you change how arco starts, reads or watches a real agent:
+  `bun packages/cli/test/live-agents.ts [claude] [codex] [opencode]` (a full turn, stop, resume and a follow-up
+  for each agent arco starts) and `bun packages/cli/test/live-external.ts` (a Claude Code started outside arco,
+  shown with Claude's own status). Pick models with `LIVE_CLAUDE_MODEL`, `LIVE_CODEX_MODEL` and
+  `LIVE_OPENCODE_MODEL`. A free OpenCode model can hit its daily limit in OpenCode's own screen; the check then says
+  "blocked (usage limit)" rather than failing.
 
 ## Pull requests
 
