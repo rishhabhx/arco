@@ -19,6 +19,8 @@ installFake(fakeBin, "claude", "fake-claude.cjs")
 const env: Record<string, string> = {
   ...envWithBin(fakeBin),
   ARCO_FRESH_PATH: "0",
+  // what's copied goes to a file the checks read, not to this machine's clipboard.
+  ARCO_CLIPBOARD_FILE: path.join(tmp, "copied.txt"),
   ARCO_HOME: path.join(tmp, "home"),
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   // Grok keeps its login here: the screens show no real account.
@@ -457,6 +459,33 @@ try {
   check("and the pixels keep moving", screenText() !== ambient)
   await key(" ", 700)
   check("any key goes back to the tab it came from", Boolean(find("› + demo")))
+  // copying: drag over text and it's copied when the mouse is let go; Ctrl+C alone asks before it quits.
+  const row = find("› + demo")!
+  mouse("down", row.x, row.y)
+  await Bun.sleep(60)
+  mouse("drag", row.x + 4, row.y)
+  await Bun.sleep(60)
+  mouse("drag", row.x + 7, row.y)
+  await Bun.sleep(60)
+  mouse("up", row.x + 7, row.y)
+  await Bun.sleep(700)
+  const copiedFile = path.join(tmp, "copied.txt")
+  const copied = existsSync(copiedFile) ? readFileSync(copiedFile, "utf8") : ""
+  check(
+    "dragging over text copies it, and says so",
+    copied.includes("demo") && /copied \d+ characters?/.test(screenText()),
+    JSON.stringify(copied),
+  )
+  // Ctrl+C copies what's still selected (and lets go of it); with nothing selected it asks before quitting.
+  rmSync(copiedFile, { force: true })
+  await key("\x03", 700)
+  check("Ctrl+C copies what's selected", existsSync(copiedFile) && readFileSync(copiedFile, "utf8").includes("demo"))
+  await key("\x03", 700)
+  check(
+    "and with nothing selected asks again instead of quitting",
+    screenText().includes("Ctrl+C again to quit") && tui.exitCode === null,
+  )
+  await Bun.sleep(1600)
   await key("\r", 600)
   await show("naming the new project")
   check(

@@ -45,6 +45,9 @@ What changed in each release of arco, newest first. The format follows
 
 ### Fixed
 
+- Copying from the dashboard works: drag over any text (an agent's terminal too) and it's copied when you let go,
+  or press Ctrl+C with it selected. Ctrl+C with nothing selected no longer closes the dashboard at once: it asks for
+  a second press (in an agent's terminal it still interrupts the agent).
 - A session's diff no longer fails with "permission denied" when another program (an editor, a formatter, an
   antivirus) has one of its files open for a moment: the file is tried again, and one still in use shows as it was,
   and the diff says so.

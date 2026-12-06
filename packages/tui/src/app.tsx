@@ -3,9 +3,9 @@
  * and a project's dashboard (dashboard.tsx). when the daemon restarts, the screen that was open
  * comes back on the new one.
  */
-import { createCliRenderer, type KeyEvent } from "@opentui/core"
+import { createCliRenderer, EmbeddedTerminalRenderable, type KeyEvent } from "@opentui/core"
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
-import { batch, createSignal, Match, onMount, Show, Switch } from "solid-js"
+import { batch, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js"
 import { createStore } from "solid-js/store"
 import {
   ArcoClient,
@@ -21,6 +21,7 @@ import {
 import { C, sessionCounts } from "./ui/theme.ts"
 import { sessionsLine, Splash, type Step } from "./splash.tsx"
 import { accountsLine } from "./ui/accounts.ts"
+import { copyText, selectedText } from "./ui/clipboard.ts"
 import { Projects } from "./home/projects.tsx"
 import { Settings } from "./home/settings.tsx"
 import type { HomeTab } from "./home/tabs.tsx"
@@ -163,119 +164,175 @@ function Root(props: {
     setClient(c)
   })
 
+  // copying: drag over any text (an agent's terminal too) and it's copied when you let go; Ctrl+C copies what's
+  // selected too. with nothing selected, Ctrl+C asks again before it quits, so reaching for copy never closes arco.
+  // in an agent's terminal, Ctrl+C with nothing selected is the agent's (it interrupts it).
+  const dims = useTerminalDimensions()
+  const [note, setNote] = createSignal<string | null>(null)
+  let noteTimer: ReturnType<typeof setTimeout> | null = null
+  const say = (text: string) => {
+    setNote(text)
+    if (noteTimer) clearTimeout(noteTimer)
+    noteTimer = setTimeout(() => setNote(null), 2500)
+  }
+  const copy = async (text: string) => {
+    const ok = await copyText(props.renderer, text)
+    say(ok ? `copied ${text.length} character${text.length === 1 ? "" : "s"}` : "couldn't reach the clipboard")
+  }
+  const onSelection = (sel: { getSelectedText(): string } | null) => {
+    const text = sel?.getSelectedText() ?? ""
+    if (text.trim()) void copy(text)
+  }
+  props.renderer.on("selection", onSelection)
+  onCleanup(() => props.renderer.off("selection", onSelection))
+  let lastCtrlC = 0
+  useKeyboard((key: KeyEvent) => {
+    if (!(key.ctrl && key.name === "c")) return
+    const text = selectedText(props.renderer)
+    if (text.trim()) {
+      key.preventDefault()
+      key.stopPropagation()
+      void copy(text)
+      props.renderer.clearSelection()
+      return
+    }
+    if (props.renderer.currentFocusedRenderable instanceof EmbeddedTerminalRenderable) return
+    // a second Ctrl+C soon after goes through: the screen quits.
+    if (Date.now() - lastCtrlC < 1500) return
+    lastCtrlC = Date.now()
+    key.preventDefault()
+    key.stopPropagation()
+    say("Ctrl+C again to quit (q quits) · drag over text to copy it")
+  })
+
   return (
-    <Switch
-      fallback={
-        <Show
-          when={reconnecting()}
-          fallback={
-            <Splash
-              version={VERSION}
-              steps={steps}
-              ready={client() !== null}
-              onStart={() => setScreen("projects")}
-              onQuit={() => props.quit(failure)}
-            />
-          }
+    <box width="100%" height="100%">
+      <Switch
+        fallback={
+          <Show
+            when={reconnecting()}
+            fallback={
+              <Splash
+                version={VERSION}
+                steps={steps}
+                ready={client() !== null}
+                onStart={() => setScreen("projects")}
+                onQuit={() => props.quit(failure)}
+              />
+            }
+          >
+            <Reconnecting text={reconnecting()!} onQuit={() => props.quit()} />
+          </Show>
+        }
+      >
+        <Match when={screen() === "ambient" && client()}>
+          <Ambient version={VERSION} onBack={() => setScreen("projects")} onQuit={() => props.quit()} />
+        </Match>
+        <Match when={screen() === "dashboard" && client() && project()}>
+          <Dashboard
+            client={client()!}
+            project={project()!}
+            focus={focus()}
+            select={selected()}
+            onSelect={setSelected}
+            back={() => {
+              setFocus(null)
+              setScreen("projects")
+            }}
+            quit={() => props.quit()}
+            renderer={props.renderer}
+          />
+        </Match>
+        <Match when={screen() === "projects" && client() && tab() === "projects"}>
+          <Projects
+            client={client()!}
+            cwd={props.cwd}
+            lastId={project()?.id ?? null}
+            onOpen={(p) => {
+              setProject(p)
+              setScreen("dashboard")
+            }}
+            onTab={setTab}
+            onBack={() => setScreen("ambient")}
+            onQuit={() => props.quit()}
+          />
+        </Match>
+        <Match when={screen() === "projects" && client() && tab() === "accounts"}>
+          <Accounts
+            client={client()!}
+            tab={tab()}
+            onTab={setTab}
+            onSignIn={(s) => {
+              // sign-ins run in arco's own folder: a dashboard of that folder shows them.
+              setProject({
+                id: "",
+                name: "sign in",
+                path: paths.home,
+                createdAt: 0,
+                openedAt: null,
+                exists: true,
+                repos: [],
+              })
+              setFocus(s.id)
+              setScreen("dashboard")
+            }}
+            onBack={() => setScreen("ambient")}
+            onQuit={() => props.quit()}
+          />
+        </Match>
+        <Match when={screen() === "projects" && client() && tab() === "skills"}>
+          <Skills
+            client={client()!}
+            cwd={props.cwd}
+            tab={tab()}
+            onTab={setTab}
+            onBack={() => setScreen("ambient")}
+            onQuit={() => props.quit()}
+          />
+        </Match>
+        <Match when={screen() === "projects" && client() && tab() === "activity"}>
+          <Activity
+            client={client()!}
+            tab={tab()}
+            onTab={setTab}
+            onBack={() => setScreen("ambient")}
+            onQuit={() => props.quit()}
+          />
+        </Match>
+        <Match when={screen() === "projects" && client() && tab() === "agent"}>
+          <AgentTab
+            client={client()!}
+            renderer={props.renderer}
+            tab={tab()}
+            onTab={setTab}
+            onBack={() => setScreen("ambient")}
+            onQuit={() => props.quit()}
+          />
+        </Match>
+        <Match when={screen() === "projects" && client() && tab() === "settings"}>
+          <Settings
+            client={client()!}
+            tab={tab()}
+            onTab={setTab}
+            onBack={() => setScreen("ambient")}
+            onQuit={() => props.quit()}
+          />
+        </Match>
+      </Switch>
+      <Show when={note()}>
+        <box
+          position="absolute"
+          left={Math.max(0, dims().width - note()!.length - 4)}
+          top={Math.max(0, dims().height - 2)}
+          height={1}
+          backgroundColor={C.accent}
+          paddingLeft={1}
+          paddingRight={1}
         >
-          <Reconnecting text={reconnecting()!} onQuit={() => props.quit()} />
-        </Show>
-      }
-    >
-      <Match when={screen() === "ambient" && client()}>
-        <Ambient version={VERSION} onBack={() => setScreen("projects")} onQuit={() => props.quit()} />
-      </Match>
-      <Match when={screen() === "dashboard" && client() && project()}>
-        <Dashboard
-          client={client()!}
-          project={project()!}
-          focus={focus()}
-          select={selected()}
-          onSelect={setSelected}
-          back={() => {
-            setFocus(null)
-            setScreen("projects")
-          }}
-          quit={() => props.quit()}
-          renderer={props.renderer}
-        />
-      </Match>
-      <Match when={screen() === "projects" && client() && tab() === "projects"}>
-        <Projects
-          client={client()!}
-          cwd={props.cwd}
-          lastId={project()?.id ?? null}
-          onOpen={(p) => {
-            setProject(p)
-            setScreen("dashboard")
-          }}
-          onTab={setTab}
-          onBack={() => setScreen("ambient")}
-          onQuit={() => props.quit()}
-        />
-      </Match>
-      <Match when={screen() === "projects" && client() && tab() === "accounts"}>
-        <Accounts
-          client={client()!}
-          tab={tab()}
-          onTab={setTab}
-          onSignIn={(s) => {
-            // sign-ins run in arco's own folder: a dashboard of that folder shows them.
-            setProject({
-              id: "",
-              name: "sign in",
-              path: paths.home,
-              createdAt: 0,
-              openedAt: null,
-              exists: true,
-              repos: [],
-            })
-            setFocus(s.id)
-            setScreen("dashboard")
-          }}
-          onBack={() => setScreen("ambient")}
-          onQuit={() => props.quit()}
-        />
-      </Match>
-      <Match when={screen() === "projects" && client() && tab() === "skills"}>
-        <Skills
-          client={client()!}
-          cwd={props.cwd}
-          tab={tab()}
-          onTab={setTab}
-          onBack={() => setScreen("ambient")}
-          onQuit={() => props.quit()}
-        />
-      </Match>
-      <Match when={screen() === "projects" && client() && tab() === "activity"}>
-        <Activity
-          client={client()!}
-          tab={tab()}
-          onTab={setTab}
-          onBack={() => setScreen("ambient")}
-          onQuit={() => props.quit()}
-        />
-      </Match>
-      <Match when={screen() === "projects" && client() && tab() === "agent"}>
-        <AgentTab
-          client={client()!}
-          renderer={props.renderer}
-          tab={tab()}
-          onTab={setTab}
-          onBack={() => setScreen("ambient")}
-          onQuit={() => props.quit()}
-        />
-      </Match>
-      <Match when={screen() === "projects" && client() && tab() === "settings"}>
-        <Settings
-          client={client()!}
-          tab={tab()}
-          onTab={setTab}
-          onBack={() => setScreen("ambient")}
-          onQuit={() => props.quit()}
-        />
-      </Match>
-    </Switch>
+          <text fg={C.bg}>{note()}</text>
+        </box>
+      </Show>
+    </box>
   )
 }
 
