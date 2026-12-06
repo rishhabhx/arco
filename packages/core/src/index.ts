@@ -117,7 +117,8 @@ export {
   type SubagentTask,
   type WaitResult,
 } from "./subagents.ts"
-export { callTool, MCP_TOOLS, serveMcp } from "./mcp.ts"
+export { callTool, MCP_TOOLS, serveMcp, type Requester } from "./mcp.ts"
+export type { Method, Params, Result } from "./api.ts"
 export {
   NPM_PACKAGE,
   TARGETS,

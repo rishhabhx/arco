@@ -19,6 +19,7 @@ import {
   SUBAGENT_LIMITS,
   SUBAGENT_ROLES,
   subagentPrompt,
+  type PullResult,
   type SubagentTask,
 } from "../subagents.ts"
 import type { SessionInfo } from "../types.ts"
@@ -235,7 +236,7 @@ export async function messageSubagent(d: Daemon, p: { parentId?: string; id: str
  * files and the sub-agent's, from where the sub-agent started (or was last pulled). The result is
  * written as uncommitted changes; conflicting files keep both sides between conflict markers.
  */
-export async function pullSubagent(d: Daemon, p: { parentId?: string; id: string }) {
+export async function pullSubagent(d: Daemon, p: { parentId?: string; id: string }): Promise<PullResult> {
   const child = childOf(d, p.parentId, p.id)
   const c = child.info
   if (roleOf(c) !== "build")

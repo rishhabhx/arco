@@ -22,8 +22,10 @@ import {
   type WaitResult,
 } from "./subagents.ts"
 import type { SessionInfo } from "./types.ts"
+import type { Method, ParamsArg, Result } from "./api.ts"
 
-export type Requester = (method: string, params: Record<string, unknown>) => Promise<any>
+/** A daemon request, as ArcoClient.request makes it. */
+export type Requester = <M extends Method>(method: M, ...params: ParamsArg<M>) => Promise<Result<M>>
 
 const INSTRUCTIONS = `arco runs coding agents side by side. These tools start sub-agents (Claude Code, Codex, OpenCode, Antigravity, Grok Build or fx) that work in parallel with you, each as its own session the user can watch in arco, nested under yours.
 

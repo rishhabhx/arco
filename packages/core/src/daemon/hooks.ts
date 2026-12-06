@@ -56,7 +56,7 @@ export function onExternalHook(d: Daemon, p: { agent: string; event: string; pay
   d.emit("session.updated", next)
 }
 
-export function onHook(d: Daemon, p: { sessionId?: string; agent: string; event: string; payload: any }) {
+export function onHook(d: Daemon, p: { sessionId?: string | null; agent: string; event: string; payload: any }) {
   if (!p.sessionId) return onExternalHook(d, p)
   const rt = d.runtimes.get(p.sessionId)
   if (!rt) return

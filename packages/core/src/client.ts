@@ -11,6 +11,7 @@ import {
   type Response,
 } from "./protocol.ts"
 import type { SessionInfo } from "./types.ts"
+import type { Method, ParamsArg, Result } from "./api.ts"
 
 type Pending = { resolve: (v: any) => void; reject: (e: any) => void }
 
@@ -96,10 +97,11 @@ export class ArcoClient {
     for (const fn of this.listeners.get("*") ?? []) fn(msg)
   }
 
-  request<T = any>(method: string, params?: unknown): Promise<T> {
+  /** One request to the daemon, typed by what its handler takes and returns (api.ts). */
+  request<M extends Method>(method: M, ...[params]: ParamsArg<M>): Promise<Result<M>> {
     if (this.closed) return Promise.reject(new ArcoError("daemon_gone", "Not connected to the arco daemon."))
     const id = this.nextId++
-    return new Promise<T>((resolve, reject) => {
+    return new Promise<Result<M>>((resolve, reject) => {
       this.pending.set(id, { resolve, reject })
       this.socket.write(encodeJson({ t: "req", id, method, params }))
     })
@@ -116,16 +118,13 @@ export class ArcoClient {
     sessionId: string,
     opts: { cols: number; rows: number; interactive?: boolean; claim?: boolean; onData: (d: Uint8Array) => void },
   ): Promise<Attachment> {
-    const res = await this.request<{ channel: number; session: SessionInfo; answersQueries?: boolean }>(
-      "session.attach",
-      {
-        id: sessionId,
-        cols: opts.cols,
-        rows: opts.rows,
-        interactive: opts.interactive,
-        claim: opts.claim,
-      },
-    )
+    const res = await this.request("session.attach", {
+      id: sessionId,
+      cols: opts.cols,
+      rows: opts.rows,
+      interactive: opts.interactive,
+      claim: opts.claim,
+    })
     const channel = res.channel
     this.channelSinks.set(channel, opts.onData)
     for (const d of this.earlyData.get(channel) ?? []) opts.onData(d)
@@ -211,9 +210,9 @@ export async function stopDaemon(
   opts: { restart?: boolean } = {},
 ): Promise<{ pid: number; exited: boolean; stopped: SessionInfo[] }> {
   const c = await ArcoClient.connect({ autostart: false })
-  const { pid } = await c.request<{ pid: number }>("daemon.info")
+  const { pid } = await c.request("daemon.info")
   // A session's pid is set while its agent's process runs and cleared when it exits.
-  const sessions = await c.request<SessionInfo[]>("session.list", { external: false })
+  const sessions = await c.request("session.list", { external: false })
   const stopped = sessions.filter((s) => s.pid !== null)
   // restart: its clients (dashboards, attached terminals) wait for the next daemon.
   await c.request("daemon.stop", { restart: Boolean(opts.restart) })
@@ -252,7 +251,7 @@ export async function restartDaemon(ms = 10000): Promise<DaemonRestart> {
   if (await isDaemonRunning()) {
     const c = await ArcoClient.connect({ autostart: false })
     const version = await c
-      .request<{ version?: string }>("daemon.info")
+      .request("daemon.info")
       .then((i) => i.version ?? null)
       .catch(() => null)
     c.close()
@@ -265,9 +264,9 @@ export async function restartDaemon(ms = 10000): Promise<DaemonRestart> {
     before = { pid, version, stopped }
   }
   const c = await ArcoClient.connect({ client: "cli" })
-  const info = await c.request<{ pid: number; version: string }>("daemon.info")
+  const info = await c.request("daemon.info")
   // It decides what continues as it starts, before it answers.
-  const now = await c.request<SessionInfo[]>("session.list", { external: false })
+  const now = await c.request("session.list", { external: false })
   c.close()
   const byId = new Map(now.map((s) => [s.id, s]))
   const was = before?.stopped ?? []

@@ -11,13 +11,16 @@ import { loadUserConfig } from "../../config.ts"
 import { summarizeUsage } from "../../usage.ts"
 import { runDoctor } from "../../doctor.ts"
 import { cleanKey, forgetGatewayKey, GATEWAYS, gatewayStatus, saveGatewayKey } from "../../gateways.ts"
-import type { AccountInfo, AccountProvider } from "../../types.ts"
+import type { AccountInfo, AccountProvider, AccountStatus, Gateway } from "../../types.ts"
 import { busyByAccount, signingIn, statusOf } from "../accounts.ts"
 import { createSession } from "../processes.ts"
 
-export function accountsHandlers(d: Daemon): Record<string, Handler> {
+/** An account as listed: its agents running, a sign-in in progress, and (when asked) who it's signed in as. */
+export type AccountRow = AccountInfo & { running: number; signingIn: string | null; status?: AccountStatus }
+
+export function accountsHandlers(d: Daemon) {
   return {
-    "account.list": async (_c, p) => {
+    "account.list": async (_c, p: { status?: boolean; refresh?: boolean }): Promise<AccountRow[]> => {
       const busy = busyByAccount(d)
       const pending = signingIn(d)
       const accounts = d.store.listAccounts()
@@ -27,10 +30,10 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
       const statuses = await Promise.all(accounts.map((a) => statusOf(d, a, Boolean(p.refresh))))
       return accounts.map((a, i) => ({ ...row(a), status: statuses[i] }))
     },
-    "account.add": (_c, p) =>
+    "account.add": (_c, p: { provider: AccountProvider; label: string; inherit?: boolean; gateway?: Gateway | null }) =>
       addAccount(d.store, p.provider, p.label, { inherit: p.inherit, gateway: p.gateway ?? null }),
     // A gateway account's API key: kept where gateways.ts says, never sent back.
-    "account.setKey": async (_c, p) => {
+    "account.setKey": async (_c, p: { id: string; key: string }) => {
       const a = d.store.getAccount(p.id)
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
       if (!a.gateway)
@@ -53,7 +56,7 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
       d.accountStatuses.delete(a.id)
       return { id: a.id, gateway: a.gateway, store, status: await statusOf(d, a, true) }
     },
-    "account.remove": async (_c, p) => {
+    "account.remove": async (_c, p: { id: string; deleteProfile?: boolean }) => {
       const a = d.store.getAccount(p.id)
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
       if (a.profileDir === null)
@@ -66,13 +69,13 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
       if (p.deleteProfile && a.profileDir) rmSync(a.profileDir, { recursive: true, force: true })
       return { ok: true }
     },
-    "account.default": (_c, p) => {
+    "account.default": (_c, p: { id: string }) => {
       const a = d.store.getAccount(p.id)
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
       d.store.setDefaultAccount(a.provider, a.id)
       return { ok: true }
     },
-    "account.login": async (_c, p) => {
+    "account.login": async (_c, p: { id: string; cwd?: string; force?: boolean }) => {
       const a = d.store.getAccount(p.id) ?? d.store.getAccount(defaultAccountId(p.id as AccountProvider))
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
       if (a.gateway)
@@ -107,7 +110,7 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
         { argv: loginArgv(a.provider) },
       )
     },
-    "account.logout": async (_c, p) => {
+    "account.logout": async (_c, p: { id: string; cwd?: string }) => {
       const a = d.store.getAccount(p.id) ?? d.store.getAccount(defaultAccountId(p.id as AccountProvider))
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
       if (a.gateway) {
@@ -157,16 +160,16 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
       return { session: null, status }
     },
     "agents.detect": () => detectAgents(),
-    doctor: (_c, p) =>
+    doctor: (_c, p: { cwd?: string }) =>
       runDoctor({
         cwd: path.resolve(String(p?.cwd ?? ".")),
         accounts: d.store.listAccounts(),
         colorsKnown: Boolean(d.colors),
       }),
-    "usage.summary": (_c, p) =>
+    "usage.summary": (_c, p: { repoPath?: string | null }) =>
       summarizeUsage(d.allSessions(), {
         repoPath: p?.repoPath ? path.resolve(String(p.repoPath)) : null,
         windowHours: loadUserConfig().watch.windowHours,
       }),
-  }
+  } satisfies Record<string, Handler>
 }

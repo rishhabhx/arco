@@ -73,7 +73,7 @@ import { updateAwake } from "./daemon/awake.ts"
 
 export class Daemon {
   readonly store = new Store()
-  pipelines = new PipelineEngine({
+  pipelines: PipelineEngine = new PipelineEngine({
     startTask: (run, step, agent, prompt) =>
       createSession(this, {
         agent: agent ?? loadUserConfig().agents.default,
@@ -275,7 +275,7 @@ export class Daemon {
   }
 
   async onRequest(conn: Conn, req: Request) {
-    const handler = this.handlers[req.method]
+    const handler = (this.handlers as Record<string, Handler>)[req.method]
     try {
       if (!handler) throw new ArcoError("unknown_method", `Unknown method ${req.method}`)
       const out = await handler(conn, req.params ?? {})
@@ -504,8 +504,8 @@ export class Daemon {
 
   // ---------------------------------------------------------------- request handlers
 
-  handlers: Record<string, Handler> = {
-    hello: (conn, p) => {
+  handlers = {
+    hello: (conn, p: { client?: string; pid?: number }) => {
       conn.client = String(p.client ?? "unknown")
       return { version: VERSION, pid: process.pid, startedAt: this.startedAt }
     },
@@ -523,7 +523,7 @@ export class Daemon {
       awake: { held: Boolean(this.awake.hold), how: this.awake.hold?.how ?? null, error: this.awake.error },
     }),
     // The user's terminal colours, so agents that ask for them get them (merged with what's known).
-    "colors.set": (_c, p) => {
+    "colors.set": (_c, p: Partial<TerminalColors>) => {
       const next = parseColors(p)
       if (!next)
         throw new ArcoError("invalid_arguments", "No colours given: send palette, foreground or background as #rrggbb.")
@@ -533,7 +533,7 @@ export class Daemon {
       } catch {}
       return { colors: this.colors }
     },
-    "daemon.stop": (_c, p) => ({
+    "daemon.stop": (_c, p: { restart?: boolean }) => ({
       result: { stopping: true },
       __after: () => setTimeout(() => this.shutdown(Boolean(p?.restart)), 50),
     }),
@@ -541,7 +541,7 @@ export class Daemon {
       conn.subscribed = true
       return { sessions: this.allSessions(), conflicts: [...this.conflicts.values()] }
     },
-    hook: (_c, p) => {
+    hook: (_c, p: Parameters<typeof onHook>[1]) => {
       onHook(this, p)
       return { ok: true }
     },
@@ -550,7 +550,7 @@ export class Daemon {
     ...workHandlers(this),
     ...accountsHandlers(this),
     ...skillsHandlers(this),
-  }
+  } satisfies Record<string, Handler>
 
   /**
    * Once a day, the catalogs are read again (only once the user has used them: nobody else's daemon

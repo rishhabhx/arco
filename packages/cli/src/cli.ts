@@ -24,6 +24,9 @@ import {
   type SessionInfo,
   AGENT_KINDS,
   type AgentKind,
+  type AccountProvider,
+  type Gateway,
+  type TaskType,
 } from "@arco/core"
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
 import {
@@ -44,6 +47,7 @@ import {
   formatStarted,
   formatWait,
   serveMcp,
+  type Requester,
   type ChildReport,
   type PullResult,
   type WaitResult,
@@ -270,6 +274,44 @@ Usage
 Global options: --json  --help`
 
 /** 1234567 → 1.2M, as install counts are usually read. */
+/**
+ * A value flag's text: undefined when it isn't given (or is negated), a usage error when it's given
+ * without a value (`arco new --model` at the end of the line).
+ */
+function flagText(flags: Record<string, string | boolean>, ...names: string[]): string | undefined {
+  for (const name of names) {
+    const v = flags[name]
+    if (v === undefined || v === false) continue
+    if (v === true) throw new ArcoError("missing_argument", `--${name} needs a value.`)
+    return v
+  }
+  return undefined
+}
+
+/** An agent flag's value, checked against the agents arco runs. */
+function flagAgent(flags: Record<string, string | boolean>, ...names: string[]): AgentKind | undefined {
+  const v = flagText(flags, ...names)
+  if (v !== undefined && !AGENT_KINDS.includes(v as AgentKind))
+    throw new ArcoError("invalid_arguments", `Unknown agent ${v}. Use one of: ${AGENT_KINDS.join(", ")}.`)
+  return v as AgentKind | undefined
+}
+
+/** A task type flag's value, checked against the task types. */
+function flagTaskType(flags: Record<string, string | boolean>): TaskType | undefined {
+  const v = flagText(flags, "type")
+  if (v !== undefined && !isTaskType(v))
+    throw new ArcoError(
+      "invalid_arguments",
+      `Unknown task type ${v}. Use one of: ${TASK_TYPES.map((t) => t.id).join(", ")}.`,
+    )
+  return v
+}
+
+/** An agent flag where "auto" (arco picks) is allowed, and is what nothing given means. */
+function flagAgentOrAuto(flags: Record<string, string | boolean>, ...names: string[]): AgentKind | "auto" {
+  return flagText(flags, ...names) === "auto" ? "auto" : (flagAgent(flags, ...names) ?? "auto")
+}
+
 function formatCount(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`
   if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}k`
@@ -623,12 +665,12 @@ async function main(argv: string[]): Promise<number> {
   // is never started from here (the agent that runs this was started by it).
   if (cmd === "mcp") {
     let client: ArcoClient | null = null
-    const request = async (method: string, params: Record<string, unknown>) => {
+    const request: Requester = async (method, ...params) => {
       if (!client) {
         client = await ArcoClient.connect({ autostart: false, client: "mcp" })
         client.onClose = () => (client = null)
       }
-      return client.request(method, params)
+      return client.request(method, ...params)
     }
     // ARCO_TOOLS=0: an agent whose MCP servers are global (agy, grok) runs this in sessions without the tools.
     const parentId = process.env.ARCO_TOOLS === "0" ? null : process.env.ARCO_SESSION_ID || null
@@ -662,7 +704,7 @@ async function main(argv: string[]): Promise<number> {
       const d = await ArcoClient.connect({ autostart: false, client: "cli", timeoutMs: 1500 }).catch(() => null)
       if (d) {
         const info = await d.request("daemon.info").catch(() => null)
-        const sessions = await d.request<SessionInfo[]>("session.list", { external: false }).catch(() => null)
+        const sessions = await d.request("session.list", { external: false }).catch(() => null)
         d.close()
         if (info && info.version !== r.to) {
           const busy = sessions ? atWork(sessions).length : null
@@ -988,6 +1030,12 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         return 0
       }
       case "new": {
+        const taskType = flags.type === undefined ? loadSettings().defaultType : String(flags.type)
+        if (!isTaskType(taskType))
+          throw new ArcoError(
+            "invalid_arguments",
+            `Unknown task type ${taskType}. Use one of: ${TASK_TYPES.map((t) => t.id).join(", ")}.`,
+          )
         // --agents claude,codex:gpt-6-luna: the same task, each agent in its own worktree.
         if (typeof flags.agents === "string") {
           const picks = flags.agents
@@ -1022,12 +1070,12 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
               await c.request("session.create", {
                 agent: pk.agent,
                 model: pk.model,
-                taskType: flags.type === undefined ? loadSettings().defaultType : String(flags.type),
+                taskType,
                 prompt,
                 title: `${base} (${pk.agent}${pk.model ? ` ${pk.model}` : ""})`,
                 cwd: process.cwd(),
                 worktree: true,
-                baseRef: flags.base,
+                baseRef: flagText(flags, "base"),
                 cols: process.stdout.columns,
                 rows: process.stdout.rows,
               }),
@@ -1048,24 +1096,18 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         const agent = agentFlag === undefined ? undefined : (String(agentFlag) as AgentKind)
         if (agent !== undefined && !AGENT_KINDS.includes(agent))
           throw new ArcoError("invalid_arguments", `Unknown agent ${agent}. Use one of: ${AGENT_KINDS.join(", ")}.`)
-        const taskType = flags.type === undefined ? loadSettings().defaultType : String(flags.type)
-        if (!isTaskType(taskType))
-          throw new ArcoError(
-            "invalid_arguments",
-            `Unknown task type ${taskType}. Use one of: ${TASK_TYPES.map((t) => t.id).join(", ")}.`,
-          )
         const prompt = rest.join(" ").trim() || undefined
         const s: SessionInfo = await c.request("session.create", {
           agent,
           taskType,
-          effort: flags.effort,
+          effort: flagText(flags, "effort"),
           prompt,
-          title: flags.title ?? flags.t,
-          accountId: flags.account === undefined ? undefined : String(flags.account),
+          title: flagText(flags, "title", "t"),
+          accountId: flagText(flags, "account"),
           cwd: process.cwd(),
           worktree: flags.worktree === undefined ? undefined : Boolean(flags.worktree),
-          baseRef: flags.base,
-          model: flags.model ?? flags.m,
+          baseRef: flagText(flags, "base"),
+          model: flagText(flags, "model", "m"),
           transport: flags.acp ? "acp" : undefined,
           approve: flags.approve === "auto" ? "auto" : undefined,
           cols: process.stdout.columns,
@@ -1236,7 +1278,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
             "Which session? Pass its id (or run this from inside an arco session).",
             "arco ls",
           )
-        const s = await c.request("session.done", { id, summary: flags.summary, done: !flags.undo })
+        const s = await c.request("session.done", { id, summary: flagText(flags, "summary"), done: !flags.undo })
         out(json, { session: s }, () => `${s.id} marked ${s.done ? "done" : "not done"}`)
         return 0
       }
@@ -1278,12 +1320,12 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         return 0
       }
       case "scripts": {
-        const r = await c.request("script.list", { cwd: process.cwd(), id: flags.session })
+        const r = await c.request("script.list", { cwd: process.cwd(), id: flagText(flags, "session") })
         const names = Object.keys(r.scripts)
         out(json, r, () =>
           names.length
             ? `${boxTable(
-                names.map((n) => [n, r.scripts[n]]),
+                names.map((n) => [n, r.scripts[n] ?? ""]),
                 ["SCRIPT", "RUNS"],
               )}\nRun one: arco script <name>  (dashboard: !)`
             : `No [scripts] in ${r.repo ? `${r.repo}/arco.toml` : "arco.toml"}. Add some:\n[scripts]\ndev = "bun run dev"\ntest = "bun test"`,
@@ -1295,7 +1337,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         if (!name) throw new ArcoError("missing_argument", "Which script? arco scripts lists them.", "arco scripts")
         const s: SessionInfo = await c.request("script.run", {
           name,
-          id: flags.session,
+          id: flagText(flags, "session"),
           cwd: process.cwd(),
           cols: process.stdout.columns,
           rows: process.stdout.rows,
@@ -1333,7 +1375,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         const id = rest[0]
         if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
         if (rest[1] !== undefined) {
-          const d = await c.request("session.turnDiff", { id, n: Number(rest[1]), file: flags.file })
+          const d = await c.request("session.turnDiff", { id, n: Number(rest[1]), file: flagText(flags, "file") })
           if (json) out(true, d, () => "")
           else if (flags.stat)
             out(
@@ -1382,7 +1424,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
       }
       case "diff": {
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
-        const d = await c.request("session.diff", { id: rest[0], file: flags.file })
+        const d = await c.request("session.diff", { id: rest[0], file: flagText(flags, "file") })
         if (json) out(true, d, () => "")
         else if (flags.stat)
           out(
@@ -1397,7 +1439,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         return 0
       }
       case "conflicts": {
-        const reports = await c.request("conflicts.scan", { repoPath: flags.repo })
+        const reports = await c.request("conflicts.scan", { repoPath: flagText(flags, "repo") })
         out(json, { reports }, () => {
           const lines: string[] = []
           for (const r of reports) {
@@ -1419,7 +1461,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         return 0
       }
       case "hooks": {
-        const sub = rest[0] ?? "status"
+        const sub = (rest[0] ?? "status") as "status" | "install" | "uninstall"
         if (!["status", "install", "uninstall"].includes(sub))
           throw new ArcoError("unknown_command", `Unknown command arco hooks ${sub}.`, "arco hooks status")
         if (flags.agent === "codex") {
@@ -1439,39 +1481,44 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
           const line = (f: any) =>
             `${f.account.padEnd(18)} ${f.error ? `✗ ${f.error}` : (words[f.state] ?? f.state)}\n${"".padEnd(19)}${f.file}`
           if (sub === "status") {
-            const accounts: any[] = await c.request("codexhooks.status", { account: flags.account ?? null })
+            const accounts: any[] = await c.request("codexhooks.status", {
+              account: flagText(flags, "account") ?? null,
+            })
             const hint = accounts.some((f) => f.state !== "trusted")
               ? `\n\nTrust them once per account: arco hooks install --agent codex${flags.account ? ` --account ${flags.account}` : ""}`
               : ""
             out(json, { agent: "codex", accounts }, () => accounts.map(line).join("\n") + hint)
             return 0
           }
-          const r = await c.request("codexhooks.review", { account: flags.account ?? null })
+          const r = await c.request("codexhooks.review", { account: flagText(flags, "account") ?? null })
           if (!r.session) {
             out(json, r, () => `${r.account} already trusts arco's hooks.`)
             return 0
           }
+          const session = r.session
           if (process.stdout.isTTY && !json) {
             process.stderr.write(
               `Codex opens on its review of arco's hooks: trust them (Trust all and continue), and it closes.\n`,
             )
-            await attach(r.session.id)
+            await attach(session.id)
             const [after] = await c.request("codexhooks.status", { account: r.account })
+            if (!after) return 1
             process.stdout.write(`${line(after)}\n`)
             return after.state === "trusted" ? 0 : 1
           }
           out(
             json,
             r,
-            () => `Codex's review of arco's hooks is open in session ${r.session.id}: arco attach ${r.session.id}`,
+            () => `Codex's review of arco's hooks is open in session ${session.id}: arco attach ${session.id}`,
           )
           return 0
         }
-        if (flags.agent !== undefined) {
+        const configAgent = flagText(flags, "agent")
+        if (configAgent !== undefined) {
           // agy and grok: arco's entries in their own config files (sessions add them as they start).
           const files: { file: string; state: string; changed: boolean; error?: string | null }[] = await c.request(
             `agentconfig.${sub}`,
-            { agent: flags.agent },
+            { agent: configAgent },
           )
           const words: Record<string, string> = {
             installed: "✓ arco's entry is in place",
@@ -1489,7 +1536,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
           )
           return files.some((f) => f.state === "invalid") ? 1 : 0
         }
-        const files: any[] = await c.request(`hooks.${sub}`, { account: flags.account ?? null })
+        const files: any[] = await c.request(`hooks.${sub}`, { account: flagText(flags, "account") ?? null })
         out(json, { files }, () =>
           files
             .map((f) => {
@@ -1511,8 +1558,8 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         const r = await c.request("project.init", {
           cwd: process.cwd(),
           write: Boolean(flags.write),
-          agent: flags.agent ?? null,
-          model: flags.model ?? null,
+          agent: flagAgent(flags, "agent") ?? null,
+          model: flagText(flags, "model") ?? null,
         })
         out(json, r, () =>
           [
@@ -1578,7 +1625,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
           const r = await c.request("plugins.add", {
             spec,
             cwd,
-            plugin: flags.plugin ?? null,
+            plugin: flagText(flags, "plugin") ?? null,
             agents: agentsOf(flags.agent),
             project: Boolean(flags.project),
           })
@@ -1722,7 +1769,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
               "arco skills add anthropics/skills --list",
             )
           if (flags.list) {
-            const l = await c.request("skills.inspect", { spec, cwd, ref: flags.ref ?? null })
+            const l = await c.request("skills.inspect", { spec, cwd, ref: flagText(flags, "ref") ?? null })
             out(json, l, () =>
               [
                 `${l.source}${l.commit ? ` @${String(l.commit).slice(0, 7)}` : ""}: ${l.skills.length} skill${l.skills.length === 1 ? "" : "s"}`,
@@ -1744,7 +1791,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
             names: listOf(flags.skill),
             all: Boolean(flags.all),
             force: Boolean(flags.force),
-            ref: flags.ref ?? null,
+            ref: flagText(flags, "ref") ?? null,
           })
           if (!r.installed.length && r.skipped.length) {
             throw new ArcoError("not_installed", r.skipped.map((x: any) => `${x.name}: ${x.reason}`).join("\n"))
@@ -1951,15 +1998,20 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
                 `Usage: arco skills catalogs ${op} <owner/repo | git URL>`,
                 "arco skills catalogs",
               )
-            const r = await c.request(op === "add" ? "skills.catalogs.add" : "skills.catalogs.remove", { source })
-            out(json, r, () =>
-              op === "add"
-                ? `Added ${source}${r.error ? ` (couldn't read it: ${r.error})` : `: ${r.count} skills`}`
-                : `Removed ${source} from the catalogs`,
-            )
+            if (op === "add") {
+              const r = await c.request("skills.catalogs.add", { source })
+              out(
+                json,
+                r,
+                () => `Added ${source}${r.error ? ` (couldn't read it: ${r.error})` : `: ${r.count} skills`}`,
+              )
+              return 0
+            }
+            const r = await c.request("skills.catalogs.remove", { source })
+            out(json, r, () => `Removed ${source} from the catalogs`)
             return 0
           }
-          const r = await c.request("skills.catalogs", {})
+          const r = await c.request("skills.catalogs")
           out(json, r, () =>
             r.catalogs
               .map(
@@ -1971,7 +2023,11 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
           return 0
         }
         if (sub === "scout") {
-          const s = await c.request("skills.scout", { cwd, agent: flags.agent, model: flags.model })
+          const s = await c.request("skills.scout", {
+            cwd,
+            agent: flagAgent(flags, "agent"),
+            model: flagText(flags, "model"),
+          })
           out(
             json,
             { session: s },
@@ -2116,9 +2172,9 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         for (const id of rest) {
           const r = await c.request("session.merge", {
             id,
-            into: flags.into,
+            into: flagText(flags, "into"),
             strategy,
-            message: flags.message,
+            message: flagText(flags, "message"),
             force: Boolean(flags.force),
           })
           results.push({ id, ...r })
@@ -2149,8 +2205,8 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         if (!rest.length) throw new ArcoError("missing_argument", "Which sessions? Pass their ids.", "arco ls")
         const r = await c.request("session.stack", {
           ids: rest,
-          into: flags.into,
-          base: flags.base,
+          into: flagText(flags, "into"),
+          base: flagText(flags, "base"),
           dryRun: Boolean(flags["dry-run"]),
           force: Boolean(flags.force),
         })
@@ -2169,8 +2225,8 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
           lines.push(...r.conflicts.map((x: any) => `${x.id} conflicts in ${x.files.join(", ")}`))
           return lines.join("\n") || "Nothing to stack"
         })
-        if (r.conflicts.length && !r.dryRun) {
-          const first = r.conflicts[0]
+        const first = r.conflicts[0]
+        if (first && !r.dryRun) {
           throw new ArcoError(
             "merge_conflict",
             `${r.conflicts.map((x: any) => x.id).join(", ")} conflict${r.conflicts.length > 1 ? "" : "s"} with ${r.target}; the rest is stacked.`,
@@ -2183,7 +2239,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
         const r = await c.request("session.sync", {
           id: rest[0],
-          from: flags.from,
+          from: flagText(flags, "from"),
           send: flags.send !== false,
           force: Boolean(flags.force),
         })
@@ -2213,8 +2269,8 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
         const r = await c.request("session.pr", {
           id: rest[0],
-          base: flags.base,
-          title: flags.title,
+          base: flagText(flags, "base"),
+          title: flagText(flags, "title"),
           draft: Boolean(flags.draft),
           dryRun: Boolean(flags["dry-run"]),
         })
@@ -2235,10 +2291,10 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session should be reviewed?", "arco ls")
         const s: SessionInfo = await c.request("session.review", {
           id: rest[0],
-          agent: flags.agent ?? "auto",
-          accountId: flags.account ?? null,
+          agent: flagAgentOrAuto(flags, "agent"),
+          accountId: flagText(flags, "account") ?? null,
           autoApply: Boolean(flags["auto-apply"]),
-          model: flags.model ?? flags.m,
+          model: flagText(flags, "model", "m"),
         })
         out(json, { session: s }, () => `${s.id}  ${s.agent} reviewing ${rest[0]}  (arco attach ${s.id})`)
         return 0
@@ -2278,12 +2334,12 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
         const s: SessionInfo = await c.request("session.handoff", {
           id: rest[0],
-          agent: flags.agent ?? flags.a ?? "auto",
-          accountId: flags.account ?? null,
-          model: flags.model ?? flags.m,
+          agent: flagAgentOrAuto(flags, "agent", "a"),
+          accountId: flagText(flags, "account") ?? null,
+          model: flagText(flags, "model", "m"),
           transport: flags.acp ? "acp" : undefined,
           approve: flags.approve === "auto" ? "auto" : undefined,
-          message: flags.message,
+          message: flagText(flags, "message"),
         })
         out(
           json,
@@ -2297,10 +2353,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
       case "accounts": {
         const sub = rest[0] ?? "ls"
         if (sub === "ls" || sub === "list") {
-          const accounts: (AccountInfo & { running: number; status: AccountStatus })[] = await c.request(
-            "account.list",
-            { status: true, refresh: Boolean(flags.refresh) },
-          )
+          const accounts = await c.request("account.list", { status: true, refresh: Boolean(flags.refresh) })
           out(json, { accounts }, () =>
             table(
               accounts.map((a) => [
@@ -2324,7 +2377,13 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
               "missing_argument",
               "Usage: arco account add <claude|codex|opencode> <label> [--gateway vercel|openrouter]",
             )
-          const a: AccountInfo = await c.request("account.add", { provider, label, inherit: flags.inherit, gateway })
+          // The daemon checks the provider and gateway, and says which it takes.
+          const a: AccountInfo = await c.request("account.add", {
+            provider: provider as AccountProvider,
+            label,
+            inherit: typeof flags.inherit === "boolean" ? flags.inherit : undefined,
+            gateway: gateway as Gateway | null,
+          })
           out(json, { account: a }, () =>
             a.gateway
               ? `Added ${a.id} (${a.profileDir}). Give it its API key: arco account key ${a.id}`
@@ -2480,7 +2539,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         throw new ArcoError("unknown_command", `Unknown command arco project ${sub}.`, "arco --help")
       }
       case "spawn": {
-        const parentId = flags.parent ?? process.env.ARCO_SESSION_ID
+        const parentId = flagText(flags, "parent") ?? process.env.ARCO_SESSION_ID
         if (!parentId)
           throw new ArcoError(
             "missing_argument",
@@ -2495,11 +2554,11 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
             {
               task,
               role: flags.build ? "build" : "research",
-              title: flags.title ?? flags.t,
-              type: flags.type,
-              agent: flags.agent ?? flags.a,
-              model: flags.model ?? flags.m,
-              effort: flags.effort,
+              title: flagText(flags, "title", "t"),
+              type: flagTaskType(flags),
+              agent: flagAgent(flags, "agent", "a"),
+              model: flagText(flags, "model", "m"),
+              effort: flagText(flags, "effort"),
             },
           ],
         })
@@ -2508,10 +2567,9 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
         return 0
       }
       case "wait": {
-        const parentId = flags.parent ?? process.env.ARCO_SESSION_ID
-        let parent = parentId
+        let parent = flagText(flags, "parent") ?? process.env.ARCO_SESSION_ID
         // Outside a session, the ids say whose sub-agents these are.
-        if (!parent && rest[0]) parent = (await c.request("session.get", { id: rest[0] })).parentId
+        if (!parent && rest[0]) parent = (await c.request("session.get", { id: rest[0] })).parentId ?? undefined
         if (!parent)
           throw new ArcoError(
             "missing_argument",
@@ -2532,21 +2590,24 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
       }
       case "result": {
         if (!rest[0]) throw new ArcoError("missing_argument", "Which sub-agent? Pass its id.", "arco ls")
-        const r: ChildReport = await c.request("subagent.result", { id: rest[0], parentId: flags.parent })
+        const r: ChildReport = await c.request("subagent.result", { id: rest[0], parentId: flagText(flags, "parent") })
         out(json, r, () => formatReport(r))
         return 0
       }
       case "pull": {
         if (!rest[0]) throw new ArcoError("missing_argument", "Which sub-agent? Pass its id.", "arco ls")
-        const r: PullResult = await c.request("subagent.pull", { id: rest[0], parentId: flags.parent })
+        const r: PullResult = await c.request("subagent.pull", { id: rest[0], parentId: flagText(flags, "parent") })
         out(json, r, () => formatPull(rest[0]!, r))
         return r.status === "conflicts" ? 1 : 0
       }
       case "triage": {
         const what = rest.join(" ").trim()
+        const agent = flagText(flags, "agent") as AgentKind | undefined
+        if (agent !== undefined && !AGENT_KINDS.includes(agent))
+          throw new ArcoError("invalid_arguments", `Unknown agent ${agent}. Use one of: ${AGENT_KINDS.join(", ")}.`)
         const s: SessionInfo = await c.request("session.create", {
-          agent: flags.agent === undefined ? undefined : String(flags.agent),
-          model: flags.model ?? flags.m,
+          agent,
+          model: flagText(flags, "model", "m"),
           taskType: "research",
           title: `triage: ${what || "what's wrong with arco"}`.slice(0, 80),
           prompt: triagePrompt(what),

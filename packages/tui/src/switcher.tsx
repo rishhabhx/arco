@@ -20,6 +20,7 @@ import {
   type AgentKind,
   type AgentModels,
   type ArcoClient,
+  type Params,
   type SessionInfo,
 } from "@arco/core"
 import { AGENT_COLOR, C } from "./theme.ts"
@@ -132,7 +133,7 @@ export function Switcher(props: {
     setBusy(true)
     try {
       if (m === "switch") {
-        const params: Record<string, unknown> = { id: s().id, force: armed() }
+        const params: Params<"session.switch"> = { id: s().id, force: armed() }
         if (t.id !== s().accountId) params.accountId = t.id
         if (model() !== curModel()) params.model = model()
         if (effort() !== curEffort()) params.effort = effort()

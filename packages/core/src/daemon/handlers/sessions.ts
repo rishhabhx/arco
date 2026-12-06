@@ -22,11 +22,12 @@ import { launch } from "../queue.ts"
 import { applyReview, handoff, inject, startReview, switchSession } from "../review.ts"
 import { scanConflicts, scheduleConflictScan, setChanged } from "../conflicts.ts"
 
-export function sessionsHandlers(d: Daemon): Record<string, Handler> {
+export function sessionsHandlers(d: Daemon) {
   return {
-    "session.list": (_c, p) => d.allSessions().filter((s) => p.external !== false || s.kind !== "external"),
-    "session.get": (_c, p) => d.infoOf(p.id),
-    "session.adopt": async (_c, p) => {
+    "session.list": (_c, p: { external?: boolean }) =>
+      d.allSessions().filter((s) => p.external !== false || s.kind !== "external"),
+    "session.get": (_c, p: { id: string }) => d.infoOf(p.id),
+    "session.adopt": async (_c, p: { id: string; force?: boolean; cols?: number; rows?: number }) => {
       const ext = d.external.get(p.id) ?? [...d.external.values()].find((s) => s.id.startsWith(p.id))
       if (!ext) throw new ArcoError("not_found", `No external session ${p.id}.`, "arco ls")
       const quietFor = Date.now() - (ext.lastActivityAt ?? 0)
@@ -50,7 +51,10 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       })
     },
     "session.create": (_c, p: CreateSessionParams) => createSession(d, p),
-    "session.attach": async (conn, p) => {
+    "session.attach": async (
+      conn,
+      p: { id: string; cols: number; rows: number; interactive?: boolean; claim?: boolean },
+    ) => {
       const rt = d.rt(p.id)
       const ch: Channel = {
         id: d.nextChannel++,
@@ -83,12 +87,12 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
         },
       }
     },
-    "session.detach": (conn, p) => {
+    "session.detach": (conn, p: { channel: number }) => {
       const ch = conn.channels.get(p.channel)
       if (ch) d.dropChannel(ch)
       return { ok: true }
     },
-    "session.resize": (conn, p) => {
+    "session.resize": (conn, p: { channel: number; cols: number; rows: number; claim?: boolean }) => {
       const ch = conn.channels.get(p.channel)
       if (!ch) return { ok: false }
       ch.cols = p.cols
@@ -97,7 +101,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       if (d.owner(ch.rt) === ch) d.applySize(ch.rt)
       return { ok: true, cols: ch.rt.info.cols, rows: ch.rt.info.rows }
     },
-    "session.claim": (conn, p) => {
+    "session.claim": (conn, p: { channel: number; cols?: number; rows?: number }) => {
       const ch = conn.channels.get(p.channel)
       if (ch) {
         if (p.cols) ch.cols = p.cols
@@ -107,7 +111,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       }
       return { ok: true }
     },
-    "session.send": async (_c, p) => {
+    "session.send": async (_c, p: { id: string; text?: string; submit?: boolean; raw?: string }) => {
       const rt = d.rt(p.id)
       // raw: exact keystrokes (answering a menu), instead of pasted text followed by Enter.
       if (typeof p.raw === "string") {
@@ -118,7 +122,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       } else await inject(d, rt, String(p.text ?? ""), p.submit !== false)
       return { ok: true }
     },
-    "session.stop": (_c, p) => {
+    "session.stop": (_c, p: { id: string; force?: boolean }) => {
       const rt = d.rt(p.id)
       rt.stopRequested = true
       rt.pty?.kill(Boolean(p.force))
@@ -126,7 +130,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       if (!rt.pty) d.patch(rt, { status: "stopped" })
       return { ok: true }
     },
-    "session.resume": async (_c, p) => {
+    "session.resume": async (_c, p: { id: string }) => {
       const rt = d.rt(p.id)
       // Running, held by its usage limit: the user says it has reset, so it goes on now.
       if (rt.pty && !rt.pty.exited && rt.info.meta.blocker === "usage limit") {
@@ -171,7 +175,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       ])
     },
     // A session's own choices: true or false, or null to follow the default in [sessions].
-    "session.prefs": (_c, p) => {
+    "session.prefs": (_c, p: { id: string; prefs: Partial<Record<SessionPref, boolean | null>> }) => {
       const rt = d.rt(p.id)
       const given = (p.prefs ?? {}) as Record<string, unknown>
       const prefs = { ...((rt.info.meta.prefs as Record<string, boolean> | undefined) ?? {}) }
@@ -194,7 +198,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       return d.view(rt)
     },
     // Ask it to go on once its usage limit resets (on: false cancels that).
-    "session.resumeAtReset": (_c, p) => {
+    "session.resumeAtReset": (_c, p: { id: string; on: boolean }) => {
       const rt = d.rt(p.id)
       if (p.on === false) {
         d.setMeta(rt, { resumeAtReset: false })
@@ -215,7 +219,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       scheduleLimitResume(d)
       return d.view(rt)
     },
-    "session.done": (_c, p) => {
+    "session.done": (_c, p: { id: string; summary?: string; done?: boolean }) => {
       const rt = d.rt(p.id)
       const done = p.done !== false
       d.patch(
@@ -228,7 +232,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       if (rt.info.repoPath) scheduleConflictScan(d, rt.info.repoPath, 0)
       return d.view(rt)
     },
-    "session.update": (_c, p) => {
+    "session.update": (_c, p: { id: string; title?: string; meta?: Record<string, unknown> }) => {
       const rt = d.rt(p.id)
       const patch: Partial<SessionInfo> = {}
       if (typeof p.title === "string") patch.title = p.title.slice(0, 80)
@@ -236,12 +240,12 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       d.patch(rt, patch)
       return d.view(rt)
     },
-    "session.remove": async (_c, p) => {
+    "session.remove": async (_c, p: { id: string; worktree?: boolean; deleteBranch?: boolean }) => {
       await removeSession(d, d.rt(p.id), { worktree: p.worktree !== false, deleteBranch: Boolean(p.deleteBranch) })
       return { ok: true }
     },
     // Put a session out of sight until a time (null: back now). Something it needs you for wakes it early.
-    "session.snooze": (_c, p) => {
+    "session.snooze": (_c, p: { id: string; until: number | null }) => {
       const rt = d.rt(p.id)
       const until = p.until === null || p.until === undefined ? null : Number(p.until)
       if (until !== null && (!Number.isFinite(until) || until <= Date.now()))
@@ -251,7 +255,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       return d.view(rt)
     },
     // Finished work's worktrees, removed (or, dryRun, what would be), and what's kept and why.
-    clean: async (_c, p) => {
+    clean: async (_c, p: { dryRun?: boolean; repoPath?: string }) => {
       const plan = await cleanPlan(d, typeof p?.repoPath === "string" ? path.resolve(p.repoPath) : null)
       if (!p?.dryRun) {
         for (const g of plan.go) {
@@ -262,18 +266,19 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       return { ...plan, dryRun: Boolean(p?.dryRun), bytes: plan.go.reduce((n, g) => n + (g.bytes ?? 0), 0) }
     },
     // Messages for the agent's next turns: added, removed (by position, from 1) or cleared.
-    "session.queue": async (_c, p) => {
+    "session.queue": async (_c, p: { id: string; text?: string; remove?: number; clear?: boolean }) => {
       const rt = d.rt(p.id)
       let q = queueOf(rt.info)
       if (p.clear) q = []
-      if (typeof p.remove === "number") {
-        if (p.remove < 1 || p.remove > q.length)
+      const remove = p.remove
+      if (typeof remove === "number") {
+        if (remove < 1 || remove > q.length)
           throw new ArcoError(
             "not_found",
-            `${rt.info.id}'s queue has no message ${p.remove}.`,
+            `${rt.info.id}'s queue has no message ${remove}.`,
             `arco queue ${rt.info.id}`,
           )
-        q = q.filter((_, k) => k !== p.remove - 1)
+        q = q.filter((_, k) => k !== remove - 1)
       }
       const text = typeof p.text === "string" ? p.text.trim() : ""
       if (text) q = [...q, text]
@@ -295,7 +300,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       return { queue: queueOf(rt.info), sent }
     },
     // Each checkpoint, and what its turn changed.
-    "session.turns": async (_c, p) => {
+    "session.turns": async (_c, p: { id: string }) => {
       const info = d.infoOf(p.id)
       if (!info.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
       await d.turnChains.get(info.id)
@@ -325,7 +330,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       return out
     },
     // What one turn changed, as the diff view shows it.
-    "session.turnDiff": async (_c, p) => {
+    "session.turnDiff": async (_c, p: { id: string; n: number; file?: string }) => {
       const info = d.infoOf(p.id)
       if (!info.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
       const turns = await listTurns(info.repoPath, info.id)
@@ -336,7 +341,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       return { n: Number(p.n), from: ch.from, to: ch.to, files: ch.files, patch, truncated }
     },
     // The files back as they were after turn n; what was there first becomes a checkpoint (undo).
-    "session.rewind": async (_c, p) => {
+    "session.rewind": async (_c, p: { id: string; n: number; tell?: boolean }) => {
       const rt = d.rt(p.id)
       const i = rt.info
       if (!i.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
@@ -374,7 +379,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       }
       return { to: t.n, saved, told, ...r }
     },
-    "session.diff": async (_c, p) => {
+    "session.diff": async (_c, p: { id: string; file?: string }) => {
       const info = d.infoOf(p.id)
       if (!info.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
       const snap = await G.snapshot(info.worktreePath, `refs/arco/snapshots/${info.id}`)
@@ -399,16 +404,19 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
             ? (e.data?.status ?? (e.type === "pr" && e.data?.url ? "opened" : null))
             : undefined,
       })),
-    "session.events": (_c, p) => {
+    "session.events": (_c, p: { id: string; limit?: number }) => {
       const info = d.infoOf(p.id)
       return info.kind === "external" ? [] : d.store.listEvents(info.id, p.limit ?? 200)
     },
-    "session.screen": async (_c, p) => {
+    "session.screen": async (_c, p: { id: string }) => {
       const rt = d.rt(p.id)
       await rt.mirror.snapshot(0)
       return { text: rt.mirror.screenText() }
     },
-    "session.merge": async (_c, p) => {
+    "session.merge": async (
+      _c,
+      p: { id: string; into?: string; strategy?: M.MergeStrategy; message?: string; force?: boolean },
+    ) => {
       const rt = d.rt(p.id)
       const i = rt.info
       if (!i.repoPath || !i.branch)
@@ -436,7 +444,10 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       scheduleConflictScan(d, i.repoPath)
       return { ...r, committedPending: pending.committed }
     },
-    "session.stack": async (_c, p) => {
+    "session.stack": async (
+      _c,
+      p: { ids: string[]; into?: string; base?: string; dryRun?: boolean; force?: boolean },
+    ) => {
       const ids: string[] = Array.isArray(p.ids) ? p.ids : []
       if (!ids.length) throw new ArcoError("missing_argument", "Which sessions? Pass their ids.", "arco ls")
       if (!p.into)
@@ -518,7 +529,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       scheduleConflictScan(d, root)
       return { target, created, dryRun: false, order: plan.order, merged, conflicts }
     },
-    "session.sync": async (_c, p) => {
+    "session.sync": async (_c, p: { id: string; from?: string; send?: boolean; force?: boolean }) => {
       const rt = d.rt(p.id)
       const i = rt.info
       const base = p.from ?? i.baseRef
@@ -534,7 +545,10 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       scheduleConflictScan(d, i.repoPath)
       return { ...r, sentToAgent: send }
     },
-    "session.pr": async (_c, p) => {
+    "session.pr": async (
+      _c,
+      p: { id: string; base?: string; title?: string; body?: string; draft?: boolean; dryRun?: boolean },
+    ) => {
       const rt = d.rt(p.id)
       const i = rt.info
       if (!i.repoPath || !i.branch)
@@ -560,7 +574,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       return r
     },
     // Watch (or stop watching) the pull request of a session's branch; watching looks at it now.
-    "session.watchPr": async (_c, p) => {
+    "session.watchPr": async (_c, p: { id: string; on: boolean }) => {
       const rt = d.rt(p.id)
       const i = rt.info
       if (!i.branch || !i.repoPath)
@@ -580,11 +594,11 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
         )
       return d.view(rt)
     },
-    "session.review": (_c, p) => startReview(d, p),
-    "session.handoff": (_c, p) => handoff(d, p),
-    "session.switch": (_c, p) => switchSession(d, p),
-    "review.apply": (_c, p) => applyReview(d, p.id),
-    "conflicts.scan": async (_c, p) => {
+    "session.review": (_c, p: Parameters<typeof startReview>[1]) => startReview(d, p),
+    "session.handoff": (_c, p: Parameters<typeof handoff>[1]) => handoff(d, p),
+    "session.switch": (_c, p: Parameters<typeof switchSession>[1]) => switchSession(d, p),
+    "review.apply": (_c, p: { id: string }) => applyReview(d, p.id),
+    "conflicts.scan": async (_c, p: { repoPath?: string }) => {
       const repos = p.repoPath
         ? [path.resolve(p.repoPath)]
         : [
@@ -599,5 +613,5 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       for (const r of repos) out.push(await scanConflicts(d, r))
       return out
     },
-  }
+  } satisfies Record<string, Handler>
 }

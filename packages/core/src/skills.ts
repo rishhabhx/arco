@@ -660,12 +660,11 @@ function linkState(link: string, target: string): boolean {
 
 // ---------------------------------------------------------------- what's installed
 
-export interface ScopeRef {
-  scope: SkillScope
-  /** The project's root (for project skills). */
-  root: string | null
-  claudeProfiles: { account: string; dir: string }[]
-}
+/** The machine's skills, or one project's (with its root). */
+export type ScopeRef = { claudeProfiles: { account: string; dir: string }[] } & (
+  | { scope: "global"; root: null }
+  | { scope: "project"; root: string }
+)
 
 export function skillsDirOf(ref: ScopeRef): string {
   if (ref.scope === "global") return globalSkillsDir()

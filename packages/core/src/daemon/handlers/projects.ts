@@ -9,16 +9,16 @@ import { initProject } from "../../projectsetup.ts"
 import { loadRepoConfig } from "../../config.ts"
 import { dueAfter, parseEvery } from "../../schedules.ts"
 import { samePath, uniqueName } from "../../projects.ts"
-import type { CreateSessionParams, ProjectInfo, SessionInfo } from "../../types.ts"
+import type { AgentKind, CreateSessionParams, ProjectInfo, SessionInfo } from "../../types.ts"
 import { runSchedules, scheduleState, schedulesIn } from "../schedules.ts"
 import { repoInfo } from "../watching.ts"
 import { createSession } from "../processes.ts"
 import { findProject, projectView } from "../projects.ts"
 
-export function projectsHandlers(d: Daemon): Record<string, Handler> {
+export function projectsHandlers(d: Daemon) {
   return {
     // Schedules in the saved projects' repositories (or the folder's), with when each is next due.
-    "schedule.list": async (_c, p) => {
+    "schedule.list": async (_c, p: { cwd?: string }) => {
       const repo = p?.cwd ? await G.mainRepoRoot(path.resolve(String(p.cwd))) : null
       const state = scheduleState()
       const listed = schedulesIn(d, repo ? [...new Set([repo, ...schedulesIn(d).map((s) => s.repo)])] : undefined)
@@ -38,22 +38,21 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
       })
     },
     // One schedule now, by name, in the folder's repository.
-    "schedule.run": async (_c, p) => {
+    "schedule.run": async (_c, p: { name: string; cwd?: string }) => {
       const repo = await G.mainRepoRoot(path.resolve(String(p.cwd ?? ".")))
       if (!repo) throw new ArcoError("not_a_repo", "Schedules live in a repository's arco.toml.")
-      const started = await runSchedules(d, { repo, name: String(p.name ?? "") })
-      if (!started.length)
-        throw new ArcoError("not_found", `No schedule ${p.name} in ${repo}/arco.toml.`, "arco schedules")
-      return started[0]
+      const [started] = await runSchedules(d, { repo, name: String(p.name ?? "") })
+      if (!started) throw new ArcoError("not_found", `No schedule ${p.name} in ${repo}/arco.toml.`, "arco schedules")
+      return started
     },
     // A project's scripts ([scripts] in arco.toml), for a folder or a session's worktree.
-    "script.list": async (_c, p) => {
+    "script.list": async (_c, p: { cwd?: string; id?: string }) => {
       const where = p.id ? d.infoOf(p.id).worktreePath : path.resolve(String(p.cwd ?? "."))
       const root = (await G.worktreeRoot(where)) ?? (await G.mainRepoRoot(where))
       return { scripts: loadRepoConfig(root).scripts ?? {}, repo: root }
     },
     // Runs one in a shell session, in that session's worktree (nested under it) or the folder's repository.
-    "script.run": async (_c, p) => {
+    "script.run": async (_c, p: { name?: string; id?: string; cwd?: string; cols?: number; rows?: number }) => {
       const parent = p.id ? d.rt(p.id) : null
       const where = parent ? parent.info.worktreePath : path.resolve(String(p.cwd ?? "."))
       const root = (await G.worktreeRoot(where)) ?? (await G.mainRepoRoot(where))
@@ -90,7 +89,7 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
       )
     },
     "project.list": () => d.store.listProjects().map((p) => projectView(d, p)),
-    "project.add": (_c, p) => {
+    "project.add": (_c, p: { path: string; name?: string }) => {
       if (!p.path) throw new ArcoError("missing_argument", "Which folder? Pass its path.")
       const dir = path.resolve(String(p.path))
       if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new ArcoError("not_found", `No folder at ${dir}.`)
@@ -119,7 +118,7 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
       log(`project ${project.id} saved: ${project.name} ${project.path}`)
       return { project: projectView(d, project), added: true }
     },
-    "project.rename": (_c, p) => {
+    "project.rename": (_c, p: { id: string; name: string }) => {
       const project = findProject(d, p.id)
       const name = String(p.name ?? "").trim()
       if (!name) throw new ArcoError("missing_argument", "What should it be called?")
@@ -129,21 +128,24 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
       d.store.updateProject(project.id, { name })
       return projectView(d, { ...project, name })
     },
-    "project.remove": (_c, p) => {
+    "project.remove": (_c, p: { id: string }) => {
       const project = findProject(d, p.id)
       d.store.deleteProject(project.id)
       d.repoScans.delete(project.path)
       return { removed: project }
     },
     // Opened in the dashboard: remembered, so the projects list starts with the recent ones.
-    "project.open": (_c, p) => {
+    "project.open": (_c, p: { id: string }) => {
       const project = findProject(d, p.id)
       const openedAt = Date.now()
       d.store.updateProject(project.id, { openedAt })
       return projectView(d, { ...project, openedAt })
     },
     // An agent-ready layout for the repository (projectsetup.ts); with write, an agent fills in AGENTS.md.
-    "project.init": async (_c, p) => {
+    "project.init": async (
+      _c,
+      p: { cwd: string; write?: boolean; agent?: AgentKind | null; model?: string | null },
+    ) => {
       const root = p?.cwd ? await G.worktreeRoot(p.cwd).catch(() => null) : null
       if (!root) throw new ArcoError("not_in_project", `${p?.cwd ?? "Here"} isn't in a git repository.`, "git init")
       const r = initProject(root)
@@ -169,9 +171,9 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
       }
       return { ...r, session }
     },
-    "repo.info": async (_c, p) => {
+    "repo.info": async (_c, p: { cwd: string }) => {
       const r = await repoInfo(d, path.resolve(String(p.cwd ?? ".")))
       return { repoPath: r.repoPath, root: r.root, branch: r.branch, baseRef: r.baseRef }
     },
-  }
+  } satisfies Record<string, Handler>
 }

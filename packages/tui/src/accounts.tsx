@@ -155,7 +155,7 @@ export function Accounts(props: {
     const label = a.label.trim() || a.gateway || ""
     if (!label) return flash("Type a name for the account, e.g. work or personal.", true)
     try {
-      const made: AccountRow = await props.client.request("account.add", {
+      const made = await props.client.request("account.add", {
         provider: a.provider,
         label,
         gateway: a.gateway,

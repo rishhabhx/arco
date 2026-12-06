@@ -17,22 +17,24 @@ import {
   waitSubagents,
 } from "../subagents.ts"
 
-export function workHandlers(d: Daemon): Record<string, Handler> {
+export function workHandlers(d: Daemon) {
   return {
-    "subagent.start": (_c, p) => startSubagents(d, p),
-    "subagent.wait": (conn, p) => waitSubagents(d, conn, p),
-    "subagent.result": (_c, p) => subagentReport(d, childOf(d, p.parentId, p.id), true),
-    "subagent.message": (_c, p) => messageSubagent(d, p),
-    "subagent.pull": (_c, p) => pullSubagent(d, p),
-    "subagent.list": (_c, p) => children(d, d.rt(String(p.parentId ?? "")).info.id).map((r) => childView(r.info)),
-    "subagent.stop": (_c, p) => {
+    "subagent.start": (_c, p: Parameters<typeof startSubagents>[1]) => startSubagents(d, p),
+    "subagent.wait": (conn, p: Parameters<typeof waitSubagents>[2]) => waitSubagents(d, conn, p),
+    "subagent.result": (_c, p: { id: string; parentId?: string }) =>
+      subagentReport(d, childOf(d, p.parentId, p.id), true),
+    "subagent.message": (_c, p: Parameters<typeof messageSubagent>[1]) => messageSubagent(d, p),
+    "subagent.pull": (_c, p: Parameters<typeof pullSubagent>[1]) => pullSubagent(d, p),
+    "subagent.list": (_c, p: { parentId: string }) =>
+      children(d, d.rt(String(p.parentId ?? "")).info.id).map((r) => childView(r.info)),
+    "subagent.stop": (_c, p: { id: string; parentId?: string }) => {
       const rt = childOf(d, p.parentId, p.id)
       rt.stopRequested = true
       rt.pty?.kill(false)
       if (!rt.pty) d.patch(rt, { status: "stopped" })
       return childView(rt.info)
     },
-    "pipeline.list": async (_c, p) => {
+    "pipeline.list": async (_c, p: { cwd?: string }) => {
       const repoPath = await G.mainRepoRoot(path.resolve(String(p?.cwd ?? ".")))
       const configured = loadRepoConfig(repoPath).pipelines ?? {}
       const out: {
@@ -61,7 +63,7 @@ export function workHandlers(d: Daemon): Record<string, Handler> {
           out.push({ name: b.name, description: b.description, source: "built in", steps: b.steps, error: null })
       return out
     },
-    "run.start": async (_c, p) => {
+    "run.start": async (_c, p: { pipeline: string; task: string; cwd?: string }) => {
       const cwd = path.resolve(String(p.cwd ?? "."))
       const repoPath = await G.mainRepoRoot(cwd)
       if (!repoPath)
@@ -78,7 +80,7 @@ export function workHandlers(d: Daemon): Record<string, Handler> {
       return d.pipelines.start(def, task, cwd, id)
     },
     "run.list": () => d.pipelines.list(),
-    "run.get": (_c, p) => d.pipelines.get(String(p.id)),
-    "run.stop": (_c, p) => d.pipelines.stop(String(p.id)),
-  }
+    "run.get": (_c, p: { id: string }) => d.pipelines.get(String(p.id)),
+    "run.stop": (_c, p: { id: string }) => d.pipelines.stop(String(p.id)),
+  } satisfies Record<string, Handler>
 }
