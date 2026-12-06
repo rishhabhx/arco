@@ -149,9 +149,13 @@ function pack(allowMissing: boolean) {
  * link to the license points at its text.
  */
 function readme(version: string): string {
-  return readFileSync(path.join(root, "README.md"), "utf8")
-    .replaceAll('src="assets/', `src="https://cdn.jsdelivr.net/npm/${NPM_PACKAGE}@${version}/assets/`)
-    .replaceAll("](LICENSE)", "](https://opensource.org/license/mit)")
+  return (
+    readFileSync(path.join(root, "README.md"), "utf8")
+      .replaceAll('src="assets/', `src="https://cdn.jsdelivr.net/npm/${NPM_PACKAGE}@${version}/assets/`)
+      .replaceAll("](LICENSE)", "](https://opensource.org/license/mit)")
+      // The contributor docs are in the repository, not the package.
+      .replace(/^.*\]\(CONTRIBUTING\.md\).*\n\n?/m, "")
+  )
 }
 
 /** The repository's LICENSE, in a package (npm always ships it). */

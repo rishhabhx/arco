@@ -1,0 +1,98 @@
+# Contributing to arco
+
+Thanks for helping. arco has one maintainer, so reviews can take a few days. A small, focused change with a test
+lands fastest.
+
+## What gets merged, and what doesn't
+
+Welcome without asking first:
+
+- Bug fixes, with a test that fails without the fix.
+- Support for an agent's new release when it breaks something (a changed record format, hook payload, or flag).
+- Clearer errors, faster paths you've measured (`bun run bench`), and documentation fixes.
+
+Open an issue before starting:
+
+- A new feature or command, a new agent, or a new setting. Say what problem it solves; we'll agree on the shape
+  before you write it.
+- Anything that changes the daemon's requests (`packages/core/src/api.ts`), the record formats arco reads, or
+  what's stored in `~/.arco`.
+
+Usually not merged:
+
+- Large refactors or reformatting mixed into a fix. Send them separately, or not at all.
+- Changes without tests where a test is possible.
+- New dependencies where a few lines would do.
+- Code the author can't explain (see [AI-assisted contributions](#ai-assisted-contributions)).
+
+## Setup
+
+You need [Bun](https://bun.com) (the version in `package.json`), git, and Node 22 (some stand-in agents in the tests
+run on it).
+
+```sh
+bun install
+bun run typecheck    # tsc, strict, sources and tests
+bun run lint         # Biome: formatting and lint rules
+bun run test         # every test, in parallel
+```
+
+`bun run format` fixes formatting and the lint findings that are safe to fix. `bun run arco` runs arco from source.
+
+## Where things are
+
+- `packages/core`: everything arco can do. The daemon that owns every agent's terminal, the agents, accounts,
+  records, skills, git work and the request contract. Its tests are in `packages/core/test`.
+- `packages/cli`: the `arco` command. It parses arguments and asks the daemon; one module per area in
+  `src/commands/`. The end-to-end tests are in `packages/cli/test`.
+- `packages/tui`: the dashboard (OpenTUI and Solid). The project dashboard is split into its state, keys and view
+  in `src/dashboard/`.
+- `scripts`: build, smoke test, benchmark, test runner, npm packaging.
+
+[ARCHITECTURE.md](ARCHITECTURE.md) is the map: how the parts fit, and the rules they keep.
+
+## Running and debugging
+
+- Your own arco is safe while you work: point a development arco elsewhere with `ARCO_HOME` (its state) and
+  `ARCO_SOCKET` (its daemon's socket). The tests always do.
+- `bun run drive-tui` runs the dashboard in a hidden terminal against a throwaway daemon and prints each screen.
+  Use it to check a UI change.
+- The daemon logs to `<ARCO_HOME>/logs/daemon.log`. `arco doctor` checks the setup; `arco daemon restart` picks up
+  your changes, and its agents continue.
+- `bun run build && bun run smoke` builds the single executable and checks it on its own.
+
+## Tests
+
+- Core logic gets a test in `packages/core/test`. Anything a user does goes through the CLI against a real daemon,
+  in `packages/cli/test`; `harness.ts` gives each test file its own arco and stand-in agents (`fakes/`).
+- A test never touches the real `~/.arco`, the default socket, or an agent's real home: use `isolatedEnv`.
+- A bug fix comes with a test that fails before the fix.
+- If you touch startup, hooks, the record readers or the daemon's memory, run `bun run bench` before and after
+  (`--save` stores this machine's baseline). Nothing should get more than 15% worse.
+
+## Pull requests
+
+- One change per pull request, with a short description in your own words: what changed, why, and how you checked
+  it.
+- `bun run typecheck`, `bun run lint` and `bun run test` pass. CI runs them on Linux; say if you could only test
+  one OS.
+- Commit messages say what changed, as a sentence: "arco attach follows its session through a daemon restart".
+- Windows matters: every child process the daemon starts must not open a console window (see ARCHITECTURE.md).
+
+## AI-assisted contributions
+
+Using AI tools is fine. What matters is that you understand the change and stand behind it.
+
+- Say in the pull request if AI wrote a large part of it, and which tool.
+- You must be able to explain every line and answer review questions yourself.
+- Write the pull request description and replies yourself.
+- Agents working in this repository follow `AGENTS.md`. They don't open issues or pull requests on their own.
+
+## Releases and the changelog
+
+The maintainer releases from a `vX.Y.Z` tag; the release workflow builds every platform and publishes to npm.
+Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for anything a user would notice.
+
+## Security
+
+Please don't report a vulnerability in a public issue: see [SECURITY.md](SECURITY.md).

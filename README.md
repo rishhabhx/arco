@@ -104,9 +104,12 @@ effort for each kind of task.
 ```sh
 bun install
 bun run arco         # run from source
-bun run test         # end-to-end tests: real daemon, terminals and git
+bun run test         # tests: real daemon, terminals and git
+bun run lint         # formatting and lint rules (bun run format fixes them)
 bun run build        # single executable in dist/
 ```
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to send a change, and [ARCHITECTURE.md](ARCHITECTURE.md) how arco is put together.
 
 ## License
 
