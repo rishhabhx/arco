@@ -5,7 +5,9 @@
 // way OpenCode records it and never shown on screen; one with [autherror] fails it on a bad key.
 //
 // each turn is recorded all at once, FAKE_OPENCODE_TURN_MS (default 4000) after it starts: by then
-// the screen has been quiet for a while, so the records are the only way to tell the turn ended.
+// the screen has been quiet for a while, so the records are the only way to tell the turn ended. a
+// prompt containing [hold] is recorded only once the file FAKE_OPENCODE_RELEASE exists, so a test
+// can look at the session in between without racing the clock.
 process.emitWarning = () => {}
 const fs = require("node:fs")
 const os = require("node:os")
@@ -51,7 +53,7 @@ const message = (type, at, data) => {
 function work(prompt) {
   const busy = Date.now()
   process.stdout.write(`thinking about: ${prompt.split(/\r?\n/)[0].slice(0, 60)}\r\n`)
-  setTimeout(() => {
+  const record = () => {
     const limited = prompt.includes("[limit]") || prompt.includes("[autherror]")
     const error = prompt.includes("[limit]")
       ? { type: "provider.free-limit", message: "Free usage limit reached. Connect a provider or subscribe to keep going, or switch models.", status: 429 }
@@ -76,7 +78,14 @@ function work(prompt) {
       `update session_v2 set time_busy = ?, time_idle = ?, time_updated = ?, idle_outcome = ?,
          tokens_input = tokens_input + ?, tokens_output = tokens_output + ? where id = ?`,
     ).run(busy, idle, idle, limited ? "failed" : "succeeded", limited ? 0 : 10, limited ? 0 : 5, sessionId)
-  }, Number(process.env.FAKE_OPENCODE_TURN_MS || 4000))
+  }
+  const release = prompt.includes("[hold]") && process.env.FAKE_OPENCODE_RELEASE
+  if (!release) return void setTimeout(record, Number(process.env.FAKE_OPENCODE_TURN_MS || 4000))
+  const poll = setInterval(() => {
+    if (!fs.existsSync(release)) return
+    clearInterval(poll)
+    record()
+  }, 100)
 }
 
 process.stdout.write("fake opencode ready\r\n")

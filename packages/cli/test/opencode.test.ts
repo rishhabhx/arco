@@ -15,6 +15,7 @@ const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-opencod
 const repo = path.join(tmp, "proj")
 const fakeBin = path.join(tmp, "bin")
 const home = path.join(tmp, "home")
+const release = path.join(tmp, "release-turn")
 const canRun = Boolean(Bun.which("node"))
 
 const env: Record<string, string> = isolatedEnv(tmp, "opencode", {
@@ -23,6 +24,8 @@ const env: Record<string, string> = isolatedEnv(tmp, "opencode", {
   extra: {
     // records are read for arco's own sessions only.
     ARCO_WATCH: "managed",
+    // a [hold] turn is recorded only once this file exists.
+    FAKE_OPENCODE_RELEASE: release,
   },
 })
 
@@ -83,11 +86,13 @@ test.skipIf(!canRun)(
   "a turn OpenCode records after its screen went quiet still finishes a sub-agent, with its report",
   async () => {
     parent = (await arco("new", "look around", "--agent", "opencode", "--no-worktree", "--title", "lead")).session
-    const child = (await arco("spawn", "--parent", parent.id, "--agent", "opencode", "--build", "write b.txt"))
+    const child = (await arco("spawn", "--parent", parent.id, "--agent", "opencode", "--build", "[hold] write b.txt"))
       .sessions[0]
     // before the turn is recorded the screen has been quiet for seconds: that alone isn't the end.
     await until("the screen to go quiet", async () => (await session(child.id))?.status === "waiting")
     expect((await arco("result", child.id)).state).toBe("running")
+    // now the stand-in records the turn.
+    writeFileSync(release, "")
 
     const w = await arco("wait", "--parent", parent.id, child.id, "--timeout", "60")
     expect(w.timedOut).toBe(false)
