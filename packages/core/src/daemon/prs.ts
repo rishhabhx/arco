@@ -10,6 +10,7 @@ import { roleOf } from "../subagents.ts"
 import { notice } from "./notices.ts"
 import { launch } from "./queue.ts"
 import { inject } from "./review.ts"
+import { untilReady } from "./restore.ts"
 
 /** Looks at each watched session's pull request, and passes on what changed. */
 export async function watchPrs(d: Daemon) {
@@ -153,7 +154,7 @@ export async function deliverPr(d: Daemon, rt: Runtime) {
     if (!existsSync(i.worktreePath) || !adapter.canResume(i)) return
     rt.mirror.write(`\x1b[2m[arco] news on its pull request: resuming its conversation\x1b[0m\r\n`)
     launch(d, rt, { resume: true, setup: null, warm: [] })
-    if (!(await d.untilReady(rt))) return
+    if (!(await untilReady(d, rt))) return
   }
   if (rt.info.meta.prPending !== text) return
   if (rt.delivering) return void (rt.deliverMissed = true)

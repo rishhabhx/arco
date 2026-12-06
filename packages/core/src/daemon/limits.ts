@@ -9,6 +9,7 @@ import { resetFromLimits, resetFromText, type LimitReset } from "../limits.ts"
 import type { UsageInfo } from "../types.ts"
 import { launch } from "./queue.ts"
 import { inject } from "./review.ts"
+import { untilReady } from "./restore.ts"
 
 /**
  * The agent hit its plan's usage limit: when that resets, from its records or what it said. With
@@ -82,7 +83,7 @@ export async function resumeAfterLimit(d: Daemon, rt: Runtime) {
     }
     rt.mirror.write(`\x1b[2m[arco] its usage limit has reset: resuming its conversation\x1b[0m\r\n`)
     launch(d, rt, { resume: true, setup: null, warm: [] })
-    if (!(await d.untilReady(rt))) return
+    if (!(await untilReady(d, rt))) return
   }
   await inject(d, rt, LIMIT_RESUME_PROMPT, true)
   d.setMeta(rt, { askedAt: Date.now() })

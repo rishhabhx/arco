@@ -5,9 +5,13 @@
  * never kills an agent. Any number of clients can attach to a session at once (the TUI's embedded
  * pane, several external terminals); they all see the same screen. The PTY size follows the client
  * that most recently typed or claimed focus.
+ *
+ * This file holds the daemon's lifecycle, its connections and the sessions' state. Each request a
+ * client can make is answered in daemon/handlers/<area>.ts; the rest of the work is in
+ * daemon/<area>.ts, as functions that take the daemon (`notice(d, rt, kind)`). Daemon's members are
+ * open to those modules and used by nothing else.
  */
 import net from "node:net"
-import path from "node:path"
 import { existsSync, mkdirSync, statSync, writeFileSync, rmSync } from "node:fs"
 import { Store } from "./store.ts"
 import { ensureDir, paths, socketPath } from "./paths.ts"
@@ -19,12 +23,10 @@ import { Mirror, ptyBackend } from "./pty.ts"
 import { mergeColors, parseColors, ReplyGate, type TerminalColors } from "./replies.ts"
 import { adapterFor } from "./adapters.ts"
 import { ensureDefaultAccounts, PROVIDERS } from "./accounts.ts"
-import * as G from "./git.ts"
-import { loadRepoConfig, loadUserConfig, sessionPref } from "./config.ts"
+import { loadUserConfig } from "./config.ts"
 import { noticeKind, type Notice } from "./notify.ts"
-import { holdAwake, type AwakeHold } from "./awake.ts"
+import type { AwakeHold } from "./awake.ts"
 import { recordTurn } from "./turns.ts"
-import { nameTask } from "./naming.ts"
 import { PipelineEngine } from "./pipeline.ts"
 import { AgentWatcher } from "./watch.ts"
 import { sessionsHandlers } from "./daemon/handlers/sessions.ts"
@@ -48,16 +50,11 @@ import {
   type Continuation,
   type Handler,
   ACTIVE,
-  CONTINUE_PROMPT,
-  AWAKE_GRACE_MS,
   PR_POLL_MS,
   SCHEDULE_TICK_MS,
-  CONTINUE_LIMIT,
-  CONTINUE_WINDOW_MS,
   log,
   colorsFile,
   loadColors,
-  readTail,
 } from "./daemon/shared.ts"
 import { watchTick } from "./daemon/watching.ts"
 import { wakeSnoozed } from "./daemon/cleanup.ts"
@@ -67,10 +64,12 @@ import { scheduleLimitResume } from "./daemon/limits.ts"
 import { notice } from "./daemon/notices.ts"
 import { createSession, scheduleProbe } from "./daemon/processes.ts"
 import { loadGatewayKeys } from "./daemon/accounts.ts"
-import { launch, scheduleDrain } from "./daemon/queue.ts"
-import { applyReview, inject, startReview } from "./daemon/review.ts"
+import { scheduleDrain } from "./daemon/queue.ts"
+import { applyReview, startReview } from "./daemon/review.ts"
 import { cancelRetry, onHook, releaseGrokSetup } from "./daemon/hooks.ts"
 import { skillsTick } from "./daemon/skills.ts"
+import { continueSessions, restoreSessions } from "./daemon/restore.ts"
+import { updateAwake } from "./daemon/awake.ts"
 
 export class Daemon {
   readonly store = new Store()
@@ -140,7 +139,7 @@ export class Daemon {
     if (process.platform !== "win32") mkdirSync(paths.home, { recursive: true, mode: 0o700 })
     ensureDefaultAccounts(this.store)
     await loadGatewayKeys(this)
-    this.restoreSessions()
+    restoreSessions(this)
     releaseGrokSetup(this)
     this.pipelines.load()
     const watchCfg = loadUserConfig().watch
@@ -162,7 +161,7 @@ export class Daemon {
     this.persistTimer = setInterval(() => {
       this.persistActivity()
       // Also picks up keepAwake changed in the settings.
-      this.updateAwake()
+      updateAwake(this)
       wakeSnoozed(this)
     }, 2000)
     this.skillsTimer = setInterval(() => void skillsTick(this), 3_600_000)
@@ -173,138 +172,8 @@ export class Daemon {
     if (isCompiled()) cleanupMovedAside()
     log(`arcod ${VERSION} listening on ${sock} (pid ${process.pid})`)
     // Only once it answers: agents starting again never hold up the clients waiting for it.
-    this.continueSessions()
+    continueSessions(this)
     scheduleLimitResume(this)
-  }
-
-  /**
-   * Sessions from a previous daemon: their processes are gone, so they're detached, with their
-   * last screen. One that was running is marked to continue (continueSessions).
-   */
-  restoreSessions() {
-    for (const info of this.store.listSessions()) {
-      const mirror = new Mirror(info.cols, info.rows)
-      const logFile = path.join(paths.sessionDir(info.id), "output.log")
-      const tail = readTail(logFile, 256 * 1024)
-      if (tail) mirror.replay(tail)
-      if (LIVE_STATUSES.includes(info.status)) {
-        // Still live in the records: that daemon ended without stopping its sessions.
-        const continuation: Continuation = { from: info.status, attention: info.attention, inSetup: info.meta.phase === "setup", at: Date.now(), cause: "lost" }
-        info.status = "detached"
-        info.pid = null
-        info.attention = null
-        info.meta = { ...info.meta, continuation }
-        this.store.updateSession(info.id, { status: "detached", pid: null, attention: null, meta: info.meta })
-        this.store.addEvent(info.id, "detached", { reason: "daemon ended without stopping it" })
-      }
-      // What happens to one marked to continue is said once that's decided.
-      const note = info.status !== "detached" ? `session ${info.status}` : info.meta.continuation ? "process ended when arco restarted" : "process ended when arco restarted; resume to continue"
-      mirror.write(`\r\n\x1b[0m\x1b[2m[arco] ${note}\x1b[0m\r\n`)
-      const rt = this.newRuntime(info, mirror)
-      if (info.status === "queued") {
-        const cfg = loadRepoConfig(info.repoPath)
-        rt.pendingLaunch = { resume: false, setup: info.meta.ownsWorktree ? cfg.worktree.setup : null, warm: info.meta.ownsWorktree ? cfg.worktree.warm : [] }
-      }
-      this.runtimes.set(info.id, rt)
-    }
-    scheduleDrain(this)
-  }
-
-  /**
-   * Sessions the last daemon was running when it ended (an update, a restart, a crash, a reboot)
-   * start again where they were: each agent resumes its conversation, and one whose turn was cut
-   * short is asked to go on. One that had asked something comes back waiting, its question gone.
-   * They stay detached when continuing after a restart is off for them (their own choice, else
-   * [sessions] continueAfterRestart), and so does one whose daemon keeps ending unexpectedly.
-   */
-  continueSessions() {
-    const cfg = loadUserConfig()
-    const now = Date.now()
-    for (const rt of this.runtimes.values()) {
-      const c = rt.info.meta.continuation as Continuation | null | undefined
-      if (!c) continue
-      const info = rt.info
-      const prev = info.meta.recoveries as { count: number; at: number } | null | undefined
-      // Unexpected ends in a row: a clean stop, or a few quiet minutes, start the count again.
-      const recoveries = c.cause === "lost" ? (prev && now - prev.at < CONTINUE_WINDOW_MS ? prev.count : 0) + 1 : 0
-      this.patch(rt, { meta: { ...info.meta, continuation: null, recoveries: recoveries ? { count: recoveries, at: now } : null } })
-      // A sign-in starts again from arco account login.
-      if (info.kind === "login") continue
-      const adapter = adapterFor(info.agent)
-      // Stopped during its setup command: the agent never started, so it starts as it would have.
-      const fresh = c.inSetup && !info.agentSessionId
-      const own = typeof (info.meta.prefs as Record<string, unknown> | undefined)?.continueAfterRestart === "boolean"
-      const why = info.meta.script
-        ? "a script runs once"
-        : !sessionPref(info.meta, "continueAfterRestart", cfg)
-        ? `continuing after a restart is turned off${own ? " for it" : ""}`
-        : info.done
-          ? "it was marked done"
-          : !existsSync(info.worktreePath)
-            ? `${info.worktreePath} no longer exists`
-            : !fresh && !adapter.canResume(info)
-              ? `arco never learned ${adapter.label}'s conversation id`
-              : recoveries > CONTINUE_LIMIT
-                ? `arco ended unexpectedly ${CONTINUE_LIMIT} times in a row while it ran`
-                : null
-      if (why) {
-        rt.mirror.write(`\x1b[2m[arco] not continued: ${why}; resume to continue\x1b[0m\r\n`)
-        this.setMeta(rt, { notContinued: why })
-        this.store.addEvent(info.id, "not_continued", { reason: why, from: c.from, cause: c.cause })
-        continue
-      }
-      const turn = c.from === "working" && !c.attention && info.agent !== "shell" && !fresh
-      const asked = c.attention === "permission" || c.attention === "input"
-      const note = fresh
-        ? "starting it again"
-        : info.agent === "shell"
-          ? "a new shell in the same folder"
-          : turn
-            ? "resuming its conversation; its turn was cut short, so arco will ask it to go on"
-            : asked
-              ? "resuming its conversation; it had asked you something, and the question is gone: tell it how to go on"
-              : "resuming its conversation"
-      rt.mirror.write(`\x1b[2m[arco] ${note}\x1b[0m\r\n`)
-      this.store.addEvent(info.id, "continued", { from: c.from, cause: c.cause, turn })
-      if (fresh) {
-        const cfg = loadRepoConfig(info.repoPath)
-        const own = Boolean(info.meta.ownsWorktree)
-        launch(this, rt, { resume: false, setup: own ? cfg.worktree.setup : null, warm: own && !info.meta.warmed ? cfg.worktree.warm : [] })
-      } else launch(this, rt, { resume: info.agent !== "shell", setup: null, warm: [] })
-      if (turn) void this.continueTurn(rt)
-    }
-  }
-
-  /** Asks an agent whose turn a restart cut short to go on, once it's back at its prompt. */
-  async continueTurn(rt: Runtime) {
-    if (!(await this.untilReady(rt))) return
-    try {
-      await inject(this, rt, CONTINUE_PROMPT, true)
-      this.setMeta(rt, { askedAt: Date.now() })
-      this.store.addEvent(rt.info.id, "turn_continued", {})
-    } catch (e) {
-      // A dialog is up (a sign-in, a trust prompt): that's for a person.
-      log(`session ${rt.info.id}: not asked to go on: ${(e as Error).message}`)
-    }
-  }
-
-  /**
-   * Until an agent arco just started is at its prompt: it has drawn its screen, then gone quiet (or,
-   * for one whose screen keeps redrawing, had a while to load). One queued for its account's slot
-   * waits for that first. False when it ends or is stopped, or isn't ready within `ms` of starting.
-   */
-  async untilReady(rt: Runtime, ms = 60_000): Promise<boolean> {
-    let end = Date.now() + ms
-    for (;;) {
-      if (this.stopping || rt.stopRequested || this.runtimes.get(rt.info.id) !== rt) return false
-      const now = Date.now()
-      const up = now - rt.spawnedAt
-      if (rt.info.status === "queued" && !rt.pty) end = now + ms
-      else if (!rt.pty || rt.pty.exited) return false
-      else if (rt.phase === "agent" && rt.info.status !== "starting" && ((up > 3000 && now - (rt.info.lastActivityAt ?? 0) > 1500) || up > 12_000)) return true
-      if (now > end) return false
-      await Bun.sleep(250)
-    }
   }
 
   limitTimer: ReturnType<typeof setTimeout> | null = null
@@ -469,7 +338,7 @@ export class Daemon {
       const kind = noticeKind(before, rt.info)
       if (kind) notice(this, rt, kind)
     }
-    if (p.status && p.status !== before.status) this.updateAwake()
+    if (p.status && p.status !== before.status) updateAwake(this)
   }
 
   cfg = { at: 0, mtime: -1, value: null as ReturnType<typeof loadUserConfig> | null }
@@ -484,117 +353,6 @@ export class Daemon {
     } catch {}
     if (!this.cfg.value || mtime !== this.cfg.mtime || Date.now() - this.cfg.at > 2000) this.cfg = { at: Date.now(), mtime, value: loadUserConfig() }
     return this.cfg.value!
-  }
-
-  // ---------------------------------------------------------------- telling the user
-
-  notices: Notice[] = []
-  noticeTimer: ReturnType<typeof setTimeout> | null = null
-  lastNotice = new Map<string, number>()
-
-  // ---------------------------------------------------------------- watching pull requests
-
-  prTimer: ReturnType<typeof setInterval> | null = null
-  prPolling = false
-  ghLogin: { at: number; login: string | null } | null = null
-
-  // ---------------------------------------------------------------- naming
-
-  /**
-   * Its title and branch from a cheap model ([naming] auto), in the background: the branch is
-   * renamed only while it has no commits of its own, and never onto one that exists.
-   */
-  async autoName(rt: Runtime) {
-    const cfg = this.config().naming
-    const asked = rt.info
-    const r = await nameTask(asked.prompt ?? "", { agent: cfg.agent, model: cfg.model, instructions: loadRepoConfig(asked.repoPath).naming?.instructions ?? null, cwd: asked.worktreePath })
-    if (!r || !this.runtimes.has(asked.id)) return
-    // Renamed by the user while the model was answering: theirs stays.
-    const i = rt.info
-    const p: Partial<SessionInfo> = {}
-    if (i.title === asked.title) p.title = r.title
-    if (i.branch && i.branch === asked.branch && i.repoPath && typeof i.meta.startCommit === "string") {
-      const head = (await G.git(["rev-parse", "HEAD"], { cwd: i.worktreePath, allowFail: true })).stdout.trim()
-      const taken = async (n: string) => (await G.git(["rev-parse", "--verify", "--quiet", `refs/heads/${n}`], { cwd: i.repoPath!, allowFail: true })).code === 0
-      let name = r.branch
-      if (await taken(name)) name = `${name}-${i.id}`
-      const valid = (await G.git(["check-ref-format", "--branch", name], { cwd: i.repoPath, allowFail: true })).code === 0
-      if (head === i.meta.startCommit && valid && !(await taken(name))) {
-        const mv = await G.git(["branch", "-m", i.branch, name], { cwd: i.worktreePath, allowFail: true })
-        if (mv.code === 0) p.branch = name
-      }
-    }
-    if (Object.keys(p).length) this.patch(rt, p, "named")
-  }
-
-  // ---------------------------------------------------------------- schedules
-
-  scheduleTimer: ReturnType<typeof setInterval> | null = null
-  scheduling = false
-
-  // ---------------------------------------------------------------- turn checkpoints
-
-  turnChains = new Map<string, Promise<unknown>>()
-
-  /**
-   * Takes the session's next checkpoint (turn 0 when it has none), one at a time per session.
-   * The number it got, or null for a session that has none (no repository, a shell).
-   */
-  checkpoint(rt: Runtime, note?: string): Promise<number | null> {
-    const i = rt.info
-    if (!i.repoPath || i.kind === "shell" || i.kind === "login" || i.kind === "external") return Promise.resolve(null)
-    const next = (this.turnChains.get(i.id) ?? Promise.resolve()).then(async () => {
-      if (!existsSync(i.worktreePath) || !this.runtimes.has(i.id)) return null
-      const last = rt.info.meta.lastTurn
-      const n = typeof last === "number" ? last + 1 : 0
-      await recordTurn(i.worktreePath, i.id, n)
-      const notes = (rt.info.meta.turnNotes as Record<string, string> | undefined) ?? {}
-      this.setMeta(rt, { lastTurn: n, ...(note ? { turnNotes: { ...notes, [n]: note } } : {}) })
-      return n
-    })
-    const settled = next.catch((e) => {
-      log(`session ${i.id}: checkpoint: ${(e as Error).message}`)
-      return null
-    })
-    this.turnChains.set(i.id, settled)
-    return settled
-  }
-
-  // ---------------------------------------------------------------- keeping the computer awake
-
-  awake: { hold: AwakeHold | null; release: ReturnType<typeof setTimeout> | null; error: string | null; failedAt: number } = { hold: null, release: null, error: null, failedAt: 0 }
-
-  /** Holds the computer awake while any agent is at work, and lets go a while after the last one stops. */
-  updateAwake() {
-    if (this.stopping) return
-    const a = this.awake
-    const want = this.config().power.keepAwake !== false && [...this.runtimes.values()].some((r) => ACTIVE.includes(r.info.status) && r.pty && !r.pty.exited)
-    if (want) {
-      if (a.release) clearTimeout(a.release)
-      a.release = null
-      // One that failed waits a while before it's tried again.
-      if (a.hold || Date.now() - a.failedAt < 10 * 60_000) return
-      a.hold = holdAwake({
-        has: (b) => Boolean(Bun.which(b)),
-        onError: (m) => {
-          a.error = m
-          a.hold = null
-          a.failedAt = Date.now()
-          log(`keep awake: ${m}`)
-        },
-      })
-      if (a.hold) {
-        a.error = null
-        log(`keeping the computer awake while agents work (${a.hold.how})`)
-      }
-    } else if (a.hold && !a.release) {
-      a.release = setTimeout(() => {
-        a.release = null
-        a.hold?.release()
-        a.hold = null
-        log("no agent at work: the computer may sleep again")
-      }, AWAKE_GRACE_MS)
-    }
   }
 
   setMeta(rt: Runtime, meta: Record<string, unknown>) {
@@ -627,10 +385,55 @@ export class Daemon {
     return rt
   }
 
+  turnChains = new Map<string, Promise<unknown>>()
+
+  /**
+   * Takes the session's next checkpoint (turn 0 when it has none), one at a time per session.
+   * The number it got, or null for a session that has none (no repository, a shell).
+   */
+  checkpoint(rt: Runtime, note?: string): Promise<number | null> {
+    const i = rt.info
+    if (!i.repoPath || i.kind === "shell" || i.kind === "login" || i.kind === "external") return Promise.resolve(null)
+    const next = (this.turnChains.get(i.id) ?? Promise.resolve()).then(async () => {
+      if (!existsSync(i.worktreePath) || !this.runtimes.has(i.id)) return null
+      const last = rt.info.meta.lastTurn
+      const n = typeof last === "number" ? last + 1 : 0
+      await recordTurn(i.worktreePath, i.id, n)
+      const notes = (rt.info.meta.turnNotes as Record<string, string> | undefined) ?? {}
+      this.setMeta(rt, { lastTurn: n, ...(note ? { turnNotes: { ...notes, [n]: note } } : {}) })
+      return n
+    })
+    const settled = next.catch((e) => {
+      log(`session ${i.id}: checkpoint: ${(e as Error).message}`)
+      return null
+    })
+    this.turnChains.set(i.id, settled)
+    return settled
+  }
+
+  // ---------------------------------------------------------------- what the daemon's modules keep
+
+  /** Notices waiting to go out, and when each was last sent (daemon/notices.ts). */
+  notices: Notice[] = []
+  noticeTimer: ReturnType<typeof setTimeout> | null = null
+  lastNotice = new Map<string, number>()
+
+  /** Pull requests being watched (daemon/prs.ts). */
+  prTimer: ReturnType<typeof setInterval> | null = null
+  prPolling = false
+  ghLogin: { at: number; login: string | null } | null = null
+
+  /** Schedules (daemon/schedules.ts). */
+  scheduleTimer: ReturnType<typeof setInterval> | null = null
+  scheduling = false
+
+  /** Keeping the computer awake (daemon/awake.ts). */
+  awake: { hold: AwakeHold | null; release: ReturnType<typeof setTimeout> | null; error: string | null; failedAt: number } = { hold: null, release: null, error: null, failedAt: 0 }
+
+  /** The per-account queue (daemon/queue.ts). */
   drainTimer: ReturnType<typeof setTimeout> | null = null
 
-  // ---- projects
-
+  /** Projects' repositories as last found (daemon/projects.ts). */
   repoScans = new Map<string, { at: number; repos: ProjectRepo[] }>()
 
   // ---------------------------------------------------------------- attach + size policy

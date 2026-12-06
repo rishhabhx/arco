@@ -22,6 +22,8 @@ import { launch } from "./queue.ts"
 import { mcpFor } from "./subagents.ts"
 import { cancelRetry, releaseGrokSetup } from "./hooks.ts"
 import { checkReview } from "./review.ts"
+import { autoName } from "./naming.ts"
+import { untilReady } from "./restore.ts"
 
 export async function createSession(d: Daemon, p: CreateSessionParams, opts: { argv?: string[]; meta?: Record<string, unknown> } = {}): Promise<SessionInfo> {
   if (p.taskType !== undefined && !isTaskType(p.taskType)) {
@@ -113,7 +115,7 @@ export async function createSession(d: Daemon, p: CreateSessionParams, opts: { a
     warm: wantWorktree ? (repoCfg.worktree.warm ?? []) : [],
   })
   // Named by a cheap model, when the user asked for that, and it was given a task but no title.
-  if (d.config().naming.auto && info.kind === "task" && p.prompt && !p.title && info.meta.ownsWorktree && agent !== "shell") void d.autoName(rt)
+  if (d.config().naming.auto && info.kind === "task" && p.prompt && !p.title && info.meta.ownsWorktree && agent !== "shell") void autoName(d, rt)
   return d.view(rt)
 }
 
@@ -208,7 +210,7 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
   if (ok && typeof rt.info.meta.lastTurn !== "number") void d.checkpoint(rt)
   // Resumed with messages queued while it was stopped: the next goes in once it's ready.
   if (ok && resume && queueOf(info).length) {
-    void d.untilReady(rt).then((ready) => {
+    void untilReady(d, rt).then((ready) => {
       if (ready) void nextUp(d, rt)
     })
   }
