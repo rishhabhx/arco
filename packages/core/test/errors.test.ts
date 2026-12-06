@@ -3,7 +3,7 @@
  * more, a little later), or anything else (it needs a person). Each line is an agent's own wording.
  */
 import { expect, test } from "bun:test"
-import { isLimitError, isTransientError, retryDelayMs } from "../src/watch.ts"
+import { isLimitError, isTransientError, retryDelayMs } from "../src/records/watch.ts"
 
 test("the plan's limit, in each agent's words, is a limit and not worth retrying", () => {
   for (const [type, message] of [

@@ -1,11 +1,11 @@
 /** What the commands share: options read, values printed, tables drawn. */
 import type { ArcoClient, DaemonRestart } from "@arco/core/client"
 import { ArcoError } from "@arco/core/protocol"
-import { paths } from "@arco/core/paths"
+import { paths } from "@arco/core/platform/paths"
 import { VERSION } from "@arco/core/version"
 import { type AccountStatus, type SessionInfo, AGENT_KINDS, type AgentKind, type TaskType } from "@arco/core/types"
-import { isTaskType, TASK_TYPES } from "@arco/core/profiles"
-import type { SessionPref } from "@arco/core/config"
+import { isTaskType, TASK_TYPES } from "@arco/core/accounts/profiles"
+import type { SessionPref } from "@arco/core/platform/config"
 
 /** 1234567 → 1.2M, as install counts are usually read. */
 /**

@@ -9,7 +9,7 @@ import {
   readPr,
   wakesAgent,
   type PrSnapshot,
-} from "../src/prwatch.ts"
+} from "../src/coordination/prwatch.ts"
 
 const view = (over: Record<string, unknown> = {}) => ({
   number: 12,

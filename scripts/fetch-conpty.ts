@@ -11,7 +11,7 @@ import path from "node:path"
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { inflateRawSync } from "node:zlib"
-import { CONPTY_ARCHES, CONPTY_SHA256, CONPTY_VERSION } from "../packages/core/src/conpty.ts"
+import { CONPTY_ARCHES, CONPTY_SHA256, CONPTY_VERSION } from "../packages/core/src/terminal/conpty.ts"
 
 const optional = process.argv.includes("--optional")
 const root = path.resolve(import.meta.dir, "..")

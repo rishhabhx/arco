@@ -1,9 +1,9 @@
 /** Commands for sessions: listing, starting, typing into, stopping and finishing them. */
 import { ArcoError } from "@arco/core/protocol"
-import { openInTerminal } from "@arco/core/launcher"
+import { openInTerminal } from "@arco/core/platform/launcher"
 import { type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core/types"
-import { isTaskType, loadSettings, TASK_TYPES } from "@arco/core/profiles"
-import { resetFromText } from "@arco/core/limits"
+import { isTaskType, loadSettings, TASK_TYPES } from "@arco/core/accounts/profiles"
+import { resetFromText } from "@arco/core/accounts/limits"
 import { attach } from "../attach.ts"
 import { flagText, out, clockAt, untilAt, decodeKeys, sessionRow, table, boxTable } from "./shared.ts"
 import type { Ctx, OfflineCtx, CommandModule } from "./shared.ts"

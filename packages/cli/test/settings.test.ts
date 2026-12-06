@@ -9,8 +9,8 @@ import path from "node:path"
 import os from "node:os"
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { adapterFor } from "../../core/src/adapters.ts"
-import { saveDisplay } from "../../core/src/config.ts"
+import { adapterFor } from "../../core/src/agents/adapters.ts"
+import { saveDisplay } from "../../core/src/platform/config.ts"
 import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-settings-")))
 const home = path.join(tmp, "home")

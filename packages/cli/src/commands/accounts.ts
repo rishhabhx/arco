@@ -1,7 +1,7 @@
 /** Commands for accounts, usage, the agents installed, and settings. */
 import { ArcoClient } from "@arco/core/client"
 import { ArcoError } from "@arco/core/protocol"
-import { paths } from "@arco/core/paths"
+import { paths } from "@arco/core/platform/paths"
 import {
   type AccountInfo,
   type AccountStatus,
@@ -11,7 +11,7 @@ import {
   type AccountProvider,
   type Gateway,
 } from "@arco/core/types"
-import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core/usage"
+import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core/accounts/usage"
 import {
   isProfileId,
   isTaskType,
@@ -23,8 +23,8 @@ import {
   TASK_TYPES,
   updateProfile,
   type Settings,
-} from "@arco/core/profiles"
-import { agentVersions, updateCommand, AGENT_PACKAGES } from "@arco/core/agentupdates"
+} from "@arco/core/accounts/profiles"
+import { agentVersions, updateCommand, AGENT_PACKAGES } from "@arco/core/agents/agentupdates"
 import {
   loadUserConfig,
   saveNaming,
@@ -35,9 +35,9 @@ import {
   SESSION_PREFS,
   type SessionPref,
   type UserConfig,
-} from "@arco/core/config"
-import { resolveArgv } from "@arco/core/adapters"
-import { refreshModelManifest } from "@arco/core/manifest"
+} from "@arco/core/platform/config"
+import { resolveArgv } from "@arco/core/agents/adapters"
+import { refreshModelManifest } from "@arco/core/accounts/manifest"
 import { attach } from "../attach.ts"
 import { out, PREF_FLAGS, PREF_LABELS, readSecret, signedInAs, table, boxTable } from "./shared.ts"
 import type { Ctx, OfflineCtx, CommandModule } from "./shared.ts"

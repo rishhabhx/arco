@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { log } from "./shared.ts"
-import * as G from "../git.ts"
-import { samePath } from "../projects.ts"
-import { roleOf } from "../subagents.ts"
+import * as G from "../git/git.ts"
+import { samePath } from "../coordination/projects.ts"
+import { roleOf } from "../coordination/subagents.ts"
 import { LIVE_STATUSES, type ConflictReport, type SessionInfo } from "../types.ts"
 
 export function scheduleConflictScan(d: Daemon, repoPath: string, delay = 1500) {

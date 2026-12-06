@@ -23,9 +23,15 @@ import {
 } from "node:fs"
 import { Database } from "bun:sqlite"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { compareVersions, currentTarget, exeName, installKind, platformPackage } from "../../core/src/release.ts"
-import { cleanupMovedAside, replaceExecutable, untar, updateArco } from "../../core/src/update.ts"
-import { MIGRATIONS, Store } from "../../core/src/store.ts"
+import {
+  compareVersions,
+  currentTarget,
+  exeName,
+  installKind,
+  platformPackage,
+} from "../../core/src/platform/release.ts"
+import { cleanupMovedAside, replaceExecutable, untar, updateArco } from "../../core/src/platform/update.ts"
+import { MIGRATIONS, Store } from "../../core/src/platform/store.ts"
 import { VERSION } from "../../core/src/version.ts"
 import { MAIN } from "./harness.ts"
 const LAUNCHER = path.resolve(import.meta.dir, "../../../scripts/npm/arco.js")

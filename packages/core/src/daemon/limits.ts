@@ -10,9 +10,9 @@ import {
   log,
 } from "./shared.ts"
 import { ArcoError } from "../protocol.ts"
-import { adapterFor } from "../adapters.ts"
-import { sessionPref } from "../config.ts"
-import { resetFromLimits, resetFromText, type LimitReset } from "../limits.ts"
+import { adapterFor } from "../agents/adapters.ts"
+import { sessionPref } from "../platform/config.ts"
+import { resetFromLimits, resetFromText, type LimitReset } from "../accounts/limits.ts"
 import type { UsageInfo } from "../types.ts"
 import { launch } from "./queue.ts"
 import { inject } from "./review.ts"

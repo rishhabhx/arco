@@ -184,7 +184,7 @@ function writeRecords() {
 }
 
 async function scanChild(claudeDir: string) {
-  const { AgentWatcher } = await import(path.join(root, "packages/core/src/watch.ts"))
+  const { AgentWatcher } = await import(path.join(root, "packages/core/src/records/watch.ts"))
   let peak = 0
   let last = performance.now()
   let stall = 0

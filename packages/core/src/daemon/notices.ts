@@ -3,7 +3,7 @@ import path from "node:path"
 import { appendFileSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, NOTICE_GATHER_MS, NOTICE_REPEAT_MS, NOTICE_LOOKING_MS, log } from "./shared.ts"
-import { sessionPref } from "../config.ts"
+import { sessionPref } from "../platform/config.ts"
 import {
   desktopCommand,
   noticeText,
@@ -12,8 +12,8 @@ import {
   summarize,
   type Notice,
   type NotifyKind,
-} from "../notify.ts"
-import { roleOf } from "../subagents.ts"
+} from "../platform/notify.ts"
+import { roleOf } from "../coordination/subagents.ts"
 
 /** Something the user waits on happened in a session: tell them shortly, with whatever else happens meanwhile. */
 export function notice(d: Daemon, rt: Runtime, kind: NotifyKind, text?: string) {

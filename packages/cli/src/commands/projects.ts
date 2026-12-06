@@ -1,7 +1,7 @@
 /** Commands for projects: saved folders, setup, schedules, scripts and pipelines. */
 import path from "node:path"
 import { ArcoError } from "@arco/core/protocol"
-import { isInside, sessionHome } from "@arco/core/projects"
+import { isInside, sessionHome } from "@arco/core/coordination/projects"
 import type { ProjectInfo, ProjectView, SessionInfo } from "@arco/core/types"
 import { flagText, flagAgent, out, clockAt, ago, table, boxTable } from "./shared.ts"
 import type { Ctx, CommandModule } from "./shared.ts"

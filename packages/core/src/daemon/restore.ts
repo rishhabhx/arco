@@ -11,10 +11,10 @@ import {
   log,
   readTail,
 } from "./shared.ts"
-import { paths } from "../paths.ts"
-import { Mirror } from "../pty.ts"
-import { adapterFor } from "../adapters.ts"
-import { loadRepoConfig, loadUserConfig, sessionPref } from "../config.ts"
+import { paths } from "../platform/paths.ts"
+import { Mirror } from "../terminal/pty.ts"
+import { adapterFor } from "../agents/adapters.ts"
+import { loadRepoConfig, loadUserConfig, sessionPref } from "../platform/config.ts"
 import { LIVE_STATUSES } from "../types.ts"
 import { launch, scheduleDrain } from "./queue.ts"
 import { inject } from "./review.ts"

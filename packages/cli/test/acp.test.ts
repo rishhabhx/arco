@@ -131,7 +131,7 @@ test.skipIf(!canRun)(
 )
 
 test("a hand-off prompt carries the task, the changes and the end of the screen, without terminal chrome", async () => {
-  const { handoffPrompt, screenTail } = await import("../../core/src/handoff.ts")
+  const { handoffPrompt, screenTail } = await import("../../core/src/coordination/handoff.ts")
   const screen = ["╭──────╮", "│      │", "  working on it", "", "━━━━━━━━", "  Hit the usage limit  ", "   "].join(
     "\n",
   )

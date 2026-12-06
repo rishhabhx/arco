@@ -10,8 +10,8 @@ import {
   type ChildReport,
   type PullResult,
   type WaitResult,
-} from "@arco/core/subagents"
-import { serveMcp, type Requester } from "@arco/core/mcp"
+} from "@arco/core/coordination/subagents"
+import { serveMcp, type Requester } from "@arco/core/agents/mcp"
 import { flagText, flagAgent, flagTaskType, out } from "./shared.ts"
 import type { Ctx, OfflineCtx, CommandModule } from "./shared.ts"
 

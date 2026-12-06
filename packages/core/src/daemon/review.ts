@@ -3,7 +3,7 @@ import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, log, shortId } from "./shared.ts"
 import { ArcoError } from "../protocol.ts"
-import { adapterFor, detectAgents } from "../adapters.ts"
+import { adapterFor, detectAgents } from "../agents/adapters.ts"
 import {
   agentHome,
   CARRY_PROVIDERS,
@@ -15,14 +15,14 @@ import {
   providerForAgent,
   recordCarried,
   resolveAccount,
-} from "../accounts.ts"
-import * as G from "../git.ts"
-import { loadRepoConfig, loadUserConfig } from "../config.ts"
-import { EFFORT_AGENTS, loadSettings } from "../profiles.ts"
-import { handoffPrompt } from "../handoff.ts"
-import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "../review.ts"
-import { AgentWatcher } from "../watch.ts"
-import { samePath } from "../projects.ts"
+} from "../accounts/accounts.ts"
+import * as G from "../git/git.ts"
+import { loadRepoConfig, loadUserConfig } from "../platform/config.ts"
+import { EFFORT_AGENTS, loadSettings } from "../accounts/profiles.ts"
+import { handoffPrompt } from "../coordination/handoff.ts"
+import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "../coordination/review.ts"
+import { AgentWatcher } from "../records/watch.ts"
+import { samePath } from "../coordination/projects.ts"
 import type { AgentKind, SessionInfo, UsageInfo } from "../types.ts"
 import { createSession, probeScreen, spawnAgent } from "./processes.ts"
 import { busyByAccount, needKey } from "./accounts.ts"

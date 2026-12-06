@@ -34,7 +34,7 @@ import {
   platformPackage,
   targetParts,
   type Target,
-} from "../packages/core/src/release.ts"
+} from "../packages/core/src/platform/release.ts"
 
 const root = path.resolve(import.meta.dir, "..")
 const out = path.join(root, "dist", "npm")

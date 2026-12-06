@@ -1,9 +1,9 @@
 import { existsSync, rmSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, type PrWatch, dirSize } from "./shared.ts"
-import { paths } from "../paths.ts"
-import * as G from "../git.ts"
-import { samePath } from "../projects.ts"
+import { paths } from "../platform/paths.ts"
+import * as G from "../git/git.ts"
+import { samePath } from "../coordination/projects.ts"
 import type { SessionInfo } from "../types.ts"
 
 /** Stops the session's agent, takes its views off it, and removes it (and its worktree, when arco made it). */

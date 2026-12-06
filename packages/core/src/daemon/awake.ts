@@ -1,7 +1,7 @@
 /** Keeping the computer awake while agents work, if the user asked for it. */
 import type { Daemon } from "../daemon.ts"
 import { ACTIVE, AWAKE_GRACE_MS, log } from "./shared.ts"
-import { holdAwake } from "../awake.ts"
+import { holdAwake } from "../platform/awake.ts"
 
 /** Holds the computer awake while any agent is at work, and lets go a while after the last one stops. */
 export function updateAwake(d: Daemon) {

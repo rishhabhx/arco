@@ -1,7 +1,7 @@
 /**
  * arco's icon, for desktop notifications: the dashboard's pickaxe at rest on its dark background,
  * drawn from the same pixels (packages/tui/src/art.ts).
- *   bun scripts/icon-art.ts   →  assets/arco-icon.png, and packages/core/src/icon.ts (the same
+ *   bun scripts/icon-art.ts   →  assets/arco-icon.png, and packages/core/src/platform/icon.ts (the same
  *                                bytes, built into arco, which writes them out for the system)
  */
 import path from "node:path"
@@ -83,7 +83,7 @@ const png = Buffer.concat([
 const root = path.resolve(import.meta.dir, "..")
 writeFileSync(path.join(root, "assets", "arco-icon.png"), png)
 writeFileSync(
-  path.join(root, "packages", "core", "src", "icon.ts"),
+  path.join(root, "packages", "core", "src", "platform", "icon.ts"),
   `/** arco's icon (assets/arco-icon.png), for desktop notifications. Written by scripts/icon-art.ts. */\nexport const ICON_PNG = "${png.toString("base64")}"\n`,
 )
-console.log(`wrote assets/arco-icon.png (${SIZE}×${SIZE}, ${png.length} bytes) and packages/core/src/icon.ts`)
+console.log(`wrote assets/arco-icon.png (${SIZE}×${SIZE}, ${png.length} bytes) and packages/core/src/platform/icon.ts`)

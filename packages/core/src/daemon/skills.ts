@@ -3,12 +3,12 @@ import path from "node:path"
 import type { Daemon } from "../daemon.ts"
 import { log } from "./shared.ts"
 import { ArcoError } from "../protocol.ts"
-import { detectAgents } from "../adapters.ts"
-import { accountEnv } from "../accounts.ts"
-import * as G from "../git.ts"
-import { listSkills, type ScopeRef } from "../skills.ts"
-import { catalogList, catalogsExist, readIndex, refreshCatalogs, writeIndex } from "../catalog.ts"
-import { detectStack } from "../stack.ts"
+import { detectAgents } from "../agents/adapters.ts"
+import { accountEnv } from "../accounts/accounts.ts"
+import * as G from "../git/git.ts"
+import { listSkills, type ScopeRef } from "../skills/skills.ts"
+import { catalogList, catalogsExist, readIndex, refreshCatalogs, writeIndex } from "../skills/catalog.ts"
+import { detectStack } from "../skills/stack.ts"
 import {
   type inspectPluginSource,
   installPlugin,
@@ -17,10 +17,10 @@ import {
   type Home,
   type PluginAgent,
   type PluginResult,
-} from "../plugins.ts"
-import { loadUserConfig } from "../config.ts"
-import { resolveTask } from "../profiles.ts"
-import { refreshModelManifest } from "../manifest.ts"
+} from "../skills/plugins.ts"
+import { loadUserConfig } from "../platform/config.ts"
+import { resolveTask } from "../accounts/profiles.ts"
+import { refreshModelManifest } from "../accounts/manifest.ts"
 import type { AgentKind, SessionInfo } from "../types.ts"
 import { createSession } from "./processes.ts"
 

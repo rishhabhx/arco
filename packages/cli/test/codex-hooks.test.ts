@@ -16,7 +16,7 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs"
-import { codexHookArgs, codexHookCommand, codexHooksTrust } from "../../core/src/codexhooks.ts"
+import { codexHookArgs, codexHookCommand, codexHooksTrust } from "../../core/src/agents/codexhooks.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
 import { MAIN } from "./harness.ts"

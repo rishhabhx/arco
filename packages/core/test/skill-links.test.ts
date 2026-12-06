@@ -19,7 +19,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { linkKind, linkSkill, removeSkill, repairProjectLinks, type ScopeRef } from "../src/skills.ts"
+import { linkKind, linkSkill, removeSkill, repairProjectLinks, type ScopeRef } from "../src/skills/skills.ts"
 import { removeWhenFree } from "./support/cleanup.ts"
 
 const win = process.platform === "win32"

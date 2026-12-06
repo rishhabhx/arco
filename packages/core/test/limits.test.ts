@@ -1,6 +1,6 @@
 /** When a usage limit resets, read from an agent's records or its limit message. */
 import { expect, test } from "bun:test"
-import { resetFromLimits, resetFromText } from "../src/limits.ts"
+import { resetFromLimits, resetFromText } from "../src/accounts/limits.ts"
 
 const at = (iso: string) => Date.parse(iso)
 

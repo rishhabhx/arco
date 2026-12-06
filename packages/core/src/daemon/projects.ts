@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { ArcoError } from "../protocol.ts"
-import { findRepos } from "../projects.ts"
+import { findRepos } from "../coordination/projects.ts"
 import type { ProjectInfo, ProjectView } from "../types.ts"
 
 /** A project with whether its folder is still there and the repositories in it (rescanned at most every 15 s). */

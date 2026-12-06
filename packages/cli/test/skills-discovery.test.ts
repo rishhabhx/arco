@@ -16,8 +16,8 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs"
-import { OFFICIAL_CATALOGS } from "../../core/src/catalog.ts"
-import { detectStack } from "../../core/src/stack.ts"
+import { OFFICIAL_CATALOGS } from "../../core/src/skills/catalog.ts"
+import { detectStack } from "../../core/src/skills/stack.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-skill-find-")))

@@ -3,10 +3,10 @@ import path from "node:path"
 import type { Daemon } from "../../daemon.ts"
 import { type Handler, shortId } from "../shared.ts"
 import { ArcoError } from "../../protocol.ts"
-import * as G from "../../git.ts"
-import { loadRepoConfig } from "../../config.ts"
-import { BUILTIN_PIPELINES, resolvePipeline } from "../../pipeline.ts"
-import { childView } from "../../subagents.ts"
+import * as G from "../../git/git.ts"
+import { loadRepoConfig } from "../../platform/config.ts"
+import { BUILTIN_PIPELINES, resolvePipeline } from "../../coordination/pipeline.ts"
+import { childView } from "../../coordination/subagents.ts"
 import {
   childOf,
   children,

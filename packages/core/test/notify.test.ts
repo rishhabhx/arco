@@ -11,8 +11,8 @@ import {
   ntfyRequest,
   summarize,
   type Notice,
-} from "../src/notify.ts"
-import { holderCommand } from "../src/awake.ts"
+} from "../src/platform/notify.ts"
+import { holderCommand } from "../src/platform/awake.ts"
 
 const st = (status: string, attention: string | null = null, meta: Record<string, unknown> = {}) =>
   ({ status, attention, meta, kind: "task" }) as any

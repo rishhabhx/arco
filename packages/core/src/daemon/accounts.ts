@@ -1,8 +1,8 @@
 /** Accounts as the daemon keeps them: gateway keys, sign-in status, and who's busy on which. */
 import type { Daemon } from "../daemon.ts"
 import { ArcoError } from "../protocol.ts"
-import { accountStatus } from "../accounts.ts"
-import { GATEWAYS, loadGatewayKey } from "../gateways.ts"
+import { accountStatus } from "../accounts/accounts.ts"
+import { GATEWAYS, loadGatewayKey } from "../accounts/gateways.ts"
 import { LIVE_STATUSES, type AccountInfo, type AccountStatus } from "../types.ts"
 
 export async function loadGatewayKeys(d: Daemon) {

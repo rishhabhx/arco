@@ -1,8 +1,8 @@
 /** The per-account queue: how many agents run at once on an account, and starting the next one. */
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, type Launch, ACTIVE } from "./shared.ts"
-import { loadUserConfig } from "../config.ts"
-import { warmWorktree } from "../warm.ts"
+import { loadUserConfig } from "../platform/config.ts"
+import { warmWorktree } from "../git/warm.ts"
 import { runSetup, spawnAgent } from "./processes.ts"
 
 export function limitFor(rt: Runtime): number {

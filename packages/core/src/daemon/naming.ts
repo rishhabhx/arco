@@ -1,9 +1,9 @@
 /** A new task's title and branch from a cheap model, when naming is on. */
 import type { Daemon } from "../daemon.ts"
 import type { Runtime } from "./shared.ts"
-import * as G from "../git.ts"
-import { loadRepoConfig } from "../config.ts"
-import { nameTask } from "../naming.ts"
+import * as G from "../git/git.ts"
+import { loadRepoConfig } from "../platform/config.ts"
+import { nameTask } from "../coordination/naming.ts"
 import type { SessionInfo } from "../types.ts"
 
 /**

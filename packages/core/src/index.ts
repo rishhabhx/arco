@@ -1,5 +1,5 @@
 export * from "./types.ts"
-export * from "./paths.ts"
+export * from "./platform/paths.ts"
 export * from "./protocol.ts"
 export {
   ArcoClient,
@@ -25,8 +25,8 @@ export {
   sessionHome,
   uniqueName,
   type FolderList,
-} from "./projects.ts"
-export { openInTerminal, terminalCommand } from "./launcher.ts"
+} from "./coordination/projects.ts"
+export { openInTerminal, terminalCommand } from "./platform/launcher.ts"
 export {
   loadRepoConfig,
   loadUserConfig,
@@ -39,11 +39,11 @@ export {
   SESSION_PREFS,
   type SessionPref,
   type UserConfig,
-} from "./config.ts"
-export { noticeKind, noticeText, NOTIFY_KINDS, summarize, type Notice, type NotifyKind } from "./notify.ts"
-export { resetFromText, type LimitReset } from "./limits.ts"
-export { modelManifest, refreshModelManifest, type ModelManifest } from "./manifest.ts"
-export { AGENT_PACKAGES, agentVersions, updateCommand, type AgentVersion, type Owner } from "./agentupdates.ts"
+} from "./platform/config.ts"
+export { noticeKind, noticeText, NOTIFY_KINDS, summarize, type Notice, type NotifyKind } from "./platform/notify.ts"
+export { resetFromText, type LimitReset } from "./accounts/limits.ts"
+export { modelManifest, refreshModelManifest, type ModelManifest } from "./accounts/manifest.ts"
+export { AGENT_PACKAGES, agentVersions, updateCommand, type AgentVersion, type Owner } from "./agents/agentupdates.ts"
 export {
   EFFORT_AGENTS,
   isProfileId,
@@ -61,10 +61,10 @@ export {
   type Profile,
   type ProfileId,
   type Settings,
-} from "./profiles.ts"
-export { ADAPTERS, adapterFor, detectAgents, resolveArgv } from "./adapters.ts"
-export { AcpConnection, AcpError, ACP_PROTOCOL_VERSION, DEFAULT_ACP_COMMANDS } from "./acp.ts"
-export { ReplyFilter, normalizeColor, type TerminalColors } from "./replies.ts"
+} from "./accounts/profiles.ts"
+export { ADAPTERS, adapterFor, detectAgents, resolveArgv } from "./agents/adapters.ts"
+export { AcpConnection, AcpError, ACP_PROTOCOL_VERSION, DEFAULT_ACP_COMMANDS } from "./agents/acp.ts"
+export { ReplyFilter, normalizeColor, type TerminalColors } from "./terminal/replies.ts"
 export {
   ACTIVITY_HISTORY_FILE,
   ActivityScanner,
@@ -80,7 +80,7 @@ export {
   type RecordActivity,
   type ScannerOptions,
   type TokenParts,
-} from "./activity.ts"
+} from "./records/activity.ts"
 export {
   CARRY_PROVIDERS,
   loadCarried,
@@ -89,8 +89,8 @@ export {
   PROVIDERS,
   signInAgainNote,
   watchRoots,
-} from "./accounts.ts"
-export { GATEWAY_NAMES, GATEWAY_PROVIDERS, GATEWAYS } from "./gateways.ts"
+} from "./accounts/accounts.ts"
+export { GATEWAY_NAMES, GATEWAY_PROVIDERS, GATEWAYS } from "./accounts/gateways.ts"
 export {
   summarizeUsage,
   formatCount,
@@ -99,7 +99,7 @@ export {
   formatLimits,
   type UsageRow,
   type UsageSummary,
-} from "./usage.ts"
+} from "./accounts/usage.ts"
 export {
   childState,
   formatPull,
@@ -116,8 +116,8 @@ export {
   type SubagentRole,
   type SubagentTask,
   type WaitResult,
-} from "./subagents.ts"
-export { callTool, MCP_TOOLS, serveMcp, type Requester } from "./mcp.ts"
+} from "./coordination/subagents.ts"
+export { callTool, MCP_TOOLS, serveMcp, type Requester } from "./agents/mcp.ts"
 export type { Method, Params, Result } from "./api.ts"
 export {
   NPM_PACKAGE,
@@ -129,7 +129,7 @@ export {
   platformPackage,
   type InstallKind,
   type Target,
-} from "./release.ts"
+} from "./platform/release.ts"
 export {
   CHANNELS,
   checkUpdate,
@@ -141,4 +141,4 @@ export {
   updateArco,
   type UpdateCheck,
   type UpdateResult,
-} from "./update.ts"
+} from "./platform/update.ts"

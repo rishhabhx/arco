@@ -338,7 +338,7 @@ test.skipIf(!canRun)(
 )
 
 test("Codex and OpenCode get the arco tools and their role's limits in their own config", async () => {
-  const { ADAPTERS } = await import("../../core/src/adapters.ts")
+  const { ADAPTERS } = await import("../../core/src/agents/adapters.ts")
   const base = {
     sessionId: "s1",
     sessionDir: tmp,

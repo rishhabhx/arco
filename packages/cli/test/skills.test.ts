@@ -17,8 +17,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { parseSkillSource } from "../../core/src/skillsource.ts"
-import { skillHash, discoverSkills, parseFrontmatter, copySkill, listSkills } from "../../core/src/skills.ts"
+import { parseSkillSource } from "../../core/src/skills/skillsource.ts"
+import { skillHash, discoverSkills, parseFrontmatter, copySkill, listSkills } from "../../core/src/skills/skills.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { MAIN } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-skills-")))

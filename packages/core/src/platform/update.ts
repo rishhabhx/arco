@@ -1,0 +1,327 @@
+/**
+ * `arco update`: install another arco release with whatever installed this one.
+ *
+ * A global npm, bun, pnpm or yarn install is updated by that package manager; a single executable
+ * (the install scripts, `bun run install:local`) replaces itself with the platform package's
+ * executable from the npm registry, checked against the registry's sha512. Anything else (npx,
+ * a project's node_modules, Homebrew and the like, a source checkout) is left to its owner, with
+ * the command that updates it.
+ *
+ * Windows can't replace a running executable, and the daemon runs from the same file as the CLI.
+ * It can rename one, though, so the running file is moved aside first: the daemon and its agents
+ * keep running from the moved file until it restarts, and the new file takes the old path, which
+ * agents' hook settings name.
+ */
+import path from "node:path"
+import { createHash } from "node:crypto"
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { ArcoError } from "../protocol.ts"
+import { paths } from "./paths.ts"
+import { resolveArgv } from "../agents/adapters.ts"
+import { VERSION } from "../version.ts"
+import {
+  NPM_PACKAGE,
+  compareVersions,
+  currentTarget,
+  exeName,
+  installKind,
+  isVersion,
+  packageManagerCommand,
+  platformPackage,
+  type InstallKind,
+  type Target,
+} from "./release.ts"
+
+export const CHANNELS = ["latest", "next"] as const
+
+export function registryUrl(): string {
+  const r = process.env.NPM_CONFIG_REGISTRY || process.env.npm_config_registry || "https://registry.npmjs.org"
+  return r.replace(/\/+$/, "")
+}
+
+async function getJson(url: string, abbreviated = false): Promise<any> {
+  let res: Response
+  try {
+    res = await fetch(url, {
+      headers: abbreviated ? { accept: "application/vnd.npm.install-v1+json" } : {},
+      signal: AbortSignal.timeout(20_000),
+    })
+  } catch (e: any) {
+    throw new ArcoError(
+      "registry_unreachable",
+      `Couldn't reach the npm registry (${registryUrl()}): ${e?.message ?? e}`,
+    )
+  }
+  if (res.status === 404) return null
+  if (!res.ok) throw new ArcoError("registry_error", `The npm registry answered ${res.status} for ${url}`)
+  return res.json()
+}
+
+/** The version a channel (latest, next) or an exact version names, from the registry. */
+export async function resolveRelease(spec: string): Promise<string> {
+  const doc = await getJson(`${registryUrl()}/${NPM_PACKAGE}`, true)
+  if (!doc) throw new ArcoError("not_published", `${NPM_PACKAGE} isn't on ${registryUrl()} yet.`)
+  if (isVersion(spec)) {
+    if (!doc.versions?.[spec.replace(/^v/, "")])
+      throw new ArcoError("no_such_version", `There is no arco ${spec} on the registry.`, "arco update --check")
+    return spec.replace(/^v/, "")
+  }
+  const v = doc["dist-tags"]?.[spec]
+  if (typeof v !== "string")
+    throw new ArcoError(
+      "no_such_channel",
+      `The registry has no "${spec}" release of arco (channels: ${CHANNELS.join(", ")}).`,
+    )
+  return v
+}
+
+export interface UpdateCheck {
+  current: string
+  channel: string
+  latest: string
+  newer: boolean
+  install: InstallKind
+}
+
+export async function checkUpdate(channel = "latest"): Promise<UpdateCheck> {
+  const latest = await resolveRelease(channel)
+  return {
+    current: VERSION,
+    channel,
+    latest,
+    newer: compareVersions(latest, VERSION) > 0,
+    install: await detectInstall(),
+  }
+}
+
+/** How this arco was installed; asks npm where its global folder is when that decides it. */
+export async function detectInstall(exe = process.execPath): Promise<InstallKind> {
+  const kind = installKind(exe)
+  if (kind !== "npm" && kind !== "project") return kind
+  return installKind(exe, true, await npmGlobalRoot())
+}
+
+/**
+ * A package manager's argv. Its shims are run as they are when arco can't read them (the Node
+ * installer's npm.cmd picks between two npm copies itself): these arguments are fixed words, never
+ * a prompt, so the batch file's command line can't change them.
+ */
+function packageManagerArgv(argv: string[]): string[] {
+  try {
+    return resolveArgv(argv)
+  } catch {
+    const found = Bun.which(argv[0]!)
+    if (!found) throw new ArcoError("not_found", `${argv[0]} isn't on PATH, and it's what installed arco.`)
+    return [found, ...argv.slice(1)]
+  }
+}
+
+async function npmGlobalRoot(): Promise<string | null> {
+  try {
+    const p = Bun.spawn(packageManagerArgv(["npm", "root", "--global"]), {
+      stdout: "pipe",
+      stderr: "ignore",
+      windowsHide: true,
+    })
+    const out = (await new Response(p.stdout).text()).trim()
+    return (await p.exited) === 0 && out ? out : null
+  } catch {
+    return null
+  }
+}
+
+export interface UpdateResult {
+  from: string
+  to: string
+  updated: boolean
+  install: InstallKind
+  /** Where the new executable is. */
+  executable: string
+}
+
+/**
+ * Updates to `spec` (a channel or a version). A channel older than this arco is not a downgrade
+ * anyone asked for, so it is reported as up to date; an exact version is installed as asked.
+ */
+export async function updateArco(
+  spec = "latest",
+  log: (line: string) => void = () => {},
+  exe = process.execPath,
+): Promise<UpdateResult> {
+  const install = await detectInstall(exe)
+  const to = await resolveRelease(spec)
+  const order = compareVersions(to, VERSION)
+  if (order === 0 || (order < 0 && !isVersion(spec)))
+    return { from: VERSION, to: VERSION, updated: false, install, executable: exe }
+
+  if (install === "source")
+    throw new ArcoError("source_checkout", "This arco runs from a source checkout; update it with git.", "git pull")
+  if (install === "npx")
+    throw new ArcoError(
+      "npx_run",
+      "npx runs whatever version it is asked for; there is nothing installed to update.",
+      `npx ${NPM_PACKAGE}@${to}`,
+    )
+  if (install === "project")
+    throw new ArcoError(
+      "project_install",
+      "This arco is a dependency of a project, which pins its version; update it there.",
+      `npm install ${NPM_PACKAGE}@${to}`,
+    )
+  if (install === "managed")
+    throw new ArcoError(
+      "managed_install",
+      `This arco (${exe}) was installed by another package manager; update it with that one.`,
+    )
+
+  cleanupMovedAside(exe)
+  const command = packageManagerCommand(install, to)
+  if (command) {
+    log(`$ ${command.join(" ")}`)
+    const moved = process.platform === "win32" ? moveAside(exe) : null
+    // Its output is progress, not arco's result: all of it goes to stderr.
+    const p = Bun.spawn(packageManagerArgv(command), {
+      stdin: "inherit",
+      stdout: 2,
+      stderr: "inherit",
+      windowsHide: true,
+    })
+    const code = await p.exited
+    if (code !== 0) {
+      if (moved && !existsSync(exe)) {
+        try {
+          mkdirSync(path.dirname(exe), { recursive: true })
+          renameSync(moved, exe)
+        } catch {}
+      }
+      throw new ArcoError(
+        "update_failed",
+        `${command[0]} couldn't install ${NPM_PACKAGE}@${to} (exit ${code}).${process.platform === "win32" ? " If a file was busy, close arco's dashboards and stop the daemon first." : ""}`,
+        process.platform === "win32" ? "arco daemon stop" : undefined,
+      )
+    }
+    return { from: VERSION, to, updated: true, install, executable: exe }
+  }
+
+  const target = currentTarget()
+  if (!target) throw new ArcoError("unsupported_platform", `arco isn't built for ${process.platform}-${process.arch}.`)
+  await replaceExecutable(exe, target, to, log)
+  return { from: VERSION, to, updated: true, install, executable: exe }
+}
+
+/** Downloads the platform package's executable, checks it, and puts it in place of `exe`. */
+export async function replaceExecutable(
+  exe: string,
+  target: Target,
+  version: string,
+  log: (line: string) => void = () => {},
+) {
+  const pkg = platformPackage(target)
+  const meta = await getJson(`${registryUrl()}/${pkg}/${version}`)
+  const tarball: string | undefined = meta?.dist?.tarball
+  const integrity: string | undefined = meta?.dist?.integrity
+  if (!tarball || !integrity?.startsWith("sha512-"))
+    throw new ArcoError("not_published", `${pkg} ${version} isn't on ${registryUrl()}.`)
+  log(`downloading ${pkg} ${version}`)
+  let res: Response
+  try {
+    res = await fetch(tarball, { signal: AbortSignal.timeout(600_000) })
+  } catch (e: any) {
+    throw new ArcoError("download_failed", `Couldn't download ${tarball}: ${e?.message ?? e}`)
+  }
+  if (!res.ok) throw new ArcoError("download_failed", `Downloading ${tarball} answered ${res.status}.`)
+  const tgz = Buffer.from(await res.arrayBuffer())
+  if ("sha512-" + createHash("sha512").update(tgz).digest("base64") !== integrity) {
+    throw new ArcoError(
+      "checksum_mismatch",
+      `${pkg} ${version} doesn't match the registry's checksum; nothing was changed.`,
+    )
+  }
+  const binary = untar(Bun.gunzipSync(tgz), `package/bin/${exeName(target)}`)
+  if (!binary) throw new ArcoError("bad_package", `${pkg} ${version} has no bin/${exeName(target)}.`)
+
+  const fresh = `${exe}.new`
+  try {
+    writeFileSync(fresh, binary)
+  } catch (e: any) {
+    if (e?.code !== "EACCES" && e?.code !== "EPERM") throw e
+    throw new ArcoError(
+      "not_writable",
+      `arco can't write to ${path.dirname(exe)}, where it is installed.`,
+      process.platform === "win32" ? undefined : "sudo arco update",
+    )
+  }
+  if (process.platform !== "win32") chmodSync(fresh, 0o755)
+  if (process.platform === "win32") {
+    // The running file can be renamed but not replaced; the next update removes it.
+    const old = `${exe}.old.${Date.now()}`
+    renameSync(exe, old)
+    try {
+      renameSync(fresh, exe)
+    } catch (e) {
+      renameSync(old, exe)
+      throw e
+    }
+  } else renameSync(fresh, exe)
+}
+
+/** Moves the running executable out of the package manager's folder, which it can then replace. */
+function moveAside(exe: string): string | null {
+  const dir = path.join(paths.home, "trash")
+  try {
+    mkdirSync(dir, { recursive: true })
+    const dest = path.join(dir, `${path.basename(exe, path.extname(exe))}-${VERSION}-${Date.now()}${path.extname(exe)}`)
+    renameSync(exe, dest)
+    return dest
+  } catch {
+    return null // another drive: the package manager may still manage, or say the file is busy
+  }
+}
+
+/** Removes executables earlier updates moved aside, once nothing runs them any more. */
+export function cleanupMovedAside(exe = process.execPath) {
+  const remove = (file: string) => {
+    try {
+      rmSync(file, { force: true })
+    } catch {} // still running
+  }
+  const trash = path.join(paths.home, "trash")
+  if (existsSync(trash)) for (const f of readdirSync(trash)) remove(path.join(trash, f))
+  const dir = path.dirname(exe)
+  const base = path.basename(exe)
+  try {
+    for (const f of readdirSync(dir)) if (f.startsWith(`${base}.old.`)) remove(path.join(dir, f))
+  } catch {}
+}
+
+/** One file from a tar archive (ustar, as npm packs), or null. */
+export function untar(tar: Uint8Array, name: string): Buffer | null {
+  return untarEntries(tar, (entry) => entry === name).get(name) ?? null
+}
+
+/** The files of a tar archive whose names `want` accepts, by name. */
+export function untarEntries(tar: Uint8Array, want: (name: string) => boolean): Map<string, Buffer> {
+  const found = new Map<string, Buffer>()
+  const buf = Buffer.from(tar.buffer, tar.byteOffset, tar.byteLength)
+  let at = 0
+  let longName: string | null = null
+  while (at + 512 <= buf.length) {
+    const header = buf.subarray(at, at + 512)
+    if (header.every((b) => b === 0)) break
+    const field = (from: number, len: number) => header.toString("utf8", from, from + len).replace(/\0.*$/s, "")
+    const size = parseInt(field(124, 12).trim() || "0", 8)
+    const type = String.fromCharCode(header[156]!)
+    const prefix = field(345, 155)
+    const entry = longName ?? (prefix ? `${prefix}/${field(0, 100)}` : field(0, 100))
+    longName = null
+    const body = buf.subarray(at + 512, at + 512 + size)
+    if (type === "x") {
+      // A pax header: its path record, if any, names the next entry.
+      const m = /\d+ path=([^\n]*)\n/.exec(body.toString("utf8"))
+      if (m) longName = m[1]!
+    } else if (type === "L") longName = body.toString("utf8").replace(/\0.*$/s, "")
+    else if ((type === "0" || type === "\0") && want(entry)) found.set(entry, Buffer.from(body))
+    at += 512 + Math.ceil(size / 512) * 512
+  }
+  return found
+}

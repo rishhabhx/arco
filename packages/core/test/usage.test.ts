@@ -4,7 +4,7 @@
  * limits read while it had it. The session's own row keeps the whole conversation.
  */
 import { expect, test } from "bun:test"
-import { accountShares, summarizeUsage } from "../src/usage.ts"
+import { accountShares, summarizeUsage } from "../src/accounts/usage.ts"
 import type { SessionInfo, UsageInfo } from "../src/types.ts"
 
 const T0 = 1_700_000_000_000

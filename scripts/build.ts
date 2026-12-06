@@ -3,7 +3,7 @@
  *   bun run build                        this machine        →  dist/arco[.exe]
  *   bun run build --target linux-arm64   one release target  →  dist/linux-arm64/arco
  *
- * Targets are the npm platform packages (packages/core/src/release.ts). Each is built on its own
+ * Targets are the npm platform packages (packages/core/src/platform/release.ts). Each is built on its own
  * OS: another arch or libc of that OS is cross-compiled, which needs the dashboard renderer's
  * native package for it (`bun install --os=* --cpu=*` installs every one). macOS executables are
  * signed ad hoc there, which Apple Silicon requires.
@@ -16,9 +16,9 @@
 import path from "node:path"
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { CONPTY_VERSION } from "../packages/core/src/conpty.ts"
-import { TARGETS, exeName, targetParts, type Target } from "../packages/core/src/release.ts"
-import { untarEntries } from "../packages/core/src/update.ts"
+import { CONPTY_VERSION } from "../packages/core/src/terminal/conpty.ts"
+import { TARGETS, exeName, targetParts, type Target } from "../packages/core/src/platform/release.ts"
+import { untarEntries } from "../packages/core/src/platform/update.ts"
 
 const root = path.resolve(import.meta.dir, "..")
 // Asset folders are given relative to the root; each is embedded under its own name (<arch>/...).

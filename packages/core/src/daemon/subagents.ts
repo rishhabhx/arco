@@ -3,13 +3,13 @@ import path from "node:path"
 import { existsSync, writeFileSync, rmSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import type { Conn, Runtime } from "./shared.ts"
-import { ensureDir, paths, selfCommand, socketPath } from "../paths.ts"
+import { ensureDir, paths, selfCommand, socketPath } from "../platform/paths.ts"
 import { ArcoError } from "../protocol.ts"
-import { adapterFor, type LaunchContext } from "../adapters.ts"
-import { PROVIDERS, watchRoots } from "../accounts.ts"
-import * as G from "../git.ts"
-import { loadUserConfig } from "../config.ts"
-import { isTaskType, TASK_TYPES } from "../profiles.ts"
+import { adapterFor, type LaunchContext } from "../agents/adapters.ts"
+import { PROVIDERS, watchRoots } from "../accounts/accounts.ts"
+import * as G from "../git/git.ts"
+import { loadUserConfig } from "../platform/config.ts"
+import { isTaskType, TASK_TYPES } from "../accounts/profiles.ts"
 import {
   childState,
   childView,
@@ -21,7 +21,7 @@ import {
   subagentPrompt,
   type PullResult,
   type SubagentTask,
-} from "../subagents.ts"
+} from "../coordination/subagents.ts"
 import type { SessionInfo } from "../types.ts"
 import { createSession, spawnAgent } from "./processes.ts"
 import { inject } from "./review.ts"

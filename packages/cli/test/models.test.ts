@@ -3,7 +3,7 @@ import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { mkdtempSync, rmSync } from "node:fs"
-import { checkManifest } from "../../core/src/manifest.ts"
+import { checkManifest } from "../../core/src/accounts/manifest.ts"
 import bundled from "../../../assets/models.json" with { type: "json" }
 import { MAIN } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-models-"))

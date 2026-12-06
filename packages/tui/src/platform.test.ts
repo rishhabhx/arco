@@ -18,7 +18,7 @@ test("opentui embedded terminal (ghostty vt) loads on this platform", async () =
 test("a view rebuilt from the daemon's snapshot reports the mouse the way the program asked", async () => {
   const { EmbeddedTerminalRenderable } = await import("@opentui/core")
   const { createTestRenderer } = await import("@opentui/core/testing")
-  const { Mirror } = await import("@arco/core/pty")
+  const { Mirror } = await import("@arco/core/terminal/pty")
   const mirror = new Mirror(30, 4)
   const setup = await createTestRenderer({ width: 40, height: 8 })
   try {

@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { setTomlTable } from "../../core/src/agentconfig.ts"
+import { setTomlTable } from "../../core/src/agents/agentconfig.ts"
 import { MAIN, installFake, isolatedEnv } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-agy-"))
 const repo = path.join(tmp, "proj")

@@ -1,0 +1,277 @@
+/**
+ * Configuration.
+ *   ~/.arco/config.toml   personal preferences (terminal, default agents, display)
+ *   <repo>/arco.toml      project settings a team can commit (worktree setup, review guidelines)
+ */
+import path from "node:path"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { parse, stringify } from "smol-toml"
+import { paths } from "./paths.ts"
+import type { AgentKind } from "../types.ts"
+import type { StepDef } from "../coordination/pipeline.ts"
+import type { ScheduleDef } from "../coordination/schedules.ts"
+
+export interface RepoConfig {
+  worktree: {
+    /** Untracked files to copy from the main checkout into each new worktree. */
+    copy: string[]
+    /** Command run in a new worktree before the agent starts, e.g. "bun install". */
+    setup: string | null
+    /** Ignored build state copied from the main checkout first (copy-on-write where available), e.g. ["node_modules"]. */
+    warm: string[]
+    /** Where worktrees go: "beside" the repo (<repo>.arco/), "inside" it (<repo>/.arco/worktrees), or a directory. */
+    location: string | null
+  }
+  review: {
+    /** Extra instructions given to every reviewer agent. */
+    guidelines: string | null
+    /** Default reviewer: an agent kind, or "auto" to prefer a different provider than the author. */
+    agent: AgentKind | "auto"
+  }
+  naming: {
+    /** How this repository names things, told to the model that names sessions ("feat/<x> or fix/<x>"). */
+    instructions: string | null
+  }
+  /** Prompts and pipelines that start on a schedule ([[schedules]]; see schedules.ts). */
+  schedules: ScheduleDef[]
+  /** Named commands for the project ([scripts] dev = "bun run dev"), run in a session's worktree. */
+  scripts: Record<string, string>
+  /** Named pipelines: [[pipelines.<name>.steps]] tables, run with `arco run <name> "<task>"`. */
+  pipelines: Record<string, { description?: string; steps?: StepDef[] }>
+  /** Agent plugins the team uses ([[plugins]] source, plugin, agents): `arco plugins sync` installs them. */
+  plugins: { source: string; plugin: string; agents?: string[] }[]
+}
+
+export interface UserConfig {
+  worktree: {
+    /** Personal default for worktree placement; a repo's arco.toml wins. */
+    location: string
+  }
+  watch: {
+    /** Show agents arco did not start (other terminals, editor windows), found in their session records. */
+    enabled: boolean
+    /** false: only read records of arco's own sessions (usage, status), never list outside agents. */
+    external: boolean
+    /** How far back to look for activity. */
+    windowHours: number
+  }
+  terminal: {
+    /** argv template for opening an external terminal; "{cmd}" expands to the attach argv. */
+    command: string[] | null
+    /** Windows Terminal target: open as a tab in the current window or a new window. */
+    windowsTarget: "tab" | "window"
+  }
+  agents: {
+    default: AgentKind
+  }
+  acp: {
+    /** Command that speaks ACP for each agent kind, e.g. { claude = ["claude-code-acp"] }. */
+    commands: Record<string, string[]>
+  }
+  queue: {
+    /** Most agents per account starting or working at once; more wait as "queued". 0: no limit. */
+    perAccount: number
+    /** Per-account overrides, e.g. { "claude:work" = 1 }. */
+    accounts: Record<string, number>
+  }
+  keys: {
+    /** Detach from an attached terminal (arco attach) or leave the embedded terminal (TUI). */
+    detach: string
+  }
+  subagents: {
+    /** Give every agent arco starts the arco tools (arco mcp), so it can start sub-agents. */
+    enabled: boolean
+  }
+  sessions: {
+    /**
+     * When the daemon starts again after it stopped (an update, a restart, a crash, a reboot), the
+     * agents it ran resume their conversations, and one cut off mid-turn is asked to go on.
+     * false: they wait as "detached" until resumed (arco resume <id>).
+     */
+    continueAfterRestart: boolean
+    /**
+     * When an agent hits its plan's usage limit and says when it resets, arco asks it to go on a
+     * minute after the reset. false: only when asked (arco resume <id> --at-reset).
+     */
+    resumeAtLimitReset: boolean
+    /** Tell the user when it needs them, by the ways in [notify]. */
+    notify: boolean
+    /**
+     * Watch the pull request of its branch (through gh): a failed check, a conflict, or a review
+     * or comment from someone else wakes the agent; a merge marks it done.
+     */
+    watchPr: boolean
+  }
+  notify: {
+    /** A desktop notification when an agent needs you (approval, input, a failure, its usage limit). */
+    desktop: boolean
+    /** The dashboard rings the terminal's bell then. */
+    bell: boolean
+    /** Also when an agent finishes its turn, not only when it needs you. */
+    finished: boolean
+    /**
+     * An ntfy topic to send each notification to, for your phone: https://ntfy.sh/<topic> or your
+     * own server. Empty: none. It sends the session's title and what it needs to that address.
+     */
+    ntfy: string
+    /** A URL each notification is POSTed to as JSON. Empty: none. */
+    webhook: string
+  }
+  power: {
+    /** Keep the computer from sleeping while any agent is at work (released a minute after). */
+    keepAwake: boolean
+  }
+  naming: {
+    /**
+     * A new task given a prompt and no title gets its title and branch name from a cheap model
+     * (a few tokens each), following the repository's [naming] instructions. Off by default.
+     */
+    auto: boolean
+    /** The agent asked (claude, through claude -p) and its model. */
+    agent: string
+    model: string
+  }
+  display: {
+    /** "nerd": Nerd Font icons, for a terminal set in a font that has them; "plain": symbols every font has. */
+    icons: "plain" | "nerd"
+  }
+  skills: {
+    /** Read the skill catalogs again about once a day, to say what's new and what has updates. */
+    refresh: boolean
+    /** Catalogs of your own (owner/repo or git URLs), searched alongside the built-in ones. */
+    catalogs: string[]
+    /** Built-in catalogs to leave out (owner/repo). */
+    hide: string[]
+    /** "weekly": a research agent looks for new skills and plugins for each saved project once a week (spends tokens). */
+    scout: "off" | "weekly"
+  }
+}
+
+const REPO_DEFAULTS: RepoConfig = {
+  worktree: { copy: [".env", ".env.local"], setup: null, warm: [], location: null },
+  review: { guidelines: null, agent: "auto" },
+  scripts: {},
+  schedules: [],
+  naming: { instructions: null },
+  pipelines: {},
+  plugins: [],
+}
+
+const USER_DEFAULTS: UserConfig = {
+  worktree: { location: "beside" },
+  watch: { enabled: true, external: true, windowHours: 12 },
+  terminal: { command: null, windowsTarget: "tab" },
+  agents: { default: "claude" },
+  queue: { perAccount: 0, accounts: {} },
+  acp: { commands: {} },
+  keys: { detach: "ctrl+]" },
+  subagents: { enabled: true },
+  sessions: { continueAfterRestart: true, resumeAtLimitReset: true, notify: true, watchPr: true },
+  notify: { desktop: true, bell: true, finished: true, ntfy: "", webhook: "" },
+  power: { keepAwake: true },
+  naming: { auto: false, agent: "claude", model: "haiku" },
+  display: { icons: "plain" },
+  skills: { refresh: true, catalogs: [], hide: [], scout: "off" },
+}
+
+function readToml(file: string): Record<string, any> {
+  if (!existsSync(file)) return {}
+  try {
+    return parse(readFileSync(file, "utf8")) as Record<string, any>
+  } catch (e) {
+    throw new Error(`Could not parse ${file}: ${(e as Error).message}`)
+  }
+}
+
+function merge<T>(defaults: T, over: Record<string, any>): T {
+  const out: any = Array.isArray(defaults) ? [...(defaults as any)] : { ...defaults }
+  for (const [k, v] of Object.entries(over ?? {})) {
+    const d = (defaults as any)?.[k]
+    out[k] =
+      d && typeof d === "object" && !Array.isArray(d) && v && typeof v === "object" && !Array.isArray(v)
+        ? merge(d, v)
+        : v
+  }
+  return out
+}
+
+export function loadRepoConfig(repoRoot: string | null): RepoConfig {
+  if (!repoRoot) return REPO_DEFAULTS
+  return merge(REPO_DEFAULTS, readToml(path.join(repoRoot, "arco.toml")))
+}
+
+export function loadUserConfig(): UserConfig {
+  return merge(USER_DEFAULTS, readToml(paths.config))
+}
+
+/**
+ * Write the [display] table into ~/.arco/config.toml. Only that table is rewritten; everything
+ * else in the file, comments included, stays as it was.
+ */
+export function saveDisplay(display: UserConfig["display"], file = paths.config) {
+  saveTable("display", display, file)
+}
+
+/** What a session does on its own; each follows its default in [sessions] unless set for the session. */
+export type SessionPref = "continueAfterRestart" | "resumeAtLimitReset" | "notify" | "watchPr"
+export const SESSION_PREFS: SessionPref[] = ["continueAfterRestart", "resumeAtLimitReset", "notify", "watchPr"]
+
+/** A session's own choice (meta.prefs), else the default. */
+export function sessionPref(
+  meta: Record<string, unknown>,
+  key: SessionPref,
+  cfg: UserConfig = loadUserConfig(),
+): boolean {
+  const own = (meta.prefs as Partial<Record<SessionPref, boolean>> | null | undefined)?.[key]
+  return typeof own === "boolean" ? own : cfg.sessions[key] !== false
+}
+
+/** Change the session defaults in ~/.arco/config.toml's [sessions] table, the rest of the file as it was. */
+export function saveSessionDefaults(
+  patch: Partial<UserConfig["sessions"]>,
+  file = paths.config,
+): UserConfig["sessions"] {
+  const next = { ...loadUserConfig().sessions, ...patch }
+  saveTable("sessions", next, file)
+  return next
+}
+
+/** Change ~/.arco/config.toml's [notify] table, the rest of the file as it was. */
+export function saveNotify(patch: Partial<UserConfig["notify"]>, file = paths.config): UserConfig["notify"] {
+  const next = { ...loadUserConfig().notify, ...patch }
+  saveTable("notify", next, file)
+  return next
+}
+
+/** Change ~/.arco/config.toml's [naming] table, the rest of the file as it was. */
+export function saveNaming(patch: Partial<UserConfig["naming"]>, file = paths.config): UserConfig["naming"] {
+  const next = { ...loadUserConfig().naming, ...patch }
+  saveTable("naming", next, file)
+  return next
+}
+
+/** Change ~/.arco/config.toml's [power] table, the rest of the file as it was. */
+export function savePower(patch: Partial<UserConfig["power"]>, file = paths.config): UserConfig["power"] {
+  const next = { ...loadUserConfig().power, ...patch }
+  saveTable("power", next, file)
+  return next
+}
+
+/** Write the [skills] table into ~/.arco/config.toml, the rest of the file as it was. */
+export function saveSkills(skills: UserConfig["skills"], file = paths.config) {
+  saveTable("skills", skills, file)
+}
+
+function saveTable(name: string, value: object, file: string) {
+  const text = existsSync(file) ? readFileSync(file, "utf8") : ""
+  const kept: string[] = []
+  let skipping = false
+  for (const line of text.split(/\r?\n/)) {
+    const header = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$/.exec(line)
+    if (header) skipping = header[1]!.replace(/["']/g, "") === name
+    if (!skipping) kept.push(line)
+  }
+  while (kept.length && !kept[kept.length - 1]!.trim()) kept.pop()
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, [...kept, ...(kept.length ? [""] : []), stringify({ [name]: value }).trim(), ""].join("\n"))
+}

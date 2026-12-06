@@ -5,7 +5,7 @@
  * start the daemon.
  */
 import { ArcoClient } from "@arco/core/client"
-import { HELPER_ENV } from "@arco/core/paths"
+import { HELPER_ENV } from "@arco/core/platform/paths"
 import { parseArgs } from "./args.ts"
 
 async function readStdin(): Promise<string> {

@@ -2,11 +2,11 @@
 import { writeFileSync, rmSync } from "node:fs"
 import type { Daemon } from "../../daemon.ts"
 import { type Handler, globalSetup, grokKeepFile } from "../shared.ts"
-import { paths, selfCommand } from "../../paths.ts"
+import { paths, selfCommand } from "../../platform/paths.ts"
 import { ArcoError } from "../../protocol.ts"
-import { detectAgents } from "../../adapters.ts"
-import { codexHome, codexHooksTrust } from "../../codexhooks.ts"
-import * as G from "../../git.ts"
+import { detectAgents } from "../../agents/adapters.ts"
+import { codexHome, codexHooksTrust } from "../../agents/codexhooks.ts"
+import * as G from "../../git/git.ts"
 import {
   developerMode,
   linkKind,
@@ -14,8 +14,8 @@ import {
   openDeveloperSettings,
   removeSkill,
   repairProjectLinks,
-} from "../../skills.ts"
-import { addSkills, checkSkills, inspectSource, restoreSkills, updateSkills } from "../../skillops.ts"
+} from "../../skills/skills.ts"
+import { addSkills, checkSkills, inspectSource, restoreSkills, updateSkills } from "../../skills/skillops.ts"
 import {
   catalogList,
   catalogNews,
@@ -24,9 +24,9 @@ import {
   searchSkills,
   suggestSkills,
   writeIndex,
-} from "../../catalog.ts"
-import { detectStack } from "../../stack.ts"
-import { parseSkillSource } from "../../skillsource.ts"
+} from "../../skills/catalog.ts"
+import { detectStack } from "../../skills/stack.ts"
+import { parseSkillSource } from "../../skills/skillsource.ts"
 import {
   addProjectPlugin,
   inspectPluginSource,
@@ -36,9 +36,9 @@ import {
   removeProjectPlugin,
   type PluginAgent,
   type PluginResult,
-} from "../../plugins.ts"
-import { saveSkills, loadRepoConfig, loadUserConfig } from "../../config.ts"
-import { hookStatus, installHooks, uninstallHooks } from "../../hooks.ts"
+} from "../../skills/plugins.ts"
+import { saveSkills, loadRepoConfig, loadUserConfig } from "../../platform/config.ts"
+import { hookStatus, installHooks, uninstallHooks } from "../../agents/hooks.ts"
 import { claudeAccounts, codexAccounts } from "../accounts.ts"
 import {
   catalogsRead,

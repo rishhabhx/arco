@@ -12,9 +12,9 @@ import {
   ReplyFilter,
   ReplyGate,
   type TerminalColors,
-} from "../src/replies.ts"
-import { environmentBlock, quoteArg } from "../src/conpty.ts"
-import { cleanInheritedEnv } from "../src/paths.ts"
+} from "../src/terminal/replies.ts"
+import { environmentBlock, quoteArg } from "../src/terminal/conpty.ts"
+import { cleanInheritedEnv } from "../src/platform/paths.ts"
 
 const enc = (s: string) => Buffer.from(s, "latin1")
 const dec = (b: Uint8Array) => Buffer.from(b).toString("latin1")

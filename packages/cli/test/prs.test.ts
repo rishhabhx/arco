@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
-import { Store } from "../../core/src/store.ts"
+import { Store } from "../../core/src/platform/store.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-prs-"))

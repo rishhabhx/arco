@@ -17,7 +17,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { readPluginManifests } from "../../core/src/plugins.ts"
+import { readPluginManifests } from "../../core/src/skills/plugins.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-plugins-")))

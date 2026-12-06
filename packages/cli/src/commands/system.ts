@@ -1,10 +1,10 @@
 /** Commands for arco itself: the daemon, updates, the doctor and triage. */
 import { ArcoClient, isDaemonRunning, stopDaemon, atWork, restartDaemon, type DaemonRestart } from "@arco/core/client"
 import { ArcoError } from "@arco/core/protocol"
-import { paths } from "@arco/core/paths"
+import { paths } from "@arco/core/platform/paths"
 import { type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core/types"
-import { CHANNELS, checkUpdate, updateArco } from "@arco/core/update"
-import { loadUserConfig } from "@arco/core/config"
+import { CHANNELS, checkUpdate, updateArco } from "@arco/core/platform/update"
+import { loadUserConfig } from "@arco/core/platform/config"
 import { attach } from "../attach.ts"
 import { flagText, out, triagePrompt, agentTable, restartText } from "./shared.ts"
 import type { Ctx, OfflineCtx, CommandModule } from "./shared.ts"

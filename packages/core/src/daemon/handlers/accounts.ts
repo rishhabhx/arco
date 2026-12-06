@@ -3,14 +3,21 @@ import path from "node:path"
 import { rmSync } from "node:fs"
 import type { Daemon } from "../../daemon.ts"
 import { who, type Handler } from "../shared.ts"
-import { paths } from "../../paths.ts"
+import { paths } from "../../platform/paths.ts"
 import { ArcoError } from "../../protocol.ts"
-import { adapterFor, detectAgents } from "../../adapters.ts"
-import { addAccount, defaultAccountId, loginArgv, logoutArgv, signInAgainNote, signOut } from "../../accounts.ts"
-import { loadUserConfig } from "../../config.ts"
-import { summarizeUsage } from "../../usage.ts"
-import { runDoctor } from "../../doctor.ts"
-import { cleanKey, forgetGatewayKey, GATEWAYS, gatewayStatus, saveGatewayKey } from "../../gateways.ts"
+import { adapterFor, detectAgents } from "../../agents/adapters.ts"
+import {
+  addAccount,
+  defaultAccountId,
+  loginArgv,
+  logoutArgv,
+  signInAgainNote,
+  signOut,
+} from "../../accounts/accounts.ts"
+import { loadUserConfig } from "../../platform/config.ts"
+import { summarizeUsage } from "../../accounts/usage.ts"
+import { runDoctor } from "../../platform/doctor.ts"
+import { cleanKey, forgetGatewayKey, GATEWAYS, gatewayStatus, saveGatewayKey } from "../../accounts/gateways.ts"
 import type { AccountInfo, AccountProvider, AccountStatus, Gateway } from "../../types.ts"
 import { busyByAccount, signingIn, statusOf } from "../accounts.ts"
 import { createSession } from "../processes.ts"

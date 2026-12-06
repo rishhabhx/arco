@@ -2,9 +2,9 @@
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, type PrWatch, PR_MAX_COMMENT_WAKES, PR_MAX_FAILURES, log, queueOf } from "./shared.ts"
-import { adapterFor, resolveArgv } from "../adapters.ts"
-import * as G from "../git.ts"
-import { sessionPref } from "../config.ts"
+import { adapterFor, resolveArgv } from "../agents/adapters.ts"
+import * as G from "../git/git.ts"
+import { sessionPref } from "../platform/config.ts"
 import {
   mergePrNews,
   prNews,
@@ -15,8 +15,8 @@ import {
   wakesAgent,
   type PrNews,
   type PrSnapshot,
-} from "../prwatch.ts"
-import { roleOf } from "../subagents.ts"
+} from "../coordination/prwatch.ts"
+import { roleOf } from "../coordination/subagents.ts"
 import { notice } from "./notices.ts"
 import { launch } from "./queue.ts"
 import { inject } from "./review.ts"

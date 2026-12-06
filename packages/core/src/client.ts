@@ -1,6 +1,6 @@
 import net from "node:net"
 import { existsSync, openSync } from "node:fs"
-import { cleanInheritedEnv, ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
+import { cleanInheritedEnv, ensureDir, paths, selfCommand, socketPath } from "./platform/paths.ts"
 import {
   ArcoError,
   encodeData,
