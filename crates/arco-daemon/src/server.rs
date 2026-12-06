@@ -9,13 +9,22 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
-use crate::{Daemon, DaemonError, VERSION, handlers};
+use crate::{Daemon, DaemonError, VERSION, handlers, sessions};
+
+/// how long sessions' processes get to end (and their logs to be written) when the daemon stops.
+const SESSIONS_END: Duration = Duration::from_millis(3000);
 
 /// listens until a client stops the daemon or the process is interrupted, then tells every client.
 pub(crate) async fn serve(d: Arc<Daemon>) -> Result<(), DaemonError> {
     let mut listener = Listener::bind(&d.config.socket)?;
     std::fs::write(d.config.pid_file(), std::process::id().to_string())?;
     tracing::info!("arcod {VERSION} listening on {} (pid {})", d.config.socket, std::process::id());
+    let mut pty_events = d
+        .pty_received
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+        .ok_or_else(|| std::io::Error::other("the daemon is already serving"))?;
     let mut conns = JoinSet::new();
     let interrupted = interrupted();
     tokio::pin!(interrupted);
@@ -27,6 +36,7 @@ pub(crate) async fn serve(d: Arc<Daemon>) -> Result<(), DaemonError> {
                 }
                 Err(e) => tracing::warn!("accept failed: {e}"),
             },
+            Some((id, event)) = pty_events.recv() => sessions::on_pty_event(&d, &id, event),
             () = d.stopping.notified() => {
                 break d.stop.lock().unwrap_or_else(PoisonError::into_inner).take().unwrap_or(false);
             }
@@ -39,6 +49,16 @@ pub(crate) async fn serve(d: Arc<Daemon>) -> Result<(), DaemonError> {
     tokio::time::sleep(Duration::from_millis(50)).await;
     tracing::info!("{}", if restart { "shutting down to restart" } else { "shutting down" });
     d.broadcast("daemon.stopping", json!({ "restart": restart }), true);
+    // sessions are kept to continue in the next daemon; their processes end, and their last output is logged.
+    if sessions::shutdown(&d) > 0 {
+        let end = tokio::time::Instant::now() + SESSIONS_END;
+        while sessions::live(&d.sessions()) > 0 {
+            match tokio::time::timeout_at(end, pty_events.recv()).await {
+                Ok(Some((id, event))) => sessions::on_pty_event(&d, &id, event),
+                _ => break,
+            }
+        }
+    }
     tokio::time::sleep(Duration::from_millis(100)).await;
     listener.close();
     conns.shutdown().await;
@@ -59,6 +79,7 @@ async fn connection<S: AsyncRead + AsyncWrite + Send + 'static>(d: Arc<Daemon>, 
         let _closed = wr.shutdown().await;
     };
     let reader = async {
+        let mut requests = JoinSet::new();
         let mut decoder = FrameDecoder::new();
         let mut buf = vec![0u8; 64 * 1024];
         loop {
@@ -75,21 +96,39 @@ async fn connection<S: AsyncRead + AsyncWrite + Send + 'static>(d: Arc<Daemon>, 
                 }
             };
             for frame in frames {
-                // DATA frames are terminal input: no terminals here yet.
-                if let Frame::Json(Message::Request { id, method, params }) = frame {
-                    let params = params.filter(|p| !p.is_null()).unwrap_or_else(|| Value::Object(Default::default()));
-                    let reply = match handlers::answer(&d, conn, &method, &params) {
-                        Ok(result) => Message::Success { id, result },
-                        Err(error) => Message::Failure { id, error },
-                    };
-                    d.send(conn, &reply);
+                match frame {
+                    // a client's keys, on the channel it attached with.
+                    Frame::Data { channel, data } => sessions::on_input(&d, conn, channel, &data),
+                    Frame::Json(Message::Request { id, method, params }) => {
+                        let params =
+                            params.filter(|p| !p.is_null()).unwrap_or_else(|| Value::Object(Default::default()));
+                        // requests are answered side by side: one that waits (typing, git) holds up no other.
+                        requests.spawn(request(Arc::clone(&d), conn, id, method, params));
+                    }
+                    Frame::Json(_) => {}
                 }
             }
+            while requests.try_join_next().is_some() {}
         }
+        while requests.join_next().await.is_some() {}
+        sessions::drop_conn(&d, conn);
         // its queue closes with it: the writer sends what's left, then ends.
         d.drop_conn(conn);
     };
     tokio::join!(reader, writer);
+}
+
+/// one request: its answer, then what follows it.
+async fn request(d: Arc<Daemon>, conn: u64, id: u64, method: String, params: Value) {
+    let mut after = Vec::new();
+    let reply = match handlers::answer(&d, conn, &method, &params, &mut after).await {
+        Ok(result) => Message::Success { id, result },
+        Err(error) => Message::Failure { id, error },
+    };
+    d.send(conn, &reply);
+    for then in after {
+        then(&d);
+    }
 }
 
 /// Ctrl+C, or on Unix a request to terminate.

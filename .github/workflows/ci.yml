@@ -91,13 +91,15 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
-      # arcod behind the TypeScript CLI: the end-to-end tests it passes so far.
+      # arcod behind the TypeScript CLI: its own end-to-end tests, then the suite's files it passes.
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: cargo build -p arcod --locked
       - run: bun test --timeout=60000 packages/cli/test/arcod.test.ts
+      # the TypeScript suite's files arcod passes in full: they must keep passing with it as the daemon.
+      - run: bun scripts/parity.ts --tests --strict terminal
 
       - name: dependency policy
         if: runner.os == 'Linux'

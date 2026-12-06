@@ -84,7 +84,8 @@ test.skipIf(!built)("arco starts arcod, which lists the sessions the TypeScript 
   // it's arcod that answered: started by arco, reporting arco's version.
   const info = await h.arco("daemon", "start")
   expect(info.version).toBe(VERSION)
-  expect(info.pty).toBe("none")
+  // its sessions' terminals: on Windows Microsoft's ConPTY, which bun install fetches (scripts/fetch-conpty.ts).
+  expect(info.pty).toBe(process.platform === "win32" ? "conpty" : "posix")
   expect(readFileSync(path.join(h.dir, "arcod.pid"), "utf8")).toBe(String(info.pid))
 
   const missing = await h.run("diff", "aa11bb")
@@ -186,4 +187,74 @@ test.skipIf(!built)(
     expect(rust.accounts.map((a: any) => a.status.signedIn)).toEqual(rust.accounts.map(() => null))
   },
   60_000,
+)
+
+async function until<T>(what: string, get: () => Promise<T | null | undefined | false>, ms = 20_000): Promise<T> {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    const v = await get().catch(() => null)
+    if (v) return v
+    await Bun.sleep(150)
+  }
+  throw new Error(`timed out waiting for ${what}`)
+}
+
+test.skipIf(!built)(
+  "a shell session on arcod: attached, typed into, sized by its client, stopped, and kept across a restart",
+  async () => {
+    const h = home("shell")
+    const { session } = await h.arco("new", "--agent", "shell", "--title", "a shell")
+    expect([session.agent, session.kind, session.title, session.status]).toEqual([
+      "shell",
+      "shell",
+      "a shell",
+      "starting",
+    ])
+    Object.assign(process.env, { ARCO_HOME: h.env.ARCO_HOME, ARCO_SOCKET: h.env.ARCO_SOCKET })
+    const { ArcoClient } = await import("@arco/core")
+    let c = await ArcoClient.connect({ client: "arcod-test", autostart: false })
+    const screen = async () => (await c.request("session.screen", { id: session.id })).text as string
+    const get = async () => c.request("session.get", { id: session.id })
+
+    let seen = ""
+    const a = await c.attach(session.id, {
+      cols: 100,
+      rows: 30,
+      onData: (d) => (seen += new TextDecoder().decode(d)),
+    })
+    expect(a.session.attached).toBe(1)
+    // a shell shows a prompt and is then waiting for the user.
+    await until("the shell's prompt", async () => (await get()).status === "waiting" && seen.length > 0)
+    // typed over the channel: the input says x$(...), the output x42.
+    a.write(`echo "x$(${process.platform === "win32" ? "40+2" : "(40+2)"})"\r`)
+    await until("the shell's answer", async () => (await screen()).includes("x42"))
+    expect(seen).toContain("x42")
+    // the client that claims the terminal sizes it.
+    a.resize(90, 25, true)
+    await until("the new size", async () => {
+      const s = await get()
+      return s.cols === 90 && s.rows === 25
+    })
+    await a.detach()
+    expect((await get()).attached).toBe(0)
+
+    await c.request("session.stop", { id: session.id })
+    await until("the shell to stop", async () => (await get()).status === "stopped")
+    // another shell, still running when the daemon restarts, is kept to continue.
+    const { session: other } = await h.arco("new", "--agent", "shell", "--title", "running")
+    await until("the second shell", async () => (await c.request("session.get", { id: other.id })).status === "waiting")
+    c.close()
+
+    await h.arco("daemon", "restart")
+    c = await ArcoClient.connect({ client: "arcod-test", autostart: false })
+    const kept = await c.request("session.get", { id: other.id })
+    expect([kept.status, (kept.meta.continuation as { cause?: string } | undefined)?.cause]).toEqual([
+      "detached",
+      "stopped",
+    ])
+    expect([(await get()).status, await screen()]).toEqual(["stopped", expect.stringContaining("x42")])
+    c.close()
+    await h.arco("daemon", "stop")
+  },
+  90_000,
 )

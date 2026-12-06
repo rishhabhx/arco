@@ -1,7 +1,8 @@
 //! one function per request the daemon answers, by area, as `packages/core/src/daemon/handlers/` has them.
 //!
-//!   daemon      hello, daemon.info, daemon.stop, subscribe
-//!   sessions    session.list, session.get
+//!   daemon      hello, daemon.info, daemon.stop, subscribe, colors.set
+//!   sessions    session.list, session.get, session.create (shells), attach, detach, resize, claim, send, stop,
+//!               screen
 //!   projects    project.list, project.add, project.rename, project.remove, project.open
 //!   accounts    account.list
 
@@ -9,6 +10,8 @@ mod accounts;
 mod daemon;
 mod projects;
 mod sessions;
+
+use std::sync::Arc;
 
 use arco_protocol::ErrorBody;
 use serde_json::Value;
@@ -18,14 +21,26 @@ use crate::Daemon;
 /// what a request comes to: its result, or the error it failed with.
 pub(crate) type Answer = Result<Value, ErrorBody>;
 
+/// what is done once a request's answer has gone out (a terminal's snapshot follows the answer to attaching).
+pub(crate) type After = Box<dyn FnOnce(&Daemon) + Send>;
+
 /// the requests answered so far, in the order `answer` takes them.
-pub const METHODS: [&str; 12] = [
+pub const METHODS: [&str; 21] = [
     "hello",
     "daemon.info",
     "daemon.stop",
     "subscribe",
+    "colors.set",
     "session.list",
     "session.get",
+    "session.create",
+    "session.attach",
+    "session.detach",
+    "session.resize",
+    "session.claim",
+    "session.send",
+    "session.stop",
+    "session.screen",
     "project.list",
     "project.add",
     "project.rename",
@@ -34,15 +49,24 @@ pub const METHODS: [&str; 12] = [
     "account.list",
 ];
 
-/// answers one request from connection `conn`.
-pub(crate) fn answer(d: &Daemon, conn: u64, method: &str, params: &Value) -> Answer {
+/// answers one request from connection `conn`; what must follow the answer goes in `after`.
+pub(crate) async fn answer(d: &Arc<Daemon>, conn: u64, method: &str, params: &Value, after: &mut Vec<After>) -> Answer {
     match method {
         "hello" => daemon::hello(d, conn, params),
         "daemon.info" => Ok(d.info()),
         "daemon.stop" => daemon::stop(d, params),
         "subscribe" => daemon::subscribe(d, conn),
+        "colors.set" => daemon::set_colors(d, params),
         "session.list" => sessions::list(d),
         "session.get" => sessions::get(d, params),
+        "session.create" => sessions::create(d, params).await,
+        "session.attach" => sessions::attach(d, conn, params, after),
+        "session.detach" => sessions::detach(d, conn, params),
+        "session.resize" => sessions::resize(d, conn, params),
+        "session.claim" => sessions::claim(d, conn, params),
+        "session.send" => sessions::send(d, params).await,
+        "session.stop" => sessions::stop(d, params),
+        "session.screen" => sessions::screen(d, params),
         "project.list" => projects::list(d),
         "project.add" => projects::add(d, params),
         "project.rename" => projects::rename(d, params),

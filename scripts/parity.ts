@@ -3,6 +3,7 @@
  * spec/methods.json; with --tests, which of the CLI's end-to-end test files pass with arcod as their daemon.
  *   cargo build -p arcod && bun scripts/parity.ts [--tests] [name ...]
  * names pick test files by part of their name (`--tests projects accounts`). --json prints one document.
+ * --strict exits 1 unless every test file run passes (CI holds arcod to the ones it passes).
  */
 import os from "node:os"
 import path from "node:path"
@@ -13,6 +14,7 @@ const arcod = path.join(root, "target", "debug", process.platform === "win32" ? 
 const args = process.argv.slice(2)
 const json = args.includes("--json")
 const withTests = args.includes("--tests")
+const strict = args.includes("--strict")
 const names = args.filter((a) => !a.startsWith("--"))
 
 if (!existsSync(arcod)) {
@@ -115,3 +117,5 @@ if (json) {
     }
   }
 }
+
+if (strict && files.some((f) => f.fail || f.note || !f.pass)) process.exit(1)
