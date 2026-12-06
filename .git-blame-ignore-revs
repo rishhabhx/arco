@@ -1,0 +1,6 @@
+# Commits that only reformatted the code. git blame skips them with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# (GitHub's blame view reads this file by itself.)
+
+# Biome's first format: two-space indents, 120 columns
+a4925ed1bfcbeb1c1a36c99a93f3c2f70b5fd1a2
