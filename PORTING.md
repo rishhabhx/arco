@@ -16,8 +16,9 @@ background, while features keep shipping in TypeScript on `main`.
 
 ## Branches and keeping in sync
 
-- `main`: the product, in TypeScript. Its `crates/` are the port as it was when it paused (end of phase 2); they
-  aren't changed or tested there.
+- `main`: the product, in TypeScript, plus two crates that ship from there: `arco-hook` (the native program
+  agents' hooks run) and `arco-protocol`, which it uses. The rest of its `crates/` is the port as it was when it
+  paused (end of phase 2), not changed or tested there.
 - `rust-port`: the port. Every push runs `ci.yml` (the TypeScript suite) and `rust.yml` (the crates, then arcod
   behind the TypeScript CLI) on Linux, macOS and Windows.
 - Bring `main` in at the start of every session, and at least weekly: `git checkout rust-port && git pull &&
@@ -31,7 +32,9 @@ After every merge of `main`, go through this:
    store tests expect). Without it arcod refuses the store as `database_newer`.
 3. `spec/methods.json` changed (`main` regenerates it with `bun run spec`): new requests go into **Status** as not
    ported; one arcod answers that was renamed or changed must be changed in arcod too.
-4. `spec/vectors/` changed: `cargo test --workspace` says what no longer matches.
+4. `spec/vectors/` changed: `cargo test --workspace` says what no longer matches. The same covers `arco-hook` and
+   `arco-protocol` when `main` changed them: a change made here to `arco-protocol` must keep `arco-hook` building
+   and passing, since both go back to `main` together.
 5. Before merging, `git log -p HEAD..origin/main -- <typescript files>` for the files listed in **Ported** below
    shows what changed in them: port each change to the module that ports that file.
 6. `ARCO_TEST_ARCOD=1 bun test packages/cli/test/arcod.test.ts` and `bun scripts/parity.ts --tests`: a test file
@@ -80,7 +83,10 @@ don't reach programs. Shell heredocs mangle backslashes: write files with an edi
 
 ## Layout
 
-- `arco-protocol`: the frames, messages and Windows pipe name, tested against `spec/vectors/`.
+- `arco-protocol`: the frames, messages and Windows pipe name, tested against `spec/vectors/`. Shared with
+  `arco-hook` on `main`.
+- `arco-hook` (from `main`, not part of the port): the native program agents' hooks run; it sends what `arco hook`
+  sends (`packages/cli/test/hook-binary.test.ts`). It stays when the port is finished.
 - `arco-store`: the store, migrated with the shared files in `spec/store/` as `spec/store.md` says; sessions
   are saved whole on every change.
 - `arco-os`: how processes start: no console window on Windows, the environment cleaned as `cleanInheritedEnv`
@@ -229,7 +235,8 @@ TypeScript daemon. Then, in order:
    - `spec/` generation: `scripts/spec-vectors.ts` makes the vectors from the TypeScript code; without it they
      become fixtures, and `packages/core/test/spec.test.ts` checks the client only;
    - `AGENTS.md`'s Rust line, which sends people here: it becomes the daemon's rules for Rust;
-   - decide whether `ARCO_DAEMON_COMMAND` stays (handy for testing another daemon build).
+   - decide whether `ARCO_DAEMON_COMMAND` stays (handy for testing another daemon build). `ARCO_HOOK` and
+     `arco-hook` stay: they're part of the product, not the port.
 4. Phase 5 (the CLI in Rust) gets its own finishing list when it starts.
 
 ## Log
@@ -240,3 +247,5 @@ TypeScript daemon. Then, in order:
   differences; the five that mattered fixed). Phase 2: the emulator comparison, `arco-os`, `spec/terminal.md` with xterm.js's replies,
   `arco-terminal`, shell sessions in arcod; `terminal.test.ts` passes with arcod and CI requires it. A load test of
   the TypeScript daemon then showed it holds up, so the port was paused on `main` and moved to this branch.
+- 2026-12-06, later. `main` shipped `arco-hook` (built with `arco-protocol`, packed and released beside `arco`);
+  merged here. Nothing in the port changed.
