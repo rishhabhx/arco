@@ -6,7 +6,7 @@ import path from "node:path"
 import os from "node:os"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { Terminal } from "@xterm/headless"
-import { lockupRows, REST, SWING_MS } from "../../tui/src/art.ts"
+import { lockupRows, REST, SWING_MS } from "../../tui/src/ui/art.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-tui-"))

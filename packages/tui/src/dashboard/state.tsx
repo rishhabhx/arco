@@ -36,10 +36,10 @@ import {
   type AgentModels,
   type TaskType,
 } from "@arco/core"
-import { C, isSnoozed, splitPatch } from "../theme.ts"
-import { paletteSequences } from "../palette.ts"
-import type { AccountRow } from "../switcher.tsx"
-import type { PickItem } from "../picker.tsx"
+import { C, isSnoozed, splitPatch } from "../ui/theme.ts"
+import { paletteSequences } from "../ui/palette.ts"
+import type { AccountRow } from "../ui/accounts.ts"
+import type { PickItem } from "../ui/picker.tsx"
 import {
   SIDEBAR_DEFAULT,
   SIDEBAR_MIN,

@@ -17,10 +17,10 @@
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, onMount, Show } from "solid-js"
 import type { ArcoClient } from "@arco/core"
-import { C, shortPath } from "./theme.ts"
-import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./home.tsx"
-import { Card, CARD_CHROME } from "./card.tsx"
-import { fitHints } from "./meters.ts"
+import { C, shortPath } from "../ui/theme.ts"
+import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
+import { Card, CARD_CHROME } from "../ui/card.tsx"
+import { fitHints } from "../ui/meters.ts"
 
 type View = "installed" | "discover" | "plugins"
 const VIEWS: { id: View; label: string }[] = [

@@ -38,11 +38,11 @@ import {
   type SessionInfo,
   type UsageSummary,
 } from "@arco/core"
-import { AGENT_COLOR, C, shortPath } from "./theme.ts"
-import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./home.tsx"
-import { Card, CARD_CHROME } from "./card.tsx"
-import { fitHints } from "./meters.ts"
-import { whoIs, type AccountRow } from "./switcher.tsx"
+import { AGENT_COLOR, C, shortPath } from "../ui/theme.ts"
+import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
+import { Card, CARD_CHROME } from "../ui/card.tsx"
+import { fitHints } from "../ui/meters.ts"
+import { whoIs, type AccountRow } from "../ui/accounts.ts"
 
 const LABEL_W = 14
 const WHO_W = 34

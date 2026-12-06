@@ -1,14 +1,14 @@
 /**
  * The README's picture: the ARCO CODE wordmark with the pickaxe at rest, as the start screen opens,
- * drawn from the pixels the dashboard draws (packages/tui/src/art.ts).
+ * drawn from the pixels the dashboard draws (packages/tui/src/ui/art.ts).
  *   bun scripts/readme-art.ts   →  assets/arco.svg
  *
  * It keeps the start screen's dark background: the pickaxe's steel would vanish on a light page.
  */
 import path from "node:path"
 import { mkdirSync, writeFileSync } from "node:fs"
-import { LOCKUP, lockup, REST } from "../packages/tui/src/art.ts"
-import { C } from "../packages/tui/src/theme.ts"
+import { LOCKUP, lockup, REST } from "../packages/tui/src/ui/art.ts"
+import { C } from "../packages/tui/src/ui/theme.ts"
 
 const PX = 12
 const PAD = 28

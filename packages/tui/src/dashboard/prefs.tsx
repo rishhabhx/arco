@@ -7,30 +7,11 @@ import type { KeyEvent } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
 import { createSignal, For } from "solid-js"
 import { loadUserConfig, SESSION_PREFS, type ArcoClient, type SessionInfo, type SessionPref } from "@arco/core"
-import { C } from "./theme.ts"
+import { C } from "../ui/theme.ts"
+import { PREF_TEXT } from "../ui/prefs.ts"
 
 export const PREFS_W = 78
 export const PREFS_H = 4 + SESSION_PREFS.length * 2
-
-/** What each setting is called and does, here and in Settings. */
-export const PREF_TEXT: Record<SessionPref, { name: string; hint: string }> = {
-  continueAfterRestart: {
-    name: "continue after arco restarts",
-    hint: "resumes its conversation; a turn that was cut off is asked to go on",
-  },
-  resumeAtLimitReset: {
-    name: "resume when its limit resets",
-    hint: "a minute after the usage limit it hit resets, it's asked to go on",
-  },
-  notify: {
-    name: "tell you when it needs you",
-    hint: "a desktop notification and the bell (how: Settings, Notifications)",
-  },
-  watchPr: {
-    name: "watch its pull request",
-    hint: "failed checks, conflicts and reviewers' comments wake it; a merge marks it done",
-  },
-}
 
 type Choice = "default" | "on" | "off"
 const CHOICES: Choice[] = ["default", "on", "off"]

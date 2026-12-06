@@ -3,7 +3,7 @@ import path from "node:path"
 import { readFileSync } from "node:fs"
 import type { createCliRenderer, KeyEvent } from "@opentui/core"
 import { type AgentKind, paths } from "@arco/core"
-import type { IconName } from "../icons.ts"
+import type { IconName } from "../ui/icons.ts"
 
 export const SIDEBAR_DEFAULT = 38
 

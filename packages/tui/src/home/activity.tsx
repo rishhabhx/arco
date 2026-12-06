@@ -32,8 +32,8 @@ import {
   type ProjectView,
   type SessionInfo,
 } from "@arco/core"
-import { C, sessionCounts } from "./theme.ts"
-import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./home.tsx"
+import { C, sessionCounts } from "../ui/theme.ts"
+import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
 import {
   calendar,
   compact,
@@ -49,8 +49,8 @@ import {
   wrapWords,
   fitHints,
   type Cell,
-} from "./meters.ts"
-import { Card } from "./card.tsx"
+} from "../ui/meters.ts"
+import { Card } from "../ui/card.tsx"
 import {
   type Metric,
   METRICS,
@@ -75,8 +75,8 @@ import {
   agentColor,
   money,
   inner,
-} from "./activity-shared.ts"
-import { tilesPerRow, Tiles, type LineSeries, lineCardChrome, LineCard } from "./activity-cards.tsx"
+} from "./activity/shared.ts"
+import { tilesPerRow, Tiles, type LineSeries, lineCardChrome, LineCard } from "./activity/cards.tsx"
 
 // One scanner for the process: going back to the tab only reads what the agents wrote since. What it
 // reads is kept in arco's home, so work stays in the history after an agent deletes its record.

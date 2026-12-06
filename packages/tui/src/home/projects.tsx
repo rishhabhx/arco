@@ -21,11 +21,11 @@ import {
   type ProjectView,
   type SessionInfo,
 } from "@arco/core"
-import { C, sessionCounts, shortPath } from "./theme.ts"
-import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./home.tsx"
-import { Card, CARD_CHROME } from "./card.tsx"
-import { lead } from "./icons.ts"
-import { fitHints } from "./meters.ts"
+import { C, sessionCounts, shortPath } from "../ui/theme.ts"
+import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
+import { Card, CARD_CHROME } from "../ui/card.tsx"
+import { lead } from "../ui/icons.ts"
+import { fitHints } from "../ui/meters.ts"
 
 export { shortPath }
 

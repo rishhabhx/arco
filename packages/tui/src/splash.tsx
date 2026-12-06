@@ -7,8 +7,8 @@
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { LOCKUP, lockupRows, REST, swingAt, SWING_MS, TAGLINE } from "./art.ts"
-import { C, SPIN } from "./theme.ts"
+import { LOCKUP, lockupRows, REST, swingAt, SWING_MS, TAGLINE } from "./ui/art.ts"
+import { C, SPIN } from "./ui/theme.ts"
 
 /** The wordmark for terminals too small for the full art. */
 export const WORDMARK = ["▄▀█ █▀█ █▀▀ █▀█   █▀▀ █▀█ █▀▄ █▀▀", "█▀█ █▀▄ █▄▄ █▄█   █▄▄ █▄█ █▄▀ ██▄"]

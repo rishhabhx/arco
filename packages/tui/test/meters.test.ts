@@ -17,8 +17,8 @@ import {
   sparkCells,
   untilText,
   wrapWords,
-} from "./meters.ts"
-import { C } from "./theme.ts"
+} from "../src/ui/meters.ts"
+import { C } from "../src/ui/theme.ts"
 
 test("a meter is always exactly its width, filled in eighths of a cell", () => {
   for (const pct of [0, 1, 12.5, 33, 50, 99, 100, 140, -5]) {

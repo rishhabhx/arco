@@ -2,7 +2,7 @@
 import path from "node:path"
 import type { KeyEvent } from "@opentui/core"
 import { resetFromText, sessionHome, type SessionInfo, TASK_TYPES } from "@arco/core"
-import { AGENT_COLOR, isSnoozed } from "../theme.ts"
+import { AGENT_COLOR, isSnoozed } from "../ui/theme.ts"
 import { AGENTS, isDetachKey } from "./shared.ts"
 import type { Dashboard } from "./state.tsx"
 

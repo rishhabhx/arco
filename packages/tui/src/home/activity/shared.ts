@@ -1,5 +1,5 @@
 /** What the Activity tab's parts share: its metrics, ranges and views, the column widths of its tables, and number formats. */
-import { AGENT_COLOR, C } from "./theme.ts"
+import { AGENT_COLOR, C } from "../../ui/theme.ts"
 
 export type Metric = "prompts" | "turns" | "tokens"
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SessionInfo } from "@arco/core"
-import { limitLabel, statusLook } from "./theme.ts"
+import { limitLabel, statusLook } from "../src/ui/theme.ts"
 
 const limited = (meta: Record<string, unknown>) =>
   ({

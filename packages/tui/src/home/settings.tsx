@@ -1,8 +1,7 @@
 /**
- * The screens after the start screen, as tabs: Projects (choose or add one), Accounts (the logins
- * agents run with), Activity (graphs of what the agents did) and Settings (the agent, account,
- * model and effort each kind of work gets). 1 2 3 4 or tab switch between them wherever no text is
- * being typed.
+ * The Settings tab: for each kind of work (task type), the agent, account, model and effort it
+ * gets; every session's defaults; notifications and keeping the computer awake; and the icons.
+ * Changes are saved to config.toml at once.
  */
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
@@ -31,65 +30,13 @@ import {
   type SessionPref,
   type Settings as SettingsData,
 } from "@arco/core"
-import { AGENT_COLOR, C, shortPath } from "./theme.ts"
-import { Card, CARD_CHROME } from "./card.tsx"
-import { fileLead, icon, iconStyle, lead, setIconStyle, type IconName } from "./icons.ts"
-import { fitHints } from "./meters.ts"
-import { whoIs, type AccountRow } from "./switcher.tsx"
-import { PREF_TEXT } from "./sessionprefs.tsx"
-
-export type HomeTab = "projects" | "accounts" | "skills" | "activity" | "settings"
-export const HOME_TABS: { id: HomeTab; label: string; icon: IconName }[] = [
-  { id: "projects", label: "Projects", icon: "projects" },
-  { id: "accounts", label: "Accounts", icon: "accounts" },
-  { id: "skills", label: "Skills", icon: "skills" },
-  { id: "activity", label: "Activity", icon: "activity" },
-  { id: "settings", label: "Settings", icon: "settings" },
-]
-
-/** The tab keys, as the footers name them. */
-export const TAB_KEYS = `1-${HOME_TABS.length} tabs`
-
-/** 1 2 3 4 jump to a tab, tab and shift+tab cycle. True when the key switched tabs. */
-export function tabKey(key: KeyEvent, current: HomeTab, go: (t: HomeTab) => void): boolean {
-  const i = HOME_TABS.findIndex((t) => t.id === current)
-  const n = HOME_TABS.length
-  if (key.ctrl || key.meta) return false
-  if (key.name === "tab") {
-    go(HOME_TABS[(i + (key.shift ? n - 1 : 1)) % n]!.id)
-    return true
-  }
-  const digit = Number(key.sequence)
-  if (key.sequence?.length === 1 && digit >= 1 && digit <= n) {
-    go(HOME_TABS[digit - 1]!.id)
-    return true
-  }
-  return false
-}
-
-export function HomeHeader(props: { tab: HomeTab; right?: string }) {
-  return (
-    <box flexDirection="row" height={1} backgroundColor={C.panelAlt} paddingLeft={1} paddingRight={1}>
-      <text>
-        <b>
-          <span style={{ fg: C.accent }}>arco code</span>
-        </b>
-        <span>{"  "}</span>
-        <For each={HOME_TABS}>
-          {(t, i) => (
-            <span
-              style={{ fg: t.id === props.tab ? C.bg : C.dim, bg: t.id === props.tab ? C.accent : undefined }}
-            >{` ${i() + 1} ${lead(t.icon)}${t.label} `}</span>
-          )}
-        </For>
-      </text>
-      <box flexGrow={1} />
-      <text fg={C.dim}>{props.right ?? ""}</text>
-    </box>
-  )
-}
-
-// ---------------------------------------------------------------- settings
+import { AGENT_COLOR, C, shortPath } from "../ui/theme.ts"
+import { Card, CARD_CHROME } from "../ui/card.tsx"
+import { fileLead, icon, iconStyle, lead, setIconStyle } from "../ui/icons.ts"
+import { fitHints } from "../ui/meters.ts"
+import { whoIs, type AccountRow } from "../ui/accounts.ts"
+import { PREF_TEXT } from "../ui/prefs.ts"
+import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
 
 type Col = "agent" | "account" | "model" | "effort"
 const COLS: Col[] = ["agent", "account", "model", "effort"]

@@ -65,7 +65,7 @@ test("a view rebuilt from the daemon's snapshot reports the mouse the way the pr
 test("an embedded terminal draws with the outer terminal's palette and default colours", async () => {
   const { EmbeddedTerminalRenderable } = await import("@opentui/core")
   const { createTestRenderer } = await import("@opentui/core/testing")
-  const { oscColor, paletteSequences } = await import("./palette.ts")
+  const { oscColor, paletteSequences } = await import("../src/ui/palette.ts")
   expect(oscColor("#AbC")).toBe("rgb:aa/bb/cc")
   expect(oscColor("#123456")).toBe("rgb:12/34/56")
   expect(oscColor("rgb(1,2,3)")).toBe(null)

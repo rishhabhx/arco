@@ -1,14 +1,14 @@
 /**
  * arco's icon, for desktop notifications: the dashboard's pickaxe at rest on its dark background,
- * drawn from the same pixels (packages/tui/src/art.ts).
+ * drawn from the same pixels (packages/tui/src/ui/art.ts).
  *   bun scripts/icon-art.ts   →  assets/arco-icon.png, and packages/core/src/platform/icon.ts (the same
  *                                bytes, built into arco, which writes them out for the system)
  */
 import path from "node:path"
 import { deflateSync } from "node:zlib"
 import { writeFileSync } from "node:fs"
-import { pickaxePixels } from "../packages/tui/src/art.ts"
-import { C } from "../packages/tui/src/theme.ts"
+import { pickaxePixels } from "../packages/tui/src/ui/art.ts"
+import { C } from "../packages/tui/src/ui/theme.ts"
 
 const SIZE = 128
 const PAD = 14

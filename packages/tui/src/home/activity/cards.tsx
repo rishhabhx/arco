@@ -1,10 +1,10 @@
 /** The Activity tab's cards: number tiles, laid out to fit, and line charts with their legends. */
 import { createMemo, For, Show } from "solid-js"
-import { C } from "./theme.ts"
-import { axisLabels, dayLabels, fit, lineChart, right, runs } from "./meters.ts"
-import { Card } from "./card.tsx"
-import type { IconName } from "./icons.ts"
-import { AXIS_W, known, inner } from "./activity-shared.ts"
+import { C } from "../../ui/theme.ts"
+import { axisLabels, dayLabels, fit, lineChart, right, runs } from "../../ui/meters.ts"
+import { Card } from "../../ui/card.tsx"
+import type { IconName } from "../../ui/icons.ts"
+import { AXIS_W, known, inner } from "./shared.ts"
 
 /** One total: its name in the border, the number large, what it's made of under it. */
 export function Tile(p: { label: string; value: string; color: string; sub: string; width: number }) {

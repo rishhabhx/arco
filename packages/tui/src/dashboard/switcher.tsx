@@ -15,30 +15,14 @@ import {
   CARRY_PROVIDERS,
   EFFORT_AGENTS,
   listModels,
-  type AccountInfo,
-  type AccountStatus,
   type AgentKind,
   type AgentModels,
   type ArcoClient,
   type Params,
   type SessionInfo,
 } from "@arco/core"
-import { AGENT_COLOR, C } from "./theme.ts"
-
-export type AccountRow = AccountInfo & {
-  running: number
-  status?: AccountStatus
-  /** A sign-in (or sign-out) still running for the account: its session. */
-  signingIn?: string | null
-}
-
-/** "you@x.com · team", or what arco knows instead. */
-export function whoIs(st: AccountStatus | undefined): { text: string; known: boolean } {
-  if (!st) return { text: "checking…", known: false }
-  if (st.signedIn === null) return { text: "sign-in unknown", known: false }
-  if (!st.signedIn) return { text: "not signed in", known: false }
-  return { text: [st.email ?? st.method ?? "signed in", st.plan].filter(Boolean).join(" · "), known: true }
-}
+import { AGENT_COLOR, C } from "../ui/theme.ts"
+import { whoIs, type AccountRow } from "../ui/accounts.ts"
 
 const FIELDS = ["account", "model", "effort"] as const
 type Field = (typeof FIELDS)[number]
