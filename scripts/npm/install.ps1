@@ -23,19 +23,28 @@ try {
   $sha = [Security.Cryptography.SHA512]::Create()
   $actual = "sha512-" + [Convert]::ToBase64String($sha.ComputeHash([IO.File]::ReadAllBytes($tgz)))
   if ($actual -ne $meta.dist.integrity) { throw "arco install: the download doesn't match the registry's checksum" }
-  # tar.exe ships with Windows 10 1803 and later.
-  tar -xzf $tgz -C $tmp package/bin/arco.exe
+  # Windows' own tar.exe (10 1803 and later): a GNU tar earlier on the PATH (Git's) reads C:\ as a remote host.
+  $tar = Join-Path $env:SystemRoot "System32\tar.exe"
+  if (-not (Test-Path $tar)) { $tar = "tar" }
+  & $tar -xzf $tgz -C $tmp package/bin
   if ($LASTEXITCODE -ne 0) { throw "arco install: couldn't unpack $tgz" }
 
   $dir = if ($env:ARCO_INSTALL_DIR) { $env:ARCO_INSTALL_DIR } else { Join-Path $HOME ".local\bin" }
   New-Item -ItemType Directory -Force $dir | Out-Null
   $target = Join-Path $dir "arco.exe"
-  # a running arco.exe (the daemon of an older install) can't be replaced, but it can be renamed aside.
-  Get-ChildItem $dir -Filter "arco.exe.old.*" | ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
-  if (Test-Path $target) {
-    try { Remove-Item $target } catch { Rename-Item $target ("arco.exe.old." + [DateTimeOffset]::Now.ToUnixTimeMilliseconds()) }
+  # arco.exe, and arco-hook.exe (what agents' hooks run, beside it) when the package has it. a running one (the
+  # daemon of an older install, a hook) can't be replaced, but it can be renamed aside.
+  foreach ($name in @("arco.exe", "arco-hook.exe")) {
+    $from = Join-Path $tmp "package\bin\$name"
+    if (-not (Test-Path $from)) { continue }
+    $to = Join-Path $dir $name
+    Get-ChildItem $dir -Filter "$name.old.*" | ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
+    if (Test-Path $to) {
+      try { Remove-Item $to } catch { Rename-Item $to ("$name.old." + [DateTimeOffset]::Now.ToUnixTimeMilliseconds()) }
+    }
+    Move-Item $from $to
   }
-  Move-Item (Join-Path $tmp "package\bin\arco.exe") $target
+  if (-not (Test-Path $target)) { throw "arco install: the package had no arco.exe" }
   Write-Host "installed arco $($meta.version) to $target"
 
   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")

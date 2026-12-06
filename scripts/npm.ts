@@ -5,7 +5,8 @@
  *
  *   bun scripts/npm.ts version <v>          set arco's version (the build reports it) everywhere
  *   bun scripts/npm.ts pack [--allow-missing]
- *        dist/<target>/arco[.exe] (dist/arco[.exe] for this machine) → dist/npm/<package>/
+ *        dist/<target>/arco[.exe] (dist/arco[.exe] for this machine), and arco-hook beside it when it was
+ *        built, → dist/npm/<package>/bin/
  *   bun scripts/npm.ts check                npm accepts the packed packages; `arco --version` works through them
  *   bun scripts/npm.ts publish [--tag latest|next] [--direct] [--dry-run]
  *        stage each platform package, then arcocode (whose optional dependencies they are), for a
@@ -76,6 +77,9 @@ function setVersion(v: string) {
   console.log(`arco ${v}`)
 }
 
+/** arco-hook's file name on a target. */
+const hookName = (t: Target) => (targetParts(t).platform === "win32" ? "arco-hook.exe" : "arco-hook")
+
 function builtExecutable(t: Target): string | null {
   const own = path.join(root, "dist", t, exeName(t))
   if (existsSync(own)) return own
@@ -104,6 +108,12 @@ function pack(allowMissing: boolean) {
     mkdirSync(path.join(dir, "bin"), { recursive: true })
     copyFileSync(exe, path.join(dir, "bin", exeName(t)))
     if (p.platform !== "win32") chmodSync(path.join(dir, "bin", exeName(t)), 0o755)
+    // arco-hook, built beside the executable: what agents' hooks run when it's there.
+    const hook = path.join(path.dirname(exe), hookName(t))
+    if (existsSync(hook)) {
+      copyFileSync(hook, path.join(dir, "bin", hookName(t)))
+      if (p.platform !== "win32") chmodSync(path.join(dir, "bin", hookName(t)), 0o755)
+    }
     const label = `${OS_NAME[p.platform]} ${p.arch}${p.platform === "linux" ? (p.musl ? " (musl)" : " (glibc)") : ""}`
     writeJson(path.join(dir, "package.json"), {
       name: platformPackage(t),
@@ -214,6 +224,22 @@ function check() {
       `arco through the npm launcher: exit ${run.exitCode}, "${reported || run.stderr.toString().trim()}" (expected ${version})`,
     )
   console.log(`✓ arco --version through the npm launcher: ${reported}`)
+  // this machine's arco-hook, when it was built: it runs, quietly, with no daemon to report to.
+  const host = TARGETS.find((t) => t === `${process.platform}-${process.arch}`)
+  const hook = host && path.join(out, platformPackage(host), "bin", hookName(host))
+  if (hook && existsSync(hook)) {
+    const r = Bun.spawnSync([hook, "hook", "claude", "Stop"], {
+      env: {
+        ...process.env,
+        ARCO_SOCKET: process.platform === "win32" ? "\\\\.\\pipe\\arco-check-none" : "/nonexistent/arco.sock",
+      },
+      stdin: new Blob(["{}"]),
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    if (r.exitCode !== 0 || r.stdout.length) throw new Error(`arco-hook: exit ${r.exitCode}, "${r.stdout.toString()}"`)
+    console.log(`✓ arco-hook runs and stays quiet`)
+  }
 }
 
 /**

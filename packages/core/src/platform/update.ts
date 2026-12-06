@@ -237,32 +237,44 @@ export async function replaceExecutable(
       `${pkg} ${version} doesn't match the registry's checksum; nothing was changed.`,
     )
   }
-  const binary = untar(Bun.gunzipSync(tgz), `package/bin/${exeName(target)}`)
+  const tar = Bun.gunzipSync(tgz)
+  const binary = untar(tar, `package/bin/${exeName(target)}`)
   if (!binary) throw new ArcoError("bad_package", `${pkg} ${version} has no bin/${exeName(target)}.`)
+  // arco-hook, which agents' hooks run beside arco; older packages have none.
+  const hookFile = hookName(target)
+  const hook = untar(tar, `package/bin/${hookFile}`)
+  putFile(exe, binary)
+  if (hook) putFile(path.join(path.dirname(exe), hookFile), hook)
+}
 
-  const fresh = `${exe}.new`
+/** arco-hook's file name on a target. */
+const hookName = (target: Target) => (target.startsWith("win32") ? "arco-hook.exe" : "arco-hook")
+
+/** writes `file` from `bytes`; on Windows a running file is renamed aside (the next update removes it). */
+function putFile(file: string, bytes: Uint8Array) {
+  const fresh = `${file}.new`
   try {
-    writeFileSync(fresh, binary)
+    writeFileSync(fresh, bytes)
   } catch (e: any) {
     if (e?.code !== "EACCES" && e?.code !== "EPERM") throw e
     throw new ArcoError(
       "not_writable",
-      `arco can't write to ${path.dirname(exe)}, where it is installed.`,
+      `arco can't write to ${path.dirname(file)}, where it is installed.`,
       process.platform === "win32" ? undefined : "sudo arco update",
     )
   }
   if (process.platform !== "win32") chmodSync(fresh, 0o755)
-  if (process.platform === "win32") {
+  if (process.platform === "win32" && existsSync(file)) {
     // the running file can be renamed but not replaced; the next update removes it.
-    const old = `${exe}.old.${Date.now()}`
-    renameSync(exe, old)
+    const old = `${file}.old.${Date.now()}`
+    renameSync(file, old)
     try {
-      renameSync(fresh, exe)
+      renameSync(fresh, file)
     } catch (e) {
-      renameSync(old, exe)
+      renameSync(old, file)
       throw e
     }
-  } else renameSync(fresh, exe)
+  } else renameSync(fresh, file)
 }
 
 /** moves the running executable out of the package manager's folder, which it can then replace. */
@@ -289,8 +301,10 @@ export function cleanupMovedAside(exe = process.execPath) {
   if (existsSync(trash)) for (const f of readdirSync(trash)) remove(path.join(trash, f))
   const dir = path.dirname(exe)
   const base = path.basename(exe)
+  const hook = process.platform === "win32" ? "arco-hook.exe" : "arco-hook"
   try {
-    for (const f of readdirSync(dir)) if (f.startsWith(`${base}.old.`)) remove(path.join(dir, f))
+    for (const f of readdirSync(dir))
+      if (f.startsWith(`${base}.old.`) || f.startsWith(`${hook}.old.`)) remove(path.join(dir, f))
   } catch {}
 }
 

@@ -1,7 +1,8 @@
 /**
  * install arco for this user:  bun run install:local
  *
- * builds dist/arco[.exe] and copies it to ~/.local/bin (set ARCO_INSTALL_DIR for another folder).
+ * builds dist/arco[.exe] (and arco-hook, with Rust) and copies them to ~/.local/bin (set ARCO_INSTALL_DIR for
+ * another folder).
  * Windows can't overwrite an executable that is running (the daemon runs from it), so a running
  * copy is renamed aside first and removed by a later install once it has exited.
  * PATH is never changed here: if the folder isn't on it, the command to add it is printed.
@@ -24,21 +25,32 @@ const build = Bun.spawnSync([process.execPath, path.join(root, "scripts", "build
 if (build.exitCode !== 0) process.exit(build.exitCode || 1)
 
 mkdirSync(dir, { recursive: true })
-for (const f of readdirSync(dir)) {
-  if (!f.startsWith(`${exe}.old.`)) continue
-  try {
-    rmSync(path.join(dir, f))
-  } catch {} // still running; a later install removes it
-}
-if (existsSync(target)) {
-  try {
-    rmSync(target)
-  } catch {
-    renameSync(target, `${target}.old.${Date.now()}`)
+/** a built file into the folder; a running copy (Windows can't overwrite one) is renamed aside first. */
+function place(from: string, name: string) {
+  const to = path.join(dir, name)
+  for (const f of readdirSync(dir)) {
+    if (!f.startsWith(`${name}.old.`)) continue
+    try {
+      rmSync(path.join(dir, f))
+    } catch {} // still running; a later install removes it
   }
+  if (existsSync(to)) {
+    try {
+      rmSync(to)
+    } catch {
+      renameSync(to, `${to}.old.${Date.now()}`)
+    }
+  }
+  copyFileSync(from, to)
+  if (!win) chmodSync(to, 0o755)
 }
-copyFileSync(built, target)
-if (!win) chmodSync(target, 0o755)
+place(built, exe)
+// arco-hook, when it was built (it needs Rust): agents' hooks run it beside arco.
+const hookExe = win ? "arco-hook.exe" : "arco-hook"
+if (existsSync(path.join(root, "dist", hookExe))) {
+  place(path.join(root, "dist", hookExe), hookExe)
+  console.log(`installed ${path.join(dir, hookExe)}`)
+}
 console.log(`installed ${target}`)
 
 const norm = (p: string) => {

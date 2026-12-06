@@ -123,7 +123,10 @@ test("one file out of a tar archive, by its name or a pax header's", () => {
 // a registry with arcocode 9.9.9 (latest) and its executable for this platform.
 const target = currentTarget()!
 let server: ReturnType<typeof Bun.serve>
-const tarball = Bun.gzipSync(new Uint8Array(tar({ [`package/bin/${exeName(target)}`]: "NEW ARCO" })))
+const hookFile = target.startsWith("win32") ? "arco-hook.exe" : "arco-hook"
+const tarball = Bun.gzipSync(
+  new Uint8Array(tar({ [`package/bin/${exeName(target)}`]: "NEW ARCO", [`package/bin/${hookFile}`]: "NEW HOOK" })),
+)
 let integrity = "sha512-" + createHash("sha512").update(tarball).digest("base64")
 let latest = "9.9.9"
 beforeAll(() => {
@@ -150,26 +153,29 @@ afterAll(() => {
   delete process.env.NPM_CONFIG_REGISTRY
 })
 
-test("a standalone executable is replaced from the registry, only when the download matches its checksum", async () => {
+test("a standalone executable is replaced from the registry, with arco-hook beside it, only when the download matches its checksum", async () => {
   const dir = path.join(tmp, "standalone")
   mkdirSync(dir, { recursive: true })
   const exe = path.join(dir, exeName(target))
   writeFileSync(exe, "OLD ARCO")
+  writeFileSync(path.join(dir, hookFile), "OLD HOOK")
 
   // a download that doesn't match the registry's checksum changes nothing.
   const good = integrity
   integrity = "sha512-" + createHash("sha512").update("something else").digest("base64")
   await expect(replaceExecutable(exe, target, "9.9.9")).rejects.toMatchObject({ reason: "checksum_mismatch" })
   expect(readFileSync(exe, "utf8")).toBe("OLD ARCO")
+  expect(readFileSync(path.join(dir, hookFile), "utf8")).toBe("OLD HOOK")
   integrity = good
 
   await replaceExecutable(exe, target, "9.9.9")
   expect(readFileSync(exe, "utf8")).toBe("NEW ARCO")
-  // on Windows the running file is renamed aside, and removed by the next update.
+  expect(readFileSync(path.join(dir, hookFile), "utf8")).toBe("NEW HOOK")
+  // on Windows the running files are renamed aside, and removed by the next update.
   const aside = readdirSync(dir).filter((f) => f.includes(".old."))
-  expect(aside.length).toBe(process.platform === "win32" ? 1 : 0)
+  expect(aside.length).toBe(process.platform === "win32" ? 2 : 0)
   cleanupMovedAside(exe)
-  expect(readdirSync(dir)).toEqual([exeName(target)])
+  expect(readdirSync(dir).sort()).toEqual([exeName(target), hookFile].sort())
 })
 
 test("update: a source checkout is left to git; a channel behind this arco is up to date, not a downgrade", async () => {
@@ -276,3 +282,38 @@ test("the database is copied before a newer arco migrates it; an older arco refu
   expect(() => new Store(file)).toThrow(expect.objectContaining({ reason: "database_newer", next: "arco update" }))
   expect(existsSync(file)).toBe(true)
 })
+
+test("the install scripts put arco and arco-hook in place from the registry, after checking the download", async () => {
+  const win = process.platform === "win32"
+  const names = win ? ["arco.exe", "arco-hook.exe"] : ["arco", "arco-hook"]
+  const pkg = Bun.gzipSync(
+    new Uint8Array(tar({ [`package/bin/${names[0]}`]: "ARCO", [`package/bin/${names[1]}`]: "HOOK" })),
+  )
+  const sri = "sha512-" + createHash("sha512").update(pkg).digest("base64")
+  const registry = Bun.serve({
+    port: 0,
+    fetch(req) {
+      const u = new URL(req.url)
+      if (u.pathname === "/pkg.tgz") return new Response(pkg)
+      if (u.pathname.startsWith("/@arcocode/"))
+        return Response.json({ version: "9.9.9", dist: { tarball: `${u.origin}/pkg.tgz`, integrity: sri } })
+      return new Response("not found", { status: 404 })
+    },
+  })
+  try {
+    const dir = path.join(tmp, "installed")
+    const script = path.join(import.meta.dir, "../../../scripts/npm", win ? "install.ps1" : "install.sh")
+    const argv = win ? ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script] : ["sh", script]
+    const p = Bun.spawn(argv, {
+      env: { ...process.env, NPM_CONFIG_REGISTRY: `http://localhost:${registry.port}`, ARCO_INSTALL_DIR: dir },
+      stdout: "pipe",
+      stderr: "pipe",
+      windowsHide: true,
+    })
+    const [, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
+    expect({ code, err }).toEqual({ code: 0, err: "" })
+    expect(names.map((n) => readFileSync(path.join(dir, n), "utf8"))).toEqual(["ARCO", "HOOK"])
+  } finally {
+    registry.stop(true)
+  }
+}, 60_000)
