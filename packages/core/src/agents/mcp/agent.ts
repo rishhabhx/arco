@@ -229,11 +229,21 @@ function inProject(s: SessionInfo, p: ProjectView): boolean {
   return isInside(p.path, sessionHome(s))
 }
 
-async function overview(request: Requester): Promise<string> {
+/** the accounts, without counting the arco agent's own session as one of the agents running on its account. */
+async function accountsBut(request: Requester, me: string, models: boolean) {
+  const [rows, mine] = await Promise.all([
+    request("account.overview", { models }),
+    request("session.get", { id: me }).catch(() => null) as Promise<SessionInfo | null>,
+  ])
+  const live = mine && ["starting", "working", "waiting"].includes(mine.status)
+  return rows.map((r) => (live && r.id === mine.accountId ? { ...r, running: Math.max(0, r.running - 1) } : r))
+}
+
+async function overview(request: Requester, me: string): Promise<string> {
   const [projects, all, accounts] = await Promise.all([
     request("project.list") as Promise<ProjectView[]>,
     sessions(request),
-    request("account.overview", {}),
+    accountsBut(request, me, false),
   ])
   const out: string[] = []
   const live = all.filter((s) => s.kind !== "external" && !s.done)
@@ -307,7 +317,7 @@ export async function callAgentTool(request: Requester, me: string, name: string
   const a = args && typeof args === "object" ? args : {}
   switch (name) {
     case "overview":
-      return overview(request)
+      return overview(request, me)
     case "list_projects": {
       const ps = (await request("project.list")) as ProjectView[]
       if (!ps.length)
@@ -421,7 +431,7 @@ export async function callAgentTool(request: Requester, me: string, name: string
       return `${s.id} is ${s.done ? "done" : "not done"}.`
     }
     case "list_accounts":
-      return formatAccounts(await request("account.overview", { models: true }))
+      return formatAccounts(await accountsBut(request, me, true))
     case "usage": {
       const u = await request("usage.summary", {})
       const rows = [u.total, ...u.providers, ...u.accounts]

@@ -7,10 +7,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { MAIN, installFake, isolatedEnv } from "./harness.ts"
-const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-agent-"))
+// the real path: git reports a repository's that way (macOS's /private/var, Windows' long names).
+const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-agent-")))
 const repo = path.join(tmp, "proj")
 const home = path.join(tmp, "home")
 const fakeBin = path.join(tmp, "bin")

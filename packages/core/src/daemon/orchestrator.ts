@@ -212,13 +212,16 @@ export function agentUpdate(d: Daemon, rt: Runtime, kind: NotifyKind) {
   const orch = agentRuntime(d)
   if (!what || !orch || orch === rt || rt.info.meta.startedBy !== orch.info.id) return
   const pending = pendingOf(orch).filter((u) => u.id !== rt.info.id)
-  d.setMeta(orch, { agentUpdates: [...pending, { id: rt.info.id, kind, at: Date.now() }] })
+  const blocker = typeof rt.info.meta.blocker === "string" ? rt.info.meta.blocker : null
+  d.setMeta(orch, { agentUpdates: [...pending, { id: rt.info.id, kind, blocker, at: Date.now() }] })
   void deliverAgentUpdates(d, orch)
 }
 
 interface Pending {
   id: string
   kind: NotifyKind
+  /** what it needs from the user, when that's a dialog arco named (folder trust, sign in…). */
+  blocker?: string | null
   at: number
 }
 
@@ -246,7 +249,12 @@ export async function deliverAgentUpdates(d: Daemon, rt: Runtime) {
       const s = d.runtimes.get(u.id)
       if (!s) continue
       const said = u.kind === "finished" ? ((await subagentMessage(d, s).catch(() => null))?.text ?? null) : null
-      updates.push({ id: s.info.id, title: s.info.title, what: WHAT[u.kind] ?? u.kind, said })
+      // a dialog only the user can answer: say which, and where.
+      const what =
+        u.kind === "input" && u.blocker && u.blocker !== "usage limit"
+          ? `needs the user to answer a ${u.blocker} prompt (in arco: they open the session and answer it)`
+          : (WHAT[u.kind] ?? u.kind)
+      updates.push({ id: s.info.id, title: s.info.title, what, said })
     }
     if (!updates.length) return
     await inject(d, rt, agentUpdatePrompt(updates), true)
