@@ -15,6 +15,7 @@ bun run spec                       # regenerate spec/vectors and spec/methods.js
 cargo fmt --all                    # Rust crates in crates/
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo build -p arcod && bun test packages/cli/test/arcod.test.ts   # the TypeScript CLI against the Rust daemon
 ```
 
 Tests isolate themselves (`isolatedEnv` in packages/cli/test/harness.ts sets `ARCO_HOME`, `ARCO_SOCKET` and every
@@ -46,6 +47,8 @@ agent's home). Never point a test at the real `~/.arco` or the default pipe/sock
   `bun run bench` before and after.
 - When an invariant in ARCHITECTURE.md changes, update ARCHITECTURE.md in the same change. A user-visible change gets
   a line under `[Unreleased]` in CHANGELOG.md.
+- The store's schema is the files in `spec/store/` (one per migration, never edited once released); both daemons
+  apply them (`spec/store.md`).
 - Rust (`crates/`): the daemon is being ported from `packages/core`, behaviour for behaviour. Port, don't redesign:
   keep names, error reasons and messages; improvements wait until the Rust daemon passes the whole suite. No
   `unwrap`/`expect`/`panic` outside tests (nothing a client sends may panic the daemon); `unsafe` only in the one OS

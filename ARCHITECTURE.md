@@ -83,8 +83,13 @@ screen's state and doing one thing. The home tabs and the dashboard share code o
 ### crates
 
 The Rust side, a Cargo workspace (the root `Cargo.toml`). The daemon is moving here from `packages/core`, held to
-`spec/protocol.md` and to the same end-to-end tests (`ARCO_DAEMON_COMMAND`). So far: `arco-protocol`, the frames,
-messages and Windows pipe name, tested against `spec/vectors/`.
+`spec/protocol.md` and to the same end-to-end tests (`ARCO_DAEMON_COMMAND`). So far:
+
+- `arco-protocol`: the frames, messages and Windows pipe name, tested against `spec/vectors/`.
+- `arco-store`: the store, migrated with the shared files in `spec/store/` as `spec/store.md` says.
+- `arco-daemon` and its executable `arcod`: listens where the TypeScript daemon would and answers the requests that
+  need no terminals (`hello`, `daemon.info`, `daemon.stop`, `subscribe`, `session.list`, `session.get`).
+  `packages/cli/test/arcod.test.ts` runs the TypeScript CLI against it.
 
 ### Tests and scripts
 
@@ -141,8 +146,8 @@ vectors in `spec/vectors/` and the environment in `spec/environment.md`. This co
 implementation of the daemon replaces: the daemon is moving to Rust behind it, with the CLI and dashboard unchanged.
 `ARCO_DAEMON_COMMAND` makes clients start another daemon, so the end-to-end tests run against it.
 
-**State.** Everything arco keeps is under `ARCO_HOME` (default `~/.arco`): the store (SQLite, migrated forward,
-backed up before a migration), each session's folder and output log, `config.toml`, and logs.
+**State.** Everything arco keeps is under `ARCO_HOME` (default `~/.arco`): the store (SQLite, migrated forward with
+the shared migrations in `spec/store/`, backed up before a migration), each session's folder and output log, `config.toml`, and logs.
 
 **Windows.** Every child process the daemon starts outside a PTY passes `windowsHide: true`, or the user gets a
 console window per call. npm's `.cmd` shims are resolved (`resolveArgv`) and run without `cmd.exe`; prompts never
