@@ -125,10 +125,45 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// saves an account.
+    pub fn insert_account(&self, a: &AccountInfo) -> Result<(), StoreError> {
+        self.db.execute(
+            "INSERT INTO accounts (id, provider, label, profile_dir, is_default, created_at, gateway) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            rusqlite::params![a.id, a.provider, a.label, a.profile_dir, i64::from(a.is_default), a.created_at, a.gateway],
+        )?;
+        Ok(())
+    }
+
     /// every saved project, oldest first.
     pub fn list_projects(&self) -> Result<Vec<ProjectInfo>, StoreError> {
         let mut q = self.db.prepare("SELECT * FROM projects ORDER BY created_at")?;
         let rows = q.query_map([], ProjectInfo::from_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// saves a project.
+    pub fn insert_project(&self, p: &ProjectInfo) -> Result<(), StoreError> {
+        self.db.execute(
+            "INSERT INTO projects (id, name, path, created_at, opened_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![p.id, p.name, p.path, p.created_at, p.opened_at],
+        )?;
+        Ok(())
+    }
+
+    /// changes a project's name, or when it was last opened, or both.
+    pub fn update_project(&self, id: &str, name: Option<&str>, opened_at: Option<i64>) -> Result<(), StoreError> {
+        if let Some(name) = name {
+            self.db.execute("UPDATE projects SET name = ?1 WHERE id = ?2", rusqlite::params![name, id])?;
+        }
+        if let Some(at) = opened_at {
+            self.db.execute("UPDATE projects SET opened_at = ?1 WHERE id = ?2", rusqlite::params![at, id])?;
+        }
+        Ok(())
+    }
+
+    /// forgets a project (its folder is untouched).
+    pub fn delete_project(&self, id: &str) -> Result<(), StoreError> {
+        self.db.execute("DELETE FROM projects WHERE id = ?1", [id])?;
+        Ok(())
     }
 }

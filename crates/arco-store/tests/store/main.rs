@@ -96,3 +96,27 @@ fn rows_read_as_the_protocol_carries_them() {
         json!([{ "id": "p1", "name": "shop", "path": "/r", "createdAt": 7, "openedAt": null }])
     );
 }
+
+#[test]
+fn projects_are_saved_renamed_opened_and_forgotten() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("arco.db")).unwrap();
+    let shop = arco_store::ProjectInfo {
+        id: "p1".into(),
+        name: "shop".into(),
+        path: "/r/shop".into(),
+        created_at: 7,
+        opened_at: None,
+    };
+    store.insert_project(&shop).unwrap();
+    store.insert_project(&arco_store::ProjectInfo { id: "p2".into(), created_at: 9, ..shop.clone() }).unwrap();
+    store.update_project("p1", Some("Shop"), None).unwrap();
+    store.update_project("p2", None, Some(42)).unwrap();
+    let listed = store.list_projects().unwrap();
+    assert_eq!(
+        listed.iter().map(|p| (p.id.as_str(), p.name.as_str(), p.opened_at)).collect::<Vec<_>>(),
+        [("p1", "Shop", None), ("p2", "shop", Some(42))]
+    );
+    store.delete_project("p1").unwrap();
+    assert_eq!(store.list_projects().unwrap().len(), 1);
+}
