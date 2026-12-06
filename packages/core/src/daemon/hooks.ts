@@ -11,6 +11,7 @@ import {
   grokKeepFile,
   queueOf,
   summarizePayload,
+  LATE_REPORT_MS,
 } from "./shared.ts"
 import { paths, selfCommand } from "../platform/paths.ts"
 import { ArcoError } from "../protocol.ts"
@@ -391,12 +392,16 @@ export function onGrokHook(d: Daemon, rt: Runtime, event: string, pl: any) {
         notification_type: pl.notificationType ?? pl.notification_type,
         message: msg,
       })
-      d.patch(rt, { status: "waiting", attention, meta: { ...rt.info.meta, lastNotification: msg } })
-      // nothing reports the answer: the screen shows when the prompt is gone.
       if (attention === "permission") {
-        rt.turnPrompt = "reported"
+        // nothing reports the answer: the screen shows when the prompt is gone. a report of one already on screen
+        // (perhaps answered just now) leaves it to the screen too.
+        if (rt.turnPrompt !== "shown") rt.turnPrompt = "reported"
         scheduleProbe(d, rt)
+        // moments after a prompt was answered on screen, a report may be that one's, late (a hook runs as a process
+        // of its own and can start slowly), or a new prompt's: the screen tells, and raises it only if one is up.
+        if (Date.now() - rt.promptAnsweredAt < LATE_REPORT_MS) break
       }
+      d.patch(rt, { status: "waiting", attention, meta: { ...rt.info.meta, lastNotification: msg } })
       break
     }
   }

@@ -89,16 +89,38 @@ const logged = (file: string): any[] =>
     : []
 const launches = () => logged(launchLog)
 
-async function until<T>(what: string, get: () => Promise<T | null | undefined | false>, ms = 30000): Promise<T> {
+/** waits for `get`; on a timeout, `seen` says how things stood instead. */
+async function until<T>(
+  what: string,
+  get: () => Promise<T | null | undefined | false>,
+  ms = 30000,
+  seen?: () => Promise<unknown>,
+): Promise<T> {
   const end = Date.now() + ms
   while (Date.now() < end) {
     const v = await get()
     if (v) return v
     await Bun.sleep(300)
   }
-  throw new Error(`timed out waiting for ${what}`)
+  const state = seen ? ` (last seen: ${JSON.stringify(await seen().catch((e) => String(e)))})` : ""
+  throw new Error(`timed out waiting for ${what}${state}`)
 }
 const session = async (id: string) => (await arco("ls")).sessions.find((x: any) => x.id === id)
+/** what a wait on a session's status saw last, with the session's latest events. */
+const state = (id: string) => async () => {
+  const s = await session(id)
+  const prev = { socket: process.env.ARCO_SOCKET, home: process.env.ARCO_HOME }
+  process.env.ARCO_SOCKET = env.ARCO_SOCKET
+  process.env.ARCO_HOME = env.ARCO_HOME
+  const { ArcoClient } = await import("../../core/src/client.ts")
+  const c = await ArcoClient.connect({ autostart: false })
+  const events = (await c.request("session.events", { id, limit: 14 })).map((e: any) => `${e.ts % 100000} ${e.type}`)
+  c.close()
+  Object.assign(process.env, { ARCO_SOCKET: prev.socket, ARCO_HOME: prev.home })
+  return (
+    s && { status: s.status, attention: s.attention, said: s.meta.lastNotification, last: s.meta.lastMessage, events }
+  )
+}
 const idle = (id: string) =>
   until(`${id} to finish its turn`, async () => {
     const s = await session(id)
@@ -433,16 +455,60 @@ test.skipIf(!canRun)(
     await until("the permission prompt", async () => (await session(id)).attention === "permission")
     // a number key picks the answer (no Enter); the prompt goes and the turn carries on.
     await arco("send", id, "--keys", "3")
-    await until("the answer to be seen", async () => {
-      const s = await session(id)
-      return s.status === "working" && s.attention === null
-    })
+    await until(
+      "the answer to be seen",
+      async () => {
+        const s = await session(id)
+        return s.status === "working" && s.attention === null
+      },
+      30000,
+      state(id),
+    )
     await until(
       "the turn to end",
       async () => (await session(id)).meta.lastMessage === "Report: looked around, changed nothing",
+      30000,
+      state(id),
     )
   },
   60000,
+)
+
+test.skipIf(!canRun)(
+  "a permission report that comes late, after its prompt was answered, doesn't bring the prompt back; a new prompt soon after does show",
+  async () => {
+    if (!grokFirst) throw new Error("needs the grok session")
+    const id = grokFirst.id
+    const turnEnded = async () => {
+      await until(
+        "the turn to end",
+        async () => (await session(id)).status === "waiting" && (await session(id)).attention === null,
+        30000,
+        state(id),
+      )
+    }
+    await turnEnded()
+    await arco("send", id, "check them [ask-late]")
+    await until("the permission prompt", async () => (await session(id)).attention === "permission", 30000, state(id))
+    await arco("send", id, "--keys", "3")
+    // the answered prompt's report arrives again after the answer: the session goes on working.
+    await until("the answer to be seen", async () => (await session(id)).status === "working", 30000, state(id))
+    await Bun.sleep(2000)
+    expect(await state(id)()).toMatchObject({ status: "working", attention: null })
+    await turnEnded()
+
+    await arco("send", id, "check both [ask-again]")
+    await until("the first prompt", async () => (await session(id)).attention === "permission", 30000, state(id))
+    await arco("send", id, "--keys", "3")
+    await until("the first answer", async () => (await session(id)).status === "working", 30000, state(id))
+    // a second prompt, moments after the first was answered: its report isn't taken for the first's.
+    await until("the second prompt", async () => (await session(id)).attention === "permission", 30000, state(id))
+    await Bun.sleep(1200)
+    expect(await state(id)()).toMatchObject({ status: "waiting", attention: "permission" })
+    await arco("send", id, "--keys", "3")
+    await turnEnded()
+  },
+  90000,
 )
 
 test.skipIf(!canRun)(

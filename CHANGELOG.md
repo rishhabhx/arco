@@ -11,6 +11,11 @@ What changed in each release of arco, newest first. The format follows
   or a question, even without arco's hooks installed. One whose Claude is closed shows as idle at once, instead of
   waiting for up to 45 minutes.
 
+### Fixed
+
+- A Grok Build session no longer keeps saying it needs you after its permission prompt was answered, when grok's
+  report of the prompt arrives late.
+
 ## [0.2.2] - 2026-12-06
 
 ### Changed

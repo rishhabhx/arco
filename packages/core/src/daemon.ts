@@ -224,6 +224,7 @@ export class Daemon {
       probeTimer: null,
       lastProbeAt: 0,
       turnPrompt: null,
+      promptAnsweredAt: 0,
       codexHooks: false,
       codexEndedTurns: [],
       codexAskedTurns: [],

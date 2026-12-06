@@ -61,6 +61,8 @@ export interface Runtime {
    * screen. once one that was shown is gone, it has been answered.
    */
   turnPrompt: "reported" | "shown" | null
+  /** when a prompt shown on screen was last seen gone: answered. a report of a prompt soon after is that one's, late. */
+  promptAnsweredAt: number
   /** Codex's own hooks report for this run: they say when turns start and end. */
   codexHooks: boolean
   /** Codex turns already counted as ended: hooks run in the background, so one can come late. */
@@ -213,6 +215,9 @@ export const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = 
  * is watched while they work, so a session waiting on one shows it instead of looking busy. for
  * those whose hooks do (`reported`) but say nothing once it is answered, the screen says when it's gone.
  */
+/** how soon after a prompt is answered on screen a report of a prompt is taken for that one's, arriving late. */
+export const LATE_REPORT_MS = 5000
+
 export const TURN_PROMPTS: { agent: AgentKind; re: RegExp; reported?: true }[] = [
   { agent: "antigravity", re: /Requesting permission for:[\s\S]*?(No, cancel|Yes, )/ },
   { agent: "grok", re: /No, reject \(type to add feedback\)|Yes, and don['’]t ask again for anything/, reported: true },

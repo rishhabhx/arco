@@ -375,12 +375,16 @@ export async function probeScreen(d: Daemon, rt: Runtime) {
   // Codex's hooks, once they report, raise its prompts; the screen only says when one is gone (else
   // a report arriving after a quick answer would bring back a prompt that's no longer there).
   const hookRaises = rt.info.agent === "codex" && rt.codexHooks
-  if (asking && rt.turnPrompt === "reported") rt.turnPrompt = "shown"
-  else if (asking && !rt.turnPrompt && rt.info.status === "working" && !hookRaises) {
+  if (asking && rt.turnPrompt === "reported") {
+    rt.turnPrompt = "shown"
+    // a report the screen bears out (one held back as maybe late is raised now).
+    if (rt.info.attention !== "permission") d.patch(rt, { status: "waiting", attention: "permission" }, "permission")
+  } else if (asking && !rt.turnPrompt && rt.info.status === "working" && !hookRaises) {
     rt.turnPrompt = "shown"
     d.patch(rt, { status: "waiting", attention: "permission" }, "permission")
   } else if (!asking && rt.turnPrompt === "shown") {
     rt.turnPrompt = null
+    rt.promptAnsweredAt = Date.now()
     if (rt.info.attention === "permission") d.patch(rt, { status: "working", attention: null }, "answered")
   }
 }
