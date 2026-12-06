@@ -107,6 +107,7 @@ function buildHook(): boolean {
     console.error(`arco-hook not built for ${target}`)
     return false
   }
+  mkdirSync(outDir, { recursive: true })
   copyFileSync(from, hookOut)
   if (t.platform !== "win32") chmodSync(hookOut, 0o755)
   if (t.platform === "darwin")
