@@ -19,7 +19,7 @@
  * from there, and so are the days before the window a record was last read for.
  */
 import path from "node:path"
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, type Stats } from "node:fs"
 import { isInside, sessionHome } from "./projects.ts"
 import type { AccountProvider, AgentKind, ProjectInfo, SessionInfo } from "./types.ts"
 import { antigravityConversationCwd, antigravityTranscript, parseAgyStep } from "./antigravity.ts"
@@ -246,7 +246,7 @@ export class ActivityScanner {
       const list =
         root.provider === "claude" ? claudeFiles(root.dir) : root.provider === "codex" ? codexFiles(root.dir, days, now) : root.provider === "antigravity" ? agyFiles(root.dir) : []
       for (const file of list) {
-        let st
+        let st: Stats
         try {
           st = statSync(file)
         } catch {
@@ -363,7 +363,7 @@ export class ActivityScanner {
         s.offset,
         size,
         (line, at) => {
-          const count = !carried || !carried.some(([from, to]) => at >= from && at < to)
+          const count = !carried?.some(([from, to]) => at >= from && at < to)
           if (s.rec.agent === "claude") claudeLine(s, line, since, count)
           else if (s.rec.agent === "codex") codexLine(s, line, since, count)
           else agyLine(s, line, since)

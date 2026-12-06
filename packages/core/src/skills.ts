@@ -34,6 +34,7 @@ import {
   unlinkSync,
   writeFileSync,
   copyFileSync,
+  type Dirent,
 } from "node:fs"
 import { ArcoError } from "./protocol.ts"
 import { isBusy, removeRetrying, renameRetrying } from "./fsretry.ts"
@@ -130,7 +131,7 @@ export function sanitizeName(name: string): string {
   const s = name
     .toLowerCase()
     .replace(/[^a-z0-9._]+/g, "-")
-    .replace(/^[.\-]+|[.\-]+$/g, "")
+    .replace(/^[.-]+|[.-]+$/g, "")
   return s.slice(0, 255) || "unnamed-skill"
 }
 
@@ -218,7 +219,7 @@ export function discoverSkills(root: string, subpath: string | null = null): Ski
   if (add(start)) return found
   const walk = (dir: string, depth: number) => {
     if (depth > 5) return
-    let entries
+    let entries: Dirent[]
     try {
       entries = readdirSync(dir, { withFileTypes: true })
     } catch {

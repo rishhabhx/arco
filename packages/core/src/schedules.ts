@@ -73,9 +73,9 @@ export function checkSchedule(s: Partial<ScheduleDef>, pipelines: string[]): str
 export function dueAfter(every: Every, since: number, zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"): number {
   if (every.kind === "interval") return since + every.ms
   const d = new Date(since)
-  let y = d.getFullYear()
-  let mo = d.getMonth()
-  let day = d.getDate()
+  const y = d.getFullYear()
+  const mo = d.getMonth()
+  const day = d.getDate()
   for (let i = 0; i < 8 * 7; i++) {
     const at = zonedToEpoch(y, mo, day + i, every.hour, every.minute, zone)
     const weekday = new Date(at).getDay()

@@ -140,10 +140,18 @@ export function lockup(deg: number, sparks = 0): Pixels {
   if (cached) return cached
   const out: Pixels = Array.from({ length: LOCKUP.height }, () => Array<Pixel>(LOCKUP.width).fill(null))
   for (const letter of PLACED) {
-    letter.rows.forEach((row, y) => [...row].forEach((ch, x) => ch === "#" && (out[WORD_Y + y]![letter.x + x] = ART.word)))
+    letter.rows.forEach((row, y) => {
+      ;[...row].forEach((ch, x) => {
+        if (ch === "#") out[WORD_Y + y]![letter.x + x] = ART.word
+      })
+    })
   }
   const pick = pickaxe(deg)
-  pick.pixels.forEach((row, y) => row.forEach((p, x) => p && (out[y]![PICK_X + x] = p)))
+  pick.pixels.forEach((row, y) => {
+    row.forEach((p, x) => {
+      if (p) out[y]![PICK_X + x] = p
+    })
+  })
   for (const [ox, oy, color] of SPARKS[sparks] ?? []) {
     const x = Math.round(pick.point.x + ox)
     const y = Math.round(pick.point.y + oy)

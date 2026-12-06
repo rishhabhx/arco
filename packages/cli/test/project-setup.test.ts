@@ -169,6 +169,7 @@ test("in arco's sessions Claude gets the project's skills, Codex and OpenCode it
       mcpServers: {
         playwright: { command: "npx", args: ["-y", "@playwright/mcp@latest"] },
         docs: { type: "http", url: "https://docs.example.com/mcp" },
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a server whose settings name a variable, unexpanded
         secret: { type: "http", url: "https://api.example.com/mcp", headers: { Authorization: "Bearer ${API_TOKEN}" } },
       },
     }),

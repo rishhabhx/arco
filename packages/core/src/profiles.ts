@@ -340,7 +340,7 @@ export async function updateProfile(id: ProfileId, patch: { agent?: string | nul
     throw new ArcoError("invalid_arguments", "With agent auto the reviewer's provider isn't known yet, so an account, model or effort can't be set; pick an agent first.")
   }
   if (next.account && effective === "shell") throw new ArcoError("invalid_arguments", "A shell has no account.")
-  if (account !== undefined && account?.includes(":") && account.split(":")[0] !== effective) {
+  if (account?.includes(":") && account.split(":")[0] !== effective) {
     throw new ArcoError("invalid_arguments", `${account} is a ${account.split(":")[0]} account, but this profile runs ${effective}.`)
   }
   if (next.effort && effective !== "auto") {

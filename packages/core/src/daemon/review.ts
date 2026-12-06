@@ -355,7 +355,7 @@ export async function applyReview(d: Daemon, reviewId: string) {
 export async function inject(d: Daemon, rt: Runtime, text: string, submit: boolean) {
   if (!rt.pty || rt.pty.exited) throw new ArcoError("not_running", `Session ${rt.info.id} is not running.`, `arco resume ${rt.info.id}`)
   // Given something to do: a retry arco was about to send isn't needed.
-  cancelRetry(d, rt)
+  cancelRetry(rt)
   // Typing into a dialog answers it (Enter picks its default), so wait until the user has.
   await probeScreen(d, rt).catch(() => {})
   if (rt.info.meta.blocker && rt.info.meta.blocker !== "usage limit") {

@@ -1,5 +1,4 @@
-/** Conflicts: which sessions' changes touch the same lines, scanned shortly after they change. */
-import path from "node:path"
+
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { log } from "./shared.ts"

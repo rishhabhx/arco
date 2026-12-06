@@ -27,7 +27,7 @@ import { inject } from "./review.ts"
 import { scheduleConflictScan } from "./conflicts.ts"
 
 /** The arco tools (arco mcp) for an agent arco starts, unless it is as deep as sub-agents go. */
-export function mcpFor(d: Daemon, info: SessionInfo): LaunchContext["mcp"] {
+export function mcpFor(info: SessionInfo): LaunchContext["mcp"] {
   if (info.kind !== "task" || info.agent === "shell") return null
   if (!loadUserConfig().subagents.enabled) return null
   if (Number(info.meta.depth ?? 0) >= SUBAGENT_LIMITS.depth) return null
@@ -111,7 +111,7 @@ export async function subagentMessage(d: Daemon, rt: Runtime): Promise<{ text: s
 }
 
 /** A build sub-agent's changes since it started (or since it was last pulled). */
-export async function subagentChanges(d: Daemon, rt: Runtime) {
+export async function subagentChanges(rt: Runtime) {
   const i = rt.info
   const base = String(i.meta.pulledCommit ?? i.meta.forkedAt ?? "")
   if (roleOf(i) !== "build" || !base || !existsSync(i.worktreePath)) return null
@@ -123,7 +123,7 @@ export async function subagentReport(d: Daemon, rt: Runtime, withMessage: boolea
   const v = childView(rt.info)
   const done = v.state === "finished" || v.state === "ended"
   const message = withMessage && done ? await subagentMessage(d, rt) : null
-  const changes = done ? await subagentChanges(d, rt).catch(() => null) : null
+  const changes = done ? await subagentChanges(rt).catch(() => null) : null
   if (message) d.setMeta(rt, { reported: reportKey(rt.info) })
   return { ...v, message, changes }
 }

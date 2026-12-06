@@ -5,7 +5,7 @@ import { loadUserConfig } from "../config.ts"
 import { warmWorktree } from "../warm.ts"
 import { runSetup, spawnAgent } from "./processes.ts"
 
-export function limitFor(d: Daemon, rt: Runtime): number {
+export function limitFor(rt: Runtime): number {
   const { accountId, kind, agent } = rt.info
   if (!accountId || kind === "login" || agent === "shell") return 0
   const q = loadUserConfig().queue
@@ -21,7 +21,7 @@ export function activeOn(d: Daemon, accountId: string | null, except: Runtime): 
 
 /** Start the agent now, or queue it while its account already has its limit of agents at work. */
 export function launch(d: Daemon, rt: Runtime, how: Launch) {
-  const limit = limitFor(d, rt)
+  const limit = limitFor(rt)
   if (limit > 0 && activeOn(d, rt.info.accountId, rt) >= limit) {
     rt.pendingLaunch = how
     if (rt.info.status !== "queued") {

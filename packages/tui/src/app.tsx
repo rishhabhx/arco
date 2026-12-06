@@ -15,7 +15,7 @@ import { createCliRenderer, EmbeddedTerminalRenderable, RGBA, SyntaxStyle, type 
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, loadUserConfig, resetFromText, noticeKind, onDaemonGone, reconnectDaemon, roleOf, sessionPref, type DaemonGone, openInTerminal, samePath, sessionHome, VERSION, type AccountInfo, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
+import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, loadUserConfig, resetFromText, noticeKind, onDaemonGone, reconnectDaemon, roleOf, sessionPref, type DaemonGone, openInTerminal, samePath, sessionHome, VERSION, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
 import { formatCount, paths, ReplyFilter, summarizeUsage } from "@arco/core"
 import { EFFORT_AGENTS, listModels, loadSettings, resolveTask, TASK_TYPES, type AgentModels, type TaskType } from "@arco/core"
 import { AGENT_COLOR, ago, C, filetypeOf, isSnoozed, sessionCounts, shortPath, splitPatch, statusLook } from "./theme.ts"
@@ -277,7 +277,7 @@ function App(props: {
   const timer = setInterval(() => setTick((t) => t + 1), 120)
   const conflictTimer = setInterval(() => void client.request("conflicts.scan", {}).catch(() => {}), 45_000)
   onCleanup(() => {
-    offs.forEach((off) => off())
+    for (const off of offs) off()
     clearInterval(timer)
     clearInterval(conflictTimer)
   })

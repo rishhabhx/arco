@@ -11,8 +11,8 @@ const SCOPE = "@arcocode"
 function isMusl() {
   if (process.platform !== "linux") return false
   try {
-    const report = process.report && process.report.getReport()
-    if (report && report.header) return !report.header.glibcVersionRuntime
+    const report = process.report?.getReport()
+    if (report?.header) return !report.header.glibcVersionRuntime
   } catch {}
   return fs.existsSync("/etc/alpine-release")
 }

@@ -222,7 +222,7 @@ export class Daemon {
     const conn: Conn = { socket, decoder: new FrameDecoder(), channels: new Map(), subscribed: false, client: "unknown" }
     this.conns.add(conn)
     socket.on("data", (chunk: Buffer) => {
-      let frames
+      let frames: ReturnType<FrameDecoder["push"]>
       try {
         frames = conn.decoder.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))
       } catch (e) {
@@ -274,7 +274,7 @@ export class Daemon {
 
   onInput(conn: Conn, channelId: number, data: Uint8Array) {
     const ch = conn.channels.get(channelId)
-    if (!ch || !ch.interactive) return
+    if (!ch?.interactive) return
     const rt = ch.rt
     if (!rt.pty || rt.pty.exited) return
     if (!rt.pty.answersQueries) {
@@ -289,7 +289,7 @@ export class Daemon {
     }
     // Someone is typing: arco won't type a retry into what they're writing.
     if (rt.retryTimer) {
-      cancelRetry(this, rt)
+      cancelRetry(rt)
       const failed = rt.info.meta.turnFailed as TurnFailure | null | undefined
       if (failed?.retryAt) this.patch(rt, { meta: { ...rt.info.meta, turnFailed: { ...failed, retryAt: null } } })
     }
@@ -323,7 +323,7 @@ export class Daemon {
     const before = { status: rt.info.status, attention: rt.info.attention, meta: { blocker: rt.info.meta.blocker } }
     if (p.status === "working" && rt.info.status !== "working") {
       // Working again: a failed turn is behind it, and nothing needs retrying.
-      cancelRetry(this, rt)
+      cancelRetry(rt)
       const meta = p.meta ?? rt.info.meta
       if (meta.turnFailed) p = { ...p, meta: { ...meta, turnFailed: null } }
       if (rt.info.attention === "error" && p.attention === undefined) p = { ...p, attention: null }

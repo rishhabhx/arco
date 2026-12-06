@@ -102,6 +102,7 @@ export function readProjectMcp(root: string): { servers: Record<string, McpServe
  */
 function handOnProblem(s: McpServer): string | null {
   const values = [s.command, s.url, ...(s.args ?? []), ...Object.values(s.env ?? {}), ...Object.values(s.headers ?? {})]
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the message names the ${...} syntax
   if (values.some((v) => typeof v === "string" && /\$\{[^}]+\}/.test(v))) return "it uses ${...} values; add it to the agent's own config"
   if (s.type === "stdio" && !s.command) return "it has no command"
   if (s.type !== "stdio" && !s.url) return "it has no url"

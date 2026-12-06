@@ -280,6 +280,7 @@ test.skipIf(!canRun)("a Grok Build session reports through arco's own hooks file
   const toml = readFileSync(path.join(grokDir, "config.toml"), "utf8")
   expect(toml.startsWith(GROK_CONFIG)).toBe(true)
   expect(toml.split("[mcp_servers.arco]").length).toBe(2)
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the config holds the variable unexpanded
   expect(toml).toContain('ARCO_SESSION_ID = "${ARCO_SESSION_ID}"')
   expect(readFileSync(path.join(grokDir, "config.toml.arco-backup"), "utf8")).toBe(GROK_CONFIG)
 

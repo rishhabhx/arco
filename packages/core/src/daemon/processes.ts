@@ -146,7 +146,7 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
       return
     }
     const model = typeof info.meta.model === "string" ? info.meta.model : null
-    const mcp = mcpFor(d, info)
+    const mcp = mcpFor(info)
     argv = [
       ...selfCommand(),
       "acp-bridge",
@@ -174,7 +174,7 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
       effort: typeof info.meta.effort === "string" ? info.meta.effort : null,
       repoPath: info.repoPath,
       role: roleOf(info),
-      mcp: mcpFor(d, info),
+      mcp: mcpFor(info),
     })
     for (const f of spec.files) {
       mkdirSync(path.dirname(f.path), { recursive: true })
@@ -340,7 +340,7 @@ export async function probeScreen(d: Daemon, rt: Runtime) {
 
 export function onExit(d: Daemon, rt: Runtime, code: number) {
   rt.pty = null
-  cancelRetry(d, rt)
+  cancelRetry(rt)
   if (rt.probeTimer) clearTimeout(rt.probeTimer)
   rt.probeTimer = null
   if (rt.idleTimer) clearTimeout(rt.idleTimer)

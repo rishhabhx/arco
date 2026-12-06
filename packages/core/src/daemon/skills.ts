@@ -9,7 +9,7 @@ import * as G from "../git.ts"
 import { listSkills, type ScopeRef } from "../skills.ts"
 import { catalogList, catalogsExist, readIndex, refreshCatalogs, writeIndex } from "../catalog.ts"
 import { detectStack } from "../stack.ts"
-import { inspectPluginSource, installPlugin, listPlugins, PLUGIN_AGENTS, type Home, type PluginAgent, type PluginResult } from "../plugins.ts"
+import { type inspectPluginSource, installPlugin, listPlugins, PLUGIN_AGENTS, type Home, type PluginAgent, type PluginResult } from "../plugins.ts"
 import { loadUserConfig } from "../config.ts"
 import { resolveTask } from "../profiles.ts"
 import { refreshModelManifest } from "../manifest.ts"
@@ -117,7 +117,7 @@ export function pluginHomes(d: Daemon, agent: PluginAgent): Home[] {
   return homes
 }
 
-export function pluginAgents(d: Daemon, asked: string[] | null): PluginAgent[] {
+export function pluginAgents(asked: string[] | null): PluginAgent[] {
   if (!asked?.length) return PLUGIN_AGENTS
   const bad = asked.filter((a) => !PLUGIN_AGENTS.includes(a as PluginAgent))
   if (bad.length) throw new ArcoError("invalid_arguments", `--agent takes ${PLUGIN_AGENTS.join(", ")} for plugins (not ${bad.join(", ")}).`)
@@ -125,7 +125,7 @@ export function pluginAgents(d: Daemon, asked: string[] | null): PluginAgent[] {
 }
 
 /** The plugin to install from a source: its only one, or the one named. */
-export function pickPlugin(d: Daemon, info: { source: string; plugins: string[] }, asked: string | null, spec: string): string {
+export function pickPlugin(info: { source: string; plugins: string[] }, asked: string | null, spec: string): string {
   if (!info.plugins.length) throw new ArcoError("no_plugins", `${info.source} has no plugin manifest (.claude-plugin/, .agents/plugins/, plugin.json, .grok-plugin/).`)
   if (asked) {
     if (!info.plugins.includes(asked)) throw new ArcoError("not_found", `${info.source} has no plugin ${asked}. It has: ${info.plugins.join(", ")}.`)
@@ -143,7 +143,7 @@ export function pickPlugin(d: Daemon, info: { source: string; plugins: string[] 
 export async function installPlugins(d: Daemon, info: Awaited<ReturnType<typeof inspectPluginSource>>, plugin: string, asked: string[] | null, project: boolean, cwd: string, missingOnly = false): Promise<PluginResult[]> {
   const installed = await detectAgents()
   const results: PluginResult[] = []
-  for (const agent of pluginAgents(d, asked)) {
+  for (const agent of pluginAgents(asked)) {
     if (!info.agents[agent]) {
       if (asked?.length) results.push({ agent, account: null, ok: false, detail: `${info.source} has no plugin manifest for it` })
       continue

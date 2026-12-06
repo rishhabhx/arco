@@ -33,7 +33,7 @@ export async function watchPrs(d: Daemon) {
   }
 }
 
-export async function gh(d: Daemon, cwd: string, args: string[]) {
+export async function gh(cwd: string, args: string[]) {
   const p = Bun.spawn(resolveArgv(["gh", ...args]), { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
   return { out, err, code }
@@ -43,7 +43,7 @@ export async function gh(d: Daemon, cwd: string, args: string[]) {
 export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> {
   const i = rt.info
   const prev = (i.meta.pr as PrWatch | undefined) ?? null
-  const v = await gh(d, i.worktreePath, ["pr", "view", i.branch!, "--json", PR_FIELDS])
+  const v = await gh(i.worktreePath, ["pr", "view", i.branch!, "--json", PR_FIELDS])
   if (v.code !== 0) {
     // No pull request for the branch: nothing to watch, and no failure.
     if (/no (open )?pull requests? found/i.test(v.err)) return prev
@@ -57,10 +57,10 @@ export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> 
   }
   const view = JSON.parse(v.out)
   if (!d.ghLogin || Date.now() - d.ghLogin.at > 3_600_000) {
-    const u = await gh(d, i.worktreePath, ["api", "user", "--jq", ".login"])
+    const u = await gh(i.worktreePath, ["api", "user", "--jq", ".login"])
     d.ghLogin = { at: Date.now(), login: u.code === 0 ? u.out.trim() || null : null }
   }
-  const l = await gh(d, i.worktreePath, ["api", `repos/{owner}/{repo}/pulls/${view.number}/comments`])
+  const l = await gh(i.worktreePath, ["api", `repos/{owner}/{repo}/pulls/${view.number}/comments`])
   let lines: any[] = []
   try {
     lines = l.code === 0 ? JSON.parse(l.out) : []

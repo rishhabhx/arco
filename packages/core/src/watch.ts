@@ -11,7 +11,7 @@
  * Files are parsed incrementally (only appended bytes are read). Every number keeps its provenance.
  */
 import path from "node:path"
-import { existsSync, readdirSync, statSync } from "node:fs"
+import { existsSync, readdirSync, statSync, type Stats } from "node:fs"
 import { Database } from "bun:sqlite"
 import type { AccountProvider, UsageInfo } from "./types.ts"
 import { agyUserRequest, antigravityConversationCwd, antigravityTranscript, parseAgyStep } from "./antigravity.ts"
@@ -276,7 +276,7 @@ export class AgentWatcher {
   }
 
   private async claudeFile(root: WatchRoot, file: string, now: number): Promise<Observed | null> {
-    let st
+    let st: Stats
     try {
       st = statSync(file)
     } catch {
@@ -419,7 +419,7 @@ export class AgentWatcher {
     const out: Observed[] = []
     for (const file of this.agyFiles(root, full)) {
       await this.pace()
-      let st
+      let st: Stats
       try {
         st = statSync(file)
       } catch {
@@ -481,7 +481,7 @@ export class AgentWatcher {
     if (step.at !== null && !s.startedAt) s.startedAt = step.at
     if (step.type === "USER_INPUT") {
       s.turn = "working"
-      if (!s.title) s.title = agyUserRequest(step.content)?.split("\n")[0]!.slice(0, 80) ?? null
+      if (!s.title) s.title = agyUserRequest(step.content)?.split("\n")[0]?.slice(0, 80) ?? null
     } else if (step.type === "PLANNER_RESPONSE") {
       if (step.model) s.model = step.model
       if (step.tokens) {
@@ -524,7 +524,7 @@ export class AgentWatcher {
   }
 
   private async codexFile(root: WatchRoot, file: string, now: number): Promise<Observed | null> {
-    let st
+    let st: Stats
     try {
       st = statSync(file)
     } catch {

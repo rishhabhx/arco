@@ -58,6 +58,7 @@ let c = await ArcoClient.connect({ client: "driver" })
 delete process.env.NO_COLOR
 const a = await c.request("session.create", { agent: "shell", cwd: repo, worktree: true, title: "refactor hello" })
 const b = await c.request("session.create", { agent: "shell", cwd: repo, worktree: true, title: "bump answer" })
+// biome-ignore lint/suspicious/noTemplateCurlyInString: the file's own source holds a template string
 writeFileSync(path.join(a.worktreePath, "app.ts"), "export const answer = 1\nexport function hello(name: string) {\n  return `hi ${name}`\n}\n")
 writeFileSync(path.join(b.worktreePath, "app.ts"), "export const answer = 42\nexport function hello() {\n  return 'hello'\n}\n")
 await c.request("conflicts.scan", {})

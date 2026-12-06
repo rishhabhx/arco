@@ -20,7 +20,7 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
     // Schedules in the saved projects' repositories (or the folder's), with when each is next due.
     "schedule.list": async (_c, p) => {
       const repo = p?.cwd ? await G.mainRepoRoot(path.resolve(String(p.cwd))) : null
-      const state = scheduleState(d)
+      const state = scheduleState()
       const listed = schedulesIn(d, repo ? [...new Set([repo, ...schedulesIn(d).map((s) => s.repo)])] : undefined)
       return listed.map((s) => {
         const st = state[s.key]

@@ -42,7 +42,7 @@ Usage
   arco queue <id> [text] [--rm n] [--clear]
                                 a message for its next turn: typed in when the turn ends (at once
                                 if it's waiting); kept while it's stopped. No text: the queue
-      --keys       send exact keystrokes instead ("1\r", "\e")
+      --keys       send exact keystrokes instead ("1\\r", "\\e")
   arco stop <id> [--force]      stop the agent process
   arco resume <id> [--at-reset | --cancel]
                                 restart a stopped/detached agent with its conversation; one held by its
@@ -833,7 +833,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
       case "rm":
       case "remove": {
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
-        await c.request("session.remove", { id: rest[0], worktree: flags["keep-worktree"] ? false : true, deleteBranch: Boolean(flags["delete-branch"]) })
+        await c.request("session.remove", { id: rest[0], worktree: !flags["keep-worktree"], deleteBranch: Boolean(flags["delete-branch"]) })
         out(json, { removed: rest[0] }, () => `Removed ${rest[0]}`)
         return 0
       }
@@ -876,7 +876,7 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
       case "done": {
         const id = rest[0] ?? process.env.ARCO_SESSION_ID
         if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id (or run this from inside an arco session).", "arco ls")
-        const s = await c.request("session.done", { id, summary: flags.summary, done: flags.undo ? false : true })
+        const s = await c.request("session.done", { id, summary: flags.summary, done: !flags.undo })
         out(json, { session: s }, () => `${s.id} marked ${s.done ? "done" : "not done"}`)
         return 0
       }

@@ -116,7 +116,7 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
       const root = p?.cwd ? await G.worktreeRoot(p.cwd).catch(() => null) : null
       if (p?.project && !root) throw new ArcoError("not_in_project", `${p?.cwd ?? "Here"} isn't in a git repository.`, "arco plugins add <source>")
       const info = await inspectPluginSource(String(p?.spec ?? ""), p?.cwd ?? process.cwd())
-      const plugin = pickPlugin(d, info, p?.plugin ?? null, String(p?.spec))
+      const plugin = pickPlugin(info, p?.plugin ?? null, String(p?.spec))
       const results = await installPlugins(d, info, plugin, p?.agents ?? null, Boolean(p?.project), root ?? paths.home)
       const recorded = p?.project ? addProjectPlugin(root!, { source: info.source, plugin, ...(p?.agents?.length ? { agents: p.agents } : {}) }, loadRepoConfig(root!).plugins) : false
       return { source: info.source, plugin, results, recorded }
@@ -126,7 +126,7 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
       const name = String(p?.name ?? "")
       const installed = await detectAgents()
       const results: PluginResult[] = []
-      for (const agent of pluginAgents(d, p?.agents ?? null)) {
+      for (const agent of pluginAgents(p?.agents ?? null)) {
         if (!installed[agent].installed) continue
         for (const h of pluginHomes(d, agent)) results.push(await removePlugin(agent, h, name, root ?? paths.home))
       }
@@ -138,7 +138,7 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
       if (!root) throw new ArcoError("not_in_project", `${p?.cwd ?? "Here"} isn't in a git repository.`, "arco plugins ls")
       const results: (PluginResult & { plugin: string })[] = []
       for (const want of loadRepoConfig(root).plugins) {
-        let info
+        let info: Awaited<ReturnType<typeof inspectPluginSource>>
         try {
           info = await inspectPluginSource(want.source, root)
         } catch (e) {

@@ -402,12 +402,12 @@ export function failTurn(d: Daemon, rt: Runtime, error: string, message: string)
   const retry = isTransientError(error, message) && rt.autoRetries === 0 && rt.info.kind === "task"
   const retryAt = retry ? at + retryDelayMs(message) : null
   const failed: TurnFailure = { error, message: message.replace(/\s+/g, " ").trim().slice(0, 500), at, retryAt }
-  cancelRetry(d, rt)
+  cancelRetry(rt)
   d.patch(rt, { status: "waiting", attention: retry ? null : "error", meta: { ...rt.info.meta, turnFailed: failed } }, "turn_failed")
   if (retryAt) rt.retryTimer = setTimeout(() => void retryTurn(d, rt), retryAt - at)
 }
 
-export function cancelRetry(d: Daemon, rt: Runtime) {
+export function cancelRetry(rt: Runtime) {
   if (rt.retryTimer) clearTimeout(rt.retryTimer)
   rt.retryTimer = null
 }

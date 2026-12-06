@@ -94,7 +94,7 @@ test("one file out of a tar archive, by its name or a pax header's", () => {
 // A registry with arcocode 9.9.9 (latest) and its executable for this platform.
 const target = currentTarget()!
 let server: ReturnType<typeof Bun.serve>
-let tarball = Bun.gzipSync(tar({ [`package/bin/${exeName(target)}`]: "NEW ARCO" }))
+const tarball = Bun.gzipSync(tar({ [`package/bin/${exeName(target)}`]: "NEW ARCO" }))
 let integrity = "sha512-" + createHash("sha512").update(tarball).digest("base64")
 let latest = "9.9.9"
 beforeAll(() => {

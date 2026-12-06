@@ -33,7 +33,7 @@ export function terminalCommand(sessionId: string, title: string, cwd: string): 
   const attach = [...selfCommand(), "attach", sessionId]
   const cfg = loadUserConfig().terminal
 
-  if (cfg.command && cfg.command.length) {
+  if (cfg.command?.length) {
     const argv = cfg.command.flatMap((part) => (part === "{cmd}" ? attach : [part.replace("{title}", title).replace("{cwd}", cwd)]))
     return { terminal: "custom", argv }
   }

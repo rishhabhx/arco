@@ -13,7 +13,7 @@ import type { AgentKind, CreateSessionParams } from "../types.ts"
 import { createSession } from "./processes.ts"
 
 /** When each schedule was first seen and last run, and its last run's session (or pipeline run). */
-export function scheduleState(d: Daemon): Record<string, { seen: number; last: number | null; started: string | null }> {
+export function scheduleState(): Record<string, { seen: number; last: number | null; started: string | null }> {
   try {
     return JSON.parse(readFileSync(path.join(paths.home, "schedules.json"), "utf8"))
   } catch {
@@ -51,7 +51,7 @@ export async function runSchedules(d: Daemon, force?: { repo: string; name: stri
   d.scheduling = true
   const started: { name: string; repo: string; id: string; kind: "session" | "pipeline" }[] = []
   try {
-    const state = scheduleState(d)
+    const state = scheduleState()
     const now = Date.now()
     for (const s of schedulesIn(d, force ? [force.repo] : undefined)) {
       if (force && s.def.name !== force.name) continue

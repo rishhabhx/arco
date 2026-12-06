@@ -1,5 +1,4 @@
-/** Putting work away: removing sessions and their worktrees, and what's safe to clean. */
-import path from "node:path"
+
 import { existsSync, rmSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, type PrWatch, dirSize } from "./shared.ts"
@@ -47,7 +46,7 @@ export async function cleanPlan(d: Daemon, repoPath: string | null) {
     if (repoPath && !samePath(i.repoPath, repoPath)) continue
     if ((rt.pty && !rt.pty.exited) || i.status === "queued") continue
     const prState = (i.meta.pr as PrWatch | undefined)?.snapshot?.state
-    const merged = i.branch && i.baseRef ? await branchLanded(d, i) : false
+    const merged = i.branch && i.baseRef ? await branchLanded(i) : false
     const why = i.done
       ? "marked done"
       : prState === "MERGED"
@@ -71,7 +70,7 @@ export async function cleanPlan(d: Daemon, repoPath: string | null) {
 }
 
 /** The session's branch made commits, and every one of them is in its base. */
-export async function branchLanded(d: Daemon, i: SessionInfo): Promise<boolean> {
+export async function branchLanded(i: SessionInfo): Promise<boolean> {
   const cwd = i.repoPath!
   // Where it started: recorded when the worktree was made, else the oldest entry of the branch's reflog.
   let start = typeof i.meta.startCommit === "string" ? i.meta.startCommit : null
