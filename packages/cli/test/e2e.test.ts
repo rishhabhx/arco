@@ -231,6 +231,18 @@ test("Ctrl+] detaches when it arrives together with what was typed just before i
   await waitFor(async () => existsSync(path.join(s1.worktreePath, "together.txt")))
 }, 30000)
 
+test("Ctrl+] detaches after the session asks the terminal for Windows' key records (win32-input-mode)", async () => {
+  const t = ptyAttach(s1.id)
+  await waitFor(async () => t.output.length > 0)
+  await Bun.sleep(500)
+  // A Windows console asks for it as it starts; from then on Windows sends Ctrl+] as a key record.
+  t.write(shellLine(process.platform === "win32" ? 'Write-Host -NoNewline "$([char]27)[?9001h"' : "printf '\\033[?9001h'"))
+  await Bun.sleep(1500)
+  t.write("\x1d")
+  expect(await t.proc.exited).toBe(0)
+  expect(t.output).toContain("Detached from")
+}, 30000)
+
 test("an attached terminal leaves when the daemon is stopped, saying its session continues", async () => {
   const t = ptyAttach(s1.id)
   await waitFor(async () => t.output.length > 0)

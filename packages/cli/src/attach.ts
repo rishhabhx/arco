@@ -16,19 +16,25 @@ const RESET =
   "\x1b[?2004l" + // bracketed paste
   "\x1b[?1004l" + // focus events
   "\x1b[<u" + // kitty keyboard protocol: pop
+  "\x1b[?9001l" + // Windows' win32-input-mode, which a session's console may have asked for
   "\x1b[?25h" + // cursor visible
   "\x1b[?1049l" // leave the alternate screen we entered
 
 /**
- * Where Ctrl+] is in a chunk of input, as a raw byte or as the kitty keyboard protocol encodes it
- * when an agent enabled it; -1 if it isn't there. Keys typed in quick succession (or over a slow
- * link) can arrive in one chunk, so it's looked for anywhere in it.
+ * Where Ctrl+] is in a chunk of input, or null. It comes as a raw byte; as the kitty keyboard
+ * protocol encodes it when an agent turned that on; or, on Windows, as a key record once a
+ * session's console asked the terminal for win32-input-mode (a console does as it starts), with
+ * Ctrl's own press just before it. Keys typed in quick succession can arrive in one chunk, so it's
+ * looked for anywhere in it. `keep`: how much of what came before goes on to the agent (not a
+ * modifier's press that belongs to the detach key).
  */
-function detachKeyAt(buf: Uint8Array): number {
-  const raw = buf.indexOf(0x1d)
-  const kitty = /\x1b\[93;5(:1)?u/.exec(Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength).toString("latin1"))
-  if (raw < 0) return kitty ? kitty.index : -1
-  return kitty ? Math.min(raw, kitty.index) : raw
+function detachKey(buf: Uint8Array): { at: number; keep: number } | null {
+  const s = Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength).toString("latin1")
+  const found = [s.indexOf("\x1d"), s.search(/\x1b\[93;5(:1)?u/), s.search(/\x1b\[\d+;\d+;29;1;\d+;\d+_/)].filter((i) => i >= 0)
+  if (!found.length) return null
+  const at = Math.min(...found)
+  const modifiers = /(?:\x1b\[(?:16|17|18);\d+;\d+;1;\d+;\d+_)+$/.exec(s.slice(0, at))
+  return { at, keep: modifiers ? modifiers.index : at }
 }
 
 export async function attach(id: string, opts: { view?: boolean } = {}): Promise<number> {
@@ -128,10 +134,10 @@ export async function attach(id: string, opts: { view?: boolean } = {}): Promise
   }
   stdin.on("data", (chunk: Buffer) => {
     const buf = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
-    const at = detachKeyAt(buf)
-    if (at < 0) return forward(buf)
+    const key = detachKey(buf)
+    if (!key) return forward(buf)
     // What was typed before it still goes to the agent.
-    forward(buf.subarray(0, at))
+    forward(buf.subarray(0, key.keep))
     const leave = () => cleanup(`Detached from ${session.id} (${session.title}). It keeps running: arco attach ${session.id}`)
     if (att) void att.detach().finally(leave)
     else leave()
