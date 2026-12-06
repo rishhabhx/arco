@@ -17,6 +17,7 @@
     "fetch-conpty": "bun scripts/fetch-conpty.ts",
     "postinstall": "bun scripts/fetch-conpty.ts --optional",
     "smoke": "bun scripts/smoke.ts",
+    "bench": "bun scripts/bench.ts",
     "install:local": "bun scripts/install.ts"
   },
   "devDependencies": {
