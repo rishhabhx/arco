@@ -32,18 +32,15 @@ import {
   type ProjectView,
   type SessionInfo,
 } from "@arco/core"
-import { AGENT_COLOR, C, sessionCounts } from "./theme.ts"
+import { C, sessionCounts } from "./theme.ts"
 import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./home.tsx"
 import {
-  axisLabels,
   calendar,
   compact,
-  dayLabels,
   fit,
   HEAT,
   heatLevels,
   limitRows,
-  lineChart,
   modelName,
   right,
   runs,
@@ -54,182 +51,36 @@ import {
   type Cell,
 } from "./meters.ts"
 import { Card } from "./card.tsx"
-import type { IconName } from "./icons.ts"
-
-type Metric = "prompts" | "turns" | "tokens"
-const METRICS: Metric[] = ["prompts", "turns", "tokens"]
-const RANGES = [7, 14, 30]
-type View = "overview" | "accounts" | "projects"
-const VIEWS: { id: View; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "accounts", label: "Accounts and models" },
-  { id: "projects", label: "Projects" },
-]
-/** Agents in the order the provider chooser lists them. */
-const PROVIDERS = ["claude", "codex", "antigravity", "opencode", "grok", "fx"]
-/** Model lines and dots, by rank: distinct from each other and from the background. */
-const MODEL_COLORS = [C.accent, C.green, C.yellow, C.purple, C.cyan, "#f0883e", "#db61a2", C.red]
-/** The chart's label column: "  139 ┤". */
-const AXIS_W = 6
-/** Number columns shared by the tables. */
-const TOK_W = 7
-const COST_W = 10
-const REVIEW_LABEL_W = 14
-/** The narrowest a model's block in the model grid gets. */
-const MODEL_MIN_W = 34
-/** How far back the calendar of days reads the agents' records: 53 weeks. */
-const HISTORY_DAYS = 371
-/** The calendar: weekday names on the left, at least a quarter of weeks, the stats beside it. */
-const WEEKDAYS = ["    ", "Mon ", "    ", "Wed ", "    ", "Fri ", "    "]
-const WEEKDAY_W = 4
-const MIN_WEEKS = 13
-const STATS_LABEL_W = 16
-const STATS_W = 46
-const STATS_GAP = 6
+import {
+  type Metric,
+  METRICS,
+  RANGES,
+  type View,
+  VIEWS,
+  PROVIDERS,
+  MODEL_COLORS,
+  TOK_W,
+  COST_W,
+  REVIEW_LABEL_W,
+  MODEL_MIN_W,
+  HISTORY_DAYS,
+  WEEKDAYS,
+  WEEKDAY_W,
+  MIN_WEEKS,
+  STATS_LABEL_W,
+  STATS_W,
+  STATS_GAP,
+  sum,
+  known,
+  agentColor,
+  money,
+  inner,
+} from "./activity-shared.ts"
+import { tilesPerRow, Tiles, type LineSeries, lineCardChrome, LineCard } from "./activity-cards.tsx"
 
 // One scanner for the process: going back to the tab only reads what the agents wrote since. What it
 // reads is kept in arco's home, so work stays in the history after an agent deletes its record.
 const scanner = new ActivityScanner({ historyFile: path.join(paths.home, ACTIVITY_HISTORY_FILE) })
-
-const sum = (xs: (number | null)[]) => xs.reduce<number>((n, v) => n + (v ?? 0), 0)
-const known = (xs: (number | null)[]) => xs.some((v) => v !== null)
-const agentColor = (agent: string | null) => AGENT_COLOR[agent ?? ""] ?? C.text
-const money = (n: number) => `$${n.toFixed(2)}`
-/** Inside a card: less its border and padding. */
-const inner = (w: number) => w - 4
-
-/** One total: its name in the border, the number large, what it's made of under it. */
-function Tile(p: { label: string; value: string; color: string; sub: string; width: number }) {
-  const w = () => Math.max(1, p.width - 4)
-  return (
-    <box
-      border
-      borderStyle="rounded"
-      borderColor={C.border}
-      title={` ${p.label} `}
-      titleColor={C.dim}
-      width={p.width}
-      height={4}
-      flexDirection="column"
-      paddingLeft={1}
-      paddingRight={1}
-    >
-      <text wrapMode="none">
-        <b>
-          <span style={{ fg: p.color }}>{fit(p.value, w())}</span>
-        </b>
-      </text>
-      <text wrapMode="none" fg={C.faint}>
-        {fit(p.sub, w())}
-      </text>
-    </box>
-  )
-}
-
-/** Tiles to a row: as many as the width takes, spread evenly over the rows (four are two and two, not three and one). */
-function tilesPerRow(n: number, width: number): number {
-  const most = Math.min(n, width >= 108 ? 6 : width >= 66 ? 3 : 2)
-  return Math.max(1, Math.ceil(n / Math.ceil(n / Math.max(1, most))))
-}
-
-/** Tiles across the full width, the leftover columns one each to the first tiles. */
-function Tiles(p: { width: number; tiles: { label: string; value: string; color: string; sub: string | string[] }[] }) {
-  const perRow = () => tilesPerRow(p.tiles.length, p.width)
-  const tileW = (i: number) => {
-    const free = p.width - (perRow() - 1)
-    const base = Math.floor(free / perRow())
-    return base + (i % perRow() < free - base * perRow() ? 1 : 0)
-  }
-  /** The first wording, longest first, that fits its tile. */
-  const sub = (s: string | string[], i: number) =>
-    typeof s === "string" ? s : (s.find((x) => x.length <= tileW(i) - 4) ?? s[s.length - 1]!)
-  return (
-    <box flexDirection="row" flexWrap="wrap" columnGap={1} width={p.width}>
-      <For each={p.tiles}>
-        {(x, i) => <Tile label={x.label} value={x.value} color={x.color} sub={sub(x.sub, i())} width={tileW(i())} />}
-      </For>
-    </box>
-  )
-}
-
-interface LineSeries {
-  label: string
-  values: (number | null)[]
-  color: string
-  /** What the legend says beside the name: its total, a share, or "unknown". */
-  note: string
-}
-
-/** The columns a line card's plot gets, after the value axis. */
-const plotWidth = (cardW: number) => inner(cardW) - AXIS_W - 2
-
-/** A chart's legend as columns: name padded, note right-aligned, as many to a line as fit. */
-function legendLayout(series: LineSeries[], plotW: number) {
-  const nameW = Math.max(4, ...series.map((s) => s.label.length))
-  const noteW = Math.max(1, ...series.map((s) => s.note.length))
-  const itemW = 2 + nameW + 1 + noteW + 3
-  const perLine = Math.max(1, Math.floor((plotW + 3) / itemW))
-  const lines: LineSeries[][] = []
-  for (let i = 0; i < series.length; i += perLine) lines.push(series.slice(i, i + perLine))
-  return { lines, nameW, noteW }
-}
-
-/** The rows a line card takes besides its plot: the borders, the dates and the legend. */
-const lineCardChrome = (cardW: number, series: LineSeries[]) => 3 + legendLayout(series, plotWidth(cardW)).lines.length
-
-/** A line chart in a card: values up the left, dates under it, a legend of every series. */
-function LineCard(p: {
-  title: string
-  icon?: IconName
-  hint?: string
-  width: number
-  height: number
-  days: string[]
-  series: LineSeries[]
-  empty: string
-}) {
-  const drawn = () => p.series.filter((s) => known(s.values))
-  const plotW = () => plotWidth(p.width)
-  const step = () => Math.max(1, Math.floor(plotW() / Math.max(1, p.days.length)))
-  const chart = createMemo(() => lineChart(drawn(), step(), p.height))
-  const labels = createMemo(() => axisLabels(chart().max, p.height))
-  const legend = createMemo(() => legendLayout(p.series, plotW()))
-  return (
-    <Card title={p.title} icon={p.icon} hint={p.hint} width={p.width}>
-      <Show when={drawn().length} fallback={<text fg={C.dim}>{p.empty}</text>}>
-        <For each={chart().rows}>
-          {(row, i) => (
-            <text wrapMode="none">
-              <span style={{ fg: C.faint }}>{right(labels()[i()]!, AXIS_W) + (labels()[i()] ? " ┤" : " │")}</span>
-              <For each={runs(row)}>{(c) => <span style={{ fg: c.fg }}>{c.ch}</span>}</For>
-            </text>
-          )}
-        </For>
-        <text wrapMode="none" fg={C.dim}>
-          {" ".repeat(AXIS_W + 2) + dayLabels(p.days, step())}
-        </text>
-      </Show>
-      <For each={legend().lines}>
-        {(line) => (
-          <text wrapMode="none">
-            <span>{" ".repeat(AXIS_W + 2)}</span>
-            <For each={line}>
-              {(s) => (
-                <>
-                  <span style={{ fg: known(s.values) ? s.color : C.faint }}>{"● "}</span>
-                  <span style={{ fg: C.dim }}>{fit(s.label, legend().nameW) + " "}</span>
-                  <span style={{ fg: s.note === "unknown" ? C.faint : C.text }}>
-                    {right(s.note, legend().noteW) + "   "}
-                  </span>
-                </>
-              )}
-            </For>
-          </text>
-        )}
-      </For>
-    </Card>
-  )
-}
 
 export function Activity(props: {
   client: ArcoClient
