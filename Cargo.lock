@@ -42,6 +42,7 @@ name = "arcod"
 version = "0.2.2"
 dependencies = [
  "arco-daemon",
+ "serde_json",
  "tokio",
  "tracing",
  "tracing-subscriber",

@@ -1,69 +1,98 @@
-//! one function per request the daemon answers, as `packages/core/src/daemon.ts` and
-//! `daemon/handlers/sessions.ts` answer them.
+//! one function per request the daemon answers, by area, as `packages/core/src/daemon/handlers/` has them.
+//!
+//!   daemon      hello, daemon.info, daemon.stop, subscribe
+//!   sessions    session.list, session.get
+//!   projects    project.list, project.add, project.rename, project.remove, project.open
+//!   accounts    account.list
 
-use arco_protocol::{ErrorBody, PROTOCOL_VERSION};
-use serde_json::{Value, json};
+mod accounts;
+mod daemon;
+mod projects;
+mod sessions;
 
-use crate::{Daemon, VERSION};
+use arco_protocol::ErrorBody;
+use serde_json::Value;
+
+use crate::Daemon;
 
 /// what a request comes to: its result, or the error it failed with.
 pub(crate) type Answer = Result<Value, ErrorBody>;
 
+/// the requests answered so far, in the order `answer` takes them.
+pub const METHODS: [&str; 12] = [
+    "hello",
+    "daemon.info",
+    "daemon.stop",
+    "subscribe",
+    "session.list",
+    "session.get",
+    "project.list",
+    "project.add",
+    "project.rename",
+    "project.remove",
+    "project.open",
+    "account.list",
+];
+
 /// answers one request from connection `conn`.
 pub(crate) fn answer(d: &Daemon, conn: u64, method: &str, params: &Value) -> Answer {
     match method {
-        "hello" => hello(d, conn, params),
+        "hello" => daemon::hello(d, conn, params),
         "daemon.info" => Ok(d.info()),
-        "daemon.stop" => {
-            d.request_stop(params.get("restart").and_then(Value::as_bool).unwrap_or(false));
-            Ok(json!({ "stopping": true }))
-        }
-        "subscribe" => subscribe(d, conn),
-        "session.list" => sessions(d),
-        "session.get" => session(d, params),
+        "daemon.stop" => daemon::stop(d, params),
+        "subscribe" => daemon::subscribe(d, conn),
+        "session.list" => sessions::list(d),
+        "session.get" => sessions::get(d, params),
+        "project.list" => projects::list(d),
+        "project.add" => projects::add(d, params),
+        "project.rename" => projects::rename(d, params),
+        "project.remove" => projects::remove(d, params),
+        "project.open" => projects::open(d, params),
+        "account.list" => accounts::list(d, params),
         _ => Err(error("unknown_method", format!("Unknown method {method}"), None)),
     }
 }
 
-fn hello(d: &Daemon, conn: u64, params: &Value) -> Answer {
-    let client = params.get("client").and_then(Value::as_str).unwrap_or("unknown").to_string();
-    if let Some(c) = d.conns().get_mut(&conn) {
-        c.client = client;
-    }
-    Ok(
-        json!({ "version": VERSION, "protocol": PROTOCOL_VERSION, "pid": std::process::id(), "startedAt": d.started_at }),
-    )
+/// a parameter that is truthy, as `p.key` in an `if`.
+pub(crate) fn flag(params: &Value, key: &str) -> bool {
+    crate::js::truthy(params.get(key))
 }
 
-fn subscribe(d: &Daemon, conn: u64) -> Answer {
-    if let Some(c) = d.conns().get_mut(&conn) {
-        c.subscribed = true;
-    }
-    Ok(json!({ "sessions": sessions(d)?, "conflicts": [] }))
-}
-
-fn sessions(d: &Daemon) -> Answer {
-    let list = d.store().list_sessions().map_err(internal)?;
-    serde_json::to_value(list).map_err(internal)
-}
-
-/// a session by its id, or the one its id starts with.
-fn session(d: &Daemon, params: &Value) -> Answer {
-    let id = params.get("id").and_then(Value::as_str).unwrap_or_default();
-    let list = d.store().list_sessions().map_err(internal)?;
-    let found =
-        list.iter().find(|s| s.id == id).or_else(|| list.iter().find(|s| !id.is_empty() && s.id.starts_with(id)));
-    match found {
-        Some(s) => serde_json::to_value(s).map_err(internal),
-        None => Err(error("not_found", format!("No session {id}."), Some("arco ls"))),
-    }
-}
-
-fn error(reason: &str, message: String, next: Option<&str>) -> ErrorBody {
+/// an error with its stable reason and, at most, one exact next command.
+pub(crate) fn error(reason: &str, message: String, next: Option<&str>) -> ErrorBody {
     ErrorBody { reason: reason.into(), message, next: next.map(Into::into) }
 }
 
-fn internal(e: impl std::fmt::Display) -> ErrorBody {
+/// a failure the client can't do anything about, logged.
+pub(crate) fn internal(e: impl std::fmt::Display) -> ErrorBody {
     tracing::error!("handler error: {e}");
     error("internal_error", e.to_string(), None)
+}
+
+/// a result as JSON.
+pub(crate) fn json(v: impl serde::Serialize) -> Answer {
+    serde_json::to_value(v).map_err(internal)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+
+    use super::METHODS;
+
+    /// every method listed is one the TypeScript daemon answers too: the protocol only grows by addition.
+    #[test]
+    fn the_methods_are_the_protocols() {
+        let spec: serde_json::Value = serde_json::from_str(include_str!("../../../spec/methods.json")).unwrap();
+        let known: Vec<&str> = spec["methods"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|v| v.as_array().unwrap())
+            .filter_map(|m| m.as_str())
+            .collect();
+        for m in METHODS {
+            assert!(known.contains(&m), "{m} isn't in spec/methods.json");
+        }
+    }
 }

@@ -23,11 +23,13 @@ const built = existsSync(ARCOD)
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-arcod-")))
 afterAll(() => removeWhenFree(tmp))
 
-/** an arco home whose daemon is arcod. */
-function home(name: string) {
+/** an arco home whose daemon is arcod, or the TypeScript daemon to compare it with. */
+function home(name: string, daemon: "arcod" | "typescript" = "arcod") {
   const dir = path.join(tmp, name)
   mkdirSync(dir, { recursive: true })
-  const env = { ...isolatedEnv(dir, name), ARCO_DAEMON_COMMAND: JSON.stringify([ARCOD]) }
+  const env: Record<string, string> = { ...isolatedEnv(dir, name) }
+  if (daemon === "arcod") env.ARCO_DAEMON_COMMAND = JSON.stringify([ARCOD])
+  else delete env.ARCO_DAEMON_COMMAND
   const run = async (...args: string[]) => {
     const p = Bun.spawn([process.execPath, MAIN, ...args], { env, cwd: tmp, stdout: "pipe", stderr: "pipe" })
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
@@ -116,4 +118,72 @@ test.skipIf(!built)(
     expect(readdirSync(path.join(h.dir, "backups")).filter((f) => /^arco-v1-.*\.db$/.test(f))).toHaveLength(1)
     await h.arco("daemon", "stop")
   },
+)
+
+/** a git repository with one commit, on main. */
+function gitRepo(dir: string) {
+  mkdirSync(dir, { recursive: true })
+  const git = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: dir, windowsHide: true })
+  git("init", "-q", "-b", "main")
+  git("-c", "user.email=t@e", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
+}
+
+/** an answer with what differs from run to run (new ids, times) replaced, so two daemons' answers compare. */
+function steady(v: unknown, ids: Map<string, string>): unknown {
+  if (Array.isArray(v)) return v.map((x) => steady(x, ids))
+  if (!v || typeof v !== "object") return v
+  return Object.fromEntries(
+    Object.entries(v).map(([k, x]) => {
+      if (["createdAt", "openedAt", "checkedAt"].includes(k)) return [k, typeof x]
+      if (k === "id" && typeof x === "string" && /^[0-9a-z]{6}$/.test(x)) {
+        if (!ids.has(x)) ids.set(x, `project-${ids.size + 1}`)
+        return [k, ids.get(x)]
+      }
+      return [k, steady(x, ids)]
+    }),
+  )
+}
+
+test.skipIf(!built)(
+  "projects and accounts: arcod answers each command as the TypeScript daemon does",
+  async () => {
+    const work = path.join(tmp, "work")
+    for (const r of ["", "api", path.join("web", "app"), path.join("node_modules", "dep"), path.join(".cache", "x")])
+      gitRepo(path.join(work, r))
+    gitRepo(path.join(work, "api.arco", "task"))
+    gitRepo(path.join(tmp, "other", "work"))
+
+    const steps = async (h: ReturnType<typeof home>) => {
+      const ids = new Map<string, string>()
+      const seen: unknown[] = []
+      const step = async (...args: string[]) => {
+        const r = await h.run(...args, "--json")
+        const err = r.err.trim().split("\n").pop()
+        seen.push(steady(r.code === 0 ? JSON.parse(r.out) : { code: r.code, error: err && JSON.parse(err) }, ids))
+      }
+      await step("project", "add", work)
+      await step("project", "add", work + path.sep)
+      await step("project", "add", path.join(tmp, "other", "work"))
+      await step("project", "add", path.join(tmp, "other"), "--name", "WORK")
+      await step("project", "add", path.join(tmp, "nope"))
+      await step("project", "rename", "work-2", "Old copy")
+      await step("project", "rename", "old copy", "Work")
+      await step("project", "rm", "nothing")
+      await step("project", "rm", "old copy")
+      await step("project", "ls")
+      const { accounts } = await h.arco("account", "ls")
+      await h.arco("daemon", "stop")
+      return { seen, accounts }
+    }
+    const [rust, ts] = await Promise.all([steps(home("projects-rs")), steps(home("projects-ts", "typescript"))])
+    expect(rust.seen).toEqual(ts.seen)
+    // the repositories inside, nested ones too; dependency, hidden and worktree folders aren't.
+    const added = rust.seen[0] as any
+    expect(added.project.repos.map((r: any) => r.rel.replaceAll("\\", "/"))).toEqual([".", "api", "web/app"])
+    // the same accounts; who each is signed in as, arcod reports unknown until it can ask the agents.
+    const plain = (list: any[]) => list.map(({ status, ...a }) => steady(a, new Map()))
+    expect(plain(rust.accounts)).toEqual(plain(ts.accounts))
+    expect(rust.accounts.map((a: any) => a.status.signedIn)).toEqual(rust.accounts.map(() => null))
+  },
+  60_000,
 )
