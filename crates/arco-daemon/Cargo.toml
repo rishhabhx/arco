@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+arco-os.workspace = true
 arco-protocol.workspace = true
 arco-store.workspace = true
 serde.workspace = true

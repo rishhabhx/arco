@@ -16,9 +16,12 @@ publish = false
 # every dependency is named once, here; a crate adds only the features it needs.
 [workspace.dependencies]
 arco-protocol = { path = "crates/arco-protocol" }
+arco-os = { path = "crates/arco-os" }
 arco-store = { path = "crates/arco-store" }
 arco-daemon = { path = "crates/arco-daemon" }
 proptest = "1"
+# safe system calls on Unix (signals), so arco-os needs no unsafe code there.
+rustix = { version = "1", features = ["process"] }
 # bundled: SQLite is built in, so no system library is needed and every platform runs the same version.
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -26,7 +29,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
