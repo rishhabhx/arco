@@ -8,8 +8,8 @@ import path from "node:path"
 import os from "node:os"
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
 import { Database } from "bun:sqlite"
-import { agyAsk, agyReply, agyTranscriptPath, writeAgyConversation } from "./agy-records.ts"
-import { removeWhenFree } from "./cleanup.ts"
+import { agyAsk, agyReply, agyTranscriptPath, writeAgyConversation } from "../../core/test/support/agy-records.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 // The real path, as git reports it (macOS: /private/var/..., Windows: no 8.3 short names).

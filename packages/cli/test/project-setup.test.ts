@@ -19,7 +19,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -120,7 +120,7 @@ beforeAll(() => {
   mkdirSync(path.join(tmp, "claude"), { recursive: true })
   for (const agent of ["claude", "codex", "opencode"]) {
     const script = path.join(fakeBin, `fake-launch-${agent}.cjs`)
-    copyFileSync(path.join(import.meta.dir, "fake-launch.cjs"), script)
+    copyFileSync(path.join(import.meta.dir, "fakes", "fake-launch.cjs"), script)
     if (win)
       writeFileSync(path.join(fakeBin, `${agent}.cmd`), `@ECHO off\r\nnode "%dp0%\\fake-launch-${agent}.cjs" %*\r\n`)
     else {

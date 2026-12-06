@@ -19,7 +19,7 @@ import {
 } from "node:fs"
 import { parseSkillSource } from "../../core/src/skillsource.ts"
 import { skillHash, discoverSkills, parseFrontmatter, copySkill, listSkills } from "../../core/src/skills.ts"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-skills-")))

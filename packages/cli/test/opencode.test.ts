@@ -9,7 +9,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync, chmodSync } from "node:fs"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -75,7 +75,7 @@ beforeAll(() => {
   writeFileSync(path.join(repo, "a.txt"), "a\n")
   git("add", "-A")
   git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init")
-  copyFileSync(path.join(import.meta.dir, "fake-opencode.cjs"), path.join(fakeBin, "fake-opencode.cjs"))
+  copyFileSync(path.join(import.meta.dir, "fakes", "fake-opencode.cjs"), path.join(fakeBin, "fake-opencode.cjs"))
   if (win) writeFileSync(path.join(fakeBin, "opencode.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-opencode.cjs" %*\r\n`)
   else {
     writeFileSync(

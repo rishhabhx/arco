@@ -7,7 +7,7 @@ import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { capture } from "../../core/src/capture.ts"
+import { capture } from "../src/capture.ts"
 
 const win = process.platform === "win32"
 const node = Bun.which("node")

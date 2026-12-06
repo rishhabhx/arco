@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")

@@ -8,7 +8,7 @@ import path from "node:path"
 import os from "node:os"
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { Store } from "../../core/src/store.ts"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -167,7 +167,7 @@ beforeAll(() => {
     ["claude", "fake-claude.cjs"],
     ["gh", "fake-gh.cjs"],
   ] as const) {
-    copyFileSync(path.join(import.meta.dir, script), path.join(fakeBin, script))
+    copyFileSync(path.join(import.meta.dir, "fakes", script), path.join(fakeBin, script))
     // Written like npm's shims, which resolveArgv reads to run the script without cmd.exe.
     if (win) writeFileSync(path.join(fakeBin, `${name}.cmd`), `@ECHO off\r\nnode "%dp0%\\${script}" %*\r\n`)
     else {

@@ -18,7 +18,7 @@ import {
 } from "node:fs"
 import { OFFICIAL_CATALOGS } from "../../core/src/catalog.ts"
 import { detectStack } from "../../core/src/stack.ts"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -148,7 +148,7 @@ beforeAll(() => {
   mkdirSync(fakeBin, { recursive: true })
   mkdirSync(path.join(tmp, "claude"), { recursive: true })
   const script = path.join(fakeBin, "fake-launch-claude.cjs")
-  copyFileSync(path.join(import.meta.dir, "fake-launch.cjs"), script)
+  copyFileSync(path.join(import.meta.dir, "fakes", "fake-launch.cjs"), script)
   if (win) writeFileSync(path.join(fakeBin, "claude.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-launch-claude.cjs" %*\r\n`)
   else {
     writeFileSync(path.join(fakeBin, "claude"), `#!/bin/sh\nexec node "${script}" "$@"\n`)

@@ -18,7 +18,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
 import { setTomlTable } from "../../core/src/agentconfig.ts"
 
@@ -134,7 +134,7 @@ beforeAll(() => {
   )
   mkdirSync(fakeBin, { recursive: true })
   for (const name of ["agy", "grok"]) {
-    copyFileSync(path.join(import.meta.dir, `fake-${name}.cjs`), path.join(fakeBin, `fake-${name}.cjs`))
+    copyFileSync(path.join(import.meta.dir, "fakes", `fake-${name}.cjs`), path.join(fakeBin, `fake-${name}.cjs`))
     if (win) writeFileSync(path.join(fakeBin, `${name}.cmd`), `@ECHO off\r\nnode "%dp0%\\fake-${name}.cjs" %*\r\n`)
     else {
       writeFileSync(path.join(fakeBin, name), `#!/bin/sh\nexec node "${path.join(fakeBin, `fake-${name}.cjs`)}" "$@"\n`)
@@ -143,7 +143,7 @@ beforeAll(() => {
   }
   // fx speaks ACP: the stand-in ACP agent plays it.
   mkdirSync(acpHome, { recursive: true })
-  copyFileSync(path.join(import.meta.dir, "fake-acp-agent.cjs"), path.join(fakeBin, "fake-acp-agent.cjs"))
+  copyFileSync(path.join(import.meta.dir, "fakes", "fake-acp-agent.cjs"), path.join(fakeBin, "fake-acp-agent.cjs"))
   if (win) writeFileSync(path.join(fakeBin, "fx.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-acp-agent.cjs" %*\r\n`)
   else {
     writeFileSync(path.join(fakeBin, "fx"), `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-acp-agent.cjs")}" "$@"\n`)

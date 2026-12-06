@@ -6,7 +6,7 @@ import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { appendFileSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { readLines } from "../../core/src/lines.ts"
+import { readLines } from "../src/lines.ts"
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-lines-"))
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))

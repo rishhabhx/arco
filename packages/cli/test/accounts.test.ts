@@ -22,7 +22,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -98,7 +98,7 @@ function recordIn(dir: string, id: string) {
 beforeAll(() => {
   mkdirSync(proj, { recursive: true })
   mkdirSync(fakeBin, { recursive: true })
-  copyFileSync(path.join(import.meta.dir, "fake-claude.cjs"), path.join(fakeBin, "fake-claude.cjs"))
+  copyFileSync(path.join(import.meta.dir, "fakes", "fake-claude.cjs"), path.join(fakeBin, "fake-claude.cjs"))
   if (win) writeFileSync(path.join(fakeBin, "claude.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-claude.cjs" %*\r\n`)
   else {
     writeFileSync(

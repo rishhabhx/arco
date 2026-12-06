@@ -11,17 +11,10 @@ import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import {
-  ActivityScanner,
-  buildActivity,
-  buildHistory,
-  dayKey,
-  lastDays,
-  type RecordActivity,
-} from "../../core/src/activity.ts"
-import type { SessionInfo } from "../../core/src/types.ts"
-import { recordKey } from "../../core/src/accounts.ts"
-import { agyAsk, agyReply, writeAgyConversation } from "./agy-records.ts"
+import { ActivityScanner, buildActivity, buildHistory, dayKey, lastDays, type RecordActivity } from "../src/activity.ts"
+import type { SessionInfo } from "../src/types.ts"
+import { recordKey } from "../src/accounts.ts"
+import { agyAsk, agyReply, writeAgyConversation } from "./support/agy-records.ts"
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-activity-"))
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))

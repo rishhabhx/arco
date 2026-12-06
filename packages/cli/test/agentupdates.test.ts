@@ -8,7 +8,7 @@ import os from "node:os"
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync } from "node:fs"
 import { writeFileSync } from "node:fs"
 import { ownerOf, parseVersion, updateCommand } from "../../core/src/agentupdates.ts"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
 
 test("versions, as agents print them", () => {
@@ -71,7 +71,7 @@ async function arco(...args: string[]) {
 
 beforeAll(() => {
   mkdirSync(fakeBin, { recursive: true })
-  copyFileSync(path.join(import.meta.dir, "fake-claude.cjs"), path.join(fakeBin, "fake-claude.cjs"))
+  copyFileSync(path.join(import.meta.dir, "fakes", "fake-claude.cjs"), path.join(fakeBin, "fake-claude.cjs"))
   if (win) writeFileSync(path.join(fakeBin, "claude.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-claude.cjs" %*\r\n`)
   else {
     writeFileSync(

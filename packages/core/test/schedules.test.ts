@@ -1,6 +1,6 @@
 /** When a schedule is due: intervals, daily and weekly times, local time; and what's wrong with one. */
 import { expect, test } from "bun:test"
-import { checkSchedule, dueAfter, parseEvery } from "../../core/src/schedules.ts"
+import { checkSchedule, dueAfter, parseEvery } from "../src/schedules.ts"
 
 test("how often, as people write it", () => {
   expect(parseEvery("30m")).toEqual({ kind: "interval", ms: 30 * 60_000 })
@@ -34,7 +34,7 @@ test("a schedule is checked before it can run", () => {
 })
 
 test("a model's naming reply is checked before it's used", async () => {
-  const { parseNaming, namingPrompt } = await import("../../core/src/naming.ts")
+  const { parseNaming, namingPrompt } = await import("../src/naming.ts")
   expect(parseNaming('{"title": "Fix the flaky login test", "branch": "fix/flaky-login-test"}')).toEqual({
     title: "Fix the flaky login test",
     branch: "fix/flaky-login-test",

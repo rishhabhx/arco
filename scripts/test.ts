@@ -1,5 +1,5 @@
 /**
- * The test suite: the CLI's tests run their files in parallel, one worker per core but at most 8
+ * The test suite: the core's and the CLI's tests run their files in parallel, one worker per core but at most 8
  * (each test starts daemons, terminals and stand-in agents; more workers than that overload the
  * machine and its timings), then the dashboard's tests. A test or setup hook that gives no time
  * limit of its own gets 30 seconds, not bun's 5: on a busy machine making a few repositories and
@@ -17,6 +17,6 @@ const run = (args: string[], cwd: string) =>
     stdio: ["inherit", "inherit", "inherit"],
     env: process.env,
   }).exitCode
-const cli = run([`--parallel=${workers}`, "--timeout=30000", "packages/cli/test"], root)
+const cli = run([`--parallel=${workers}`, "--timeout=30000", "packages/core/test", "packages/cli/test"], root)
 const tui = run([], path.join(root, "packages/tui"))
 process.exit(cli || tui ? 1 : 0)

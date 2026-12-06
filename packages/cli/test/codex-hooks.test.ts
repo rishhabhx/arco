@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { codexHookArgs, codexHookCommand, codexHooksTrust } from "../../core/src/codexhooks.ts"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -97,7 +97,7 @@ beforeAll(() => {
   mkdirSync(fakeBin, { recursive: true })
   mkdirSync(codexHome, { recursive: true })
   const script = path.join(fakeBin, "fake-codex.cjs")
-  copyFileSync(path.join(import.meta.dir, "fake-codex.cjs"), script)
+  copyFileSync(path.join(import.meta.dir, "fakes", "fake-codex.cjs"), script)
   if (win) writeFileSync(path.join(fakeBin, "codex.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-codex.cjs" %*\r\n`)
   else {
     writeFileSync(path.join(fakeBin, "codex"), `#!/bin/sh\nexec node "${script}" "$@"\n`)

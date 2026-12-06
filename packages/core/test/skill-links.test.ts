@@ -19,8 +19,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { linkKind, linkSkill, removeSkill, repairProjectLinks, type ScopeRef } from "../../core/src/skills.ts"
-import { removeWhenFree } from "./cleanup.ts"
+import { linkKind, linkSkill, removeSkill, repairProjectLinks, type ScopeRef } from "../src/skills.ts"
+import { removeWhenFree } from "./support/cleanup.ts"
 
 const win = process.platform === "win32"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-skill-links-")))

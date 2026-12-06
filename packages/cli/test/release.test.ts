@@ -22,7 +22,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { Database } from "bun:sqlite"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { compareVersions, currentTarget, exeName, installKind, platformPackage } from "../../core/src/release.ts"
 import { cleanupMovedAside, replaceExecutable, untar, updateArco } from "../../core/src/update.ts"
 import { MIGRATIONS, Store } from "../../core/src/store.ts"

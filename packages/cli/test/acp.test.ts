@@ -7,10 +7,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
-const FAKE = path.resolve(import.meta.dir, "fake-acp-agent.cjs")
+const FAKE = path.resolve(import.meta.dir, "fakes", "fake-acp-agent.cjs")
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-acp-"))
 const repo = path.join(tmp, "proj")
 const home = path.join(tmp, "home")

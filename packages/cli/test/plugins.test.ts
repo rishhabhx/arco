@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { readPluginManifests } from "../../core/src/plugins.ts"
-import { removeWhenFree } from "./cleanup.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
@@ -138,7 +138,7 @@ beforeAll(async () => {
   mkdirSync(fakeBin, { recursive: true })
   for (const agent of ["claude", "codex", "agy"]) {
     const script = path.join(fakeBin, `fake-plugin-${agent}.cjs`)
-    copyFileSync(path.join(import.meta.dir, "fake-plugin.cjs"), script)
+    copyFileSync(path.join(import.meta.dir, "fakes", "fake-plugin.cjs"), script)
     if (win)
       writeFileSync(path.join(fakeBin, `${agent}.cmd`), `@ECHO off\r\nnode "%dp0%\\fake-plugin-${agent}.cjs" %*\r\n`)
     else {
