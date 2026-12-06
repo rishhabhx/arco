@@ -7,8 +7,7 @@ import path from "node:path"
 import os from "node:os"
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-e2e-"))
 const home = path.join(tmp, "home")
 const repo = path.join(tmp, "demo")

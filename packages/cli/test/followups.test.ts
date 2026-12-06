@@ -5,27 +5,16 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { envWithBin } from "./env.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, installFake, isolatedEnv } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-follow-"))
 const repo = path.join(tmp, "proj")
 const fakeBin = path.join(tmp, "bin")
 const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node")) && (!win || Boolean(Bun.which("bash")))
 
-const env = {
-  ...envWithBin(fakeBin),
-  ARCO_HOME: path.join(tmp, "home"),
-  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-follow-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-  CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
-}
+const env = isolatedEnv(tmp, "follow", { bin: fakeBin })
 
 async function run(...args: string[]) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe" })
@@ -66,16 +55,7 @@ beforeAll(() => {
   git(repo, "add", "-A")
   git(repo, "commit", "-qm", "init")
   mkdirSync(fakeBin, { recursive: true })
-  copyFileSync(path.join(import.meta.dir, "fakes", "fake-claude.cjs"), path.join(fakeBin, "fake-claude.cjs"))
-  // Written like npm's shims, which resolveArgv reads to run the script without cmd.exe.
-  if (win) writeFileSync(path.join(fakeBin, "claude.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-claude.cjs" %*\r\n`)
-  else {
-    writeFileSync(
-      path.join(fakeBin, "claude"),
-      `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`,
-    )
-    chmodSync(path.join(fakeBin, "claude"), 0o755)
-  }
+  installFake(fakeBin, "claude", "fake-claude.cjs")
 })
 
 afterAll(async () => {

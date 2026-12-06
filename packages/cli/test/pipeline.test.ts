@@ -6,43 +6,18 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { envWithBin } from "./env.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { cli, installFake, isolatedEnv } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-pipe-"))
 const repo = path.join(tmp, "proj")
 const fakeBin = path.join(tmp, "bin")
 const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node")) && (!win || Boolean(Bun.which("bash")))
 
-const env = {
-  ...envWithBin(fakeBin),
-  ARCO_HOME: path.join(tmp, "home"),
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-pipe-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-  CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
-}
+const env = isolatedEnv(tmp, "pipe", { bin: fakeBin })
 
-async function run(...args: string[]) {
-  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe" })
-  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return {
-    code,
-    out: out.trim() ? JSON.parse(out) : null,
-    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
-  }
-}
-async function arco(...args: string[]) {
-  const r = await run(...args)
-  if (r.code !== 0) throw new Error(`arco ${args.join(" ")} exited ${r.code}: ${JSON.stringify(r.err)}`)
-  return r.out
-}
+const { run, arco } = cli(env, () => repo)
 async function finished(id: string, ms = 60000) {
   const end = Date.now() + ms
   let run: any
@@ -99,15 +74,7 @@ review = "nothing"
   git(repo, "commit", "-qm", "init")
 
   mkdirSync(fakeBin, { recursive: true })
-  copyFileSync(path.join(import.meta.dir, "fakes", "fake-claude.cjs"), path.join(fakeBin, "fake-claude.cjs"))
-  if (win) writeFileSync(path.join(fakeBin, "claude.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-claude.cjs" %*\r\n`)
-  else {
-    writeFileSync(
-      path.join(fakeBin, "claude"),
-      `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`,
-    )
-    chmodSync(path.join(fakeBin, "claude"), 0o755)
-  }
+  installFake(fakeBin, "claude", "fake-claude.cjs")
 })
 
 afterAll(async () => {

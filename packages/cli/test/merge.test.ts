@@ -7,39 +7,12 @@ import path from "node:path"
 import os from "node:os"
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { cli, isolatedEnv } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-merge-"))
 const repo = path.join(tmp, "proj")
-const env = {
-  ...process.env,
-  ARCO_HOME: path.join(tmp, "home"),
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-merge-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-  CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
-  CODEX_HOME: path.join(tmp, "codex"),
-  XDG_DATA_HOME: path.join(tmp, "xdg"),
-}
+const env = isolatedEnv(tmp, "merge")
 
-async function run(...args: string[]) {
-  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe" })
-  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return {
-    code,
-    out: out.trim() ? JSON.parse(out) : null,
-    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
-  }
-}
-
-async function arco(...args: string[]) {
-  const r = await run(...args)
-  if (r.code !== 0) throw new Error(`arco ${args.join(" ")} exited ${r.code}: ${JSON.stringify(r.err)}`)
-  return r.out
-}
+const { run, arco } = cli(env, () => repo)
 
 function git(cwd: string, ...args: string[]) {
   const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" })

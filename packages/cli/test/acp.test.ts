@@ -8,26 +8,17 @@ import path from "node:path"
 import os from "node:os"
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, isolatedEnv } from "./harness.ts"
 const FAKE = path.resolve(import.meta.dir, "fakes", "fake-acp-agent.cjs")
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-acp-"))
 const repo = path.join(tmp, "proj")
 const home = path.join(tmp, "home")
-const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node"))
-const env = {
-  ...process.env,
-  ARCO_HOME: home,
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(home, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-acp-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-  FAKE_ACP_HOME: tmp,
-  XDG_DATA_HOME: path.join(tmp, "xdg"),
-}
+const env = isolatedEnv(tmp, "acp", {
+  extra: {
+    FAKE_ACP_HOME: tmp,
+  },
+})
 delete (env as any).ARCO_SESSION_ID
 
 async function arco(...args: string[]) {

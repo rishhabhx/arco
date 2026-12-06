@@ -19,9 +19,7 @@ import {
 import { OFFICIAL_CATALOGS } from "../../core/src/catalog.ts"
 import { detectStack } from "../../core/src/stack.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { envWithBin } from "./env.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-skill-find-")))
 const win = process.platform === "win32"
 const gh = path.join(tmp, "gh")
@@ -54,24 +52,17 @@ const skillsSh = Bun.serve({
   },
 })
 
-const env: Record<string, string> = {
-  ...envWithBin(fakeBin),
-  ARCO_HOME: home,
-  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-skill-find-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_GITHUB_ORIGIN: `file://${win ? "/" : ""}${gh.split(path.sep).join("/")}`,
-  ARCO_SKILLS_SH_ORIGIN: `http://127.0.0.1:${skillsSh.port}`,
-  CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
-  CODEX_HOME: path.join(tmp, "codex"),
-  GROK_HOME: path.join(tmp, "grok"),
-  XDG_STATE_HOME: "",
-  FAKE_LAUNCH_LOG: launches,
-  ARCO_FRESH_PATH: "0",
-}
-delete env.ARCO_SESSION_ID
+const env: Record<string, string> = isolatedEnv(tmp, "skill-find", {
+  bin: fakeBin,
+  extra: {
+    ARCO_GITHUB_ORIGIN: `file://${win ? "/" : ""}${gh.split(path.sep).join("/")}`,
+    ARCO_SKILLS_SH_ORIGIN: `http://127.0.0.1:${skillsSh.port}`,
+    GROK_HOME: path.join(tmp, "grok"),
+    XDG_STATE_HOME: "",
+    FAKE_LAUNCH_LOG: launches,
+    ARCO_FRESH_PATH: "0",
+  },
+})
 
 async function run(args: string[], cwd = proj) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {

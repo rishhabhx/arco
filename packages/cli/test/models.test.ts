@@ -5,8 +5,7 @@ import os from "node:os"
 import { mkdtempSync, rmSync } from "node:fs"
 import { checkManifest } from "../../core/src/manifest.ts"
 import bundled from "../../../assets/models.json" with { type: "json" }
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-models-"))
 let served: unknown = null
 const server = Bun.serve({

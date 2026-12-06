@@ -369,7 +369,7 @@ test("history: active days, streaks and conversations; a record without work in 
   expect(h.days).toEqual(d)
   expect(h.prompts).toEqual([0, 2, 1, 4, 0, 0, 3, 0, 1, 0])
   expect(h.tokens[3]).toBe(40)
-  expect([h.first, h.activeDays, h.longestStreak, h.currentStreak, h.conversations]).toEqual([d[1], 5, 3, 1, 2])
+  expect([h.first, h.activeDays, h.longestStreak, h.currentStreak, h.conversations]).toEqual([d[1]!, 5, 3, 1, 2])
   // Today's work extends the streak; a day without work ends it.
   expect(buildHistory({ records: [...records, record("c", { [d[9]!]: 1 })], days: 10, now: at }).currentStreak).toBe(2)
   expect(buildHistory({ records: [record("d", { [d[7]!]: 1 })], days: 10, now: at }).currentStreak).toBe(0)

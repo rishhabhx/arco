@@ -12,6 +12,7 @@
 import path from "node:path"
 import os from "node:os"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import type { AgentKind } from "../../core/src/types.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const MODELS: Record<string, string> = {
@@ -21,7 +22,7 @@ const MODELS: Record<string, string> = {
 }
 const args = process.argv.slice(2)
 const wanted = args.filter((a) => a in MODELS)
-const agents = wanted.length ? wanted : Object.keys(MODELS)
+const agents = (wanted.length ? wanted : Object.keys(MODELS)) as AgentKind[]
 const reviewArg = args.find((a) => a === "--review" || a.startsWith("--review="))
 const acp = args.includes("--acp")
 const restartCheck = args.includes("--restart")
@@ -59,7 +60,7 @@ const t0 = Date.now()
 const stamp = () => `${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s`
 const last = new Map<string, string>()
 const names = new Map<string, string>()
-const listen = (c: InstanceType<typeof ArcoClient>) =>
+const listen = (c: Awaited<ReturnType<typeof ArcoClient.connect>>) =>
   c.on("session.updated", (s: any) => {
     // From the events, not the polls: a short turn can start and end between two polls.
     if (s.status === "working") for (const t of tracks) if (t.id === s.id) t.sawWorking = true
@@ -282,7 +283,11 @@ try {
 
   // 4. optional: another agent reviews the first session's work from a snapshot worktree.
   if (reviewer && tracks[0]) {
-    const rv: any = await c.request("session.review", { id: tracks[0].id, agent: reviewer, model: MODELS[reviewer] })
+    const rv: any = await c.request("session.review", {
+      id: tracks[0].id,
+      agent: reviewer as AgentKind,
+      model: MODELS[reviewer],
+    })
     names.set(rv.id, "reviewer")
     console.log(
       `${stamp()}  ${reviewer} (${MODELS[reviewer]}) reviews ${tracks[0].agent} as ${rv.id} in ${rv.worktreePath}`,

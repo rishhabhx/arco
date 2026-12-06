@@ -27,8 +27,7 @@ import { compareVersions, currentTarget, exeName, installKind, platformPackage }
 import { cleanupMovedAside, replaceExecutable, untar, updateArco } from "../../core/src/update.ts"
 import { MIGRATIONS, Store } from "../../core/src/store.ts"
 import { VERSION } from "../../core/src/version.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN } from "./harness.ts"
 const LAUNCHER = path.resolve(import.meta.dir, "../../../scripts/npm/arco.js")
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-release-")))
 afterAll(() => removeWhenFree(tmp))
@@ -118,7 +117,7 @@ test("one file out of a tar archive, by its name or a pax header's", () => {
 // A registry with arcocode 9.9.9 (latest) and its executable for this platform.
 const target = currentTarget()!
 let server: ReturnType<typeof Bun.serve>
-const tarball = Bun.gzipSync(tar({ [`package/bin/${exeName(target)}`]: "NEW ARCO" }))
+const tarball = Bun.gzipSync(new Uint8Array(tar({ [`package/bin/${exeName(target)}`]: "NEW ARCO" })))
 let integrity = "sha512-" + createHash("sha512").update(tarball).digest("base64")
 let latest = "9.9.9"
 beforeAll(() => {

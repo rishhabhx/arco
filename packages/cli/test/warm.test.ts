@@ -7,20 +7,10 @@ import path from "node:path"
 import os from "node:os"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-warm-"))
 const repo = path.join(tmp, "proj")
-const env = {
-  ...process.env,
-  ARCO_HOME: path.join(tmp, "home"),
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-warm-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-}
+const env = isolatedEnv(tmp, "warm")
 
 async function arco(...args: string[]) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe" })

@@ -8,8 +8,7 @@ import os from "node:os"
 import net from "node:net"
 import { mkdtempSync, realpathSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-hook-timeout-")))
 const sock =
   process.platform === "win32" ? `\\\\.\\pipe\\arco-hook-timeout-${process.pid}` : path.join(tmp, "arcod.sock")

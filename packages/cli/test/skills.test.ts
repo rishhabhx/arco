@@ -20,8 +20,7 @@ import {
 import { parseSkillSource } from "../../core/src/skillsource.ts"
 import { skillHash, discoverSkills, parseFrontmatter, copySkill, listSkills } from "../../core/src/skills.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-skills-")))
 const win = process.platform === "win32"
 const gh = path.join(tmp, "gh")
@@ -67,7 +66,6 @@ const env: Record<string, string> = {
   GROK_HOME: path.join(tmp, "grok"),
   XDG_STATE_HOME: "",
 }
-delete env.ARCO_SESSION_ID
 
 async function run(args: string[], cwd = proj) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {

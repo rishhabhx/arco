@@ -8,21 +8,11 @@ import path from "node:path"
 import os from "node:os"
 import { mkdirSync, mkdtempSync, rmSync, existsSync, realpathSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-projects-")))
 const product = path.join(tmp, "product")
 const solo = path.join(tmp, "solo")
-const env = {
-  ...process.env,
-  ARCO_HOME: path.join(tmp, "home"),
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-projects-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-}
+const env = isolatedEnv(tmp, "projects")
 
 async function run(...args: string[]): Promise<{ code: number; json: any; err: string }> {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: tmp, stdout: "pipe", stderr: "pipe" })

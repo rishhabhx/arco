@@ -8,9 +8,7 @@ import path from "node:path"
 import os from "node:os"
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { envWithBin } from "./env.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-queue-"))
 const repo = path.join(tmp, "proj")
 const home = path.join(tmp, "home")
@@ -18,17 +16,7 @@ const fakeBin = path.join(tmp, "bin")
 const win = process.platform === "win32"
 const hasNode = Boolean(Bun.which("node"))
 
-const env = {
-  ...envWithBin(fakeBin),
-  ARCO_HOME: home,
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(home, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-queue-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-  CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
-}
+const env = isolatedEnv(tmp, "queue", { bin: fakeBin })
 
 async function arco(...args: string[]) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe" })

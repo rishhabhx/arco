@@ -19,10 +19,8 @@ import {
   writeFileSync,
 } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { envWithBin } from "./env.ts"
 import { setTomlTable } from "../../core/src/agentconfig.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, installFake, isolatedEnv } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-agy-"))
 const repo = path.join(tmp, "proj")
 const fakeBin = path.join(tmp, "bin")
@@ -36,23 +34,20 @@ const acpHome = path.join(tmp, "acp")
 const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node")) && (!win || Boolean(Bun.which("bash")))
 
-const env: Record<string, string> = {
-  ...envWithBin(fakeBin),
-  HOME: userHome,
-  USERPROFILE: userHome,
-  ARCO_HOME: home,
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(home, "agents"),
-  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-agy-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-  FAKE_AGY_LOG: launchLog,
-  FAKE_GROK_LOG: grokLog,
-  FAKE_ACP_HOME: acpHome,
-}
-delete env.ARCO_SESSION_ID
+const env: Record<string, string> = isolatedEnv(tmp, "agy", {
+  bin: fakeBin,
+  extra: {
+    HOME: userHome,
+    USERPROFILE: userHome,
+    FAKE_AGY_LOG: launchLog,
+    FAKE_GROK_LOG: grokLog,
+    FAKE_ACP_HOME: acpHome,
+  },
+})
 delete env.ARCO_TOOLS
 delete env.GROK_HOME
+// agy's home is the stand-in user's (HOME); set, ARCO_GEMINI_HOME would also stop arco asking agy for usage.
+delete env.ARCO_GEMINI_HOME
 
 const MINE = { Stop: [{ type: "command", command: "echo mine", timeout: 5 }] }
 const THEIRS = { command: "their-server", args: ["--stdio"] }
@@ -143,12 +138,7 @@ beforeAll(() => {
   }
   // fx speaks ACP: the stand-in ACP agent plays it.
   mkdirSync(acpHome, { recursive: true })
-  copyFileSync(path.join(import.meta.dir, "fakes", "fake-acp-agent.cjs"), path.join(fakeBin, "fake-acp-agent.cjs"))
-  if (win) writeFileSync(path.join(fakeBin, "fx.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-acp-agent.cjs" %*\r\n`)
-  else {
-    writeFileSync(path.join(fakeBin, "fx"), `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-acp-agent.cjs")}" "$@"\n`)
-    chmodSync(path.join(fakeBin, "fx"), 0o755)
-  }
+  installFake(fakeBin, "fx", "fake-acp-agent.cjs")
   // The user's own grok config, with comments and a server of theirs.
   mkdirSync(grokDir, { recursive: true })
   writeFileSync(path.join(grokDir, "config.toml"), GROK_CONFIG)
@@ -321,7 +311,7 @@ test.skipIf(!canRun)("outside arco's sessions the hook and the tools do nothing"
   ]
     .map((m) => JSON.stringify(m))
     .join("\n")
-  for (const extra of [{}, { ARCO_SESSION_ID: first?.id ?? "abc123", ARCO_TOOLS: "0" }]) {
+  for (const extra of [{}, { ARCO_SESSION_ID: first?.id ?? "abc123", ARCO_TOOLS: "0" }] as Record<string, string>[]) {
     const r = await run(["mcp"], extra, lines + "\n")
     const replies = r.out
       .trim()

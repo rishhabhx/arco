@@ -63,3 +63,5 @@ process.stdout.write(
   `\r\nprobe fg=${found.fg ?? "none"} bg=${found.bg ?? "none"} c1=${found.c1 ?? "none"} extra=${rest.length}\r\n`,
 )
 process.exit(0)
+
+export {}

@@ -8,8 +8,7 @@ import path from "node:path"
 import os from "node:os"
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN } from "./harness.ts"
 const PROBE = path.join(import.meta.dir, "terminal-probe.ts")
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-term-"))
 const home = path.join(tmp, "home")

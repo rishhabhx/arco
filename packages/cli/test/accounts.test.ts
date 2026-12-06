@@ -11,8 +11,6 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import {
-  chmodSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -23,9 +21,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { envWithBin } from "./env.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { cli, installFake, isolatedEnv } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-accounts-")))
 const proj = path.join(tmp, "proj")
 const fakeBin = path.join(tmp, "bin")
@@ -34,40 +30,15 @@ const claudeDir = path.join(tmp, "claude")
 const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node")) && (!win || Boolean(Bun.which("bash")))
 
-const env = {
-  ...envWithBin(fakeBin),
-  ARCO_HOME: home,
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(home, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-accounts-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-  CLAUDE_CONFIG_DIR: claudeDir,
-  CODEX_HOME: path.join(tmp, "codex"),
-  FAKE_CLAUDE_STRICT_RESUME: "1",
-}
+const env = isolatedEnv(tmp, "accounts", {
+  bin: fakeBin,
+  extra: {
+    CLAUDE_CONFIG_DIR: claudeDir,
+    FAKE_CLAUDE_STRICT_RESUME: "1",
+  },
+})
 
-async function run(...args: string[]) {
-  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
-    env,
-    cwd: proj,
-    stdout: "pipe",
-    stderr: "pipe",
-    windowsHide: true,
-  })
-  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return {
-    code,
-    out: out.trim() ? JSON.parse(out) : null,
-    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
-  }
-}
-async function arco(...args: string[]) {
-  const r = await run(...args)
-  if (r.code !== 0) throw new Error(`arco ${args.join(" ")} exited ${r.code}: ${JSON.stringify(r.err)}`)
-  return r.out
-}
+const { run, arco } = cli(env, () => proj)
 async function waitFor<T>(what: string, fn: () => Promise<T | undefined | null | false>, ms = 20000): Promise<T> {
   const end = Date.now() + ms
   while (Date.now() < end) {
@@ -98,15 +69,7 @@ function recordIn(dir: string, id: string) {
 beforeAll(() => {
   mkdirSync(proj, { recursive: true })
   mkdirSync(fakeBin, { recursive: true })
-  copyFileSync(path.join(import.meta.dir, "fakes", "fake-claude.cjs"), path.join(fakeBin, "fake-claude.cjs"))
-  if (win) writeFileSync(path.join(fakeBin, "claude.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-claude.cjs" %*\r\n`)
-  else {
-    writeFileSync(
-      path.join(fakeBin, "claude"),
-      `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`,
-    )
-    chmodSync(path.join(fakeBin, "claude"), 0o755)
-  }
+  installFake(fakeBin, "claude", "fake-claude.cjs")
 })
 
 afterAll(async () => {

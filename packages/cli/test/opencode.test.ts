@@ -8,33 +8,23 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync, chmodSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { envWithBin } from "./env.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, installFake, isolatedEnv } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-opencode-")))
 const repo = path.join(tmp, "proj")
 const fakeBin = path.join(tmp, "bin")
 const home = path.join(tmp, "home")
-const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node"))
 
-const env: Record<string, string> = {
-  ...envWithBin(fakeBin),
-  ARCO_HOME: home,
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(home, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-opencode-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  // Records are read for arco's own sessions only.
-  ARCO_WATCH: "managed",
-  CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
-  CODEX_HOME: path.join(tmp, "codex"),
-  XDG_DATA_HOME: path.join(tmp, "xdg"),
-}
-delete env.ARCO_SESSION_ID
+const env: Record<string, string> = isolatedEnv(tmp, "opencode", {
+  bin: fakeBin,
+  watch: true,
+  extra: {
+    // Records are read for arco's own sessions only.
+    ARCO_WATCH: "managed",
+  },
+})
 
 async function run(...args: string[]) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
@@ -75,15 +65,7 @@ beforeAll(() => {
   writeFileSync(path.join(repo, "a.txt"), "a\n")
   git("add", "-A")
   git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init")
-  copyFileSync(path.join(import.meta.dir, "fakes", "fake-opencode.cjs"), path.join(fakeBin, "fake-opencode.cjs"))
-  if (win) writeFileSync(path.join(fakeBin, "opencode.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-opencode.cjs" %*\r\n`)
-  else {
-    writeFileSync(
-      path.join(fakeBin, "opencode"),
-      `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-opencode.cjs")}" "$@"\n`,
-    )
-    chmodSync(path.join(fakeBin, "opencode"), 0o755)
-  }
+  installFake(fakeBin, "opencode", "fake-opencode.cjs")
 })
 
 afterAll(async () => {

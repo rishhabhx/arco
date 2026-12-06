@@ -21,13 +21,10 @@ import {
 import { carryConversation, codexProviderOf, resolveAccount } from "../../core/src/accounts.ts"
 import type { AccountInfo } from "../../core/src/types.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { envWithBin } from "./env.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-gateways-")))
 const proj = path.join(tmp, "proj")
 const fakeBin = path.join(tmp, "bin")
-const home = path.join(tmp, "home")
 const launches = path.join(tmp, "launches.jsonl")
 const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node"))
@@ -65,25 +62,18 @@ const gateway = Bun.serve({
 })
 const origin = `http://127.0.0.1:${gateway.port}`
 
-const env: Record<string, string> = {
-  ...envWithBin(fakeBin),
-  ARCO_HOME: home,
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(home, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-gateways-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-  ARCO_KEYSTORE: "file",
-  ARCO_GATEWAY_ORIGIN_VERCEL: origin,
-  ARCO_GATEWAY_ORIGIN_OPENROUTER: origin,
-  CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
-  CODEX_HOME: path.join(tmp, "codex"),
-  GROK_HOME: path.join(tmp, "grok"),
-  // A key of the user's own in the daemon's environment must not reach a gateway account's Claude.
-  ANTHROPIC_API_KEY: "sk-ant-users-own-key",
-  FAKE_LAUNCH_LOG: launches,
-}
+const env: Record<string, string> = isolatedEnv(tmp, "gateways", {
+  bin: fakeBin,
+  extra: {
+    ARCO_KEYSTORE: "file",
+    ARCO_GATEWAY_ORIGIN_VERCEL: origin,
+    ARCO_GATEWAY_ORIGIN_OPENROUTER: origin,
+    GROK_HOME: path.join(tmp, "grok"),
+    // A key of the user's own in the daemon's environment must not reach a gateway account's Claude.
+    ANTHROPIC_API_KEY: "sk-ant-users-own-key",
+    FAKE_LAUNCH_LOG: launches,
+  },
+})
 
 async function run(args: string[], input?: string) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {

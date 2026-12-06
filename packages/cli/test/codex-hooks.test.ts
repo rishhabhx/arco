@@ -19,8 +19,7 @@ import {
 import { codexHookArgs, codexHookCommand, codexHooksTrust } from "../../core/src/codexhooks.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-codex-hooks-")))
 const proj = path.join(tmp, "proj")
 const fakeBin = path.join(tmp, "bin")

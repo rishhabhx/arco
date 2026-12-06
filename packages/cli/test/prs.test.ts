@@ -9,9 +9,7 @@ import os from "node:os"
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { Store } from "../../core/src/store.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { envWithBin } from "./env.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-prs-"))
 const repo = path.join(tmp, "proj")
 const fakeBin = path.join(tmp, "bin")
@@ -20,19 +18,14 @@ const noticeLog = path.join(tmp, "notices.jsonl")
 const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node")) && (!win || Boolean(Bun.which("bash")))
 
-const env = {
-  ...envWithBin(fakeBin),
-  ARCO_HOME: path.join(tmp, "home"),
-  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-prs-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-  CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
-  ARCO_PR_POLL_MS: "500",
-  ARCO_NOTIFY_LOG: noticeLog,
-  FAKE_GH_STATE: ghState,
-}
+const env = isolatedEnv(tmp, "prs", {
+  bin: fakeBin,
+  extra: {
+    ARCO_PR_POLL_MS: "500",
+    ARCO_NOTIFY_LOG: noticeLog,
+    FAKE_GH_STATE: ghState,
+  },
+})
 
 async function run(...args: string[]) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe" })

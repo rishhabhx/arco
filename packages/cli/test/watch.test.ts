@@ -10,8 +10,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } f
 import { Database } from "bun:sqlite"
 import { agyAsk, agyReply, agyTranscriptPath, writeAgyConversation } from "../../core/test/support/agy-records.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, isolatedEnv } from "./harness.ts"
 // The real path, as git reports it (macOS: /private/var/..., Windows: no 8.3 short names).
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-watch-")))
 const repo = path.join(tmp, "shop")
@@ -20,18 +19,14 @@ const wt = path.join(tmp, "shop-feature")
 const claudeDir = path.join(tmp, "claude-config")
 const codexHome = path.join(tmp, "codex-home")
 const xdgData = path.join(tmp, "xdg-data")
-const env = {
-  ...process.env,
-  ARCO_HOME: path.join(tmp, "home"),
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-watch-${process.pid}` : path.join(tmp, "arcod.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  CLAUDE_CONFIG_DIR: claudeDir,
-  CODEX_HOME: codexHome,
-  XDG_DATA_HOME: xdgData,
-}
+const env = isolatedEnv(tmp, "watch", {
+  watch: true,
+  extra: {
+    CLAUDE_CONFIG_DIR: claudeDir,
+    CODEX_HOME: codexHome,
+    XDG_DATA_HOME: xdgData,
+  },
+})
 delete (env as Record<string, unknown>).ARCO_SESSION_ID
 
 async function run(args: string[], opts: { stdin?: string; cwd?: string } = {}) {

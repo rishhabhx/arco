@@ -11,20 +11,10 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { adapterFor } from "../../core/src/adapters.ts"
 import { saveDisplay } from "../../core/src/config.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-settings-")))
 const home = path.join(tmp, "home")
-const env = {
-  ...process.env,
-  ARCO_HOME: home,
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(home, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-settings-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-}
+const env = isolatedEnv(tmp, "settings")
 
 async function run(...args: string[]): Promise<{ code: number; json: any; err: any }> {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {

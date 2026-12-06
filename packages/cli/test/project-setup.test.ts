@@ -20,9 +20,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { envWithBin } from "./env.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-setup-")))
 const win = process.platform === "win32"
 const app = path.join(tmp, "app")
@@ -30,22 +28,15 @@ const legacy = path.join(tmp, "legacy")
 const fakeBin = path.join(tmp, "bin")
 const launches = path.join(tmp, "launches.jsonl")
 
-const env: Record<string, string> = {
-  ...envWithBin(fakeBin),
-  ARCO_HOME: path.join(tmp, "home"),
-  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-setup-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
-  CODEX_HOME: path.join(tmp, "codex"),
-  GROK_HOME: path.join(tmp, "grok"),
-  XDG_STATE_HOME: "",
-  FAKE_LAUNCH_LOG: launches,
-  ARCO_FRESH_PATH: "0",
-}
-delete env.ARCO_SESSION_ID
+const env: Record<string, string> = isolatedEnv(tmp, "setup", {
+  bin: fakeBin,
+  extra: {
+    GROK_HOME: path.join(tmp, "grok"),
+    XDG_STATE_HOME: "",
+    FAKE_LAUNCH_LOG: launches,
+    ARCO_FRESH_PATH: "0",
+  },
+})
 
 async function run(args: string[], cwd = app) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {

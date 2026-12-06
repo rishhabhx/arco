@@ -8,23 +8,16 @@ import path from "node:path"
 import os from "node:os"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
+import { MAIN, isolatedEnv } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-hooks-"))
 const claudeDir = path.join(tmp, "claude")
 const settings = path.join(claudeDir, "settings.json")
 const win = process.platform === "win32"
-const env = {
-  ...process.env,
-  ARCO_HOME: path.join(tmp, "home"),
-  // Skills of the machine's own stay out of it (Claude launches link them).
-  ARCO_AGENTS_DIR: path.join(tmp, "agents"),
-  ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
-  ARCO_SOCKET: win ? `\\\\.\\pipe\\arco-hooks-${process.pid}` : path.join(tmp, "s.sock"),
-  ARCO_SELF: JSON.stringify([process.execPath, MAIN]),
-  ARCO_WATCH: "0",
-  CLAUDE_CONFIG_DIR: claudeDir,
-}
+const env = isolatedEnv(tmp, "hooks", {
+  extra: {
+    CLAUDE_CONFIG_DIR: claudeDir,
+  },
+})
 delete (env as any).ARCO_SESSION_ID
 
 const original = {

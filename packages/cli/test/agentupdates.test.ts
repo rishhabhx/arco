@@ -5,11 +5,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync } from "node:fs"
-import { writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync } from "node:fs"
 import { ownerOf, parseVersion, updateCommand } from "../../core/src/agentupdates.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { envWithBin } from "./env.ts"
+import { MAIN, installFake } from "./harness.ts"
 
 test("versions, as agents print them", () => {
   expect(parseVersion("2.1.31 (Claude Code)")).toBe("2.1.31")
@@ -43,11 +43,8 @@ test("who owns an install, from where its command leads", () => {
   expect(updateCommand("npm", pkg)).toEqual(["npm", "install", "--global", `${pkg}@latest`])
   expect(updateCommand("manual", pkg)).toBeNull()
 })
-
-const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-agentup-"))
 const fakeBin = path.join(tmp, "bin")
-const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node"))
 const registry = Bun.serve({
   port: 0,
@@ -71,15 +68,7 @@ async function arco(...args: string[]) {
 
 beforeAll(() => {
   mkdirSync(fakeBin, { recursive: true })
-  copyFileSync(path.join(import.meta.dir, "fakes", "fake-claude.cjs"), path.join(fakeBin, "fake-claude.cjs"))
-  if (win) writeFileSync(path.join(fakeBin, "claude.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-claude.cjs" %*\r\n`)
-  else {
-    writeFileSync(
-      path.join(fakeBin, "claude"),
-      `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`,
-    )
-    chmodSync(path.join(fakeBin, "claude"), 0o755)
-  }
+  installFake(fakeBin, "claude", "fake-claude.cjs")
 })
 
 afterAll(async () => {
