@@ -118,6 +118,88 @@ impl Store {
         Ok(q.query_row([id], SessionInfo::from_row).optional()?)
     }
 
+    /// saves a new session.
+    pub fn insert_session(&self, s: &SessionInfo) -> Result<(), StoreError> {
+        self.db.execute(
+            "INSERT INTO sessions (id, title, kind, agent, account_id, repo_path, worktree_path, branch, base_ref,
+               status, attention, done, agent_session_id, pid, exit_code, prompt, parent_id, created_at, updated_at,
+               last_activity_at, cols, rows, meta)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
+               ?22, ?23)",
+            rusqlite::params![
+                s.id,
+                s.title,
+                s.kind,
+                s.agent,
+                s.account_id,
+                s.repo_path,
+                s.worktree_path,
+                s.branch,
+                s.base_ref,
+                s.status,
+                s.attention,
+                i64::from(s.done),
+                s.agent_session_id,
+                s.pid,
+                s.exit_code,
+                s.prompt,
+                s.parent_id,
+                s.created_at,
+                s.updated_at,
+                s.last_activity_at,
+                s.cols,
+                s.rows,
+                s.meta.to_string()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// writes a session as it is now (every column but its id and when it was made).
+    pub fn save_session(&self, s: &SessionInfo) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE sessions SET title = ?2, kind = ?3, agent = ?4, account_id = ?5, repo_path = ?6, worktree_path = ?7,
+               branch = ?8, base_ref = ?9, status = ?10, attention = ?11, done = ?12, agent_session_id = ?13,
+               pid = ?14, exit_code = ?15, prompt = ?16, parent_id = ?17, updated_at = ?18,
+               last_activity_at = ?19, cols = ?20, rows = ?21, meta = ?22
+             WHERE id = ?1",
+            rusqlite::params![
+                s.id,
+                s.title,
+                s.kind,
+                s.agent,
+                s.account_id,
+                s.repo_path,
+                s.worktree_path,
+                s.branch,
+                s.base_ref,
+                s.status,
+                s.attention,
+                i64::from(s.done),
+                s.agent_session_id,
+                s.pid,
+                s.exit_code,
+                s.prompt,
+                s.parent_id,
+                s.updated_at,
+                s.last_activity_at,
+                s.cols,
+                s.rows,
+                s.meta.to_string()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// notes something that happened to a session.
+    pub fn add_event(&self, session_id: &str, kind: &str, data: &serde_json::Value, at: i64) -> Result<(), StoreError> {
+        self.db.execute(
+            "INSERT INTO events (session_id, ts, type, data) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![session_id, at, kind, data.to_string()],
+        )?;
+        Ok(())
+    }
+
     /// every account, by provider, oldest first.
     pub fn list_accounts(&self) -> Result<Vec<AccountInfo>, StoreError> {
         let mut q = self.db.prepare("SELECT * FROM accounts ORDER BY provider, created_at")?;

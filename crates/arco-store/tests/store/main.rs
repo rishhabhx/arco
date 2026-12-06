@@ -120,3 +120,50 @@ fn projects_are_saved_renamed_opened_and_forgotten() {
     store.delete_project("p1").unwrap();
     assert_eq!(store.list_projects().unwrap().len(), 1);
 }
+
+#[test]
+fn sessions_are_saved_changed_and_their_events_noted() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("arco.db");
+    let store = Store::open(&file).unwrap();
+    let mut s = arco_store::SessionInfo {
+        id: "ab12cd".into(),
+        title: "shell".into(),
+        kind: "shell".into(),
+        agent: "shell".into(),
+        account_id: None,
+        repo_path: None,
+        worktree_path: "/w".into(),
+        branch: None,
+        base_ref: None,
+        status: "starting".into(),
+        attention: None,
+        done: false,
+        agent_session_id: None,
+        pid: None,
+        exit_code: None,
+        prompt: None,
+        parent_id: None,
+        created_at: 1,
+        updated_at: 1,
+        last_activity_at: None,
+        attached: 0,
+        cols: 120,
+        rows: 32,
+        meta: json!({ "statusSource": "none" }),
+    };
+    store.insert_session(&s).unwrap();
+    assert_eq!(store.get_session("ab12cd").unwrap().unwrap(), s);
+    s.status = "exited".into();
+    s.exit_code = Some(0);
+    s.updated_at = 5;
+    s.meta = json!({ "statusSource": "none", "phase": null });
+    store.save_session(&s).unwrap();
+    assert_eq!(store.get_session("ab12cd").unwrap().unwrap(), s);
+    store.add_event("ab12cd", "exited", &json!({ "code": 0 }), 6).unwrap();
+    let n: i64 = Connection::open(&file)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM events WHERE session_id = 'ab12cd' AND type = 'exited'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 1);
+}
