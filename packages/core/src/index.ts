@@ -81,15 +81,8 @@ export {
   type ScannerOptions,
   type TokenParts,
 } from "./records/activity.ts"
-export {
-  CARRY_PROVIDERS,
-  loadCarried,
-  logoutArgv,
-  PROFILE_PROVIDERS,
-  PROVIDERS,
-  signInAgainNote,
-  watchRoots,
-} from "./accounts/accounts.ts"
+export { logoutArgv, PROFILE_PROVIDERS, PROVIDERS, signInAgainNote, watchRoots } from "./accounts/accounts.ts"
+export { CARRY_PROVIDERS, loadCarried } from "./accounts/carry.ts"
 export { GATEWAY_NAMES, GATEWAY_PROVIDERS, GATEWAYS } from "./accounts/gateways.ts"
 export {
   summarizeUsage,

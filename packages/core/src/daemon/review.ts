@@ -4,18 +4,14 @@ import type { Daemon } from "../daemon.ts"
 import { type Runtime, log, shortId } from "./shared.ts"
 import { ArcoError } from "../protocol.ts"
 import { adapterFor, detectAgents } from "../agents/adapters.ts"
+import { agentHome, defaultAccountId, PROVIDERS, providerForAgent, resolveAccount } from "../accounts/accounts.ts"
 import {
-  agentHome,
   CARRY_PROVIDERS,
   carryConversation,
   codexProviderOf,
-  defaultAccountId,
   findConversation,
-  PROVIDERS,
-  providerForAgent,
   recordCarried,
-  resolveAccount,
-} from "../accounts/accounts.ts"
+} from "../accounts/carry.ts"
 import * as G from "../git/git.ts"
 import { loadRepoConfig, loadUserConfig } from "../platform/config.ts"
 import { EFFORT_AGENTS, loadSettings } from "../accounts/profiles.ts"

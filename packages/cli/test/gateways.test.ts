@@ -18,7 +18,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs"
-import { carryConversation, codexProviderOf, resolveAccount } from "../../core/src/accounts/accounts.ts"
+import { carryConversation, codexProviderOf } from "../../core/src/accounts/carry.ts"
+import { resolveAccount } from "../../core/src/accounts/accounts.ts"
 import type { AccountInfo } from "../../core/src/types.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { MAIN, isolatedEnv } from "./harness.ts"

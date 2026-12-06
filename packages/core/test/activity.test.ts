@@ -20,7 +20,7 @@ import {
   type RecordActivity,
 } from "../src/records/activity.ts"
 import type { SessionInfo } from "../src/types.ts"
-import { recordKey } from "../src/accounts/accounts.ts"
+import { recordKey } from "../src/accounts/carry.ts"
 import { agyAsk, agyReply, writeAgyConversation } from "./support/agy-records.ts"
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-activity-"))

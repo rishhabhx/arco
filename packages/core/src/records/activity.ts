@@ -22,7 +22,7 @@ import path from "node:path"
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync, type Stats } from "node:fs"
 import type { AccountProvider } from "../types.ts"
 import { antigravityConversationCwd } from "../agents/antigravity.ts"
-import { recordKey } from "../accounts/accounts.ts"
+import { recordKey } from "../accounts/carry.ts"
 import { renameRetryingSync } from "../platform/fsretry.ts"
 import { readLines } from "./lines.ts"
 import {
