@@ -43,8 +43,10 @@ export function SessionCard(p: { d: DashboardState }) {
     if (mode() === "terminal") return "Ctrl+] back to the dashboard"
     if (!s) return "n new"
     if (s.kind === "external") return "A adopt into arco"
-    if (live(s) && limitKnown(s)) return `⏎ type into it  ${resumeKey()}`
-    return live(s) ? "⏎ type into it" : "R resume"
+    // at its usage limit: w moves it to another account, model or agent.
+    const elsewhere = s.meta.blocker === "usage limit" && s.kind === "task" ? "  w go on elsewhere" : ""
+    if (live(s) && limitKnown(s)) return `⏎ type into it  ${resumeKey()}${elsewhere}`
+    return live(s) ? `⏎ type into it${elsewhere}` : `R resume${elsewhere}`
   }
   return (
     <FramedCard

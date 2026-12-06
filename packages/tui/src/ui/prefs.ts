@@ -19,4 +19,8 @@ export const PREF_TEXT: Record<SessionPref, { name: string; hint: string }> = {
     name: "watch its pull request",
     hint: "failed checks, conflicts and reviewers' comments wake it; a merge marks it done",
   },
+  autoContinue: {
+    name: "go on elsewhere at its limit",
+    hint: "with the first account in Settings' list that can take it (W edits it); off: wait, or w",
+  },
 }

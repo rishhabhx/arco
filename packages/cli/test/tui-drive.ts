@@ -382,6 +382,27 @@ try {
       screenText().includes(t),
     ),
   )
+  check(
+    "and where a session at its usage limit goes on",
+    ["At its usage limit", "go on elsewhere by itself", "No accounts yet"].every((t) => screenText().includes(t)),
+  )
+  // W edits the list: a adds an account, then its model.
+  await key("W", 500)
+  await key("a", 800)
+  await show("adding an account to go on with")
+  check("W then a offers the accounts to go on with", screenText().includes("go on with which account"))
+  await key("\r", 600)
+  check("then the model on it", screenText().includes("model on antigravity:default"))
+  await key("\r", 800)
+  await show("one account to go on with")
+  check(
+    "and it's in the list, with whether it could take the work now",
+    /1 {2}antigravity:default\s+default model\s+(free|…)/.test(screenText()),
+  )
+  await key("\x1b", 400)
+  await key("w", 600)
+  check("w turns going on elsewhere on for every session", screenText().includes("go on elsewhere at its limit, on"))
+  await key("w", 400)
   await key("1", 600)
   check("1 goes back to the projects", Boolean(find("› + demo")))
   await key("\r", 600)

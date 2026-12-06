@@ -37,6 +37,7 @@ import { fitHints } from "../ui/meters.ts"
 import { whoIs, type AccountRow } from "../ui/accounts.ts"
 import { PREF_TEXT } from "../ui/prefs.ts"
 import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
+import { ContinueCard } from "./settings/continue.tsx"
 
 type Col = "agent" | "account" | "model" | "effort"
 const COLS: Col[] = ["agent", "account", "model", "effort"]
@@ -64,6 +65,8 @@ export function Settings(props: {
   const [typing, setTyping] = createSignal<string | null>(null)
   const [models, setModels] = createStore<Partial<Record<AgentKind, AgentModels>>>({})
   const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
+  /** the usage-limit card's list is being edited: it reads the keys. */
+  const [editingContinue, setEditingContinue] = createSignal(false)
   const [accounts, setAccounts] = createSignal<AccountRow[]>([])
   onMount(() => void props.client.request("account.list", { status: true }).then(setAccounts, () => {}))
   /** what every session does unless set for it ([sessions]). */
@@ -73,12 +76,14 @@ export function Settings(props: {
     u: "resumeAtLimitReset",
     n: "notify",
     p: "watchPr",
+    w: "autoContinue",
   }
   const PREF_KEY_OF: Record<SessionPref, string> = {
     continueAfterRestart: "c",
     resumeAtLimitReset: "u",
     notify: "n",
     watchPr: "p",
+    autoContinue: "w",
   }
   const [notify, setNotify] = createSignal(loadUserConfig().notify)
   const [power, setPower] = createSignal(loadUserConfig().power)
@@ -225,6 +230,7 @@ export function Settings(props: {
 
   useKeyboard((key: KeyEvent) => {
     if (props.tab !== "settings") return
+    if (editingContinue()) return
     if (typing() !== null) {
       if (key.name === "return") {
         const v = typing()!.trim()
@@ -273,6 +279,10 @@ export function Settings(props: {
         if (id() === "review") return flash("Review isn't a task type; d sets the type new agents start as.")
         setSettings(setDefaultType(id() as Exclude<ProfileId, "review">))
         return flash(`New agents start as ${PROFILE_LABELS[id()]}`)
+      case "w":
+        // W: the accounts a session at its limit goes on with.
+        if (key.shift) return setEditingContinue(true)
+        return toggleDefault("autoContinue")
       case "c":
       case "u":
       case "n":
@@ -375,7 +385,7 @@ export function Settings(props: {
       ? "⏎ save  esc cancel"
       : picker()
         ? "↑↓ choose  ⏎ pick  esc cancel"
-        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  c u n p sessions  o b f a notify/power  i icons  ${TAB_KEYS}  esc back  q quit`
+        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  c u n p sessions  w W at the limit  o b f a notify/power  i icons  ${TAB_KEYS}  esc back  q quit`
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
@@ -424,7 +434,7 @@ export function Settings(props: {
             hint="c u n p switch"
             width={width()}
           >
-            <For each={SESSION_PREFS}>
+            <For each={SESSION_PREFS.filter((k) => k !== "autoContinue")}>
               {(k) => (
                 <text wrapMode="none">
                   <span style={{ fg: C.dim }}>{`${PREF_KEY_OF[k]}  ${PREF_TEXT[k].name}`.padEnd(NAME_W + 12)}</span>
@@ -447,6 +457,18 @@ export function Settings(props: {
               )}
             </For>
           </Card>
+
+          <ContinueCard
+            client={props.client}
+            width={width()}
+            accounts={accounts}
+            models={models}
+            loadModels={(a) => loadModels(a)}
+            on={() => defaults().autoContinue}
+            editing={editingContinue}
+            setEditing={setEditingContinue}
+            flash={flash}
+          />
 
           <Card title="Notifications and power" icon="alert" hint="o b f a switch" width={width()}>
             <For

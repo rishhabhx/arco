@@ -2,7 +2,7 @@
 import path from "node:path"
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
-import { type Runtime, BLOCKERS, TURN_PROMPTS, log, shortId, queueOf } from "./shared.ts"
+import { type Runtime, BLOCKERS, MOVED_SCREEN_MS, TURN_PROMPTS, log, shortId, queueOf } from "./shared.ts"
 import { ensureDir, hookCommand, paths, selfCommand, socketPath } from "../platform/paths.ts"
 import { ArcoError, encodeData } from "../protocol.ts"
 import { PtyProcess } from "../terminal/pty.ts"
@@ -360,7 +360,12 @@ export async function probeScreen(d: Daemon, rt: Runtime) {
   if (!rt.pty || rt.pty.exited) return
   await rt.mirror.snapshot(0)
   const text = rt.mirror.screenText()
-  const hit = BLOCKERS.find((b) => (b.agent === "*" || b.agent === rt.info.agent) && b.re.test(text))
+  // just moved to another account or model: the resumed conversation can still show the limit it moved away from
+  // (its hooks and records say when a new one is hit).
+  const moved = Date.now() - Number(rt.info.meta.movedAt ?? 0) < MOVED_SCREEN_MS
+  const hit = BLOCKERS.find(
+    (b) => (b.agent === "*" || b.agent === rt.info.agent) && b.re.test(text) && !(moved && b.what === "usage limit"),
+  )
   const current = rt.info.meta.blocker as string | null | undefined
   if (hit && current !== hit.what) {
     d.patch(rt, { status: "waiting", attention: "input", meta: { ...rt.info.meta, blocker: hit.what } }, "blocked")

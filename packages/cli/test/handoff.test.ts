@@ -8,6 +8,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { Store } from "../../core/src/platform/store.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { MAIN, installFake, isolatedEnv } from "./harness.ts"
 const tmp = mkdtempSync(path.join(os.tmpdir(), "arco-handoff-"))
@@ -100,4 +101,115 @@ test.skipIf(!canRun)(
     await arco("stop", u.id)
   },
   90000,
+)
+
+test("arco settings continue keeps the list of accounts a session at its limit goes on with", async () => {
+  expect(await arco("settings", "continue")).toEqual({ autoContinue: false, to: [] })
+  await arco("settings", "continue", "add", "codex:default", "--model", "gpt-6")
+  await arco("settings", "continue", "add", "claude:work", "--effort", "high")
+  const moved = await arco("settings", "continue", "move", "2", "1", "--auto", "on")
+  expect(moved).toEqual({
+    autoContinue: true,
+    to: [
+      { account: "claude:work", model: null, effort: "high" },
+      { account: "codex:default", model: "gpt-6", effort: null },
+    ],
+  })
+  const bad = await run("settings", "continue", "add", "work")
+  expect(bad.code).toBe(2)
+  expect(JSON.parse(bad.err.split("\n").pop()!)).toMatchObject({ reason: "invalid_arguments" })
+  expect((await arco("settings", "continue", "rm", "2")).to).toEqual([
+    { account: "claude:work", model: null, effort: "high" },
+  ])
+  // what's saved, in config.toml, reads back the same.
+  expect(readFileSync(path.join(tmp, "home", "config.toml"), "utf8")).toContain("[[continue.to]]")
+  expect((await arco("settings", "continue", "clear", "--auto", "off")).to).toEqual([])
+})
+
+/** the stand-in's prompts in a conversation's record, in an account's folder. */
+function asked(dir: string, nativeId: string): string[] {
+  const out: string[] = []
+  for (const f of new Bun.Glob(`projects/*/${nativeId}.jsonl`).scanSync({ cwd: dir, absolute: true }))
+    for (const line of readFileSync(f, "utf8").split("\n"))
+      if (line.trim() && JSON.parse(line).type === "user") out.push(String(JSON.parse(line).message?.content ?? ""))
+  return out
+}
+/** the session's events, read from the database (the daemon keeps writing it meanwhile). */
+async function events(id: string): Promise<{ type: string; data: any }[]> {
+  const store = new Store(path.join(tmp, "home", "arco.db"))
+  try {
+    return store.listEvents(id, 500).sort((a, b) => a.id - b.id) as { type: string; data: any }[]
+  } finally {
+    store.db.close()
+  }
+}
+
+test.skipIf(!canRun)(
+  "at its usage limit a session goes on by itself: the same conversation on the next account, then another agent",
+  async () => {
+    installFake(fakeBin, "codex", "fake-codex.cjs")
+    const work = (await arco("account", "add", "claude", "work")).account
+    await arco("settings", "continue", "add", "claude:work")
+    await arco("settings", "continue", "add", "codex:default", "--model", "gpt-6")
+    await arco("settings", "continue", "--auto", "on")
+    // every prompt on the default account hits the plan's limit.
+    writeFileSync(path.join(tmp, "claude", "fake-limit"), "resets 5:40am")
+
+    const s = (await arco("new", "--agent", "claude", "--title", "limited", "write one.txt")).session
+    const moved = await waitFor(async () => {
+      const x = await session(s.id)
+      // moved, told to go on, and that turn ended.
+      return x?.accountId === "claude:work" &&
+        x.status === "waiting" &&
+        x.meta.askedAt > x.meta.movedAt &&
+        x.meta.turnEndedAt > x.meta.askedAt
+        ? x
+        : null
+    })
+    expect(moved.meta.autoContinues).toEqual([
+      expect.objectContaining({ from: "claude:default", to: "claude:work", how: "switch" }),
+    ])
+    // the resume at the reset is off: it went on elsewhere.
+    expect(moved.meta).toMatchObject({ resumeAtReset: false, autoContinuing: false, blocker: null })
+    // the same conversation, told why it moved, in the other account's folder.
+    expect(asked(work.profileDir, moved.agentSessionId)).toEqual([
+      "write one.txt",
+      "You hit the usage limit on claude:default, so arco moved this conversation to claude:work. Continue where you left off.",
+    ])
+    expect((await events(s.id)).map((e) => e.type)).toEqual(expect.arrayContaining(["limit", "auto_continued"]))
+
+    // the work account hits its limit too: next in the list is another agent, given the whole conversation.
+    writeFileSync(path.join(work.profileDir, "fake-limit"), "resets 5:40am")
+    await arco("send", s.id, "write two.txt")
+    const old = await waitFor(async () => {
+      const x = await session(s.id)
+      return x?.meta.handedOffTo ? x : null
+    })
+    const next = await session(old.meta.handedOffTo)
+    expect(next).toMatchObject({ agent: "codex", accountId: "codex:default", worktreePath: s.worktreePath })
+    expect(next.meta.model).toBe("gpt-6")
+    expect(next.prompt).toContain("it hit its usage limit")
+    expect(next.prompt).toContain(`.arco/conversations/${s.id}.md`)
+    // its own settings went along; the hops too, so going round the list stops.
+    expect(next.meta.prefs ?? {}).toEqual(old.meta.prefs ?? {})
+    expect(next.meta.autoContinues.map((h: any) => [h.to, h.how])).toEqual([
+      ["claude:work", "switch"],
+      ["codex:default", "handoff"],
+    ])
+    expect(old.meta.resumeAtReset).toBe(false)
+    await arco("stop", next.id)
+
+    // with every account in the list out, it waits for the reset instead.
+    await arco("settings", "continue", "rm", "2")
+    const t = (await arco("new", "--agent", "claude", "--title", "waits", "write three.txt")).session
+    const waits = await waitFor(async () => {
+      const x = await session(t.id)
+      return x?.meta.blocker === "usage limit" && x.meta.autoContinuing === false ? x : null
+    })
+    expect(waits.meta.resumeAtReset).toBe(true)
+    const skipped = (await events(t.id)).find((e) => e.type === "auto_continue_skipped")
+    expect(skipped?.data.passed).toEqual([{ account: "claude:work", why: "at its limit too" }])
+    await arco("stop", t.id)
+  },
+  120000,
 )

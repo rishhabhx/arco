@@ -78,6 +78,7 @@ export const PREF_FLAGS: Record<SessionPref, string> = {
   resumeAtLimitReset: "resume-at-reset",
   notify: "notify",
   watchPr: "watch-pr",
+  autoContinue: "auto-continue",
 }
 
 export const PREF_LABELS: Record<SessionPref, string> = {
@@ -85,6 +86,7 @@ export const PREF_LABELS: Record<SessionPref, string> = {
   resumeAtLimitReset: "resume when its usage limit resets",
   notify: "tell you when it needs you",
   watchPr: "watch its pull request",
+  autoContinue: "go on elsewhere at its usage limit",
 }
 
 /** a pull request in a few words: "2 checks failed", "checks passed", "merged". */

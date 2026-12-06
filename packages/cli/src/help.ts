@@ -11,6 +11,7 @@ export const VALUE_FLAGS = [
   "resume-at-reset",
   "notify",
   "watch-pr",
+  "auto-continue",
   "desktop",
   "bell",
   "finished",
@@ -138,10 +139,15 @@ Usage
                                 models and effort levels arco found for an agent; --refresh fetches
                                 arco's newest model list (for agents that don't list their own)
   arco settings sessions [--continue-after-restart on|off] [--resume-at-reset on|off] [--notify on|off]
+              [--watch-pr on|off] [--auto-continue on|off]
                                 what every session does by default after a restart, at a usage limit,
                                 and whether it tells you when it needs you
   arco settings session <id> [--continue-after-restart …] [--resume-at-reset …] [--notify on|off|default]
+              [--auto-continue on|off|default]
                                 one session's own choices (the dashboard: e)
+  arco settings continue [add <account> [--model m] [--effort e] | rm <n> | move <n> <to> | clear] [--auto on|off]
+                                where a session at its usage limit goes on, in order (auto-continue): the
+                                same conversation on another account, else another agent given all of it
   arco settings notify [--desktop on|off] [--bell on|off] [--finished on|off] [--ntfy <url>|off]
               [--webhook <url>|off] [--test]
                                 how arco tells you an agent needs you; --test sends one now

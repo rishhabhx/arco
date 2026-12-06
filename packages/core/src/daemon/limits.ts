@@ -17,6 +17,7 @@ import type { UsageInfo } from "../types.ts"
 import { launch } from "./queue.ts"
 import { inject } from "./review.ts"
 import { untilReady } from "./restore.ts"
+import { autoContinueLater, willAutoContinue } from "./continue.ts"
 
 /**
  * the agent hit its plan's usage limit: when that resets, from its records or what it said. with
@@ -37,10 +38,23 @@ export function onLimit(d: Daemon, rt: Runtime, texts: (string | null | undefine
   const armed = Boolean(reset) && wanted && !again
   // the account is out too: nothing else is started on it, or moved to it, before the reset.
   if (rt.info.accountId) d.limitedAccounts.set(rt.info.accountId, { hitAt: now, resetAt: reset?.at ?? null })
-  d.setMeta(rt, { limitReset: reset, resumeAtReset: armed, limitHitAt: now })
-  d.store.addEvent(rt.info.id, "limit", { resetAt: reset?.at ?? null, source: reset?.source ?? null, armed, again })
+  // going on elsewhere by itself (continue.ts): it waits for the reset only if no account can take it.
+  const moves = !moving(rt) && willAutoContinue(rt.info)
+  d.setMeta(rt, { limitReset: reset, resumeAtReset: moves ? false : armed, limitHitAt: now, autoContinuing: moves })
+  d.store.addEvent(rt.info.id, "limit", {
+    resetAt: reset?.at ?? null,
+    source: reset?.source ?? null,
+    armed: moves ? false : armed,
+    again,
+    autoContinue: moves,
+  })
   scheduleLimitResume(d)
+  if (moves) autoContinueLater(d, rt, armed)
 }
+
+/** already on its way elsewhere: another report of the same limit changes nothing (a flag a restart left is stale). */
+const moving = (rt: Runtime) =>
+  rt.info.meta.autoContinuing === true && Date.now() - Number(rt.info.meta.limitHitAt ?? 0) < 120_000
 
 /** sets the timer for the next session due to be asked to go on once its limit has reset. */
 export function scheduleLimitResume(d: Daemon) {

@@ -46,8 +46,8 @@ Everything arco can do. The CLI and the dashboard stay thin.
     projects, work, accounts, skills).
   - `daemon/processes.ts` starts agents in PTYs and reads their screens. `daemon/hooks.ts` takes what agents'
     hooks report. `daemon/restore.ts` brings sessions back after a restart. The other modules there are named
-    for what they do (limits, watching, notices, prs, schedules, queue, review, handoff, subagents, conflicts,
-    cleanup).
+    for what they do (limits, continue, watching, notices, prs, schedules, queue, review, handoff, subagents,
+    conflicts, cleanup).
 - `api.ts`: the request contract, as a type. Each method's parameters and result are read from its handler, and
   `ArcoClient.request` is checked against it.
 - `protocol.ts` (the framing), `client.ts` (`ArcoClient`), `types.ts` (sessions, accounts, projects).

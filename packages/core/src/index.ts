@@ -28,8 +28,10 @@ export {
 } from "./coordination/projects.ts"
 export { openInTerminal, terminalCommand } from "./platform/launcher.ts"
 export {
+  loadContinueTargets,
   loadRepoConfig,
   loadUserConfig,
+  saveContinueTargets,
   saveDisplay,
   saveNaming,
   saveNotify,
@@ -37,9 +39,11 @@ export {
   saveSessionDefaults,
   sessionPref,
   SESSION_PREFS,
+  type ContinueTarget,
   type SessionPref,
   type UserConfig,
 } from "./platform/config.ts"
+export type { AccountOverview } from "./daemon/handlers/accounts.ts"
 export { noticeKind, noticeText, NOTIFY_KINDS, summarize, type Notice, type NotifyKind } from "./platform/notify.ts"
 export { resetFromText, type LimitReset } from "./accounts/limits.ts"
 export { modelManifest, refreshModelManifest, type ModelManifest } from "./accounts/manifest.ts"

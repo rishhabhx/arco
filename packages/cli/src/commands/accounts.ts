@@ -26,7 +26,9 @@ import {
 } from "@arco/core/accounts/profiles"
 import { agentVersions, updateCommand, AGENT_PACKAGES } from "@arco/core/agents/agentupdates"
 import {
+  loadContinueTargets,
   loadUserConfig,
+  saveContinueTargets,
   saveNaming,
   saveNotify,
   savePower,
@@ -39,7 +41,7 @@ import {
 import { resolveArgv } from "@arco/core/agents/adapters"
 import { refreshModelManifest } from "@arco/core/accounts/manifest"
 import { attach } from "../attach.ts"
-import { out, PREF_FLAGS, PREF_LABELS, readSecret, signedInAs, table, boxTable } from "./shared.ts"
+import { flagText, out, PREF_FLAGS, PREF_LABELS, readSecret, signedInAs, table, boxTable } from "./shared.ts"
 import type { Ctx, OfflineCtx, CommandModule } from "./shared.ts"
 
 /** arco agents */
@@ -267,6 +269,72 @@ One session's own: arco settings session <id>. Saved in ${paths.config}`,
       { naming: now },
       () =>
         `names new tasks with a model: ${now.auto ? `on (${now.agent} ${now.model})` : "off"}\nA repository's conventions: [naming] instructions = "…" in its arco.toml. Saved in ${paths.config}`,
+    )
+    return 0
+  }
+  // where a session at its usage limit goes on ([continue]), and whether every session does (auto-continue).
+  if (sub === "continue") {
+    const action = rest[1]
+    let list = loadContinueTargets()
+    const before = JSON.stringify(list)
+    const index = (v: string | undefined) => {
+      const n = Number(v)
+      if (!Number.isInteger(n) || n < 1 || n > list.length)
+        throw new ArcoError(
+          "invalid_arguments",
+          list.length ? `Which entry? 1 to ${list.length}.` : "The list is empty.",
+          "arco settings continue",
+        )
+      return n - 1
+    }
+    if (action === "add") {
+      const account = rest[2]
+      if (!account || !/^(claude|codex|opencode|antigravity|grok|fx):\S+$/.test(account))
+        throw new ArcoError(
+          "invalid_arguments",
+          "Add an account by its id: <agent>:<label>, as arco account ls lists them.",
+          "arco settings continue add codex:default",
+        )
+      list = [
+        ...list,
+        { account, model: flagText(flags, "model", "m") ?? null, effort: flagText(flags, "effort") ?? null },
+      ]
+    } else if (action === "rm") list = list.filter((_, k) => k !== index(rest[2]))
+    else if (action === "move") {
+      const from = index(rest[2])
+      const to = index(rest[3])
+      const [item] = list.splice(from, 1)
+      list.splice(to, 0, item!)
+    } else if (action === "clear") list = []
+    else if (action !== undefined)
+      throw new ArcoError(
+        "invalid_arguments",
+        `Unknown action ${action}: add, rm, move or clear.`,
+        "arco settings continue",
+      )
+    if (JSON.stringify(list) !== before) list = saveContinueTargets(list)
+    const auto = flags.auto
+    if (auto !== undefined && auto !== "on" && auto !== "off")
+      throw new ArcoError("invalid_arguments", "--auto is on or off.")
+    const on =
+      auto === undefined
+        ? loadUserConfig().sessions.autoContinue
+        : saveSessionDefaults({ autoContinue: auto === "on" }).autoContinue
+    out(
+      json,
+      { autoContinue: on, to: list },
+      () =>
+        `${
+          list.length
+            ? boxTable(
+                list.map((t, k) => [String(k + 1), t.account, t.model ?? "default", t.effort ?? "default"]),
+                ["#", "ACCOUNT", "MODEL", "EFFORT"],
+              )
+            : "No accounts to go on with yet: arco settings continue add <account> [--model m] [--effort e]"
+        }
+auto-continue: ${on ? "on" : "off"} for every session (--auto on|off; one session's own: arco settings session <id> --auto-continue on|off)
+A session at its usage limit goes on with the first of these that isn't at its limit too: the same conversation on another
+account of its provider (Claude Code, Codex), else handed to that agent with the whole conversation. Saved in ${paths.config}`,
     )
     return 0
   }

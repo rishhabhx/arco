@@ -7,6 +7,13 @@ What changed in each release of arco, newest first. The format follows
 
 ### Added
 
+- Auto-continue: a session that hits its plan's usage limit can go on by itself with the next account in a list you
+  keep (Settings, "At its usage limit": `w` turns it on, `W` edits the list; or `arco settings continue`). On another
+  account of its provider (Claude Code, Codex), or another model, the same conversation resumes there and is told to go
+  on; on another agent, that agent takes the work over with the whole conversation. Accounts at their limit, signed
+  out or not installed are passed over, and the session's own resume at the reset is called off. With none free it
+  waits for the reset as before. Off by default, and per session with `e` (`--auto-continue`): it spends another
+  account's plan, so check each provider's terms on using several accounts.
 - An agent can start a sub-agent on a chosen account of yours (`account` in its arco tools, `arco spawn --account`),
   and a new `list_accounts` tool tells it which accounts are signed in, how much of each one's limit is used (or
   until when it's out), and the models each offers.
@@ -18,6 +25,7 @@ What changed in each release of arco, newest first. The format follows
   Antigravity) into `.arco/conversations/<id>.md` in the worktree, which git doesn't see. It starts by reading it,
   instead of from a note about the task. `arco handoff` takes `--effort`, and the old session no longer resumes by
   itself when its limit resets.
+- A session at its usage limit says on the dashboard that `w` moves it to another account, model or agent.
 - An account at its plan's limit is passed over when arco picks one (`--account auto`, a hand-off), until the limit
   resets.
 

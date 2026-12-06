@@ -101,6 +101,16 @@ export interface UserConfig {
      * or comment from someone else wakes the agent; a merge marks it done.
      */
     watchPr: boolean
+    /**
+     * when an agent hits its plan's usage limit, its work goes on by itself with the first of [continue]'s accounts
+     * that can take it: the same conversation on another account of its provider, else handed to another agent with
+     * the whole conversation. off by default: it can spend another account's or provider's plan.
+     */
+    autoContinue: boolean
+  }
+  /** where a session at its usage limit goes on, in order (auto-continue, [[continue.to]] tables). */
+  continue: {
+    to: ContinueTarget[]
   }
   notify: {
     /** a desktop notification when an agent needs you (approval, input, a failure, its usage limit). */
@@ -166,7 +176,8 @@ const USER_DEFAULTS: UserConfig = {
   acp: { commands: {} },
   keys: { detach: "ctrl+]" },
   subagents: { enabled: true },
-  sessions: { continueAfterRestart: true, resumeAtLimitReset: true, notify: true, watchPr: true },
+  sessions: { continueAfterRestart: true, resumeAtLimitReset: true, notify: true, watchPr: true, autoContinue: false },
+  continue: { to: [] },
   notify: { desktop: true, bell: true, finished: true, ntfy: "", webhook: "" },
   power: { keepAwake: true },
   naming: { auto: false, agent: "claude", model: "haiku" },
@@ -213,8 +224,46 @@ export function saveDisplay(display: UserConfig["display"], file = paths.config)
 }
 
 /** what a session does on its own; each follows its default in [sessions] unless set for the session. */
-export type SessionPref = "continueAfterRestart" | "resumeAtLimitReset" | "notify" | "watchPr"
-export const SESSION_PREFS: SessionPref[] = ["continueAfterRestart", "resumeAtLimitReset", "notify", "watchPr"]
+export type SessionPref = "continueAfterRestart" | "resumeAtLimitReset" | "notify" | "watchPr" | "autoContinue"
+export const SESSION_PREFS: SessionPref[] = [
+  "continueAfterRestart",
+  "resumeAtLimitReset",
+  "notify",
+  "watchPr",
+  "autoContinue",
+]
+
+/** one place a session at its usage limit can go on: an account, and the model and effort to use there. */
+export interface ContinueTarget {
+  /** an account id: claude:work, codex:default. */
+  account: string
+  /** null: on the same provider, the model the session ran; on another, that agent's default. */
+  model: string | null
+  /** null: as for the model. */
+  effort: string | null
+}
+
+/** the [continue] list from config.toml: entries without an account id are left out. */
+export function loadContinueTargets(cfg: UserConfig = loadUserConfig()): ContinueTarget[] {
+  const raw: unknown[] = Array.isArray(cfg.continue?.to) ? cfg.continue.to : []
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null)
+  return raw.flatMap((r) => {
+    const o = (r ?? {}) as Record<string, unknown>
+    const account = str(o.account)
+    return account?.includes(":") ? [{ account, model: str(o.model), effort: str(o.effort) }] : []
+  })
+}
+
+/** write the [continue] list into ~/.arco/config.toml, the rest of the file as it was. */
+export function saveContinueTargets(to: ContinueTarget[], file = paths.config): ContinueTarget[] {
+  const clean = to.map((t) => ({
+    account: t.account,
+    ...(t.model ? { model: t.model } : {}),
+    ...(t.effort ? { effort: t.effort } : {}),
+  }))
+  saveTable("continue", { to: clean }, file)
+  return loadContinueTargets()
+}
 
 /** a session's own choice (meta.prefs), else the default. */
 export function sessionPref(
@@ -268,7 +317,11 @@ function saveTable(name: string, value: object, file: string) {
   let skipping = false
   for (const line of text.split(/\r?\n/)) {
     const header = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$/.exec(line)
-    if (header) skipping = header[1]!.replace(/["']/g, "") === name
+    // the table and its sub-tables ([continue] and [[continue.to]]) are rewritten together.
+    if (header) {
+      const h = header[1]!.replace(/["']/g, "")
+      skipping = h === name || h.startsWith(`${name}.`)
+    }
     if (!skipping) kept.push(line)
   }
   while (kept.length && !kept[kept.length - 1]!.trim()) kept.pop()

@@ -65,7 +65,7 @@ export function noticeText(
         : kind === "failed"
           ? "failed"
           : kind === "limit"
-            ? `hit its usage limit${r ? (s.meta.resumeAtReset ? `; goes on at ${clock(r.at + 60_000)}` : `; resets ${clock(r.at)}`) : ""}`
+            ? `hit its usage limit${s.meta.autoContinuing ? "; going on with another account" : r ? (s.meta.resumeAtReset ? `; goes on at ${clock(r.at + 60_000)}` : `; resets ${clock(r.at)}`) : ""}`
             : kind === "pr"
               ? "has news on its pull request"
               : "finished its turn"

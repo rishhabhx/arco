@@ -110,6 +110,9 @@ export const LIMIT_RESUME_RETRY_MS = 10 * 60_000
  */
 export const LIMIT_UNKNOWN_HOLD_MS = 5 * 3_600_000
 
+/** how long after a session moved to another account or model its screen isn't read for a usage limit. */
+export const MOVED_SCREEN_MS = 180_000
+
 /** a reset further back than this (the daemon wasn't running) no longer resumes anything by itself. */
 export const LIMIT_RESUME_OVERDUE_MS = 24 * 3_600_000
 

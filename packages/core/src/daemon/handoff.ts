@@ -264,8 +264,10 @@ export async function switchSession(
   }
 
   const meta: Record<string, unknown> = { ...rt.info.meta, blocker: null, blockerFrom: null, phase: null }
-  // on another account, the old one's limit and its reset are no longer this session's to wait for.
+  // on another account, the old one's limit and its reset are no longer this session's to wait for. its screen can
+  // still show that limit's message once the conversation resumes: movedAt tells the screen probe so.
   if (accountChanged) Object.assign(meta, { limitReset: null, resumeAtReset: false, lastError: null })
+  meta.movedAt = Date.now()
   if (model) meta.model = model
   else delete meta.model
   if (effort) meta.effort = effort
