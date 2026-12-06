@@ -1,6 +1,10 @@
-/** Claude Code's records (JSONL transcripts under <config>/projects): sessions, their turns, tokens and cost. */
+/**
+ * Claude Code's records: JSONL transcripts under <config>/projects (sessions, their turns, tokens and cost), and
+ * <config>/sessions/<pid>.json, one per running Claude Code process with its own status.
+ */
 import path from "node:path"
-import { existsSync, readdirSync, statSync, type Stats } from "node:fs"
+import { existsSync, readdirSync, readFileSync, statSync, type Stats } from "node:fs"
+import { sameProcess } from "../platform/pids.ts"
 import type { AgentWatcher } from "./watch.ts"
 import {
   type WatchRoot,
@@ -61,13 +65,108 @@ export async function scanClaude(
   full: boolean,
   now: number,
 ): Promise<Observed[]> {
+  const procs = claudeProcs(watcher, root)
   const out: Observed[] = []
   for (const file of claudeFiles(watcher, root, full)) {
     const o = await claudeFile(watcher, root, file, now)
-    if (o) out.push(o)
+    if (o) out.push(withProcess(watcher, o, procs.get(o.nativeId)))
     await watcher.pace()
   }
   return out
+}
+
+/** Claude Code's own account of a process it runs (<config>/sessions/<pid>.json). */
+export interface ClaudeProc {
+  pid: number
+  pidDomain?: string
+  procStart?: string
+  sessionId: string
+  /** busy: a turn is running; idle: at the prompt; waiting: stopped on a question or a permission. */
+  status: "busy" | "idle" | "waiting"
+  statusAt: number | null
+  entrypoint: string | null
+  name: string | null
+}
+
+const PROC_STATUS = new Set(["busy", "idle", "waiting"])
+
+function readProc(file: string): ClaudeProc | null {
+  try {
+    const j = JSON.parse(readFileSync(file, "utf8"))
+    if (!Number.isInteger(j.pid) || typeof j.sessionId !== "string" || !PROC_STATUS.has(j.status)) return null
+    return {
+      pid: j.pid,
+      pidDomain: typeof j.pidDomain === "string" ? j.pidDomain : undefined,
+      procStart: j.procStart === undefined || j.procStart === null ? undefined : String(j.procStart),
+      sessionId: j.sessionId,
+      status: j.status,
+      statusAt: Number.isFinite(j.statusUpdatedAt)
+        ? j.statusUpdatedAt
+        : Number.isFinite(j.updatedAt)
+          ? j.updatedAt
+          : null,
+      entrypoint: typeof j.entrypoint === "string" ? j.entrypoint : null,
+      name: typeof j.name === "string" && j.name.trim() ? j.name.trim() : null,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The Claude Code processes running now with a config dir, by conversation: only those still running on this
+ * machine as the process their record names (a file left by one that crashed doesn't count).
+ */
+export function claudeProcs(watcher: AgentWatcher, root: WatchRoot): Map<string, ClaudeProc> {
+  const dir = path.join(root.dir, "sessions")
+  const out = new Map<string, ClaudeProc>()
+  let names: string[]
+  try {
+    names = readdirSync(dir).filter((n) => /^\d+\.json$/.test(n))
+  } catch {
+    return out
+  }
+  const files = new Set(names.map((n) => path.join(dir, n)))
+  for (const f of watcher.claudeProcs.keys())
+    if (f.startsWith(dir + path.sep) && !files.has(f)) watcher.claudeProcs.delete(f)
+  for (const file of files) {
+    let mtimeMs: number
+    try {
+      mtimeMs = statSync(file).mtimeMs
+    } catch {
+      continue
+    }
+    let hit = watcher.claudeProcs.get(file)
+    if (!hit || hit.mtimeMs !== mtimeMs) {
+      hit = { mtimeMs, proc: readProc(file) }
+      watcher.claudeProcs.set(file, hit)
+    }
+    if (hit.proc && sameProcess(hit.proc)) out.set(hit.proc.sessionId, hit.proc)
+  }
+  return out
+}
+
+/**
+ * A conversation with Claude Code's own status where its process gives it: exact where the transcript only lets
+ * arco guess (a permission prompt mid-turn, a turn still running after minutes of quiet, a closed window).
+ */
+export function withProcess(watcher: AgentWatcher, o: Observed, proc: ClaudeProc | undefined): Observed {
+  if (proc) {
+    watcher.claudeRan.add(o.nativeId)
+    return {
+      ...o,
+      status: proc.status === "busy" ? "working" : "waiting",
+      statusFrom: "agent",
+      statusAt: proc.statusAt ?? undefined,
+      asks: proc.status === "waiting",
+      running: true,
+      title: o.title ?? proc.name,
+      where: o.where ?? whereFromClaude(proc.entrypoint),
+    }
+  }
+  // Seen running here, and its process has ended: it was closed.
+  if (watcher.claudeRan.has(o.nativeId)) return { ...o, status: "idle", running: false }
+  return o
 }
 
 export async function claudeFile(

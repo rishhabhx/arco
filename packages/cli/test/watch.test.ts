@@ -6,10 +6,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { Database } from "bun:sqlite"
 import { agyAsk, agyReply, agyTranscriptPath, writeAgyConversation } from "../../core/test/support/agy-records.ts"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
+import { windowsStartTime } from "../../core/src/platform/pids.ts"
 import { MAIN, isolatedEnv } from "./harness.ts"
 // The real path, as git reports it (macOS: /private/var/..., Windows: no 8.3 short names).
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-watch-")))
@@ -333,6 +334,50 @@ test("records and global hooks update status live", async () => {
     return x?.attention === "permission" && x
   })
   expect(s.status).toBe("waiting")
+})
+
+test("Claude Code's own status, from its running process: working, needing you, and closed", async () => {
+  const id = "44444444-4444-4444-8444-444444444444"
+  claudeTranscript(id, repo, "tidy the checkout", "cli")
+  // A running Claude Code process: this test's own, so the id is alive (and on Windows, started when it says).
+  const procFile = path.join(claudeDir, "sessions", `${process.pid}.json`)
+  mkdirSync(path.dirname(procFile), { recursive: true })
+  const started = windowsStartTime(process.pid)
+  const proc = (status: string) =>
+    writeFileSync(
+      procFile,
+      JSON.stringify({
+        pid: process.pid,
+        sessionId: id,
+        cwd: repo,
+        startedAt: Date.now() - 60_000,
+        ...(typeof started === "bigint" ? { procStart: String(started) } : {}),
+        kind: "interactive",
+        entrypoint: "cli",
+        pidDomain: `${process.platform}:${os.hostname().toLowerCase()}`,
+        status,
+        updatedAt: Date.now(),
+        statusUpdatedAt: Date.now(),
+      }),
+    )
+  // The transcript's last turn ended, so it alone would read as waiting; the process says a turn is running.
+  proc("busy")
+  const working = await waitFor(async () => {
+    const s = byTitle((await arco("ls")).sessions, "tidy the checkout")
+    return s?.status === "working" && s
+  }, 30_000)
+  expect(working.meta.statusSource).toBe("agent")
+  expect(working.attention).toBeNull()
+
+  proc("waiting")
+  await waitFor(async () => {
+    const s = byTitle((await arco("ls")).sessions, "tidy the checkout")
+    return s?.status === "waiting" && s.attention === "input"
+  })
+
+  // Its process ends: the conversation was closed.
+  rmSync(procFile)
+  await waitFor(async () => byTitle((await arco("ls")).sessions, "tidy the checkout")?.status === "idle")
 })
 
 test("an Antigravity conversation started outside arco shows with its folder, status and tokens", async () => {

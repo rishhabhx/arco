@@ -30,6 +30,16 @@ export interface Observed {
   turnEndedAt?: number | null
   /** That turn ended on an error, as the records give it; `limit` when it was a plan's usage limit. */
   turnError?: { limit: boolean; message: string; type?: string } | null
+  /**
+   * The status is the agent's own, from its record of the running process (Claude Code's sessions/<pid>.json),
+   * as of `statusAt`; otherwise it's arco's reading of the transcript.
+   */
+  statusFrom?: "agent"
+  statusAt?: number
+  /** It's stopped on a question or a permission for the user, by its own account. */
+  asks?: boolean
+  /** Its process is running (true), or has ended since arco saw it running (false); unknown when not set. */
+  running?: boolean
 }
 
 /** An agent's own error for running out of its plan (not a passing rate limit it retries). */

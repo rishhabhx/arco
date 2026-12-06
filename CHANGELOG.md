@@ -5,6 +5,12 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Claude Code sessions arco didn't start show Claude's own status: working, waiting, or needing you on a permission
+  or a question, even without arco's hooks installed. One whose Claude is closed shows as idle at once, instead of
+  waiting for up to 45 minutes.
+
 ## [0.2.2] - 2026-12-06
 
 ### Changed

@@ -4,6 +4,7 @@
  * a desktop app), in any repository.
  *
  *   Claude Code  <config>/projects/<dir>/<session>.jsonl   turn boundaries, cwd, branch, entrypoint, tokens
+ *                <config>/sessions/<pid>.json             its running processes: busy, idle or waiting on the user
  *   Codex        <home>/sessions/YYYY/MM/DD/rollout-*.jsonl  task start/complete, cwd, originator, tokens, rate limits
  *   OpenCode     <data>/opencode.db (session_v2)             busy/idle times, directory, tokens, cost
  *   Antigravity  <home>/brain/<id>/…/transcript_full.jsonl   turn steps, tokens; the folder from <home>/conversations/<id>.db
@@ -12,7 +13,7 @@
  */
 import type { Database } from "bun:sqlite"
 import { type WatchRoot, type Observed, SLICE_MS } from "./observed.ts"
-import { type ClaudeState, claudeFile, scanClaude } from "./claude.ts"
+import { type ClaudeProc, type ClaudeState, claudeFile, scanClaude } from "./claude.ts"
 import { type AgyState, scanAntigravity } from "./antigravity.ts"
 import { type CodexState, codexFile, scanCodex } from "./codex.ts"
 import { scanOpencode } from "./opencode.ts"
@@ -27,6 +28,10 @@ export {
 
 export class AgentWatcher {
   claude = new Map<string, ClaudeState>()
+  /** Claude Code's record of each process it runs (sessions/<pid>.json), read again when the file changes. */
+  claudeProcs = new Map<string, { mtimeMs: number; proc: ClaudeProc | null }>()
+  /** Claude conversations seen running: once their process is gone, they're closed. */
+  claudeRan = new Set<string>()
   codex = new Map<string, CodexState>()
   agy = new Map<string, AgyState>()
   dbs = new Map<string, Database>()

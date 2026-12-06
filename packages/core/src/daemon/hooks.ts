@@ -50,7 +50,12 @@ export function onExternalHook(d: Daemon, p: { agent: string; event: string; pay
     setTimeout(() => void watchTick(d), 300)
     return
   }
-  const meta = { ...ext.meta, hookAttention: attention, where: p.payload?.__where ?? ext.meta.where }
+  const meta = {
+    ...ext.meta,
+    hookAttention: attention,
+    hookAt: Date.now(),
+    where: p.payload?.__where ?? ext.meta.where,
+  }
   const next = { ...ext, status: status ?? ext.status, attention, meta, updatedAt: Date.now() }
   d.external.set(id, next)
   d.emit("session.updated", next)

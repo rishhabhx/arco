@@ -192,7 +192,16 @@ export async function upsertExternal(d: Daemon, id: string, o: Observed) {
   const prev = d.external.get(id)
   const repo = await repoInfo(d, o.cwd)
   const hookAttention = (prev?.meta.hookAttention as SessionInfo["attention"]) ?? null
-  const status = hookAttention && o.status !== "idle" ? "waiting" : o.status
+  // The agent's own status, unless a hook told arco something since; else the records, with what hooks said.
+  const fromAgent = o.statusFrom === "agent" && (o.statusAt ?? 0) >= Number(prev?.meta.hookAt ?? 0)
+  const status = fromAgent ? o.status : hookAttention && o.status !== "idle" ? "waiting" : o.status
+  const attention = fromAgent
+    ? o.asks
+      ? (hookAttention ?? "input")
+      : null
+    : status === "waiting"
+      ? hookAttention
+      : null
   const info: SessionInfo = {
     id,
     title: (o.title ?? path.basename(o.cwd)).slice(0, 80),
@@ -204,7 +213,7 @@ export async function upsertExternal(d: Daemon, id: string, o: Observed) {
     branch: repo.repoPath ? (repo.branch ?? o.branch) : null,
     baseRef: repo.baseRef,
     status,
-    attention: status === "waiting" ? hookAttention : null,
+    attention,
     done: false,
     agentSessionId: o.nativeId,
     pid: null,
@@ -222,7 +231,8 @@ export async function upsertExternal(d: Daemon, id: string, o: Observed) {
       external: true,
       where: o.where,
       cwd: o.cwd,
-      statusSource: "records",
+      statusSource: fromAgent ? "agent" : "records",
+      running: o.running ?? null,
       usage: o.usage,
       source: o.source,
     },
@@ -230,6 +240,7 @@ export async function upsertExternal(d: Daemon, id: string, o: Observed) {
   const changed =
     !prev ||
     prev.status !== info.status ||
+    prev.attention !== info.attention ||
     prev.title !== info.title ||
     prev.branch !== info.branch ||
     prev.lastActivityAt !== info.lastActivityAt ||
