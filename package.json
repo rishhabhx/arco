@@ -20,6 +20,7 @@
     "postinstall": "bun scripts/fetch-conpty.ts --optional",
     "smoke": "bun scripts/smoke.ts",
     "bench": "bun scripts/bench.ts",
+    "load": "bun scripts/load.ts",
     "spec": "bun scripts/spec-vectors.ts",
     "install:local": "bun scripts/install.ts"
   },

@@ -11,6 +11,7 @@ bun run lint                       # Biome; bun run format fixes what it safely 
 bun run test                       # all tests, in parallel (real daemon, PTYs, git)
 bun run drive-tui                  # dashboard in a hidden PTY; prints screens to check UI changes
 bun run bench                      # start times and memory against this machine's baseline
+bun run build && bun run load      # the daemon under 1-30 stand-in agents: cpu, memory, lag, attach, hook latency
 bun run spec                       # regenerate spec/vectors and spec/methods.json after a protocol change
 cargo fmt --all                    # Rust crates in crates/
 cargo clippy --workspace --all-targets -- -D warnings
