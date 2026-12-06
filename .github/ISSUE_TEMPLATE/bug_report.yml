@@ -1,0 +1,45 @@
+name: Bug report
+description: Something in arco doesn't work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The commands or keys, in order. The smaller, the better.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: arco version
+      description: "`arco --version`"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and terminal
+      placeholder: Windows 11, Windows Terminal 1.22
+    validations:
+      required: true
+  - type: input
+    id: agents
+    attributes:
+      label: Agents involved, and their versions
+      placeholder: claude 2.1.337, codex 0.174
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        The relevant lines from `~/.arco/logs/daemon.log`, or `arco doctor --json`. Remove anything private first:
+        email addresses, keys and tokens, file contents, names in paths.
+      render: text

@@ -1,0 +1,6 @@
+# Ideas and questions: a blank issue. A feature is agreed in an issue before it's built (CONTRIBUTING.md).
+blank_issues_enabled: true
+contact_links:
+  - name: Security
+    url: https://github.com/rishhabhx/arco/security
+    about: Report a vulnerability privately, not in an issue (see SECURITY.md).
