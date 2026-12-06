@@ -15,11 +15,20 @@ publish = false
 
 # Every dependency is named once, here; a crate adds only the features it needs.
 [workspace.dependencies]
+arco-protocol = { path = "crates/arco-protocol" }
+arco-store = { path = "crates/arco-store" }
+arco-daemon = { path = "crates/arco-daemon" }
 proptest = "1"
+# bundled: SQLite is built in, so no system library is needed and every platform runs the same version.
+rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 # preserve_order: JSON objects keep their field order, so a message encodes back to the bytes it came from.
 serde_json = { version = "1", features = ["preserve_order"] }
+tempfile = "3"
 thiserror = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

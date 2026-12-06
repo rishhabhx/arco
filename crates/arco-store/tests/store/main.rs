@@ -1,0 +1,98 @@
+//! The store opens what the TypeScript daemon makes, migrates as spec/store.md says, and reads rows the same.
+#![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+
+use arco_store::{MIGRATIONS, Store, StoreError};
+use rusqlite::Connection;
+use serde_json::json;
+
+fn backups(dir: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir.join("backups")) else { return Vec::new() };
+    entries.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect()
+}
+
+#[test]
+fn a_new_store_gets_every_migration_and_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("arco.db")).unwrap();
+    assert_eq!(store.version().unwrap(), i64::try_from(MIGRATIONS.len()).unwrap());
+    assert!(backups(dir.path()).is_empty());
+}
+
+#[test]
+fn an_older_store_is_copied_then_migrated_and_three_copies_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("arco.db");
+    for round in 0..4 {
+        {
+            let db = Connection::open(&file).unwrap();
+            if round == 0 {
+                db.execute_batch(MIGRATIONS[0]).unwrap();
+            } else {
+                db.execute_batch("DROP TABLE projects; ALTER TABLE accounts DROP COLUMN gateway;").unwrap();
+            }
+            db.pragma_update(None, "user_version", 1).unwrap();
+        }
+        let store = Store::open(&file).unwrap();
+        assert_eq!(store.version().unwrap(), 3);
+        // Copies made in the same millisecond still get names of their own.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let copies = backups(dir.path());
+    assert_eq!(copies.len(), 3, "{copies:?}");
+    assert!(copies.iter().all(|c| c.starts_with("arco-v1-") && c.ends_with(".db")), "{copies:?}");
+}
+
+#[test]
+fn a_store_from_a_newer_arco_is_refused_and_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("arco.db");
+    Connection::open(&file).unwrap().pragma_update(None, "user_version", 99).unwrap();
+    let Err(e) = Store::open(&file) else { panic!("a newer store was opened") };
+    assert!(matches!(e, StoreError::Newer { version: 99, known: 3, .. }));
+    assert_eq!(e.reason(), "database_newer");
+    assert!(e.to_string().contains("newer arco (database version 99; this arco knows 3)"), "{e}");
+    let v: i64 = Connection::open(&file).unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(v, 99);
+}
+
+#[test]
+fn rows_read_as_the_protocol_carries_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("arco.db");
+    let store = Store::open(&file).unwrap();
+    let db = Connection::open(&file).unwrap();
+    db.execute_batch(
+        r#"INSERT INTO sessions (id, title, kind, agent, account_id, repo_path, worktree_path, branch, base_ref, status,
+             attention, done, agent_session_id, pid, exit_code, prompt, parent_id, created_at, updated_at,
+             last_activity_at, cols, rows, meta)
+           VALUES ('ab12cd', 'fix the cart', 'task', 'claude', 'claude:default', '/r', '/r.arco/fix', 'arco/fix', 'main',
+             'waiting', 'permission', 1, 'native-1', NULL, 0, 'fix it', NULL, 1000, 2000, 1500, 100, 30,
+             '{"taskType":"bugfix","changed":{"files":1}}');
+           INSERT INTO accounts (id, provider, label, profile_dir, is_default, created_at, gateway)
+           VALUES ('claude:work', 'claude', 'work', '/p', 1, 5, NULL);
+           INSERT INTO projects (id, name, path, created_at, opened_at) VALUES ('p1', 'shop', '/r', 7, NULL);"#,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(store.list_sessions().unwrap()).unwrap(),
+        json!([{
+            "id": "ab12cd", "title": "fix the cart", "kind": "task", "agent": "claude", "accountId": "claude:default",
+            "repoPath": "/r", "worktreePath": "/r.arco/fix", "branch": "arco/fix", "baseRef": "main",
+            "status": "waiting", "attention": "permission", "done": true, "agentSessionId": "native-1", "pid": null,
+            "exitCode": 0, "prompt": "fix it", "parentId": null, "createdAt": 1000, "updatedAt": 2000,
+            "lastActivityAt": 1500, "attached": 0, "cols": 100, "rows": 30,
+            "meta": { "taskType": "bugfix", "changed": { "files": 1 } }
+        }])
+    );
+    assert_eq!(store.get_session("ab12cd").unwrap().map(|s| s.title), Some("fix the cart".to_string()));
+    assert_eq!(store.get_session("nope").unwrap(), None);
+    assert_eq!(
+        serde_json::to_value(store.list_accounts().unwrap()).unwrap(),
+        json!([{ "id": "claude:work", "provider": "claude", "label": "work", "profileDir": "/p", "createdAt": 5,
+                 "isDefault": true, "gateway": null }])
+    );
+    assert_eq!(
+        serde_json::to_value(store.list_projects().unwrap()).unwrap(),
+        json!([{ "id": "p1", "name": "shop", "path": "/r", "createdAt": 7, "openedAt": null }])
+    );
+}

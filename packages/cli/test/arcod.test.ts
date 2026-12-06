@@ -1,0 +1,119 @@
+/**
+ * The Rust daemon (crates/arcod) behind the TypeScript CLI: started by `arco` itself through ARCO_DAEMON_COMMAND,
+ * reading the store the TypeScript daemon writes, stopping and restarting the same way. Skipped until it's built
+ * (`cargo build -p arcod`).
+ */
+import { afterAll, expect, test } from "bun:test"
+import path from "node:path"
+import os from "node:os"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs"
+import { Database } from "bun:sqlite"
+import { MIGRATIONS, Store } from "../../core/src/platform/store.ts"
+import { VERSION } from "../../core/src/version.ts"
+import type { SessionInfo } from "../../core/src/types.ts"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
+import { MAIN, isolatedEnv } from "./harness.ts"
+
+const ARCOD = path.resolve(
+  import.meta.dir,
+  "../../../target/debug",
+  process.platform === "win32" ? "arcod.exe" : "arcod",
+)
+const built = existsSync(ARCOD)
+const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-arcod-")))
+afterAll(() => removeWhenFree(tmp))
+
+/** An arco home whose daemon is arcod. */
+function home(name: string) {
+  const dir = path.join(tmp, name)
+  mkdirSync(dir, { recursive: true })
+  const env = { ...isolatedEnv(dir, name), ARCO_DAEMON_COMMAND: JSON.stringify([ARCOD]) }
+  const run = async (...args: string[]) => {
+    const p = Bun.spawn([process.execPath, MAIN, ...args], { env, cwd: tmp, stdout: "pipe", stderr: "pipe" })
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
+    return { out, err, code }
+  }
+  const arco = async (...args: string[]) => {
+    const r = await run(...args, "--json")
+    if (r.code !== 0) throw new Error(`arco ${args.join(" ")} exited ${r.code}: ${r.err}`)
+    return JSON.parse(r.out)
+  }
+  return { dir: env.ARCO_HOME!, env, run, arco }
+}
+
+const session = (id: string, over: Partial<SessionInfo> = {}): SessionInfo => ({
+  id,
+  title: `session ${id}`,
+  kind: "task",
+  agent: "claude",
+  accountId: "claude:default",
+  repoPath: "/repos/shop",
+  worktreePath: `/repos/shop.arco/${id}`,
+  branch: `arco/${id}`,
+  baseRef: "main",
+  status: "detached",
+  attention: null,
+  done: false,
+  agentSessionId: null,
+  pid: null,
+  exitCode: null,
+  prompt: "fix the cart",
+  parentId: null,
+  createdAt: 1_765_000_000_000,
+  updatedAt: 1_765_000_100_000,
+  lastActivityAt: 1_765_000_050_000,
+  attached: 0,
+  cols: 120,
+  rows: 32,
+  meta: { taskType: "bugfix", continuation: { from: "working", at: 1 } },
+  ...over,
+})
+
+test.skipIf(!built)("arco starts arcod, which lists the sessions the TypeScript store wrote, exactly", async () => {
+  const h = home("lists")
+  const store = new Store(path.join(h.dir, "arco.db"))
+  store.insertSession(session("aa11bb"))
+  store.insertSession(session("cc22dd", { createdAt: 1_765_000_200_000, done: true, attention: "permission" }))
+  const expected = store.listSessions()
+  store.db.close()
+
+  const { sessions } = await h.arco("ls")
+  expect(sessions).toEqual(expected)
+  // It's arcod that answered: started by arco, reporting arco's version.
+  const info = await h.arco("daemon", "start")
+  expect(info.version).toBe(VERSION)
+  expect(info.pty).toBe("none")
+  expect(readFileSync(path.join(h.dir, "arcod.pid"), "utf8")).toBe(String(info.pid))
+
+  const missing = await h.run("diff", "aa11bb")
+  expect(missing.code).toBe(1)
+  expect(missing.err).toContain("Unknown method session.diff")
+
+  const restarted = await h.arco("daemon", "restart")
+  expect(restarted.before.pid).toBe(info.pid)
+  expect(restarted.pid).not.toBe(info.pid)
+  expect((await h.arco("ls")).sessions).toEqual(expected)
+
+  const stopped = await h.arco("daemon", "stop")
+  expect(stopped.stopped).toBe(true)
+  expect(await h.arco("daemon", "stop")).toEqual({ running: false })
+})
+
+test.skipIf(!built)(
+  "a store an older arco left is copied, then migrated, as the TypeScript daemon does it",
+  async () => {
+    const h = home("migrates")
+    mkdirSync(h.dir, { recursive: true })
+    const db = new Database(path.join(h.dir, "arco.db"), { create: true })
+    db.exec(MIGRATIONS[0]!)
+    db.exec("PRAGMA user_version = 1")
+    db.close()
+
+    expect((await h.arco("ls")).sessions).toEqual([])
+    const after = new Database(path.join(h.dir, "arco.db"))
+    expect(after.query("PRAGMA user_version").get()).toEqual({ user_version: MIGRATIONS.length })
+    after.close()
+    expect(readdirSync(path.join(h.dir, "backups")).filter((f) => /^arco-v1-.*\.db$/.test(f))).toHaveLength(1)
+    await h.arco("daemon", "stop")
+  },
+)

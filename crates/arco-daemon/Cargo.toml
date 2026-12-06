@@ -1,0 +1,23 @@
+[package]
+name = "arco-daemon"
+description = "The arco daemon: one per user, owning every agent's terminal; clients reach it over spec/protocol.md."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+arco-protocol.workspace = true
+arco-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
