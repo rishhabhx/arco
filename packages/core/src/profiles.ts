@@ -27,6 +27,7 @@ import { AGENT_KINDS, type AgentKind, type TaskType, type UsageInfo } from "./ty
 import { parseAntigravityUsage } from "./antigravity.ts"
 import { ArcoError } from "./protocol.ts"
 import { modelManifest } from "./manifest.ts"
+import { capture } from "./capture.ts"
 
 export type { TaskType }
 export type ProfileId = TaskType | "review"
@@ -182,11 +183,8 @@ const manifestFor = (agent: string) => modelManifest().agents[agent] ?? {}
 /** Run a command and return its stdout, or null if it isn't installed, fails or takes too long. */
 async function output(argv: string[], timeoutMs: number): Promise<string | null> {
   try {
-    const p = Bun.spawn(resolveArgv(argv), { stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true })
-    const timer = setTimeout(() => p.kill(), timeoutMs)
-    const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited])
-    clearTimeout(timer)
-    return code === 0 ? out : null
+    const r = await capture(resolveArgv(argv), { timeoutMs })
+    return r.code === 0 ? r.out : null
   } catch {
     return null
   }

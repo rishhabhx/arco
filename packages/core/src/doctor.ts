@@ -23,6 +23,7 @@ import { grokSetupStatus } from "./grok.ts"
 import { codexHome, codexHooksTrust } from "./codexhooks.ts"
 import { projectReadiness } from "./projectsetup.ts"
 import { agentVersions } from "./agentupdates.ts"
+import { capture } from "./capture.ts"
 
 export type CheckStatus = "ok" | "warn" | "fail" | "info"
 
@@ -36,11 +37,8 @@ export interface Check {
 
 async function run(argv: string[], ms = 10000): Promise<{ code: number | null; out: string }> {
   try {
-    const p = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true })
-    const timer = setTimeout(() => p.kill(), ms)
-    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-    clearTimeout(timer)
-    return { code, out: (out || err).trim() }
+    const r = await capture(argv, { timeoutMs: ms })
+    return { code: r.code, out: (r.out || r.err).trim() }
   } catch (e) {
     return { code: null, out: (e as Error).message }
   }

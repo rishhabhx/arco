@@ -23,6 +23,7 @@ import { paths } from "./paths.ts"
 import { parseSkillSource, type SkillSource } from "./skillsource.ts"
 import { resolveArgv } from "./adapters.ts"
 import * as G from "./git.ts"
+import { capture } from "./capture.ts"
 
 export type PluginAgent = "claude" | "codex" | "antigravity" | "grok"
 export const PLUGIN_AGENTS: PluginAgent[] = ["claude", "codex", "antigravity", "grok"]
@@ -119,11 +120,8 @@ async function runAgent(argv: string[], env: Record<string, string>, cwd: string
   } catch (e) {
     return { code: 127, out: "", err: (e as Error).message }
   }
-  const p = Bun.spawn(resolved, { cwd, env: { ...process.env, ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true })
-  const timer = setTimeout(() => p.kill(), timeoutMs)
-  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  clearTimeout(timer)
-  return { code, out, err }
+  const r = await capture(resolved, { cwd, env: { ...process.env, ...env }, timeoutMs })
+  return { code: r.code, out: r.out, err: r.err }
 }
 
 const lastLine = (s: string) => s.trim().split(/\r?\n/).filter(Boolean).pop() ?? ""

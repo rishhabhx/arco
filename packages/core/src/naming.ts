@@ -6,6 +6,7 @@
  */
 import { resolveArgv } from "./adapters.ts"
 import { HELPER_ENV } from "./paths.ts"
+import { capture } from "./capture.ts"
 
 export interface Naming {
   title: string
@@ -50,11 +51,8 @@ export async function nameTask(task: string, opts: { agent: string; model: strin
   }
   try {
     const env = { ...(process.env as Record<string, string>), [HELPER_ENV]: "1" }
-    const p = Bun.spawn(argv, { cwd: opts.cwd, env, stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true })
-    const timer = setTimeout(() => p.kill(), opts.timeoutMs ?? 60_000)
-    const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited])
-    clearTimeout(timer)
-    return code === 0 ? parseNaming(out) : null
+    const r = await capture(argv, { cwd: opts.cwd, env, timeoutMs: opts.timeoutMs ?? 60_000 })
+    return r.code === 0 ? parseNaming(r.out) : null
   } catch {
     return null
   }

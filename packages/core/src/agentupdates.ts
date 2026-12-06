@@ -9,6 +9,7 @@ import { ADAPTERS, resolveArgv, whichFresh } from "./adapters.ts"
 import { compareVersions } from "./release.ts"
 import { registryUrl } from "./update.ts"
 import type { AgentKind } from "./types.ts"
+import { capture } from "./capture.ts"
 
 /** The npm package each agent ships as, where it does. */
 export const AGENT_PACKAGES: Partial<Record<AgentKind, string>> = {
@@ -78,11 +79,8 @@ async function latestOf(pkg: string): Promise<string | null> {
 
 async function versionOf(argv: string[]): Promise<string | null> {
   try {
-    const p = Bun.spawn([...argv, "--version"], { stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true })
-    const timer = setTimeout(() => p.kill(), 15_000)
-    const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited])
-    clearTimeout(timer)
-    return code === 0 ? parseVersion(out) : null
+    const r = await capture([...argv, "--version"], { timeoutMs: 15_000 })
+    return r.code === 0 ? parseVersion(r.out) : null
   } catch {
     return null
   }

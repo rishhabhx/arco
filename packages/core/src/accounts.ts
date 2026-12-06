@@ -43,6 +43,7 @@ import type { Store } from "./store.ts"
 import { copyOwnSkills, linkGlobalSkillsInto } from "./skills.ts"
 import { GATEWAY_NAMES, GATEWAY_PROVIDERS, GATEWAYS, gatewayStatus, isGateway, loadGatewayKey } from "./gateways.ts"
 import type { AccountInfo, AccountProvider, AccountStatus, AgentKind, Gateway } from "./types.ts"
+import { capture as runCaptured } from "./capture.ts"
 
 export const PROVIDERS: AccountProvider[] = ["claude", "codex", "opencode", "antigravity", "grok", "fx"]
 
@@ -255,11 +256,8 @@ export function watchRoots(store: { listAccounts(): AccountInfo[] }): { provider
 /** Run a status command with an account's profile: its exit code and both streams, or null. */
 async function capture(argv: string[], env: Record<string, string>, timeoutMs: number): Promise<{ code: number; out: string } | null> {
   try {
-    const p = Bun.spawn(resolveArgv(argv), { env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true })
-    const timer = setTimeout(() => p.kill(), timeoutMs)
-    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-    clearTimeout(timer)
-    return { code, out: `${out}\n${err}` }
+    const r = await runCaptured(resolveArgv(argv), { env: { ...process.env, ...env }, timeoutMs })
+    return { code: r.code, out: `${r.out}\n${r.err}` }
   } catch {
     return null
   }
