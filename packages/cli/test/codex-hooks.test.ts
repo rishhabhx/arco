@@ -218,9 +218,12 @@ test.skipIf(!canRun)(
     await arco("send", s.id, "now do it [ask]")
     await until("the permission prompt", async () => (await session(s.id))?.attention === "permission")
     await arco("send", s.id, "--keys", "y")
+    // the prompt gone: working on, or (on a slow machine, between two looks) already done with that turn.
     await until("the answer to be seen", async () => {
       const x = await session(s.id)
-      return x?.status === "working" && x.attention === null
+      return (
+        x?.attention === null && (x.status === "working" || Number(x.meta.turnEndedAt) > Number(first.meta.turnEndedAt))
+      )
     })
     const second = await until("the turn to end", async () => {
       const x = await session(s.id)
