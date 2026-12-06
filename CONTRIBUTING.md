@@ -45,8 +45,8 @@ bun run test         # every test, in parallel
   records, skills, git work and the request contract. Its tests are in `packages/core/test`.
 - `packages/cli`: the `arco` command. It parses arguments and asks the daemon; one module per area in
   `src/commands/`. The end-to-end tests are in `packages/cli/test`.
-- `packages/tui`: the dashboard (OpenTUI and Solid). The project dashboard is split into its state, keys and view
-  in `src/dashboard/`.
+- `packages/tui`: the terminal UI (OpenTUI and Solid): the home tabs in `src/home/`, a project's dashboard in
+  `src/dashboard/`, and the building blocks both use in `src/ui/`. Its tests are in `packages/tui/test`.
 - `scripts`: build, smoke test, benchmark, test runner, npm packaging.
 
 [ARCHITECTURE.md](ARCHITECTURE.md) is the map: how the parts fit, and the rules they keep.

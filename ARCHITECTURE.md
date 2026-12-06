@@ -40,8 +40,8 @@ Everything arco can do. The CLI and the dashboard stay thin.
 
 - `daemon.ts`: the daemon's lifecycle, its connections, and the sessions' state. The rest of its work is in
   `daemon/`, as functions that take the daemon (`notice(d, rt, kind)`):
-  - `daemon/handlers/<area>.ts`: one handler per request a client can make, grouped by area (sessions, projects,
-    work, accounts, skills).
+  - `daemon/handlers/<area>.ts`: one handler per request a client can make, grouped by area (sessions, changes,
+    projects, work, accounts, skills).
   - `daemon/processes.ts` starts agents in PTYs and reads their screens. `daemon/hooks.ts` takes what agents'
     hooks report. `daemon/restore.ts` brings sessions back after a restart. The other modules there are named
     for what they do (limits, watching, notices, prs, schedules, queue, review, subagents, conflicts, cleanup).
@@ -50,7 +50,8 @@ Everything arco can do. The CLI and the dashboard stay thin.
 - `protocol.ts` (the framing), `client.ts` (`ArcoClient`), `types.ts` (sessions, accounts, projects).
 - `agents/`: how each agent is started and heard from. `adapters.ts` has one adapter per agent (its command line,
   hooks, how to resume); `acp.ts` speaks the Agent Client Protocol; `mcp.ts` gives agents arco's own tools.
-- `accounts/`: several logins per agent (profiles), gateway accounts, plan limits, usage, models.
+- `accounts/`: several logins per agent (profiles), gateway accounts, plan limits, usage, models. `status.ts` asks
+  who each is signed in as; `carry.ts` moves a conversation to another account.
 - `records/`: agents' own records, read incrementally. `watch.ts` turns them into live sessions (one module per
   agent: `claude.ts`, `codex.ts`, `antigravity.ts`, `opencode.ts`); `activity.ts` counts them for the Activity tab;
   `lines.ts` reads a file a piece at a time.
@@ -65,17 +66,43 @@ skills, system); `attach.ts` (a terminal attached to a session); `acp-bridge.ts`
 
 ### packages/tui
 
-`app.tsx` holds the screens' frame (`Root`): the start screen, the home tabs (`home.tsx`, `projects.tsx`,
-`accounts.tsx`, `skills.tsx`, `activity.tsx`), and a project's dashboard. The dashboard is `dashboard/state.tsx`
-(its state and actions, `createDashboard`), `dashboard/keys.tsx` (what each key does) and `dashboard/view.tsx`
-(what it draws).
+`app.tsx` holds the screens (`Root`): the start screen (`splash.tsx`), the home tabs, and a project's dashboard.
+
+- `home/`: the home tabs, one module each (`projects.tsx`, `accounts.tsx`, `skills.tsx`, `activity.tsx`,
+  `settings.tsx`), and the tab bar they share (`tabs.tsx`). The Activity tab's views are in `home/activity/`.
+- `dashboard.tsx` and `dashboard/`: a project's dashboard. Its state is made of parts (`screen`, `sessions`,
+  `layout`, `changes`, `terminal`, `form`) that `dashboard/state.ts` puts together; `keys.ts` says what each key
+  does; `view.tsx` draws it from `header`, `sidebar`, `session` (with `diff` and `details`) and `newsession`, with
+  the dialogs over it (`switcher`, `prefs`).
+- `ui/`: what every screen uses: colours and status looks (`theme.ts`), icons, cards, meters and charts, the
+  picker, the wordmark.
+
+A screen with parts follows the daemon's pattern: `x.tsx` is its entry and `x/` holds its parts, each given the
+screen's state and doing one thing. The home tabs and the dashboard share code only through `ui/`.
 
 ### Tests and scripts
 
 `packages/core/test` checks core logic directly. `packages/cli/test` runs the CLI against a real daemon, with real
-PTYs and git, and stand-in agents (`fakes/`). `harness.ts` gives each file its own isolated arco. `scripts/` builds
+PTYs and git, and stand-in agents (`fakes/`). `harness.ts` gives each file its own isolated arco.
+`packages/tui/test` checks the UI's helpers and that the embedded terminal works on the platform; `tui-drive.ts`
+(`bun run drive-tui`) drives the real dashboard in a hidden terminal. `scripts/` builds
 the executable (`build.ts`), checks it (`smoke.ts`), measures it (`bench.ts`), runs the tests (`test.ts`) and
 packages it for npm (`npm.ts`).
+
+## Where a change goes
+
+- **A request to the daemon:** a handler in `daemon/handlers/<area>.ts`, its parameters typed (a new area's
+  handlers are added to `handlers` in `daemon.ts`). `api.ts` picks it up, so `ArcoClient.request` knows its
+  parameters and its result everywhere.
+- **A command:** a function in `packages/cli/src/commands/<area>.ts`, listed in that module's `commands` (or
+  `offline` when it needs no daemon) and under its area in `cli.ts`; its help in `help.ts`, and options that take a
+  value in `VALUE_FLAGS`.
+- **An agent:** its kind in `AgentKind` (`types.ts`) and an adapter in `agents/adapters.ts` (how it's started,
+  resumed and heard from); a reader in `records/` when its records tell status or usage.
+- **A home tab:** a module in `packages/tui/src/home/`, an entry in `HOME_TABS` (`tabs.tsx`), and its screen in
+  `app.tsx`.
+- **On the dashboard:** state in the part it belongs to (or a new part, put together in `dashboard/state.ts`), its
+  key in `keys.ts`, and what it draws in the view module for that part of the screen.
 
 ## Invariants
 

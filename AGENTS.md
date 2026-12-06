@@ -18,7 +18,11 @@ agent's home). Never point a test at the real `~/.arco` or the default pipe/sock
 
 ## Rules
 
-- Capabilities live in `packages/core`; the CLI and TUI stay thin.
+- Capabilities live in `packages/core`; the CLI and TUI stay thin. New code goes where ARCHITECTURE.md's "Where a
+  change goes" says.
+- One job per module. A module that grows past about 500 lines splits by concern, the way `daemon/` and
+  `dashboard/` are: `x.ts(x)` is the entry, its parts are in `x/`. In the TUI, the home tabs and the dashboard share
+  code only through `ui/`.
 - A daemon request is a handler in `packages/core/src/daemon/handlers/<area>.ts` with typed parameters; clients
   call it through `ArcoClient.request`, checked against `api.ts`.
 - CLI contract: stdout holds only the result; `--json` prints exactly one document; errors go to stderr with a
