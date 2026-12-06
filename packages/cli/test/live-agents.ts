@@ -8,6 +8,7 @@
  * run over the Agent Client Protocol (approving permission requests automatically). an agent that
  * hits its usage limit is reported as blocked and skips the rest of its checks. with --restart the
  * daemon restarts while each agent is mid-answer, and each should continue its turn in the new one.
+ * LIVE_KEEP=1 keeps the throwaway folder (each session's output.log is a recording of its terminal).
  */
 import path from "node:path"
 import os from "node:os"
@@ -367,8 +368,10 @@ try {
   await c.request("daemon.stop").catch(() => {})
   c.close()
   await Bun.sleep(1500)
-  try {
-    rmSync(tmp, { recursive: true, force: true })
-  } catch {}
+  if (process.env.LIVE_KEEP) console.log(`\nkept ${tmp}`)
+  else
+    try {
+      rmSync(tmp, { recursive: true, force: true })
+    } catch {}
   process.exit(0)
 }
