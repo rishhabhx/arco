@@ -55,4 +55,5 @@ agent's home). Never point a test at the real `~/.arco` or the default pipe/sock
   crate, each block with a `// SAFETY:` comment; processes only through that crate (hidden window, cleaned env,
   tree kill); environment read once, at startup. Every dependency is added in the root `Cargo.toml` and must pass
   `deny.toml`.
+- Comments in lowercase: sentences start small; names, acronyms and identifiers keep their capitals.
 - Don't open issues or pull requests unless you're asked to.
