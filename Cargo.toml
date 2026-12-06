@@ -18,8 +18,11 @@ publish = false
 arco-protocol = { path = "crates/arco-protocol" }
 arco-os = { path = "crates/arco-os" }
 arco-store = { path = "crates/arco-store" }
+arco-terminal = { path = "crates/arco-terminal" }
 arco-daemon = { path = "crates/arco-daemon" }
 proptest = "1"
+# the screen mirror: of the emulators tried on recorded agent output, the one that matched xterm.js cell for cell.
+alacritty_terminal = { version = "0.25", default-features = false }
 # safe system calls on Unix (signals), so arco-os needs no unsafe code there.
 rustix = { version = "1", features = ["process"] }
 # bundled: SQLite is built in, so no system library is needed and every platform runs the same version.

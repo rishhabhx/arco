@@ -1,0 +1,17 @@
+[package]
+name = "arco-terminal"
+description = "A session's terminal: the screen mirror every byte goes through, its snapshots, and its answers to what the agent asks the terminal."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+alacritty_terminal.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
