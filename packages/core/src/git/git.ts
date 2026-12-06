@@ -110,8 +110,11 @@ export function worktreeBase(repoRoot: string, location = "beside"): string {
   return path.join(path.dirname(repoRoot), `${path.basename(repoRoot)}.arco`)
 }
 
-/** keep worktrees placed inside the repo out of its status, without touching tracked files. */
-async function excludeInside(repoRoot: string) {
+/**
+ * keep .arco/ folders out of the repository's status (worktrees placed inside it, files arco leaves in a worktree for
+ * an agent), in .git/info/exclude: never committed, and no tracked file touched.
+ */
+export async function excludeInside(repoRoot: string) {
   const common = path.resolve(repoRoot, await out(["rev-parse", "--git-common-dir"], repoRoot))
   const file = path.join(common, "info", "exclude")
   mkdirSync(path.dirname(file), { recursive: true })

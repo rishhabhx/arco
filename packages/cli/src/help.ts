@@ -100,8 +100,9 @@ Usage
   arco pr <id> --watch | --unwatch   watch the pull request of its branch (made elsewhere), or stop
   arco review <id> [--agent a] [--account x] [--auto-apply]
   arco review apply <review-id> send a finished review back to the author
-  arco handoff <id> [--agent a|auto] [--account x] [--model m] [--acp] [--message note]
-                                stop the agent and continue its task with another one in the same worktree
+  arco handoff <id> [--agent a|auto] [--account x] [--model m] [--effort e] [--acp] [--message note]
+                                stop the agent and continue its task with another one in the same worktree,
+                                given the whole conversation so far (.arco/conversations/<id>.md there)
   arco switch <id> [--account x] [--model m|default] [--effort e|default] [--force]
                                 go on with the same conversation on another account of the same provider
                                 (Claude Code, Codex), or with another model or effort; between turns

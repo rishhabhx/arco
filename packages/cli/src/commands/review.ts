@@ -60,6 +60,7 @@ async function handoffCommand({ c, rest, flags, json }: Ctx): Promise<number> {
     agent: flagAgentOrAuto(flags, "agent", "a"),
     accountId: flagText(flags, "account") ?? null,
     model: flagText(flags, "model", "m"),
+    effort: flagText(flags, "effort"),
     transport: flags.acp ? "acp" : undefined,
     approve: flags.approve === "auto" ? "auto" : undefined,
     message: flagText(flags, "message"),

@@ -3,8 +3,8 @@
  *
  * another account of the same provider, or another model or effort: the same conversation goes on
  * (the agent stops between turns and resumes it). an account of another provider can't take a
- * conversation over, so that is a hand-off: the other agent starts in the same worktree, told the
- * task, the changes so far and the last screen. the dialog says which one each choice is.
+ * conversation over, so that is a hand-off: the other agent starts in the same worktree, given the
+ * whole conversation so far, the changes and the last screen. the dialog says which one each choice is.
  */
 import type { KeyEvent } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
@@ -79,7 +79,7 @@ export function Switcher(props: {
     const agent = agentOf()
     const m = models[agent]
     const own = m?.models.find((x) => x.id === model())?.efforts
-    if (!EFFORT_AGENTS.includes(agent) || (own && !own.length) || mode() === "handoff") return []
+    if (!EFFORT_AGENTS.includes(agent) || (own && !own.length)) return []
     const levels = own ?? m?.efforts ?? []
     return ["default", ...levels, ...(effort() !== "default" && !levels.includes(effort()) ? [effort()] : [])]
   })
@@ -132,6 +132,7 @@ export function Switcher(props: {
           agent: t.provider,
           accountId: t.id,
           model: model() === "default" ? undefined : model(),
+          effort: effort() === "default" ? undefined : effort(),
         })
         props.onDone(next, `${ADAPTERS[next.agent].label} on ${t.id} continues ${s().id} as ${next.id}`)
       }
@@ -182,8 +183,8 @@ export function Switcher(props: {
     if (m === "none") return `${ADAPTERS[t.provider].label} can't take over a ${s().kind} session.`
     if (m === "handoff") {
       return t.provider === s().agent
-        ? `${ADAPTERS[t.provider].label} can't move a conversation: a hand-off continues the task on ${t.id}, told what happened.`
-        : `hand-off: ${ADAPTERS[t.provider].label} starts fresh in the same worktree, told the task, the changes and the screen.`
+        ? `${ADAPTERS[t.provider].label} can't move a conversation: a hand-off continues on ${t.id}, given the conversation.`
+        : `hand-off: ${ADAPTERS[t.provider].label} takes over in the same worktree, given the whole conversation so far.`
     }
     return t.id === s().accountId
       ? "same account: the conversation resumes with the new model or effort."
@@ -243,10 +244,7 @@ export function Switcher(props: {
       </text>
       <text wrapMode="none">
         {label("effort", "effort")}
-        <Show
-          when={effortChoices().length}
-          fallback={<span style={{ fg: C.faint }}>{mode() === "handoff" ? "the other agent's own" : "n/a"}</span>}
-        >
+        <Show when={effortChoices().length} fallback={<span style={{ fg: C.faint }}>{"n/a"}</span>}>
           <For each={effortChoices()}>
             {(e) => (
               <span

@@ -16,7 +16,8 @@ import { cleanPlan, removeSession } from "../cleanup.ts"
 import { deliverQueue } from "../prs.ts"
 import { createSession, spawnAgent } from "../processes.ts"
 import { launch } from "../queue.ts"
-import { handoff, inject, startReview, switchSession } from "../review.ts"
+import { inject, startReview } from "../review.ts"
+import { handoff, switchSession } from "../handoff.ts"
 import { scheduleConflictScan } from "../conflicts.ts"
 
 export function sessionsHandlers(d: Daemon) {

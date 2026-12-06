@@ -13,6 +13,11 @@ What changed in each release of arco, newest first. The format follows
 
 ### Changed
 
+- A hand-off (`arco handoff`, or `w` on the dashboard to another agent) gives the next agent the whole conversation so
+  far: every request, answer and tool call, read from the agent's own record (Claude Code, Codex, OpenCode,
+  Antigravity) into `.arco/conversations/<id>.md` in the worktree, which git doesn't see. It starts by reading it,
+  instead of from a note about the task. `arco handoff` takes `--effort`, and the old session no longer resumes by
+  itself when its limit resets.
 - An account at its plan's limit is passed over when arco picks one (`--account auto`, a hand-off), until the limit
   resets.
 

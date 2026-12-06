@@ -29,6 +29,10 @@ export interface HandoffFacts {
   changes: string[]
   screen: string
   note: string | null
+  /** the previous agent's whole conversation, written into the worktree (a path relative to it), when arco read one. */
+  conversation?: { rel: string; entries: number } | null
+  /** conversations from before that one (the task changed hands more than once), oldest first. */
+  earlier?: string[]
 }
 
 export function handoffPrompt(f: HandoffFacts): string {
@@ -36,6 +40,14 @@ export function handoffPrompt(f: HandoffFacts): string {
     `You are taking over a coding task that another agent (${f.fromLabel}) was working on in this worktree${f.reason ? `; ${f.reason}` : ""}.`,
     `The task:\n${f.task.trim()}`,
   ]
+  if (f.conversation) {
+    const before = f.earlier?.length
+      ? ` It went on from an earlier conversation, in ${f.earlier.map((e) => `\`${e}\``).join(" and ")}: read that too where you need how the work began.`
+      : ""
+    parts.push(
+      `Its whole conversation so far (${f.conversation.entries} messages: every request, answer and tool call, long output cut short) is in \`${f.conversation.rel}\`. Read all of it before you change anything: it is your memory of this task, what was asked, decided, tried and done.${before}`,
+    )
+  }
   if (f.base) {
     const shown = f.changes.slice(0, 60)
     parts.push(
