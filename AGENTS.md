@@ -1,0 +1,39 @@
+# AGENTS.md
+
+Guidance for coding agents working on arco. Read ARCHITECTURE.md first; CONTRIBUTING.md has the rest.
+
+## Commands
+
+```sh
+bun install
+bun run typecheck                  # tsc, strict: sources and tests
+bun run lint                       # Biome; bun run format fixes what it safely can
+bun run test                       # all tests, in parallel (real daemon, PTYs, git)
+bun run drive-tui                  # dashboard in a hidden PTY; prints screens to check UI changes
+bun run bench                      # start times and memory against this machine's baseline
+```
+
+Tests isolate themselves (`isolatedEnv` in packages/cli/test/harness.ts sets `ARCO_HOME`, `ARCO_SOCKET` and every
+agent's home). Never point a test at the real `~/.arco` or the default pipe/socket.
+
+## Rules
+
+- Capabilities live in `packages/core`; the CLI and TUI stay thin.
+- A daemon request is a handler in `packages/core/src/daemon/handlers/<area>.ts` with typed parameters; clients
+  call it through `ArcoClient.request`, checked against `api.ts`.
+- CLI contract: stdout holds only the result; `--json` prints exactly one document; errors go to stderr with a
+  stable `reason` and at most one exact next command; exit 0 done, 1 failed, 2 usage. Read value options with
+  `flagText`/`flagAgent`, never `flags.x` directly.
+- Report unknown rather than guess: status and usage say where they came from, and missing data is `null`/unknown,
+  never zero.
+- Agent hooks (`arco hook …`) must stay silent on stdout, never exit non-zero, and never autostart the daemon.
+- Windows: every non-PTY child process the daemon spawns must pass `windowsHide: true`, or users get a console
+  window per call. Resolve npm `.cmd` shims with `resolveArgv`; never pass prompts through `cmd.exe`. Run a command
+  with a time limit through `capture()`.
+- Don't modify the user's index or worktree to inspect changes: use `git.snapshot()` (temp index).
+- Terminal bytes travel as DATA frames, never inside JSON.
+- A bug fix comes with a test that fails without it. Touching startup, hooks, record reading or daemon memory: run
+  `bun run bench` before and after.
+- When an invariant in ARCHITECTURE.md changes, update ARCHITECTURE.md in the same change. A user-visible change gets
+  a line under `[Unreleased]` in CHANGELOG.md.
+- Don't open issues or pull requests unless you're asked to.
