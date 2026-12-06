@@ -176,3 +176,21 @@ fn a_wrapped_line_followed_by_an_empty_one_keeps_every_line_in_a_snapshot() {
     assert_eq!(m.screen_text(), "0123456789\n\nafter\n\n");
     assert_eq!(round_trip(&mut m).screen_text(), m.screen_text());
 }
+
+#[test]
+fn colours_are_read_as_the_typescript_daemon_reads_them() {
+    use arco_terminal::normalize_color as n;
+    assert_eq!(n("#ccc").as_deref(), Some("#cccccc"));
+    assert_eq!(n(" #A0B1C2 ").as_deref(), Some("#a0b1c2"));
+    assert_eq!(n("rgb:1010/2020/3030").as_deref(), Some("#102030"));
+    assert_eq!(n("rgb:f/8/0").as_deref(), Some("#ff8800"));
+    assert_eq!(n("rgb:12345/0/0"), None);
+    assert_eq!(n("red"), None);
+    assert_eq!(TerminalColors::parse(Some(&[]), None, Some("nope")), None);
+    let first = TerminalColors::parse(Some(&[None, Some("#aa0000")]), None, Some("rgb:1010/2020/3030")).unwrap();
+    let second = TerminalColors::parse(None, Some("#ccc"), None).unwrap();
+    let merged = TerminalColors::merged(Some(&first), second);
+    assert_eq!(merged.foreground.as_deref(), Some("#cccccc"));
+    assert_eq!(merged.background.as_deref(), Some("#102030"));
+    assert_eq!(merged.palette, [None, Some("#aa0000".to_string())]);
+}

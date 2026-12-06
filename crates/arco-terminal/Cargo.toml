@@ -9,8 +9,10 @@ publish.workspace = true
 
 [dependencies]
 alacritty_terminal.workspace = true
-arco-os.workspace = true
 portable-pty.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+arco-os.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

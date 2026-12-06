@@ -16,6 +16,6 @@ mod scan;
 mod snapshot;
 mod xterm;
 
-pub use colors::{ColorQueries, TerminalColors};
+pub use colors::{ColorQueries, TerminalColors, normalize_color};
 pub use mirror::Mirror;
 pub use pty::{PtyEvent, PtyOptions, PtyProcess};

@@ -56,7 +56,8 @@ pub enum PtyEvent {
 pub struct PtyProcess {
     pid: Option<u32>,
     master: Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>,
-    writer: Arc<Mutex<Option<Box<dyn Write + Send>>>>,
+    /// typing, handed to a thread of its own: a program that doesn't read its input never holds up the caller.
+    writer: Arc<Mutex<Option<mpsc::Sender<Vec<u8>>>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     exited: Arc<AtomicBool>,
 }
@@ -87,7 +88,9 @@ impl PtyProcess {
         let writer = pty.master.take_writer().map_err(io::Error::other)?;
         let killer = child.clone_killer();
         let master = Arc::new(Mutex::new(Some(pty.master)));
-        let writer = Arc::new(Mutex::new(Some(writer)));
+        let (typed, typing) = mpsc::channel::<Vec<u8>>();
+        std::thread::Builder::new().name("pty-write".into()).spawn(move || write_input(writer, &typing))?;
+        let writer = Arc::new(Mutex::new(Some(typed)));
         let exited = Arc::new(AtomicBool::new(false));
 
         let on_event = Arc::new(Mutex::new(on_event));
@@ -153,9 +156,12 @@ impl PtyProcess {
         if self.exited() {
             return;
         }
+        if data.is_empty() {
+            return;
+        }
         let mut writer = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(w) = writer.as_mut()
-            && (w.write_all(data).is_err() || w.flush().is_err())
+        if let Some(w) = writer.as_ref()
+            && w.send(data.to_vec()).is_err()
         {
             *writer = None;
         }
@@ -196,6 +202,15 @@ impl PtyProcess {
         #[cfg(not(unix))]
         let _ended_either_way = force;
         let _killed = self.killer.lock().unwrap_or_else(PoisonError::into_inner).kill();
+    }
+}
+
+/// writes what is typed, in order, until the terminal closes or the sender goes.
+fn write_input(mut writer: Box<dyn Write + Send>, typing: &mpsc::Receiver<Vec<u8>>) {
+    while let Ok(data) = typing.recv() {
+        if writer.write_all(&data).and_then(|()| writer.flush()).is_err() {
+            break;
+        }
     }
 }
 

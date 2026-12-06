@@ -147,3 +147,58 @@ fn reply(code: u32, params: &[&[u8]], st: &str, colors: &TerminalColors) -> Stri
     }
     out
 }
+
+/// "#rgb", "#rrggbb" or an X11 "rgb:r/g/b" spec (1–4 hex digits per channel) as "#rrggbb" (`normalizeColor`).
+pub fn normalize_color(spec: &str) -> Option<String> {
+    let s = spec.trim().to_lowercase();
+    let hex = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_hexdigit());
+    if let Some(digits) = s.strip_prefix('#') {
+        return match digits.len() {
+            6 if hex(digits) => Some(s.clone()),
+            3 if hex(digits) => Some(format!("#{}", digits.chars().flat_map(|c| [c, c]).collect::<String>())),
+            _ => None,
+        };
+    }
+    let parts: Vec<&str> = s.strip_prefix("rgb:")?.split('/').collect();
+    if parts.len() != 3 || parts.iter().any(|p| p.len() > 4 || !hex(p)) {
+        return None;
+    }
+    let scale = |p: &str| -> Option<String> {
+        let value = f64::from(u32::from_str_radix(p, 16).ok()?);
+        let max = f64::from(16u32.pow(u32::try_from(p.len()).ok()?) - 1);
+        Some(format!("{:02x}", (value / max * 255.0).round() as u8))
+    };
+    Some(format!("#{}{}{}", scale(parts[0])?, scale(parts[1])?, scale(parts[2])?))
+}
+
+impl TerminalColors {
+    /// known colours from an untrusted report (`parseColors`): none when it names none. the palette is at most
+    /// 256 entries; anything that isn't a colour is unknown.
+    pub fn parse(palette: Option<&[Option<&str>]>, foreground: Option<&str>, background: Option<&str>) -> Option<Self> {
+        let colors = TerminalColors {
+            palette: palette.unwrap_or_default().iter().take(256).map(|c| c.and_then(normalize_color)).collect(),
+            foreground: foreground.and_then(normalize_color),
+            background: background.and_then(normalize_color),
+        };
+        (colors.foreground.is_some() || colors.background.is_some() || colors.palette.iter().any(Option::is_some))
+            .then_some(colors)
+    }
+
+    /// `next` over `self` (`mergeColors`): what a report says replaces what was known, the rest stays.
+    pub fn merged(prev: Option<&TerminalColors>, next: TerminalColors) -> TerminalColors {
+        let mut palette = prev.map(|p| p.palette.clone()).unwrap_or_default();
+        for (i, c) in next.palette.into_iter().enumerate() {
+            if let Some(c) = c {
+                if palette.len() <= i {
+                    palette.resize(i + 1, None);
+                }
+                palette[i] = Some(c);
+            }
+        }
+        TerminalColors {
+            palette,
+            foreground: next.foreground.or_else(|| prev.and_then(|p| p.foreground.clone())),
+            background: next.background.or_else(|| prev.and_then(|p| p.background.clone())),
+        }
+    }
+}
