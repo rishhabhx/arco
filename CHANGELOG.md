@@ -5,6 +5,8 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-06
+
 ### Changed
 
 - Agents' hooks run `arco-hook`, a small native program installed beside `arco`, instead of arco itself: each

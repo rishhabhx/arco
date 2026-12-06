@@ -12,7 +12,7 @@
     },
     "packages/cli": {
       "name": "@arco/cli",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "bin": {
         "arco": "./src/main.ts",
       },
@@ -26,7 +26,7 @@
     },
     "packages/core": {
       "name": "@arco/core",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "dependencies": {
         "@xterm/addon-serialize": "^0.13.0",
         "@xterm/headless": "^5.5.0",
@@ -35,7 +35,7 @@
     },
     "packages/tui": {
       "name": "@arco/tui",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "dependencies": {
         "@arco/core": "workspace:*",
         "@opentui/core": "^0.9.12",
