@@ -51,24 +51,24 @@ interface Handler {
 
 /** the shell command Codex runs for one event: `arco hook codex <event>`, quoted for its shell. */
 export function codexHookCommand(
-  selfArgv: string[],
+  hookArgv: string[],
   event: CodexHookEvent,
   platform: NodeJS.Platform = process.platform,
 ): string {
-  const argv = [...selfArgv, "hook", "codex", event]
+  const argv = [...hookArgv, "hook", "codex", event]
   if (platform === "win32") return `& ${argv.map((a) => `'${a.replace(/'/g, "''")}'`).join(" ")}`
   return argv.map(shellQuote).join(" ")
 }
 
-function handler(selfArgv: string[], event: CodexHookEvent): Handler {
-  return { type: "command", command: codexHookCommand(selfArgv, event), timeout: TIMEOUT[event], async: true }
+function handler(hookArgv: string[], event: CodexHookEvent): Handler {
+  return { type: "command", command: codexHookCommand(hookArgv, event), timeout: TIMEOUT[event], async: true }
 }
 
 /** the -c flags that give Codex arco's hooks. */
-export function codexHookArgs(selfArgv: string[]): string[] {
+export function codexHookArgs(hookArgv: string[]): string[] {
   const out: string[] = []
   for (const e of CODEX_HOOK_EVENTS) {
-    const h = handler(selfArgv, e)
+    const h = handler(hookArgv, e)
     // TOML basic strings take JSON's escapes.
     out.push(
       "-c",
@@ -82,7 +82,7 @@ export function codexHookArgs(selfArgv: string[]): string[] {
  * Codex with arco's hooks and nothing to do: it opens on its review of them, for the user to trust
  * them. its folder (arco's home) is trusted for this run only, so the review is all it asks.
  */
-export function codexReviewArgv(selfArgv: string[], cwd: string, gateway: Gateway | null): string[] {
+export function codexReviewArgv(hookArgv: string[], cwd: string, gateway: Gateway | null): string[] {
   const folder = process.platform === "win32" ? cwd.toLowerCase() : cwd
   const key = folder.includes("'") ? JSON.stringify(folder) : `'${folder}'`
   return [
@@ -92,7 +92,7 @@ export function codexReviewArgv(selfArgv: string[], cwd: string, gateway: Gatewa
     ...(gateway ? codexGatewayArgs(gateway) : []),
     "-c",
     `projects={ ${key} = { trust_level = "trusted" } }`,
-    ...codexHookArgs(selfArgv),
+    ...codexHookArgs(hookArgv),
   ]
 }
 
@@ -140,7 +140,7 @@ export interface CodexHooksTrust {
 }
 
 /** whether a Codex home trusts arco's hooks as this arco would give them. reads only. */
-export function codexHooksTrust(home: string, selfArgv: string[]): CodexHooksTrust {
+export function codexHooksTrust(home: string, hookArgv: string[]): CodexHooksTrust {
   const file = path.join(home, "config.toml")
   const total = CODEX_HOOK_EVENTS.length
   let table: Record<string, { trusted_hash?: unknown; enabled?: unknown }> = {}
@@ -161,7 +161,7 @@ export function codexHooksTrust(home: string, selfArgv: string[]): CodexHooksTru
   let disabled = false
   let changed = false
   for (const e of CODEX_HOOK_EVENTS) {
-    const want = codexHookHash(e, handler(selfArgv, e))
+    const want = codexHookHash(e, handler(hookArgv, e))
     // hooks given as -c flags have "<root><session-flags>/config.toml" as their source.
     const mine = Object.entries(table).filter(
       ([k]) => k.endsWith(`config.toml:${SNAKE[e]}:0:0`) && /[\\/]<session-flags>[\\/]config\.toml:/.test(k),

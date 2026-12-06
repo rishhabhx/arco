@@ -6,7 +6,8 @@
  *
  * what's measured, in an isolated home with generated agent records (never the real ones):
  *   command    `arco --version`, from start to exit
- *   hook       `arco hook claude Stop` with no daemon (agents run one per prompt and turn)
+ *   hook       `arco hook claude Stop` with no daemon (agents run one per prompt and turn), and arco-hook's when
+ *              it was built
  *   ls         `arco ls --json` with the daemon up
  *   dashboard  from start until the dashboard's start screen is drawn
  *   scan       the daemon's first read of the records: time, longest stall, peak memory
@@ -33,12 +34,14 @@ if (args[0] === "--scan-child") await scanChild(args[1]!)
 const RUNS = value("runs", 21)
 const THRESHOLD = value("threshold", 0.15)
 const exe = path.join(root, "dist", process.platform === "win32" ? "arco.exe" : "arco")
+const hookExe = path.join(root, "dist", process.platform === "win32" ? "arco-hook.exe" : "arco-hook")
 const baselineFile = path.join(root, ".bench", "baseline.json")
 
 type Metrics = Record<string, number>
 const LABELS: Record<string, string> = {
   command_ms: "command start (ms)",
   hook_ms: "agent hook (ms)",
+  native_hook_ms: "agent hook, arco-hook (ms)",
   ls_ms: "arco ls, daemon up (ms)",
   dashboard_ms: "dashboard start screen (ms)",
   scan_ms: "first record scan (ms)",
@@ -257,6 +260,10 @@ function scanTimes(): Metrics {
 const timesWithoutDaemon = (): Metrics => ({
   command_ms: timeRuns([exe, "--version"], RUNS),
   hook_ms: timeRuns([exe, "hook", "claude", "Stop"], RUNS, '{"session_id":"bench"}'),
+  // what agents' hooks run when it was built beside arco.
+  ...(existsSync(hookExe)
+    ? { native_hook_ms: timeRuns([hookExe, "hook", "claude", "Stop"], RUNS, '{"session_id":"bench"}') }
+    : {}),
 })
 const timesWithDaemon = async (): Promise<Metrics> => ({
   ls_ms: timeRuns([exe, "ls", "--json"], Math.max(5, Math.floor(RUNS / 2))),

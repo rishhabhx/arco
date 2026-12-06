@@ -93,9 +93,9 @@ export function grokHookEntry(selfArgv: string[], event: string) {
   return { type: "command", command: command!, args: [...rest, "hook", "grok", event], timeout: 10 }
 }
 
-function hooksFile(selfArgv: string[]) {
+function hooksFile(hookArgv: string[]) {
   const hooks: Record<string, unknown> = {}
-  for (const e of GROK_HOOK_EVENTS) hooks[e] = [{ hooks: [grokHookEntry(selfArgv, e)] }]
+  for (const e of GROK_HOOK_EVENTS) hooks[e] = [{ hooks: [grokHookEntry(hookArgv, e)] }]
   return JSON.stringify({ hooks }, null, 2) + "\n"
 }
 
@@ -126,10 +126,11 @@ function tomlLines(t: ReturnType<typeof mcpTable>): string[] {
   ]
 }
 
-export function ensureGrokSetup(selfArgv: string[]): { hooks: EntryResult; mcp: EntryResult } {
+/** arco's entries in grok's files: hooks run `hookArgv` (arco-hook, or arco itself), the MCP server arco. */
+export function ensureGrokSetup(selfArgv: string[], hookArgv = selfArgv): { hooks: EntryResult; mcp: EntryResult } {
   const f = grokFiles()
   return {
-    hooks: tryEntry(f.hooks, () => setOwnFile(f.hooks, hooksFile(selfArgv))),
+    hooks: tryEntry(f.hooks, () => setOwnFile(f.hooks, hooksFile(hookArgv))),
     mcp: tryEntry(f.config, () => setTomlTable(f.config, "mcp_servers.arco", tomlLines(mcpTable(selfArgv)))),
   }
 }
@@ -142,12 +143,15 @@ export function removeGrokSetup(): { hooks: EntryResult; mcp: EntryResult } {
   }
 }
 
-export function grokSetupStatus(selfArgv: string[]): { file: string; state: EntryState; error?: string }[] {
+export function grokSetupStatus(
+  selfArgv: string[],
+  hookArgv = selfArgv,
+): { file: string; state: EntryState; error?: string }[] {
   const f = grokFiles()
   const text = existsSync(f.hooks) ? readFileSync(f.hooks, "utf8") : null
   const hooks = {
     file: f.hooks,
-    state: (text === null ? "missing" : text === hooksFile(selfArgv) ? "installed" : "stale") as EntryState,
+    state: (text === null ? "missing" : text === hooksFile(hookArgv) ? "installed" : "stale") as EntryState,
   }
   return [hooks, tomlTableState(f.config, ["mcp_servers", "arco"], mcpTable(selfArgv))]
 }

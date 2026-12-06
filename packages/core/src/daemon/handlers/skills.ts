@@ -2,7 +2,7 @@
 import { writeFileSync, rmSync } from "node:fs"
 import type { Daemon } from "../../daemon.ts"
 import { type Handler, globalSetup, grokKeepFile } from "../shared.ts"
-import { paths, selfCommand } from "../../platform/paths.ts"
+import { hookCommand, paths, selfCommand } from "../../platform/paths.ts"
 import { ArcoError } from "../../protocol.ts"
 import { detectAgents } from "../../agents/adapters.ts"
 import { codexHome, codexHooksTrust } from "../../agents/codexhooks.ts"
@@ -57,11 +57,11 @@ import type { AgentKind } from "../../types.ts"
 export function skillsHandlers(d: Daemon) {
   return {
     "hooks.status": (_c, p: { account?: string | null }) =>
-      claudeAccounts(d, p?.account).map((a) => hookStatus(a, selfCommand())),
+      claudeAccounts(d, p?.account).map((a) => hookStatus(a, hookCommand())),
     "hooks.install": (_c, p: { account?: string | null }) =>
-      claudeAccounts(d, p?.account).map((a) => installHooks(a, selfCommand())),
+      claudeAccounts(d, p?.account).map((a) => installHooks(a, hookCommand())),
     "hooks.uninstall": (_c, p: { account?: string | null }) =>
-      claudeAccounts(d, p?.account).map((a) => uninstallHooks(a, selfCommand())),
+      claudeAccounts(d, p?.account).map((a) => uninstallHooks(a, hookCommand())),
     // skills (skills.ts): machine-wide in ~/.agents/skills, or a project's in .agents/skills.
     "skills.list": async (_c, p: { cwd?: string }) => {
       const project = await skillScope(d, { cwd: p?.cwd }).catch(() => null)
@@ -292,16 +292,16 @@ export function skillsHandlers(d: Daemon) {
     "codexhooks.status": (_c, p: { account?: string | null }) =>
       codexAccounts(d, p?.account).map((a) => ({
         account: a.id,
-        ...codexHooksTrust(codexHome(a.profileDir), selfCommand()),
+        ...codexHooksTrust(codexHome(a.profileDir), hookCommand()),
       })),
     "codexhooks.review": (_c, p: { account?: string | null }) => reviewCodexHooks(d, p?.account ?? null),
     // arco's entries in the config files of agents that only read hooks and MCP servers from there.
     "agentconfig.status": (_c, p: { agent: string }) =>
       globalSetup(p?.agent)
-        .status(selfCommand())
+        .status(selfCommand(), hookCommand())
         .map((f) => ({ ...f, changed: false })),
     "agentconfig.install": (_c, p: { agent: string }) => {
-      const r = globalSetup(p?.agent).ensure(selfCommand())
+      const r = globalSetup(p?.agent).ensure(selfCommand(), hookCommand())
       // installed on purpose: it stays when no session runs.
       if (p?.agent === "grok") writeFileSync(grokKeepFile(), "")
       return [r.hooks, r.mcp].map((f) => ({

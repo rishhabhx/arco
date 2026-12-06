@@ -42,11 +42,11 @@ export function antigravityHookCommand(selfArgv: string[], event: string) {
   return [...selfArgv.map((a) => shellQuote(portablePath(a))), "hook", "antigravity", event].join(" ")
 }
 
-function hooksEntry(selfArgv: string[]) {
+function hooksEntry(hookArgv: string[]) {
   const entry: Record<string, unknown> = {}
   // these events take a flat list of handlers (only the tool events group them under a matcher).
   for (const e of ANTIGRAVITY_HOOK_EVENTS)
-    entry[e] = [{ type: "command", command: antigravityHookCommand(selfArgv, e), timeout: 10 }]
+    entry[e] = [{ type: "command", command: antigravityHookCommand(hookArgv, e), timeout: 10 }]
   return entry
 }
 
@@ -56,11 +56,14 @@ function mcpEntry(selfArgv: string[]) {
   return { command, args: [...args, "mcp"], timeoutSeconds: 3600 }
 }
 
-/** make sure arco's entries are in agy's global files, pointing at this arco. */
-export function ensureAntigravitySetup(selfArgv: string[]): { hooks: EntryResult; mcp: EntryResult } {
+/** make sure arco's entries are in agy's global files, pointing at this arco (hooks: at `hookArgv`). */
+export function ensureAntigravitySetup(
+  selfArgv: string[],
+  hookArgv = selfArgv,
+): { hooks: EntryResult; mcp: EntryResult } {
   const f = antigravityFiles()
   return {
-    hooks: tryEntry(f.hooks, () => setJsonKey(f.hooks, ["arco"], hooksEntry(selfArgv))),
+    hooks: tryEntry(f.hooks, () => setJsonKey(f.hooks, ["arco"], hooksEntry(hookArgv))),
     mcp: tryEntry(f.mcp, () => setJsonKey(f.mcp, ["mcpServers", "arco"], mcpEntry(selfArgv))),
   }
 }
@@ -74,10 +77,13 @@ export function removeAntigravitySetup(): { hooks: EntryResult; mcp: EntryResult
 }
 
 /** whether arco's entries are present, and whether they run this arco. */
-export function antigravitySetupStatus(selfArgv: string[]): { file: string; state: EntryState; error?: string }[] {
+export function antigravitySetupStatus(
+  selfArgv: string[],
+  hookArgv = selfArgv,
+): { file: string; state: EntryState; error?: string }[] {
   const f = antigravityFiles()
   return [
-    jsonKeyState(f.hooks, ["arco"], hooksEntry(selfArgv)),
+    jsonKeyState(f.hooks, ["arco"], hooksEntry(hookArgv)),
     jsonKeyState(f.mcp, ["mcpServers", "arco"], mcpEntry(selfArgv)),
   ]
 }

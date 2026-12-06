@@ -36,8 +36,8 @@ export function claudeSettingsFile(account: AccountInfo): string {
   return path.join(dir, "settings.json")
 }
 
-export function externalHookCommand(selfArgv: string[], event: string) {
-  return [...selfArgv.map((a) => shellQuote(portablePath(a))), "hook", "claude", event, "--external"].join(" ")
+export function externalHookCommand(hookArgv: string[], event: string) {
+  return [...hookArgv.map((a) => shellQuote(portablePath(a))), "hook", "claude", event, "--external"].join(" ")
 }
 
 const isArco = (h: any) => typeof h?.command === "string" && / hook claude \w+ --external$/.test(h.command)
@@ -78,7 +78,7 @@ function stripArco(hooks: Record<string, any>): Record<string, any> {
   return out
 }
 
-export function hookStatus(account: AccountInfo, selfArgv: string[]): HookFileStatus {
+export function hookStatus(account: AccountInfo, hookArgv: string[]): HookFileStatus {
   const file = claudeSettingsFile(account)
   const base: HookFileStatus = {
     account: account.id,
@@ -102,7 +102,7 @@ export function hookStatus(account: AccountInfo, selfArgv: string[]): HookFileSt
         if (!isArco(h)) base.others++
         else {
           base.installed.push(event)
-          if (h.command !== externalHookCommand(selfArgv, event)) base.stale.push(event)
+          if (h.command !== externalHookCommand(hookArgv, event)) base.stale.push(event)
         }
       }
     }
@@ -110,7 +110,7 @@ export function hookStatus(account: AccountInfo, selfArgv: string[]): HookFileSt
   return base
 }
 
-export function installHooks(account: AccountInfo, selfArgv: string[]): HookFileStatus & { backup: string | null } {
+export function installHooks(account: AccountInfo, hookArgv: string[]): HookFileStatus & { backup: string | null } {
   const file = claudeSettingsFile(account)
   const { data, exists } = readSettings(file)
   let backup: string | null = null
@@ -123,21 +123,21 @@ export function installHooks(account: AccountInfo, selfArgv: string[]): HookFile
   for (const event of HOOK_EVENTS) {
     hooks[event] = [
       ...(hooks[event] ?? []),
-      { hooks: [{ type: "command", command: externalHookCommand(selfArgv, event), timeout: 10 }] },
+      { hooks: [{ type: "command", command: externalHookCommand(hookArgv, event), timeout: 10 }] },
     ]
   }
   writeSettings(file, { ...data, hooks })
-  return { ...hookStatus(account, selfArgv), backup }
+  return { ...hookStatus(account, hookArgv), backup }
 }
 
-export function uninstallHooks(account: AccountInfo, selfArgv: string[]): HookFileStatus {
+export function uninstallHooks(account: AccountInfo, hookArgv: string[]): HookFileStatus {
   const file = claudeSettingsFile(account)
   const { data, exists } = readSettings(file)
-  if (!exists) return hookStatus(account, selfArgv)
+  if (!exists) return hookStatus(account, hookArgv)
   const hooks = stripArco(data.hooks ?? {})
   const next = { ...data }
   if (Object.keys(hooks).length) next.hooks = hooks
   else delete next.hooks
   writeSettings(file, next)
-  return hookStatus(account, selfArgv)
+  return hookStatus(account, hookArgv)
 }

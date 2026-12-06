@@ -1,7 +1,8 @@
 /**
- * build a single arco executable:
- *   bun run build                        this machine        →  dist/arco[.exe]
- *   bun run build --target linux-arm64   one release target  →  dist/linux-arm64/arco
+ * build a single arco executable, and arco-hook beside it:
+ *   bun run build                        this machine        →  dist/arco[.exe], dist/arco-hook[.exe]
+ *   bun run build --target linux-arm64   one release target  →  dist/linux-arm64/arco, dist/linux-arm64/arco-hook
+ * --require-hook makes arco-hook's absence an error (a release); --hook-only builds it alone.
  *
  * targets are the npm platform packages (packages/core/src/platform/release.ts). each is built on its own
  * OS: another arch or libc of that OS is cross-compiled, which needs the dashboard renderer's
@@ -15,7 +16,7 @@
  */
 import path from "node:path"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { CONPTY_VERSION } from "../packages/core/src/terminal/conpty.ts"
 import { TARGETS, exeName, targetParts, type Target } from "../packages/core/src/platform/release.ts"
 import { untarEntries } from "../packages/core/src/platform/update.ts"
@@ -56,6 +57,67 @@ if (t.platform !== process.platform) {
   console.error(`${target} is built on ${t.platform} (this machine is ${process.platform})`)
   process.exit(2)
 }
+const outDir = requested ? path.join(root, "dist", target) : path.join(root, "dist")
+
+// ---------------------------------------------------------------- arco-hook
+
+/**
+ * the Rust triple arco-hook is built for: on Linux a static musl build, which runs on glibc and musl systems alike
+ * (so both packages of an arch carry the same one).
+ */
+const hookTriple = {
+  "win32-x64": "x86_64-pc-windows-msvc",
+  "win32-arm64": "aarch64-pc-windows-msvc",
+  "darwin-x64": "x86_64-apple-darwin",
+  "darwin-arm64": "aarch64-apple-darwin",
+  "linux-x64": "x86_64-unknown-linux-musl",
+  "linux-x64-musl": "x86_64-unknown-linux-musl",
+  "linux-arm64": "aarch64-unknown-linux-musl",
+  "linux-arm64-musl": "aarch64-unknown-linux-musl",
+}[target as string]
+
+/**
+ * arco-hook (crates/arco-hook) beside the executable: what agents' hooks run when it's there, in a few
+ * milliseconds. it needs Rust (rustup); without it, or without the target's Rust toolchain, arco is built alone
+ * and its hooks run arco itself, unless --require-hook (a release) makes that an error.
+ */
+function buildHook(): boolean {
+  const hookName = t.platform === "win32" ? "arco-hook.exe" : "arco-hook"
+  const hookOut = path.join(outDir, hookName)
+  rmSync(hookOut, { force: true })
+  const cargo = Bun.which("cargo")
+  if (!cargo || !hookTriple) {
+    console.error(`arco-hook not built: ${cargo ? `no Rust triple for ${target}` : "no Rust toolchain (rustup.rs)"}`)
+    return false
+  }
+  // linux-arm64 is linked by Rust's own linker: the musl build needs nothing from the system.
+  const env: Record<string, string> = { ...(process.env as Record<string, string>) }
+  if (hookTriple === "aarch64-unknown-linux-musl" && process.arch !== "arm64")
+    env.CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER = "rust-lld"
+  const added = Bun.spawnSync(["rustup", "target", "add", hookTriple], { env, stdout: "ignore", stderr: "inherit" })
+  const built = Bun.spawnSync([cargo, "build", "--release", "--locked", "-p", "arco-hook", "--target", hookTriple], {
+    cwd: root,
+    env,
+    stdout: "inherit",
+    stderr: "inherit",
+    windowsHide: true,
+  })
+  const from = path.join(root, "target", hookTriple, "release", hookName)
+  if (added.exitCode !== 0 || built.exitCode !== 0 || !existsSync(from)) {
+    console.error(`arco-hook not built for ${target}`)
+    return false
+  }
+  mkdirSync(outDir, { recursive: true })
+  copyFileSync(from, hookOut)
+  if (t.platform !== "win32") chmodSync(hookOut, 0o755)
+  if (t.platform === "darwin")
+    Bun.spawnSync(["codesign", "--force", "--sign", "-", hookOut], { stdio: ["ignore", "inherit", "inherit"] })
+  console.log(`built ${path.relative(root, hookOut)} for ${target} (${(statSync(hookOut).size / 1024).toFixed(0)} KB)`)
+  return true
+}
+// --hook-only: arco-hook alone (CI checks every target's builds this way).
+if (process.argv.includes("--hook-only")) process.exit(buildHook() ? 0 : 1)
+
 const renderer = `@opentui/core-${target}`
 if (!installed(renderer)) await fetchRenderer(renderer)
 
@@ -115,7 +177,6 @@ const solidPlugin = (await import(Bun.resolveSync("@opentui/solid/bun-plugin", p
 // bundler keeps every import it can't rule out, including the libc variant that isn't installed.
 const define: Record<string, string> = { "process.env.ARCO_BUILD": JSON.stringify("compiled") }
 if (t.platform === "linux") define["process.env.OPENTUI_LIBC"] = JSON.stringify(t.musl ? "musl" : "glibc")
-const outDir = requested ? path.join(root, "dist", target) : path.join(root, "dist")
 const outfile = path.join(outDir, exeName(target))
 const bunTarget = `bun-${t.platform === "win32" ? "windows" : t.platform}-${t.arch}${t.musl ? "-musl" : ""}`
 
@@ -158,3 +219,5 @@ const mb = (statSync(outfile).size / 1024 / 1024).toFixed(1)
 console.log(
   `built ${path.relative(root, outfile)} for ${target} (${mb} MB) in ${((Date.now() - t0) / 1000).toFixed(1)}s`,
 )
+
+if (!buildHook() && process.argv.includes("--require-hook")) process.exit(1)

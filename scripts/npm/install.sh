@@ -52,11 +52,16 @@ elif command -v shasum >/dev/null 2>&1; then actual=$(shasum -a 512 "$tmp/pkg.tg
 else fail "needs sha512sum or shasum to check the download"; fi
 [ "$actual" = "$expected" ] || fail "the download doesn't match the registry's checksum"
 
-tar -xzf "$tmp/pkg.tgz" -C "$tmp" package/bin/arco
+tar -xzf "$tmp/pkg.tgz" -C "$tmp" package/bin
 mkdir -p "$DIR"
-chmod 755 "$tmp/package/bin/arco"
-mv -f "$tmp/package/bin/arco" "$DIR/arco.new"
-mv -f "$DIR/arco.new" "$DIR/arco"
+# arco, and arco-hook (what agents' hooks run, beside it) when the package has it.
+for f in arco arco-hook; do
+  [ -f "$tmp/package/bin/$f" ] || continue
+  chmod 755 "$tmp/package/bin/$f"
+  mv -f "$tmp/package/bin/$f" "$DIR/$f.new"
+  mv -f "$DIR/$f.new" "$DIR/$f"
+done
+[ -f "$DIR/arco" ] || fail "the package had no arco executable"
 echo "installed arco $version to $DIR/arco"
 
 case ":$PATH:" in

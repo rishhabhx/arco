@@ -66,3 +66,64 @@ jobs:
           name: arco-${{ runner.os }}
           path: dist/arco*
           if-no-files-found: error
+
+  # arco-hook, the native program agents' hooks run: its lints and tests, every release target's build (as a
+  # release makes them), and the whole suite with it as every session's hook.
+  hook:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            targets: linux-x64 linux-arm64
+          - os: macos-latest
+            targets: darwin-arm64 darwin-x64
+          - os: windows-latest
+            targets: win32-x64 win32-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      # installs the toolchain rust-toolchain.toml names.
+      - run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      # the stand-in agents run on node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: git identity for test repositories
+        run: |
+          git config --global user.name "arco ci"
+          git config --global user.email "ci@localhost"
+          git config --global init.defaultBranch main
+
+      - run: bun install --frozen-lockfile
+      - run: cargo clippy -p arco-hook -p arco-protocol --all-targets --locked -- -D warnings
+      - run: cargo test -p arco-hook -p arco-protocol --locked
+
+      - name: every release target's arco-hook
+        shell: bash
+        run: for t in ${{ matrix.targets }}; do bun scripts/build.ts --target "$t" --hook-only --require-hook; done
+
+      - name: the suite, with arco-hook as every session's hook
+        shell: bash
+        run: |
+          native=$(echo "${{ matrix.targets }}" | cut -d ' ' -f 1)
+          hook=dist/$native/arco-hook
+          [ -f "$hook.exe" ] && hook=$hook.exe
+          export ARCO_HOOK=$(bun -e 'console.log(JSON.stringify([require("path").resolve(process.argv[1])]))' "$hook")
+          echo "ARCO_HOOK=$ARCO_HOOK"
+          bun run test

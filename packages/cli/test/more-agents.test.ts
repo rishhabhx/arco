@@ -393,10 +393,12 @@ test.skipIf(!canRun)(
       "StopCancelled",
       "Notification",
     ])
+    // the hook command: arco itself here, or a build of arco-hook when ARCO_HOOK names one.
+    const hook: string[] = process.env.ARCO_HOOK ? JSON.parse(process.env.ARCO_HOOK) : [process.execPath, MAIN]
     expect(hooks.hooks.Stop[0].hooks[0]).toEqual({
       type: "command",
-      command: process.execPath,
-      args: [MAIN, "hook", "grok", "Stop"],
+      command: hook[0],
+      args: [...hook.slice(1), "hook", "grok", "Stop"],
       timeout: 10,
     })
     expect(done.meta.lastMessage).toBe("Report: wrote k.txt")

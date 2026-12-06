@@ -12,6 +12,7 @@ bun run test                       # all tests, in parallel (real daemon, PTYs, 
 bun run drive-tui                  # dashboard in a hidden PTY; prints screens to check UI changes
 bun run bench                      # start times and memory against this machine's baseline
 bun run build && bun run load      # the daemon under 1-30 stand-in agents: cpu, memory, lag, attach, hook latency
+cargo test -p arco-hook -p arco-protocol   # arco-hook, the native program agents' hooks run (needs rustup)
 bun run spec                       # regenerate spec/vectors and spec/methods.json after a protocol change
 ```
 
@@ -46,8 +47,12 @@ agent's home). Never point a test at the real `~/.arco` or the default pipe/sock
   a line under `[Unreleased]` in CHANGELOG.md.
 - The store's schema is the files in `spec/store/` (one per migration, never edited once released); both daemons
   apply them (`spec/store.md`).
-- Rust (`crates/`): a port of the daemon to Rust, paused on `main` and continued, slowly, on the `rust-port`
-  branch. On `main`, leave `crates/` as it is. On `rust-port`, read `PORTING.md` first (where the port stands, its
-  rules, what to do next) and keep it current.
+- Rust (`crates/`): `arco-hook` (the native program agents' hooks run) and `arco-protocol`, which it uses, ship
+  from `main` and are tested there; `arco-hook` must send exactly what `arco hook` sends
+  (`packages/cli/test/hook-binary.test.ts`). The rest is a port of the daemon to Rust, paused on `main` and
+  continued, slowly, on the `rust-port` branch: on `main`, leave it as it is; on `rust-port`, read `PORTING.md`
+  first (where the port stands, its rules, what to do next) and keep it current.
 - Comments in lowercase: sentences start small; names, acronyms and identifiers keep their capitals.
+- Commit messages: what changed, as a sentence starting in lowercase (names, acronyms and identifiers keep their
+  capitals).
 - Don't open issues or pull requests unless you're asked to.

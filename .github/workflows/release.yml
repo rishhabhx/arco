@@ -79,9 +79,12 @@ jobs:
       - name: set the version
         run: bun scripts/npm.ts version ${{ needs.version.outputs.version }}
 
+      # arco-hook is built with Rust: the toolchain rust-toolchain.toml names.
+      - run: rustup toolchain install
+
       - name: build
         shell: bash
-        run: for t in ${{ matrix.targets }}; do bun scripts/build.ts --target "$t"; done
+        run: for t in ${{ matrix.targets }}; do bun scripts/build.ts --target "$t" --require-hook; done
 
       - name: smoke-test this runner's executable
         shell: bash
@@ -96,6 +99,8 @@ jobs:
           path: |
             dist/*/arco
             dist/*/arco.exe
+            dist/*/arco-hook
+            dist/*/arco-hook.exe
           if-no-files-found: error
 
   publish:
@@ -155,10 +160,10 @@ jobs:
           for dir in dist/*/; do
             target=$(basename "$dir")
             if [ -f "$dir/arco.exe" ]; then
-              (cd "$dir" && zip -q "../../release/arco-$target.zip" arco.exe)
+              (cd "$dir" && zip -q "../../release/arco-$target.zip" arco.exe arco-hook.exe)
             else
-              chmod 755 "$dir/arco"
-              tar --owner=0 --group=0 --numeric-owner -czf "release/arco-$target.tar.gz" -C "$dir" arco
+              chmod 755 "$dir/arco" "$dir/arco-hook"
+              tar --owner=0 --group=0 --numeric-owner -czf "release/arco-$target.tar.gz" -C "$dir" arco arco-hook
             fi
           done
           (cd release && sha256sum * > SHA256SUMS)

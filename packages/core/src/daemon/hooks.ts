@@ -13,7 +13,7 @@ import {
   summarizePayload,
   LATE_REPORT_MS,
 } from "./shared.ts"
-import { paths, selfCommand } from "../platform/paths.ts"
+import { hookCommand, paths, selfCommand } from "../platform/paths.ts"
 import { ArcoError } from "../protocol.ts"
 import { codexHome, codexHooksTrust, codexReviewArgv, type CodexHooksTrust } from "../agents/codexhooks.ts"
 import { defaultAccountId } from "../accounts/accounts.ts"
@@ -229,7 +229,7 @@ export async function reviewCodexHooks(
 ): Promise<{ account: string; trust: CodexHooksTrust; session: SessionInfo | null }> {
   const a = codexAccounts(d, id ?? defaultAccountId("codex"))[0]!
   const home = codexHome(a.profileDir)
-  const trust = codexHooksTrust(home, selfCommand())
+  const trust = codexHooksTrust(home, hookCommand())
   if (trust.state === "trusted") return { account: a.id, trust, session: null }
   const open = signingIn(d).get(a.id)
   if (open)
@@ -237,14 +237,14 @@ export async function reviewCodexHooks(
   const s = await createSession(
     d,
     { agent: "codex", cwd: paths.home, worktree: false, title: `review hooks ${a.id}`, accountId: a.id, kind: "login" },
-    { argv: codexReviewArgv(selfCommand(), paths.home, a.gateway) },
+    { argv: codexReviewArgv(hookCommand(), paths.home, a.gateway) },
   )
   const rt = d.rt(s.id)
   let asked = false
   const timer = setInterval(() => {
     if (!rt.pty || rt.pty.exited) return clearInterval(timer)
     if (rt.info.meta.blocker === "hooks review") asked = true
-    const trusted = codexHooksTrust(home, selfCommand()).state === "trusted"
+    const trusted = codexHooksTrust(home, hookCommand()).state === "trusted"
     if (!trusted && !(asked && !rt.info.meta.blocker)) return
     clearInterval(timer)
     rt.stopRequested = true
@@ -435,7 +435,7 @@ export function releaseGrokSetup(d: Daemon, all = false) {
   if (!all && [...d.runtimes.values()].some((r) => r.info.agent === "grok" && r.pty && !r.pty.exited)) return
   // only entries that run this arco: another arco's (an installed one, while this is a test or a
   // checkout) may be in use by its sessions, or installed to stay.
-  if (!grokSetupStatus(selfCommand()).some((e) => e.state === "installed")) return
+  if (!grokSetupStatus(selfCommand(), hookCommand()).some((e) => e.state === "installed")) return
   const r = removeGrokSetup()
   if (r.hooks.changed || r.mcp.changed) log("grok: no arco session runs grok; arco's hooks file and MCP entry removed")
 }

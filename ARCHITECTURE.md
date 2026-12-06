@@ -26,7 +26,9 @@ an editor) and read usage and limits from them.
 ## Entry points
 
 - `packages/cli/src/main.ts`: the executable's entry. `arco hook …` (run by agents on every prompt and turn) goes to
-  `hook.ts`, which loads only the daemon client; everything else goes to `cli.ts`.
+  `hook.ts`, which loads only the daemon client; everything else goes to `cli.ts`. Agents' hooks run
+  `crates/arco-hook` instead when it sits beside the executable (`hookCommand` in `platform/paths.ts`): it does
+  what `hook.ts` does, starting in a few milliseconds where arco takes tens.
 - `cli.ts` parses arguments and runs the command from `commands/<area>.ts`, loaded only when it runs. Most commands
   connect to the daemon (starting it if needed) and send it requests.
 - `arco daemon run` starts the daemon: `runDaemon` in `packages/core/src/daemon.ts`.
@@ -82,8 +84,9 @@ screen's state and doing one thing. The home tabs and the dashboard share code o
 
 ### crates
 
-A Rust port of the daemon (a Cargo workspace, the root `Cargo.toml`), held to `spec/` and to the same end-to-end
-tests. It is paused on `main` at its third phase of eight (the daemon's own requests, projects, accounts, and
+`arco-hook`, the native program agents' hooks run, and `arco-protocol`, the wire format it speaks, ship from here.
+The other crates are a Rust port of the daemon (a Cargo workspace, the root `Cargo.toml`), held to `spec/` and to
+the same end-to-end tests. It is paused on `main` at its third phase of eight (the daemon's own requests, projects, accounts, and
 shell sessions in their terminals) and continues on the `rust-port` branch, where `PORTING.md` has its layout,
 status and plan. The daemon arco runs is the TypeScript one in `packages/core`.
 
@@ -122,8 +125,8 @@ Rules the code keeps everywhere. Change one only on purpose, and update this fil
 - **Terminal bytes never travel inside JSON.** They go in DATA frames on their own channel.
 - **The CLI's output contract:** stdout holds only the result; `--json` prints exactly one JSON document; errors go
   to stderr with a stable `reason` and at most one exact next command; exit 0 done, 1 failed, 2 usage.
-- **Agent hooks are silent and harmless.** `arco hook …` prints nothing to stdout, never exits non-zero, never
-  starts the daemon, and gives up after a few seconds.
+- **Agent hooks are silent and harmless.** `arco hook …` and `arco-hook` print nothing to stdout, never exit
+  non-zero, never start the daemon, and give up after a few seconds.
 - **Unknown is reported as unknown.** Status, usage and limits say where they came from; missing data is `null`,
   never zero.
 - **The user's checkout is never changed to look at it.** Diffs and conflict checks read through a temporary index

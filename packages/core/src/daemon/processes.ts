@@ -3,7 +3,7 @@ import path from "node:path"
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, BLOCKERS, TURN_PROMPTS, log, shortId, queueOf } from "./shared.ts"
-import { ensureDir, paths, selfCommand, socketPath } from "../platform/paths.ts"
+import { ensureDir, hookCommand, paths, selfCommand, socketPath } from "../platform/paths.ts"
 import { ArcoError, encodeData } from "../protocol.ts"
 import { PtyProcess } from "../terminal/pty.ts"
 import { adapterFor, newAgentSessionId, resolveArgv } from "../agents/adapters.ts"
@@ -202,6 +202,7 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
       newAgentSessionId: assignId,
       account,
       selfArgv: selfCommand(),
+      hookArgv: hookCommand(),
       model: typeof info.meta.model === "string" ? info.meta.model : null,
       effort: typeof info.meta.effort === "string" ? info.meta.effort : null,
       repoPath: info.repoPath,

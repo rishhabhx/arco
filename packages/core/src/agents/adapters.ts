@@ -41,8 +41,10 @@ export interface LaunchContext {
   /** native id to assign to a new session (agents that accept one). */
   newAgentSessionId: string | null
   account: AccountInfo | null
-  /** argv that runs `arco` (hooks append "hook <agent> <event>"). */
+  /** argv that runs `arco` (its MCP server, terminals). */
   selfArgv: string[]
+  /** argv agents' hooks run, followed by "hook <agent> <event>": arco-hook, or `arco` itself (`hookCommand`). */
+  hookArgv: string[]
   /** model override for this session. */
   model: string | null
   /** effort override (Claude --effort, Codex model_reasoning_effort); null: the agent's default. */
@@ -79,8 +81,8 @@ export interface AgentAdapter {
   canResume(s: SessionInfo): boolean
 }
 
-function hookCommand(selfArgv: string[], agent: string, event: string) {
-  return [...selfArgv.map((a) => shellQuote(portablePath(a))), "hook", agent, event].join(" ")
+function hookLine(hookArgv: string[], agent: string, event: string) {
+  return [...hookArgv.map((a) => shellQuote(portablePath(a))), "hook", agent, event].join(" ")
 }
 
 const claude: AgentAdapter = {
@@ -103,7 +105,7 @@ const claude: AgentAdapter = {
     ]
     const hooks: Record<string, unknown> = {}
     for (const e of events)
-      hooks[e] = [{ hooks: [{ type: "command", command: hookCommand(ctx.selfArgv, "claude", e), timeout: 10 }] }]
+      hooks[e] = [{ hooks: [{ type: "command", command: hookLine(ctx.hookArgv, "claude", e), timeout: 10 }] }]
     // an account's own profile gets the machine's skills linked, any added since (by any tool).
     if (ctx.account?.profileDir) linkGlobalSkillsInto(ctx.account.profileDir)
     const settingsPath = path.join(ctx.sessionDir, "claude-settings.json")
@@ -157,15 +159,15 @@ const codex: AgentAdapter = {
   statusSource: "notify",
   preassignsId: false,
   launch(ctx) {
-    const notify = tomlArray([...ctx.selfArgv, "hook", "codex", "notify"])
+    const notify = tomlArray([...ctx.hookArgv, "hook", "codex", "notify"])
     // background sessions have nobody to answer an update prompt, and Enter on it runs a global
     // npm install; users update Codex from their own terminal.
     const argv = ["codex", "-c", `notify=${notify}`, "-c", "check_for_update_on_startup=false"]
     // a gateway account's models come from the gateway, with the key from the variable arco sets.
     if (ctx.account?.gateway) argv.push(...codexGatewayArgs(ctx.account.gateway))
     // Codex's hooks, only where they're trusted: untrusted, Codex would stop on its review first.
-    if (codexHooksTrust(codexHome(ctx.account?.profileDir ?? null), ctx.selfArgv).state === "trusted")
-      argv.push(...codexHookArgs(ctx.selfArgv))
+    if (codexHooksTrust(codexHome(ctx.account?.profileDir ?? null), ctx.hookArgv).state === "trusted")
+      argv.push(...codexHookArgs(ctx.hookArgv))
     // a worktree of a repository the user already trusts gets the same trust, instead of a prompt
     // for every new worktree path. so does a sub-agent: its parent already works in that checkout.
     const trusted =
@@ -279,7 +281,7 @@ const antigravity: AgentAdapter = {
   preassignsId: false,
   launch(ctx) {
     const notes: string[] = []
-    const setup = ensureAntigravitySetup(ctx.selfArgv)
+    const setup = ensureAntigravitySetup(ctx.selfArgv, ctx.hookArgv)
     if (!setup.hooks.ok) notes.push(`No status from hooks: ${setup.hooks.error}`)
     if (ctx.mcp && !setup.mcp.ok) notes.push(`No arco tools: ${setup.mcp.error}`)
     const argv = ["agy"]
@@ -317,7 +319,7 @@ const grok: AgentAdapter = {
   preassignsId: true,
   launch(ctx) {
     const notes: string[] = []
-    const setup = ensureGrokSetup(ctx.selfArgv)
+    const setup = ensureGrokSetup(ctx.selfArgv, ctx.hookArgv)
     if (!setup.hooks.ok) notes.push(`No status from hooks: ${setup.hooks.error}`)
     if (ctx.mcp && !setup.mcp.ok) notes.push(`No arco tools: ${setup.mcp.error}`)
     const argv = ["grok"]

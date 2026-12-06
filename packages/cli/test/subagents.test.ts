@@ -348,6 +348,7 @@ test("Codex and OpenCode get the arco tools and their role's limits in their own
     newAgentSessionId: null,
     account: null,
     selfArgv: ["arco"],
+    hookArgv: ["arco"],
     model: null,
     effort: null,
     repoPath: null,
