@@ -35,7 +35,10 @@ art.forEach((row, y) => {
     const color = row[x]
     let end = x + 1
     while (end < row.length && row[end] === color) end++
-    if (color) rects.push(`<rect x="${PAD + x * PX}" y="${PAD + y * PX}" width="${(end - x) * PX}" height="${PX}" fill="${color}"/>`)
+    if (color)
+      rects.push(
+        `<rect x="${PAD + x * PX}" y="${PAD + y * PX}" width="${(end - x) * PX}" height="${PX}" fill="${color}"/>`,
+      )
     x = end
   }
 })

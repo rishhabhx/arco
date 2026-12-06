@@ -71,7 +71,12 @@ test("a parent folder is saved with every repo inside it", async () => {
   expect(r.added).toBe(true)
   expect(r.project.name).toBe("product")
   expect(r.project.exists).toBe(true)
-  expect(r.project.repos.map((x: any) => x.rel.replaceAll("\\", "/"))).toEqual([".", "admin/panel", "backend", "frontend"])
+  expect(r.project.repos.map((x: any) => x.rel.replaceAll("\\", "/"))).toEqual([
+    ".",
+    "admin/panel",
+    "backend",
+    "frontend",
+  ])
   expect(r.project.repos.every((x: any) => x.branch === "main")).toBe(true)
   // The same folder again is the same project.
   const again = await arco("project", "add", product + path.sep)
@@ -95,12 +100,15 @@ test("names default to the folder's, stay unique, and can be chosen", async () =
 
 test("a session belongs to the project its repository is in", async () => {
   // `arco new` works where it is started: here, the product's backend repo.
-  const p = Bun.spawn([process.execPath, MAIN, "new", "--agent", "shell", "--worktree", "--title", "api work", "--json"], {
-    env,
-    cwd: path.join(product, "backend"),
-    stdout: "pipe",
-    stderr: "pipe",
-  })
+  const p = Bun.spawn(
+    [process.execPath, MAIN, "new", "--agent", "shell", "--worktree", "--title", "api work", "--json"],
+    {
+      env,
+      cwd: path.join(product, "backend"),
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  )
   const [out] = await Promise.all([new Response(p.stdout).text(), p.exited])
   const session = JSON.parse(out).session
   expect(session.repoPath).toBe(path.join(product, "backend"))

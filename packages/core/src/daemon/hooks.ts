@@ -65,7 +65,8 @@ export function onHook(d: Daemon, p: { sessionId?: string; agent: string; event:
   rt.heardFromAgent = true
   // Hearing from the agent means a dialog the screen showed is gone; a limit the agent itself
   // reported holds until it takes a new prompt.
-  if (rt.info.meta.blocker && (!rt.info.meta.blockerFrom || p.event === "UserPromptSubmit")) d.setMeta(rt, { blocker: null, blockerFrom: null, lastError: null })
+  if (rt.info.meta.blocker && (!rt.info.meta.blockerFrom || p.event === "UserPromptSubmit"))
+    d.setMeta(rt, { blocker: null, blockerFrom: null, lastError: null })
   if (p.event === "SessionStart") rescanSoon(d)
   if (p.agent === "codex" && p.event !== "notify") {
     rt.codexHooks = true
@@ -76,7 +77,11 @@ export function onHook(d: Daemon, p: { sessionId?: string; agent: string; event:
     if (turn && rt.codexEndedTurns.includes(turn)) return
     switch (p.event) {
       case "SessionStart":
-        if (pl.session_id) d.patch(rt, { agentSessionId: pl.session_id, meta: { ...rt.info.meta, transcriptPath: pl.transcript_path ?? null } })
+        if (pl.session_id)
+          d.patch(rt, {
+            agentSessionId: pl.session_id,
+            meta: { ...rt.info.meta, transcriptPath: pl.transcript_path ?? null },
+          })
         break
       case "UserPromptSubmit":
         if (turn && rt.codexAskedTurns.includes(turn)) break
@@ -93,7 +98,12 @@ export function onHook(d: Daemon, p: { sessionId?: string; agent: string; event:
       // A turn ends: done (Stop), or cut short with Esc (Interrupt).
       case "Stop":
       case "Interrupt":
-        endCodexTurn(d, rt, turn, typeof pl.last_assistant_message === "string" && pl.last_assistant_message ? pl.last_assistant_message : null)
+        endCodexTurn(
+          d,
+          rt,
+          turn,
+          typeof pl.last_assistant_message === "string" && pl.last_assistant_message ? pl.last_assistant_message : null,
+        )
         break
     }
     return
@@ -104,7 +114,10 @@ export function onHook(d: Daemon, p: { sessionId?: string; agent: string; event:
   if (p.agent === "claude" || p.agent === "acp") {
     switch (p.event) {
       case "SessionStart":
-        d.patch(rt, { agentSessionId: pl.session_id ?? rt.info.agentSessionId, meta: { ...rt.info.meta, transcriptPath: pl.transcript_path ?? null } })
+        d.patch(rt, {
+          agentSessionId: pl.session_id ?? rt.info.agentSessionId,
+          meta: { ...rt.info.meta, transcriptPath: pl.transcript_path ?? null },
+        })
         break
       case "UserPromptSubmit":
         d.patch(rt, { status: "working", attention: null })
@@ -114,19 +127,30 @@ export function onHook(d: Daemon, p: { sessionId?: string; agent: string; event:
       case "Interrupt": {
         const last = typeof pl.last_assistant_message === "string" ? pl.last_assistant_message : null
         const now = Date.now()
-        d.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) } })
+        d.patch(rt, {
+          status: "waiting",
+          attention: null,
+          meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) },
+        })
         afterTurn(d, rt)
         break
       }
       // Instead of Stop when an API error ended the turn.
       case "StopFailure": {
-        const last = typeof pl.last_assistant_message === "string" && pl.last_assistant_message.trim() ? pl.last_assistant_message : null
+        const last =
+          typeof pl.last_assistant_message === "string" && pl.last_assistant_message.trim()
+            ? pl.last_assistant_message
+            : null
         onStopFailure(d, rt, String(pl.error ?? "unknown"), String(pl.error_details ?? ""), last)
         break
       }
       case "Notification": {
         const msg = String(pl.message ?? "")
-        d.patch(rt, { status: "waiting", attention: notificationAttention(pl), meta: { ...rt.info.meta, lastNotification: msg } })
+        d.patch(rt, {
+          status: "waiting",
+          attention: notificationAttention(pl),
+          meta: { ...rt.info.meta, lastNotification: msg },
+        })
         break
       }
     }
@@ -152,7 +176,12 @@ export function onHook(d: Daemon, p: { sessionId?: string; agent: string; event:
         attention: null,
         // With records the id comes from the rollout, which is always the real thread.
         agentSessionId: rt.info.agentSessionId ?? (d.watcher ? null : threadId),
-        meta: { ...rt.info.meta, lastMessage: pl["last-assistant-message"] ?? null, lastMessageAt: Date.now(), lastTurnAt: Date.now() },
+        meta: {
+          ...rt.info.meta,
+          lastMessage: pl["last-assistant-message"] ?? null,
+          lastMessageAt: Date.now(),
+          lastTurnAt: Date.now(),
+        },
       })
       afterTurn(d, rt)
     }
@@ -175,7 +204,11 @@ export function endCodexTurn(d: Daemon, rt: Runtime, turn: string | null, last: 
   if (turn) rt.codexEndedTurns = [...rt.codexEndedTurns.slice(-19), turn]
   rt.turnPrompt = null
   const now = Date.now()
-  d.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) } })
+  d.patch(rt, {
+    status: "waiting",
+    attention: null,
+    meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) },
+  })
   afterTurn(d, rt)
 }
 
@@ -184,14 +217,19 @@ export function endCodexTurn(d: Daemon, rt: Runtime, turn: string | null, last: 
  * them (once per account; arco never writes that trust). The session ends once Codex trusts them,
  * or once its review is answered without.
  */
-export async function reviewCodexHooks(d: Daemon, id: string | null): Promise<{ account: string; trust: CodexHooksTrust; session: SessionInfo | null }> {
+export async function reviewCodexHooks(
+  d: Daemon,
+  id: string | null,
+): Promise<{ account: string; trust: CodexHooksTrust; session: SessionInfo | null }> {
   const a = codexAccounts(d, id ?? defaultAccountId("codex"))[0]!
   const home = codexHome(a.profileDir)
   const trust = codexHooksTrust(home, selfCommand())
   if (trust.state === "trusted") return { account: a.id, trust, session: null }
   const open = signingIn(d).get(a.id)
-  if (open) throw new ArcoError("invalid_state", `${a.id} has a sign-in or review open in ${open}.`, `arco attach ${open}`)
-  const s = await createSession(d, 
+  if (open)
+    throw new ArcoError("invalid_state", `${a.id} has a sign-in or review open in ${open}.`, `arco attach ${open}`)
+  const s = await createSession(
+    d,
     { agent: "codex", cwd: paths.home, worktree: false, title: `review hooks ${a.id}`, accountId: a.id, kind: "login" },
     { argv: codexReviewArgv(selfCommand(), paths.home, a.gateway) },
   )
@@ -225,7 +263,10 @@ export function onAntigravityHook(d: Daemon, rt: Runtime, event: string, pl: any
   const known = rt.info.agentSessionId
   if (conv && known && conv !== known) return
   if (conv && !known) {
-    d.patch(rt, { agentSessionId: conv, meta: { ...rt.info.meta, transcriptPath: typeof pl.transcriptPath === "string" ? pl.transcriptPath : null } })
+    d.patch(rt, {
+      agentSessionId: conv,
+      meta: { ...rt.info.meta, transcriptPath: typeof pl.transcriptPath === "string" ? pl.transcriptPath : null },
+    })
   } else if (typeof pl.transcriptPath === "string" && pl.transcriptPath !== rt.info.meta.transcriptPath) {
     d.setMeta(rt, { transcriptPath: pl.transcriptPath })
   }
@@ -241,7 +282,16 @@ export function onAntigravityHook(d: Daemon, rt: Runtime, event: string, pl: any
       const last = file ? antigravityLastText(file) : null
       const now = Date.now()
       const usage = antigravityUsage(d, file, now)
-      d.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}), ...(usage ? { usage } : {}) } })
+      d.patch(rt, {
+        status: "waiting",
+        attention: null,
+        meta: {
+          ...rt.info.meta,
+          lastTurnAt: now,
+          ...(last ? { lastMessage: last, lastMessageAt: now } : {}),
+          ...(usage ? { usage } : {}),
+        },
+      })
       afterTurn(d, rt)
       refreshAntigravityLimits(d)
       break
@@ -322,13 +372,20 @@ export function onGrokHook(d: Daemon, rt: Runtime, event: string, pl: any) {
         break
       }
       const now = Date.now()
-      d.patch(rt, { status: "waiting", attention: null, meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) } })
+      d.patch(rt, {
+        status: "waiting",
+        attention: null,
+        meta: { ...rt.info.meta, lastTurnAt: now, ...(last ? { lastMessage: last, lastMessageAt: now } : {}) },
+      })
       afterTurn(d, rt)
       break
     }
     case "Notification": {
       const msg = String(pl.message ?? "")
-      const attention = notificationAttention({ notification_type: pl.notificationType ?? pl.notification_type, message: msg })
+      const attention = notificationAttention({
+        notification_type: pl.notificationType ?? pl.notification_type,
+        message: msg,
+      })
       d.patch(rt, { status: "waiting", attention, meta: { ...rt.info.meta, lastNotification: msg } })
       // Nothing reports the answer: the screen shows when the prompt is gone.
       if (attention === "permission") {
@@ -383,7 +440,20 @@ export function onStopFailure(d: Daemon, rt: Runtime, error: string, details: st
   // The agent's own last message often already says it, details included.
   const text = last && details && last.includes(details) ? last : [details, last].filter(Boolean).join(" · ")
   if (isLimitError(error, text)) {
-    d.patch(rt, { status: "waiting", attention: "input", meta: { ...meta, blocker: "usage limit", blockerFrom: "hook", lastError: (details || last || error).slice(0, 500) } }, "blocked")
+    d.patch(
+      rt,
+      {
+        status: "waiting",
+        attention: "input",
+        meta: {
+          ...meta,
+          blocker: "usage limit",
+          blockerFrom: "hook",
+          lastError: (details || last || error).slice(0, 500),
+        },
+      },
+      "blocked",
+    )
     onLimit(d, rt, [details, last, error])
   } else {
     d.patch(rt, { status: "waiting", attention: null, meta })
@@ -403,7 +473,11 @@ export function failTurn(d: Daemon, rt: Runtime, error: string, message: string)
   const retryAt = retry ? at + retryDelayMs(message) : null
   const failed: TurnFailure = { error, message: message.replace(/\s+/g, " ").trim().slice(0, 500), at, retryAt }
   cancelRetry(rt)
-  d.patch(rt, { status: "waiting", attention: retry ? null : "error", meta: { ...rt.info.meta, turnFailed: failed } }, "turn_failed")
+  d.patch(
+    rt,
+    { status: "waiting", attention: retry ? null : "error", meta: { ...rt.info.meta, turnFailed: failed } },
+    "turn_failed",
+  )
   if (retryAt) rt.retryTimer = setTimeout(() => void retryTurn(d, rt), retryAt - at)
 }
 

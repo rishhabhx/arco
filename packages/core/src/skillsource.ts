@@ -38,7 +38,16 @@ function githubUrl(ownerRepo: string) {
 
 function github(owner: string, repo: string, extra: Partial<SkillSource> = {}): SkillSource {
   const ownerRepo = `${owner}/${repo.replace(/\.git$/, "")}`
-  return { type: "github", source: ownerRepo, url: githubUrl(ownerRepo), ref: null, subpath: null, skills: [], ownerRepo, ...extra }
+  return {
+    type: "github",
+    source: ownerRepo,
+    url: githubUrl(ownerRepo),
+    ref: null,
+    subpath: null,
+    skills: [],
+    ownerRepo,
+    ...extra,
+  }
 }
 
 const SEGMENT = /^[A-Za-z0-9_.-]+$/
@@ -51,7 +60,8 @@ export function parseSkillSource(spec: string, cwd: string): SkillSource {
   const s = spec.trim()
   if (!s) throw new ArcoError("invalid_arguments", "No source given.", "arco skills add <owner/repo>")
   const local = path.resolve(cwd, s)
-  const looksLocal = s.startsWith(".") || s.startsWith("/") || s.startsWith("~") || /^[A-Za-z]:[\\/]/.test(s) || s.startsWith("\\\\")
+  const looksLocal =
+    s.startsWith(".") || s.startsWith("/") || s.startsWith("~") || /^[A-Za-z]:[\\/]/.test(s) || s.startsWith("\\\\")
   if (looksLocal || (existsSync(local) && statSync(local).isDirectory())) {
     if (!existsSync(local)) throw new ArcoError("not_found", `No folder ${local}.`)
     return { type: "local", source: local, url: local, ref: null, subpath: null, skills: [], ownerRepo: null }
@@ -60,7 +70,11 @@ export function parseSkillSource(spec: string, cwd: string): SkillSource {
   let m = /^https?:\/\/(?:www\.)?skills\.sh\/([^/]+)\/([^/]+)\/([^/?#]+)/.exec(base)
   if (m) return github(m[1]!, m[2]!, { skills: [decodeURIComponent(m[3]!)] })
   m = /^https?:\/\/(?:www\.)?github\.com\/([^/]+)\/([^/?#]+?)(?:\.git)?(?:\/tree\/([^/]+)(?:\/(.+?))?)?\/?$/.exec(base)
-  if (m) return github(m[1]!, m[2]!, { ref: hashRef ?? (m[3] ? decodeURIComponent(m[3]) : null), subpath: m[4] ? decodeURIComponent(m[4]) : null })
+  if (m)
+    return github(m[1]!, m[2]!, {
+      ref: hashRef ?? (m[3] ? decodeURIComponent(m[3]) : null),
+      subpath: m[4] ? decodeURIComponent(m[4]) : null,
+    })
   if (/^(https?|ssh|git|file):\/\/|^[^@\s]+@[^:\s]+:/.test(base)) {
     return { type: "git", source: base, url: base, ref: hashRef ?? null, subpath: null, skills: [], ownerRepo: null }
   }
@@ -68,7 +82,11 @@ export function parseSkillSource(spec: string, cwd: string): SkillSource {
   if ((parts.length === 2 || parts.length === 3) && parts.every((p) => SEGMENT.test(p))) {
     return github(parts[0]!, parts[1]!, { ref: hashRef ?? null, skills: parts[2] ? [parts[2]] : [] })
   }
-  throw new ArcoError("invalid_arguments", `Can't tell where ${spec} is: give owner/repo, a git URL or a folder.`, "arco skills add anthropics/skills")
+  throw new ArcoError(
+    "invalid_arguments",
+    `Can't tell where ${spec} is: give owner/repo, a git URL or a folder.`,
+    "arco skills add anthropics/skills",
+  )
 }
 
 export interface FetchedSource {
@@ -90,7 +108,17 @@ export async function fetchSource(src: SkillSource, commit: string | null = null
   const cleanup = () => rmSync(tmp, { recursive: true, force: true })
   try {
     // Deep folders (a few collections nest skills far down) pass Windows' 260-character path limit.
-    const args = ["clone", "--quiet", "--config", "core.longpaths=true", "--depth", "1", ...(src.ref ? ["--branch", src.ref] : []), src.url, dir]
+    const args = [
+      "clone",
+      "--quiet",
+      "--config",
+      "core.longpaths=true",
+      "--depth",
+      "1",
+      ...(src.ref ? ["--branch", src.ref] : []),
+      src.url,
+      dir,
+    ]
     const r = await G.git(args, { cwd: tmp, allowFail: true })
     if (r.code !== 0) {
       const why = r.stderr.trim().split("\n").pop() ?? `exit ${r.code}`
@@ -98,7 +126,11 @@ export async function fetchSource(src: SkillSource, commit: string | null = null
     }
     if (commit) {
       const f = await G.git(["fetch", "--quiet", "--depth", "1", "origin", commit], { cwd: dir, allowFail: true })
-      if (f.code !== 0) throw new ArcoError("fetch_failed", `Couldn't fetch ${src.source} at ${commit.slice(0, 12)}: ${f.stderr.trim().split("\n").pop()}`)
+      if (f.code !== 0)
+        throw new ArcoError(
+          "fetch_failed",
+          `Couldn't fetch ${src.source} at ${commit.slice(0, 12)}: ${f.stderr.trim().split("\n").pop()}`,
+        )
       await G.git(["checkout", "--quiet", commit], { cwd: dir })
     }
     const head = (await G.git(["rev-parse", "HEAD"], { cwd: dir })).stdout.trim()
@@ -148,7 +180,9 @@ const RANK: Record<string, number> = { pass: 0, warn: 1, fail: 2 }
 export async function auditSkill(ownerRepo: string | null, skill: string, timeoutMs = 6000): Promise<SkillAudit> {
   if (!ownerRepo) return { status: "unknown", providers: [], note: "only skills from GitHub are audited" }
   try {
-    const res = await fetch(`${skillsShOrigin()}/api/v1/skills/audit/${ownerRepo}/${encodeURIComponent(skill)}`, { signal: AbortSignal.timeout(timeoutMs) })
+    const res = await fetch(`${skillsShOrigin()}/api/v1/skills/audit/${ownerRepo}/${encodeURIComponent(skill)}`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    })
     if (res.status === 404) return { status: "unknown", providers: [], note: "skills.sh hasn't audited it" }
     if (!res.ok) return { status: "unknown", providers: [], note: `skills.sh answered ${res.status}` }
     const body: any = await res.json()
@@ -164,6 +198,10 @@ export async function auditSkill(ownerRepo: string | null, skill: string, timeou
     const worst = known.reduce((w, p) => (RANK[p.status]! > RANK[w]! ? p.status : w), "pass")
     return { status: worst as AuditStatus, providers, note: null }
   } catch (e) {
-    return { status: "unknown", providers: [], note: `couldn't reach skills.sh (${(e as Error).name === "TimeoutError" ? "timed out" : (e as Error).message})` }
+    return {
+      status: "unknown",
+      providers: [],
+      note: `couldn't reach skills.sh (${(e as Error).name === "TimeoutError" ? "timed out" : (e as Error).message})`,
+    }
   }
 }

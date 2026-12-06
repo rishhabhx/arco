@@ -44,7 +44,9 @@ const installed = (pkg: string) => {
 /** This machine's target. On Linux the libc is the one whose renderer package is installed here. */
 function hostTarget(): Target {
   const base = `${process.platform}-${process.arch}`
-  const musl = process.platform === "linux" && (process.env.OPENTUI_LIBC === "musl" || (!process.env.OPENTUI_LIBC && !installed(`@opentui/core-${base}`)))
+  const musl =
+    process.platform === "linux" &&
+    (process.env.OPENTUI_LIBC === "musl" || (!process.env.OPENTUI_LIBC && !installed(`@opentui/core-${base}`)))
   return `${base}${musl ? "-musl" : ""}` as Target
 }
 
@@ -79,16 +81,24 @@ async function fetchRenderer(pkg: string) {
   }
   // This process's resolver has already looked for it and remembers it missing: build in a fresh one.
   if (process.env.ARCO_RENDERER_FETCHED) {
-    console.error(`${pkg} was unpacked in ${dest}, but the build still can't find it; to build other targets: bun install --os=* --cpu=*`)
+    console.error(
+      `${pkg} was unpacked in ${dest}, but the build still can't find it; to build other targets: bun install --os=* --cpu=*`,
+    )
     process.exit(1)
   }
-  const again = Bun.spawnSync([process.execPath, ...process.argv.slice(1)], { stdio: ["inherit", "inherit", "inherit"], env: { ...process.env, ARCO_RENDERER_FETCHED: "1" } })
+  const again = Bun.spawnSync([process.execPath, ...process.argv.slice(1)], {
+    stdio: ["inherit", "inherit", "inherit"],
+    env: { ...process.env, ARCO_RENDERER_FETCHED: "1" },
+  })
   process.exit(again.exitCode ?? 1)
 }
 
 const assets: string[] = []
 if (t.platform === "win32") {
-  const fetched = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "fetch-conpty.ts")], { stdio: ["ignore", "inherit", "inherit"], windowsHide: true })
+  const fetched = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "fetch-conpty.ts")], {
+    stdio: ["ignore", "inherit", "inherit"],
+    windowsHide: true,
+  })
   if (fetched.exitCode !== 0) process.exit(1)
   const dir = path.join("vendor", "conpty", CONPTY_VERSION, t.arch)
   if (!existsSync(path.join(root, dir, "conpty.dll"))) {
@@ -98,7 +108,8 @@ if (t.platform === "win32") {
   assets.push(dir)
 }
 // The JSX transform plugin belongs to the dashboard package; resolve it from there.
-const solidPlugin = (await import(Bun.resolveSync("@opentui/solid/bun-plugin", path.join(root, "packages/tui")))).default
+const solidPlugin = (await import(Bun.resolveSync("@opentui/solid/bun-plugin", path.join(root, "packages/tui"))))
+  .default
 
 // OpenTUI loads its native package by platform and, on Linux, by OPENTUI_LIBC at run time, and the
 // bundler keeps every import it can't rule out, including the libc variant that isn't installed.
@@ -115,7 +126,13 @@ const result = await Bun.build({
   entrypoints: [path.join(root, "packages/cli/src/main.ts")],
   // A .env or bunfig.toml in the folder arco runs in belongs to that project, not to arco: loaded,
   // its preload could stop arco from starting and its variables would reach the daemon and agents.
-  compile: { outfile, target: bunTarget as any, autoloadDotenv: false, autoloadBunfig: false, ...(assets.length ? { assets } : {}) },
+  compile: {
+    outfile,
+    target: bunTarget as any,
+    autoloadDotenv: false,
+    autoloadBunfig: false,
+    ...(assets.length ? { assets } : {}),
+  },
   plugins: [solidPlugin],
   minify: true,
   sourcemap: "linked",
@@ -129,11 +146,15 @@ if (!result.success) {
   process.exit(1)
 }
 if (t.platform === "darwin") {
-  const signed = Bun.spawnSync(["codesign", "--force", "--sign", "-", outfile], { stdio: ["ignore", "inherit", "inherit"] })
+  const signed = Bun.spawnSync(["codesign", "--force", "--sign", "-", outfile], {
+    stdio: ["ignore", "inherit", "inherit"],
+  })
   if (signed.exitCode !== 0) {
     console.error(`codesign failed for ${outfile}`)
     process.exit(1)
   }
 }
 const mb = (statSync(outfile).size / 1024 / 1024).toFixed(1)
-console.log(`built ${path.relative(root, outfile)} for ${target} (${mb} MB) in ${((Date.now() - t0) / 1000).toFixed(1)}s`)
+console.log(
+  `built ${path.relative(root, outfile)} for ${target} (${mb} MB) in ${((Date.now() - t0) / 1000).toFixed(1)}s`,
+)

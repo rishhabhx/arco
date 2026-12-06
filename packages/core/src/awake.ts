@@ -20,13 +20,26 @@ export interface AwakeHold {
 export function holderCommand(platform: NodeJS.Platform, pid: number, has: (bin: string) => boolean): string[] | null {
   if (platform === "darwin") return ["caffeinate", "-i", "-w", String(pid)]
   if (platform === "linux" && has("systemd-inhibit")) {
-    return ["systemd-inhibit", "--what=sleep", "--who=arco", "--why=Agents are working", "--mode=block", "tail", `--pid=${pid}`, "-f", "/dev/null"]
+    return [
+      "systemd-inhibit",
+      "--what=sleep",
+      "--who=arco",
+      "--why=Agents are working",
+      "--mode=block",
+      "tail",
+      `--pid=${pid}`,
+      "-f",
+      "/dev/null",
+    ]
   }
   return null
 }
 
 /** Hold the computer awake; null when this platform offers no way (or it failed: `onError` says why). */
-export function holdAwake(opts: { has: (bin: string) => boolean; onError: (message: string) => void }): AwakeHold | null {
+export function holdAwake(opts: {
+  has: (bin: string) => boolean
+  onError: (message: string) => void
+}): AwakeHold | null {
   if (process.platform === "win32") {
     try {
       const k = windowsKernel()

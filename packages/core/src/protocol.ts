@@ -14,11 +14,15 @@ const MAX_FRAME = 64 * 1024 * 1024
 
 export type Request = { t: "req"; id: number; method: string; params?: unknown }
 export type ErrorBody = { reason: string; message: string; next?: string }
-export type Response = { t: "res"; id: number; ok: true; result: unknown } | { t: "res"; id: number; ok: false; error: ErrorBody }
+export type Response =
+  | { t: "res"; id: number; ok: true; result: unknown }
+  | { t: "res"; id: number; ok: false; error: ErrorBody }
 export type EventMsg = { t: "evt"; event: string; data: unknown }
 export type Message = Request | Response | EventMsg
 
-export type Frame = { type: typeof FRAME_JSON; msg: Message } | { type: typeof FRAME_DATA; channel: number; data: Uint8Array }
+export type Frame =
+  | { type: typeof FRAME_JSON; msg: Message }
+  | { type: typeof FRAME_DATA; channel: number; data: Uint8Array }
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()

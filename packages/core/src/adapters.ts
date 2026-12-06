@@ -92,9 +92,18 @@ const claude: AgentAdapter = {
   launch(ctx) {
     // StopFailure (instead of Stop, on an API error) and Interrupt (a turn cut short) are newer; a
     // Claude Code that doesn't know an event ignores its entry.
-    const events = ["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "Notification", "SessionEnd"]
+    const events = [
+      "SessionStart",
+      "UserPromptSubmit",
+      "Stop",
+      "StopFailure",
+      "Interrupt",
+      "Notification",
+      "SessionEnd",
+    ]
     const hooks: Record<string, unknown> = {}
-    for (const e of events) hooks[e] = [{ hooks: [{ type: "command", command: hookCommand(ctx.selfArgv, "claude", e), timeout: 10 }] }]
+    for (const e of events)
+      hooks[e] = [{ hooks: [{ type: "command", command: hookCommand(ctx.selfArgv, "claude", e), timeout: 10 }] }]
     // An account's own profile gets the machine's skills linked, any added since (by any tool).
     if (ctx.account?.profileDir) linkGlobalSkillsInto(ctx.account.profileDir)
     const settingsPath = path.join(ctx.sessionDir, "claude-settings.json")
@@ -107,7 +116,14 @@ const claude: AgentAdapter = {
     if (ctx.mcp) {
       const [command, ...args] = ctx.mcp.argv
       const mcpPath = path.join(ctx.sessionDir, "arco-mcp.json")
-      files.push({ path: mcpPath, content: JSON.stringify({ mcpServers: { arco: { type: "stdio", command, args, env: ctx.mcp.env, timeout: 3_600_000 } } }, null, 2) })
+      files.push({
+        path: mcpPath,
+        content: JSON.stringify(
+          { mcpServers: { arco: { type: "stdio", command, args, env: ctx.mcp.env, timeout: 3_600_000 } } },
+          null,
+          2,
+        ),
+      })
       argv.push("--mcp-config", mcpPath)
       permissions.allow = ["mcp__arco"]
     }
@@ -120,7 +136,10 @@ const claude: AgentAdapter = {
       if (ctx.newAgentSessionId) argv.push("--session-id", ctx.newAgentSessionId)
       if (ctx.prompt) argv.push(ctx.prompt)
     }
-    files.push({ path: settingsPath, content: JSON.stringify({ hooks, ...(Object.keys(permissions).length ? { permissions } : {}) }, null, 2) })
+    files.push({
+      path: settingsPath,
+      content: JSON.stringify({ hooks, ...(Object.keys(permissions).length ? { permissions } : {}) }, null, 2),
+    })
     return { argv, env: {}, files }
   },
   canResume: (s) => Boolean(s.agentSessionId),
@@ -145,12 +164,19 @@ const codex: AgentAdapter = {
     // A gateway account's models come from the gateway, with the key from the variable arco sets.
     if (ctx.account?.gateway) argv.push(...codexGatewayArgs(ctx.account.gateway))
     // Codex's hooks, only where they're trusted: untrusted, Codex would stop on its review first.
-    if (codexHooksTrust(codexHome(ctx.account?.profileDir ?? null), ctx.selfArgv).state === "trusted") argv.push(...codexHookArgs(ctx.selfArgv))
+    if (codexHooksTrust(codexHome(ctx.account?.profileDir ?? null), ctx.selfArgv).state === "trusted")
+      argv.push(...codexHookArgs(ctx.selfArgv))
     // A worktree of a repository the user already trusts gets the same trust, instead of a prompt
     // for every new worktree path. So does a sub-agent: its parent already works in that checkout.
-    const trusted = ctx.repoPath && !samePathLoose(ctx.repoPath, ctx.cwd) && codexTrusts(ctx.account?.profileDir ?? null, ctx.repoPath)
+    const trusted =
+      ctx.repoPath &&
+      !samePathLoose(ctx.repoPath, ctx.cwd) &&
+      codexTrusts(ctx.account?.profileDir ?? null, ctx.repoPath)
     if (trusted || ctx.role) {
-      argv.push("-c", `projects={ ${tomlLiteral(process.platform === "win32" ? ctx.cwd.toLowerCase() : ctx.cwd)} = { trust_level = "trusted" } }`)
+      argv.push(
+        "-c",
+        `projects={ ${tomlLiteral(process.platform === "win32" ? ctx.cwd.toLowerCase() : ctx.cwd)} = { trust_level = "trusted" } }`,
+      )
     }
     if (ctx.model) argv.push("-m", ctx.model)
     if (ctx.effort) argv.push("-c", `model_reasoning_effort=${JSON.stringify(ctx.effort)}`)
@@ -158,8 +184,16 @@ const codex: AgentAdapter = {
       const [command, ...args] = ctx.mcp.argv
       const k = "mcp_servers.arco"
       argv.push("-c", `${k}.command=${JSON.stringify(command)}`, "-c", `${k}.args=${tomlArray(args)}`)
-      for (const [name, value] of Object.entries(ctx.mcp.env)) argv.push("-c", `${k}.env.${name}=${JSON.stringify(value)}`)
-      argv.push("-c", `${k}.tool_timeout_sec=3600`, "-c", `${k}.startup_timeout_sec=30`, "-c", `${k}.default_tools_approval_mode="approve"`)
+      for (const [name, value] of Object.entries(ctx.mcp.env))
+        argv.push("-c", `${k}.env.${name}=${JSON.stringify(value)}`)
+      argv.push(
+        "-c",
+        `${k}.tool_timeout_sec=3600`,
+        "-c",
+        `${k}.startup_timeout_sec=30`,
+        "-c",
+        `${k}.default_tools_approval_mode="approve"`,
+      )
     }
     if (ctx.role === "research") argv.push("-s", "read-only")
     // The project's MCP servers (.mcp.json), which Codex doesn't read itself.
@@ -168,7 +202,8 @@ const codex: AgentAdapter = {
     if (root) {
       const servers = codexMcpArgs(readProjectMcp(root).servers)
       argv.push(...servers.args)
-      for (const s of servers.skipped) notes.push(`MCP server ${s.name} from .mcp.json not given to Codex: ${s.reason}.`)
+      for (const s of servers.skipped)
+        notes.push(`MCP server ${s.name} from .mcp.json not given to Codex: ${s.reason}.`)
     }
     if (ctx.resumeId) argv.push("resume", ctx.resumeId)
     else if (ctx.prompt) argv.push(ctx.prompt)
@@ -191,7 +226,8 @@ export function codexTrusts(profileDir: string | null, repoPath: string): boolea
   if (!existsSync(file)) return false
   try {
     const cfg = parseToml(readFileSync(file, "utf8")) as any
-    for (const [p, v] of Object.entries<any>(cfg.projects ?? {})) if (v?.trust_level === "trusted" && samePathLoose(p, repoPath)) return true
+    for (const [p, v] of Object.entries<any>(cfg.projects ?? {}))
+      if (v?.trust_level === "trusted" && samePathLoose(p, repoPath)) return true
   } catch {}
   return false
 }
@@ -216,12 +252,15 @@ const opencode: AgentAdapter = {
     if (ctx.model) config.model = gw ? opencodeGatewayModel(gw, ctx.model) : ctx.model
     else if (gw && !ctx.resumeId) {
       // Which of the gateway's models to use is the user's call: OpenCode picks its own default.
-      notes.push(`No model given: OpenCode picks its default. Give one as ${GATEWAYS[gw].opencodeProvider}/<model> to use ${GATEWAYS[gw].label}.`)
+      notes.push(
+        `No model given: OpenCode picks its default. Give one as ${GATEWAYS[gw].opencodeProvider}/<model> to use ${GATEWAYS[gw].label}.`,
+      )
     }
     // The project's MCP servers (.mcp.json), and arco's own tools.
     const root = checkoutRoot(ctx.cwd)
     const project = root ? opencodeMcp(readProjectMcp(root).servers) : { mcp: {}, skipped: [] }
-    for (const s of project.skipped) notes.push(`MCP server ${s.name} from .mcp.json not given to OpenCode: ${s.reason}.`)
+    for (const s of project.skipped)
+      notes.push(`MCP server ${s.name} from .mcp.json not given to OpenCode: ${s.reason}.`)
     const mcp: Record<string, unknown> = { ...project.mcp }
     if (ctx.mcp) mcp.arco = { type: "local", command: ctx.mcp.argv, environment: ctx.mcp.env, enabled: true }
     if (Object.keys(mcp).length) config.mcp = mcp
@@ -245,7 +284,12 @@ const antigravity: AgentAdapter = {
     if (ctx.mcp && !setup.mcp.ok) notes.push(`No arco tools: ${setup.mcp.error}`)
     const argv = ["agy"]
     const files: LaunchSpec["files"] = []
-    const settings = antigravitySessionSettings({ cwd: ctx.cwd, repoPath: ctx.repoPath, role: ctx.role ?? null, tools: Boolean(ctx.mcp) })
+    const settings = antigravitySessionSettings({
+      cwd: ctx.cwd,
+      repoPath: ctx.repoPath,
+      role: ctx.role ?? null,
+      tools: Boolean(ctx.mcp),
+    })
     if (settings) {
       const file = path.join(ctx.sessionDir, "agy-settings.json")
       files.push({ path: file, content: JSON.stringify(settings, null, 2) })
@@ -307,7 +351,15 @@ const fx: AgentAdapter = {
   launch(ctx) {
     const argv = ["fx"]
     if (ctx.resumeId) argv.push("resume", ctx.resumeId)
-    return { argv, env: {}, files: [], notes: ctx.prompt && !ctx.resumeId ? ["fx's own terminal UI takes no starting prompt; type it in (ACP sessions take it)."] : [] }
+    return {
+      argv,
+      env: {},
+      files: [],
+      notes:
+        ctx.prompt && !ctx.resumeId
+          ? ["fx's own terminal UI takes no starting prompt; type it in (ACP sessions take it)."]
+          : [],
+    }
   },
   canResume: (s) => Boolean(s.agentSessionId),
 }
@@ -390,7 +442,11 @@ function currentWindowsPath(): string | null {
   const parts: string[] = []
   for (const key of keys) {
     try {
-      const r = Bun.spawnSync(["reg", "query", key, "/v", "Path"], { stdout: "pipe", stderr: "ignore", windowsHide: true })
+      const r = Bun.spawnSync(["reg", "query", key, "/v", "Path"], {
+        stdout: "pipe",
+        stderr: "ignore",
+        windowsHide: true,
+      })
       const m = /^\s*Path\s+REG_(?:EXPAND_)?SZ\s+(.*)$/im.exec(r.stdout.toString())
       if (m) parts.push(m[1]!.trim().replace(/%([^%]+)%/g, (all, name: string) => process.env[name] ?? all))
     } catch {}

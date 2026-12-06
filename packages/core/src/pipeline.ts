@@ -112,8 +112,13 @@ export const BUILTIN_PIPELINES: PipelineDef[] = [
 ]
 
 function kindOf(d: StepDef): "task" | "review" | "apply" | "merge" {
-  const kinds = [d.review ? "review" : null, d.apply ? "apply" : null, d.merge ? "merge" : null].filter(Boolean) as ("review" | "apply" | "merge")[]
-  if (kinds.length > 1) throw new ArcoError("invalid_pipeline", `Step ${d.id} can only do one of review, apply and merge.`)
+  const kinds = [d.review ? "review" : null, d.apply ? "apply" : null, d.merge ? "merge" : null].filter(Boolean) as (
+    | "review"
+    | "apply"
+    | "merge"
+  )[]
+  if (kinds.length > 1)
+    throw new ArcoError("invalid_pipeline", `Step ${d.id} can only do one of review, apply and merge.`)
   return kinds[0] ?? "task"
 }
 
@@ -125,24 +130,35 @@ export function needsOf(d: StepDef): string[] {
 /** Check a pipeline before running anything, so a typo can't strand a half-started run. */
 export function validatePipeline(p: PipelineDef): PipelineDef {
   const seen = new Map<string, StepDef>()
-  if (!Array.isArray(p.steps) || !p.steps.length) throw new ArcoError("invalid_pipeline", `Pipeline ${p.name} has no steps.`)
+  if (!Array.isArray(p.steps) || !p.steps.length)
+    throw new ArcoError("invalid_pipeline", `Pipeline ${p.name} has no steps.`)
   for (const d of p.steps) {
-    if (!d || typeof d.id !== "string" || !d.id) throw new ArcoError("invalid_pipeline", `Every step of ${p.name} needs an id.`)
+    if (!d || typeof d.id !== "string" || !d.id)
+      throw new ArcoError("invalid_pipeline", `Every step of ${p.name} needs an id.`)
     if (seen.has(d.id)) throw new ArcoError("invalid_pipeline", `Pipeline ${p.name} has two steps called ${d.id}.`)
     const kind = kindOf(d)
     for (const n of needsOf(d)) {
-      if (!seen.has(n)) throw new ArcoError("invalid_pipeline", `Step ${d.id} depends on ${n}, which isn't an earlier step of ${p.name}.`)
+      if (!seen.has(n))
+        throw new ArcoError(
+          "invalid_pipeline",
+          `Step ${d.id} depends on ${n}, which isn't an earlier step of ${p.name}.`,
+        )
     }
     if (kind === "review" || kind === "merge") {
       const target = seen.get((d.review ?? d.merge)!)!
-      if (kindOf(target) !== "task") throw new ArcoError("invalid_pipeline", `Step ${d.id} must point at a task step, not ${target.id}.`)
+      if (kindOf(target) !== "task")
+        throw new ArcoError("invalid_pipeline", `Step ${d.id} must point at a task step, not ${target.id}.`)
     }
-    if (kind === "apply" && kindOf(seen.get(d.apply!)!) !== "review") throw new ArcoError("invalid_pipeline", `Step ${d.id} applies ${d.apply}, which isn't a review step.`)
+    if (kind === "apply" && kindOf(seen.get(d.apply!)!) !== "review")
+      throw new ArcoError("invalid_pipeline", `Step ${d.id} applies ${d.apply}, which isn't a review step.`)
     if (d.when && d.when !== "always") {
-      if (!["approve", "changes_requested"].includes(d.when)) throw new ArcoError("invalid_pipeline", `Step ${d.id}: when must be approve, changes_requested or always.`)
-      if (!reviewDeps(d, seen).length) throw new ArcoError("invalid_pipeline", `Step ${d.id} has when = "${d.when}" but depends on no review step.`)
+      if (!["approve", "changes_requested"].includes(d.when))
+        throw new ArcoError("invalid_pipeline", `Step ${d.id}: when must be approve, changes_requested or always.`)
+      if (!reviewDeps(d, seen).length)
+        throw new ArcoError("invalid_pipeline", `Step ${d.id} has when = "${d.when}" but depends on no review step.`)
     }
-    if (kind === "task" && d.agents && (!Array.isArray(d.agents) || !d.agents.length)) throw new ArcoError("invalid_pipeline", `Step ${d.id}: agents must list at least one agent.`)
+    if (kind === "task" && d.agents && (!Array.isArray(d.agents) || !d.agents.length))
+      throw new ArcoError("invalid_pipeline", `Step ${d.id}: agents must list at least one agent.`)
     seen.set(d.id, d)
   }
   return p
@@ -163,7 +179,10 @@ function reviewDeps(d: StepDef, defs: Map<string, StepDef>): string[] {
   return [...out]
 }
 
-export function resolvePipeline(name: string, configured: Record<string, { description?: string; steps?: StepDef[] }>): PipelineDef {
+export function resolvePipeline(
+  name: string,
+  configured: Record<string, { description?: string; steps?: StepDef[] }>,
+): PipelineDef {
   const c = configured?.[name]
   if (c) return validatePipeline({ name, description: c.description ?? null, steps: c.steps ?? [] })
   const b = BUILTIN_PIPELINES.find((p) => p.name === name)
@@ -201,7 +220,8 @@ export class PipelineEngine {
         const run = JSON.parse(readFileSync(path.join(runsDir(), f), "utf8")) as PipelineRun
         if (run.status === "running") {
           run.status = "interrupted"
-          for (const s of run.steps) if (s.status === "running" || s.status === "pending") s.note = "arco restarted before this step finished"
+          for (const s of run.steps)
+            if (s.status === "running" || s.status === "pending") s.note = "arco restarted before this step finished"
           this.save(run)
         }
         this.runs.set(run.id, run)
@@ -228,7 +248,17 @@ export class PipelineEngine {
       cwd,
       status: "running",
       defs: def.steps,
-      steps: def.steps.map((d) => ({ id: d.id, status: "pending", sessions: [], verdicts: {}, waiting: {}, finished: [], note: null, startedAt: null, endedAt: null })),
+      steps: def.steps.map((d) => ({
+        id: d.id,
+        status: "pending",
+        sessions: [],
+        verdicts: {},
+        waiting: {},
+        finished: [],
+        note: null,
+        startedAt: null,
+        endedAt: null,
+      })),
       createdAt: now,
       updatedAt: now,
     }
@@ -365,7 +395,9 @@ export class PipelineEngine {
         const deps = needsOf(d).map(state)
         if (deps.some((x) => x.status === "pending" || x.status === "running")) continue
         progressed = true
-        const blocked = deps.find((x) => x.status === "failed" || (x.status === "skipped" && (d.review ?? d.apply ?? d.merge) === x.id))
+        const blocked = deps.find(
+          (x) => x.status === "failed" || (x.status === "skipped" && (d.review ?? d.apply ?? d.merge) === x.id),
+        )
         if (blocked) {
           this.end(s, "skipped", `${blocked.id} ${blocked.status === "failed" ? "failed" : "was skipped"}`)
           continue
@@ -385,7 +417,10 @@ export class PipelineEngine {
       }
       if (progressed) this.touch(run)
     }
-    if (run.status === "running" && run.steps.every((s) => s.status === "done" || s.status === "skipped" || s.status === "failed")) {
+    if (
+      run.status === "running" &&
+      run.steps.every((s) => s.status === "done" || s.status === "skipped" || s.status === "failed")
+    ) {
       run.status = run.steps.some((s) => s.status === "failed") ? "failed" : "done"
       this.touch(run)
       this.host.log(`pipeline run ${run.id} ${run.status}`)
@@ -405,12 +440,15 @@ export class PipelineEngine {
     const kind = kindOf(d)
     if (kind === "task") {
       const prompt = (d.prompt ?? "{task}").replaceAll("{task}", run.task)
-      const agents: (AgentKind | null)[] = d.agents?.length ? d.agents : [d.agent && d.agent !== "auto" ? d.agent : null]
+      const agents: (AgentKind | null)[] = d.agents?.length
+        ? d.agents
+        : [d.agent && d.agent !== "auto" ? d.agent : null]
       for (const agent of agents) s.sessions.push((await this.host.startTask(run, d, agent, prompt)).id)
       return
     }
     if (kind === "review") {
-      for (const author of run.steps.find((x) => x.id === d.review)!.sessions) s.sessions.push((await this.host.startReview(run, d, author)).id)
+      for (const author of run.steps.find((x) => x.id === d.review)!.sessions)
+        s.sessions.push((await this.host.startReview(run, d, author)).id)
       return
     }
     if (kind === "apply") {
@@ -430,7 +468,8 @@ export class PipelineEngine {
     const results: string[] = []
     for (const id of run.steps.find((x) => x.id === d.merge)!.sessions) {
       const r = await this.host.merge(id, d.strategy ?? "merge")
-      if (r.status === "conflict") throw new ArcoError("merge_conflict", `${id} conflicts with ${r.target} in ${(r.files ?? []).join(", ")}`)
+      if (r.status === "conflict")
+        throw new ArcoError("merge_conflict", `${id} conflicts with ${r.target} in ${(r.files ?? []).join(", ")}`)
       results.push(`${id} ${r.status === "merged" ? `merged into ${r.target}` : `already in ${r.target}`}`)
       s.sessions.push(id)
     }

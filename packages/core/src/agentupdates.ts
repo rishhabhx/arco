@@ -111,10 +111,19 @@ export async function agentVersions(): Promise<AgentVersion[]> {
       const [installed, registryLatest] = await Promise.all([versionOf(argv), latestOf(pkg)])
       // Newer than the package's latest: it isn't (or no longer is) what this agent ships as, so
       // its latest release is unknown.
-      const latest = installed && registryLatest && compareVersions(installed, registryLatest) > 0 ? null : registryLatest
+      const latest =
+        installed && registryLatest && compareVersions(installed, registryLatest) > 0 ? null : registryLatest
       const outdated = Boolean(installed && latest && compareVersions(installed, latest) < 0)
       const cmd = updateCommand(owner, pkg)
-      out.push({ agent, installed, latest, outdated, owner, path: bin, update: cmd ? cmd.join(" ") : (OWN_UPDATE[agent] ?? null) })
+      out.push({
+        agent,
+        installed,
+        latest,
+        outdated,
+        owner,
+        path: bin,
+        update: cmd ? cmd.join(" ") : (OWN_UPDATE[agent] ?? null),
+      })
     }),
   )
   return out.sort((a, b) => a.agent.localeCompare(b.agent))

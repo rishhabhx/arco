@@ -17,7 +17,9 @@ test("the next time after the last run, in local time", () => {
   expect(dueAfter({ kind: "interval", ms: 3_600_000 }, at(2026, 11, 5, 10, 0))).toBe(at(2026, 11, 5, 11, 0))
   expect(dueAfter({ kind: "daily", hour: 3, minute: 0 }, at(2026, 11, 5, 10, 0))).toBe(at(2026, 11, 6, 3, 0))
   expect(dueAfter({ kind: "daily", hour: 23, minute: 0 }, at(2026, 11, 5, 10, 0))).toBe(at(2026, 11, 5, 23, 0))
-  expect(dueAfter({ kind: "weekly", weekday: 1, hour: 9, minute: 0 }, at(2026, 11, 5, 10, 0))).toBe(at(2026, 11, 7, 9, 0))
+  expect(dueAfter({ kind: "weekly", weekday: 1, hour: 9, minute: 0 }, at(2026, 11, 5, 10, 0))).toBe(
+    at(2026, 11, 7, 9, 0),
+  )
   // Right at the time, it's the next one.
   expect(dueAfter({ kind: "daily", hour: 3, minute: 0 }, at(2026, 11, 6, 3, 0))).toBe(at(2026, 11, 7, 3, 0))
 })
@@ -33,8 +35,21 @@ test("a schedule is checked before it can run", () => {
 
 test("a model's naming reply is checked before it's used", async () => {
   const { parseNaming, namingPrompt } = await import("../../core/src/naming.ts")
-  expect(parseNaming('{"title": "Fix the flaky login test", "branch": "fix/flaky-login-test"}')).toEqual({ title: "Fix the flaky login test", branch: "fix/flaky-login-test" })
-  expect(parseNaming('Sure! {"title":"Add pagination","branch":"feat/pagination"}')).toEqual({ title: "Add pagination", branch: "feat/pagination" })
-  for (const bad of ['{"title": "x", "branch": "has space"}', '{"title": "x", "branch": "a..b"}', '{"title": "", "branch": "ok"}', '{"title": "x", "branch": "feat/x.lock"}', "no json"]) expect(parseNaming(bad)).toBeNull()
+  expect(parseNaming('{"title": "Fix the flaky login test", "branch": "fix/flaky-login-test"}')).toEqual({
+    title: "Fix the flaky login test",
+    branch: "fix/flaky-login-test",
+  })
+  expect(parseNaming('Sure! {"title":"Add pagination","branch":"feat/pagination"}')).toEqual({
+    title: "Add pagination",
+    branch: "feat/pagination",
+  })
+  for (const bad of [
+    '{"title": "x", "branch": "has space"}',
+    '{"title": "x", "branch": "a..b"}',
+    '{"title": "", "branch": "ok"}',
+    '{"title": "x", "branch": "feat/x.lock"}',
+    "no json",
+  ])
+    expect(parseNaming(bad)).toBeNull()
   expect(namingPrompt("task", "feat/<x> or fix/<x>")).toContain("conventions: feat/<x> or fix/<x>")
 })

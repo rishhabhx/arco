@@ -4,7 +4,15 @@
  * owning terminal's), and (on Windows) how ConPTY processes get their command line and environment.
  */
 import { expect, test } from "bun:test"
-import { ColorQueries, mergeColors, normalizeColor, parseColors, ReplyFilter, ReplyGate, type TerminalColors } from "../../core/src/replies.ts"
+import {
+  ColorQueries,
+  mergeColors,
+  normalizeColor,
+  parseColors,
+  ReplyFilter,
+  ReplyGate,
+  type TerminalColors,
+} from "../../core/src/replies.ts"
 import { environmentBlock, quoteArg } from "../../core/src/conpty.ts"
 import { cleanInheritedEnv } from "../../core/src/paths.ts"
 
@@ -77,7 +85,9 @@ test("clients leave out the replies the daemon gives and keep everything typed",
 })
 
 test("colour reports are left out too, and what they say is kept", () => {
-  const out = new ReplyFilter().filter(enc("a\x1b]11;rgb:1010/2020/3030\x1b\\b\x1b]10;rgb:cc/cc/cc\x07\x1b]4;1;#aa0000\x07c"))
+  const out = new ReplyFilter().filter(
+    enc("a\x1b]11;rgb:1010/2020/3030\x1b\\b\x1b]10;rgb:cc/cc/cc\x07\x1b]4;1;#aa0000\x07c"),
+  )
   expect(dec(out.data)).toBe("abc")
   expect(out.colors?.background).toBe("#102030")
   expect(out.colors?.foreground).toBe("#cccccc")

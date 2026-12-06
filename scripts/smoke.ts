@@ -48,19 +48,32 @@ writeFileSync(path.join(repo, "bunfig.toml"), 'preload = ["./not-here.ts"]\n')
 
 try {
   const v = await arco("--version")
-  check("version (in a folder whose bunfig.toml has a preload)", v.code === 0 && /\d+\.\d+\.\d+/.test(v.out), v.out || v.err)
+  check(
+    "version (in a folder whose bunfig.toml has a preload)",
+    v.code === 0 && /\d+\.\d+\.\d+/.test(v.out),
+    v.out || v.err,
+  )
 
   const d = await arco("doctor", "--json")
   const report = d.out ? JSON.parse(d.out) : null
   const byId = Object.fromEntries((report?.checks ?? []).map((c: any) => [c.id, c.status]))
   // A machine with no coding agent installed (CI) fails the agents check; nothing else may fail.
   const failed = (report?.checks ?? []).filter((c: any) => c.status === "fail").map((c: any) => c.id)
-  const doctorOk = report !== null && byId.git === "ok" && byId.pty === "ok" && failed.every((id: string) => id === "agents")
-  check("doctor (daemon autostarted from the executable)", doctorOk && d.code === (failed.length ? 1 : 0), JSON.stringify(byId))
+  const doctorOk =
+    report !== null && byId.git === "ok" && byId.pty === "ok" && failed.every((id: string) => id === "agents")
+  check(
+    "doctor (daemon autostarted from the executable)",
+    doctorOk && d.code === (failed.length ? 1 : 0),
+    JSON.stringify(byId),
+  )
 
   const n = await arco("new", "--agent", "shell", "--worktree", "--title", "smoke", "--json")
   const s = n.out ? JSON.parse(n.out).session : null
-  check("new session in a worktree", n.code === 0 && Boolean(s?.worktreePath && existsSync(s.worktreePath)), s?.worktreePath ?? n.err)
+  check(
+    "new session in a worktree",
+    n.code === 0 && Boolean(s?.worktreePath && existsSync(s.worktreePath)),
+    s?.worktreePath ?? n.err,
+  )
   if (s) {
     writeFileSync(path.join(s.worktreePath, "b.txt"), "b\n")
     const diff = await arco("diff", s.id, "--stat")
@@ -71,7 +84,11 @@ try {
 
   // The dashboard, drawn in a hidden PTY.
   const screen = new Terminal({ cols: 140, rows: 36, allowProposedApi: true })
-  const tui = Bun.spawn([exe], { env, cwd: repo, terminal: { cols: 140, rows: 36, data: (_t, data) => screen.write(data) } })
+  const tui = Bun.spawn([exe], {
+    env,
+    cwd: repo,
+    terminal: { cols: 140, rows: 36, data: (_t, data) => screen.write(data) },
+  })
   const text = () => {
     const b = screen.buffer.active
     let t = ""
@@ -80,7 +97,14 @@ try {
   }
   const end = Date.now() + 20000
   while (!text().includes("enter to start") && Date.now() < end) await Bun.sleep(200)
-  check("start screen", text().includes("parallel coding agents") && /✓ \d+ sessions?/.test(text()), text().match(/✓ .*/g)?.map((l) => l.trim()).join(" | "))
+  check(
+    "start screen",
+    text().includes("parallel coding agents") && /✓ \d+ sessions?/.test(text()),
+    text()
+      .match(/✓ .*/g)
+      ?.map((l) => l.trim())
+      .join(" | "),
+  )
   tui.terminal!.write("\r")
   let loader = false
   while (!text().includes("─ Projects ─") && Date.now() < end) {

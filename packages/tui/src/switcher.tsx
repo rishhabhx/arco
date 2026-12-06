@@ -10,7 +10,18 @@ import type { KeyEvent } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { createStore } from "solid-js/store"
-import { ADAPTERS, CARRY_PROVIDERS, EFFORT_AGENTS, listModels, type AccountInfo, type AccountStatus, type AgentKind, type AgentModels, type ArcoClient, type SessionInfo } from "@arco/core"
+import {
+  ADAPTERS,
+  CARRY_PROVIDERS,
+  EFFORT_AGENTS,
+  listModels,
+  type AccountInfo,
+  type AccountStatus,
+  type AgentKind,
+  type AgentModels,
+  type ArcoClient,
+  type SessionInfo,
+} from "@arco/core"
 import { AGENT_COLOR, C } from "./theme.ts"
 
 export type AccountRow = AccountInfo & {
@@ -108,7 +119,8 @@ export function Switcher(props: {
     if (busy()) return
     const t = target()
     const m = mode()
-    if (!t || m === "none") return props.onError(`${s().id} is a ${s().kind} session; only tasks can be handed to another agent.`)
+    if (!t || m === "none")
+      return props.onError(`${s().id} is a ${s().kind} session; only tasks can be handed to another agent.`)
     if (m === "switch") {
       const changed = t.id !== s().accountId || model() !== curModel() || effort() !== curEffort()
       if (!changed) return props.onError("That's what it runs now: pick another account, model or effort.")
@@ -125,7 +137,10 @@ export function Switcher(props: {
         if (model() !== curModel()) params.model = model()
         if (effort() !== curEffort()) params.effort = effort()
         const next: SessionInfo = await props.client.request("session.switch", params)
-        props.onDone(next, `${s().id} goes on with ${[t.id !== s().accountId ? t.id : null, model() !== curModel() ? model() : null, effort() !== curEffort() ? `effort ${effort()}` : null].filter(Boolean).join(", ")}`)
+        props.onDone(
+          next,
+          `${s().id} goes on with ${[t.id !== s().accountId ? t.id : null, model() !== curModel() ? model() : null, effort() !== curEffort() ? `effort ${effort()}` : null].filter(Boolean).join(", ")}`,
+        )
       } else {
         const next: SessionInfo = await props.client.request("session.handoff", {
           id: s().id,
@@ -163,9 +178,18 @@ export function Switcher(props: {
     }
   })
 
-  const label = (f: Field, text: string) => <span style={{ fg: field() === f ? C.accent : C.dim }}>{(field() === f ? "▸ " : "  ") + text.padEnd(9)}</span>
+  const label = (f: Field, text: string) => (
+    <span style={{ fg: field() === f ? C.accent : C.dim }}>{(field() === f ? "▸ " : "  ") + text.padEnd(9)}</span>
+  )
   const arrows = (f: Field, on: boolean) => ({ fg: field() === f && on ? C.accent : C.faint })
-  const now = () => [s().accountId ?? s().agent, curModel() === "default" ? `${s().agent}'s default model` : curModel(), curEffort() === "default" ? null : `effort ${curEffort()}`].filter(Boolean).join(" · ")
+  const now = () =>
+    [
+      s().accountId ?? s().agent,
+      curModel() === "default" ? `${s().agent}'s default model` : curModel(),
+      curEffort() === "default" ? null : `effort ${curEffort()}`,
+    ]
+      .filter(Boolean)
+      .join(" · ")
   const explain = () => {
     const t = target()
     if (!t) return "no accounts"
@@ -176,7 +200,9 @@ export function Switcher(props: {
         ? `${ADAPTERS[t.provider].label} can't move a conversation: a hand-off continues the task on ${t.id}, told what happened.`
         : `hand-off: ${ADAPTERS[t.provider].label} starts fresh in the same worktree, told the task, the changes and the screen.`
     }
-    return t.id === s().accountId ? "same account: the conversation resumes with the new model or effort." : "same conversation, resumed on this account (between turns)."
+    return t.id === s().accountId
+      ? "same account: the conversation resumes with the new model or effort."
+      : "same conversation, resumed on this account (between turns)."
   }
 
   return (
@@ -203,10 +229,16 @@ export function Switcher(props: {
       <text wrapMode="none">
         {label("account", "account")}
         <span style={arrows("account", targets().length > 1)}>◂ </span>
-        <span style={{ fg: C.bg, bg: AGENT_COLOR[target()?.provider ?? s().agent] ?? C.accent }}>{` ${target()?.id ?? "none"} `}</span>
+        <span
+          style={{ fg: C.bg, bg: AGENT_COLOR[target()?.provider ?? s().agent] ?? C.accent }}
+        >{` ${target()?.id ?? "none"} `}</span>
         <span style={arrows("account", targets().length > 1)}> ▸</span>
-        <span style={{ fg: whoIs(target()?.status).known ? C.text : C.dim }}>{`  ${whoIs(target()?.status).text}`.slice(0, 40)}</span>
-        <span style={{ fg: C.faint }}>{targets().length > 1 ? `  ${Math.min(index(), targets().length - 1) + 1} of ${targets().length}` : ""}</span>
+        <span style={{ fg: whoIs(target()?.status).known ? C.text : C.dim }}>
+          {`  ${whoIs(target()?.status).text}`.slice(0, 40)}
+        </span>
+        <span style={{ fg: C.faint }}>
+          {targets().length > 1 ? `  ${Math.min(index(), targets().length - 1) + 1} of ${targets().length}` : ""}
+        </span>
       </text>
       <text wrapMode="none" fg={mode() === "switch" ? C.green : mode() === "handoff" ? C.yellow : C.red}>
         {`             ${explain()}`.slice(0, SWITCH_W - 4)}
@@ -214,19 +246,38 @@ export function Switcher(props: {
       <text wrapMode="none">
         {label("model", "model")}
         <span style={arrows("model", true)}>◂ </span>
-        <span style={{ fg: model() === "default" ? C.dim : C.text }}>{model() === "default" ? `${agentOf()}'s default` : model()}</span>
+        <span style={{ fg: model() === "default" ? C.dim : C.text }}>
+          {model() === "default" ? `${agentOf()}'s default` : model()}
+        </span>
         <span style={arrows("model", true)}> ▸</span>
-        <span style={{ fg: C.faint }}>{models[agentOf()] ? `  ${modelChoices().indexOf(model()) + 1} of ${modelChoices().length}` : "  finding models…"}</span>
+        <span style={{ fg: C.faint }}>
+          {models[agentOf()]
+            ? `  ${modelChoices().indexOf(model()) + 1} of ${modelChoices().length}`
+            : "  finding models…"}
+        </span>
       </text>
       <text wrapMode="none">
         {label("effort", "effort")}
-        <Show when={effortChoices().length} fallback={<span style={{ fg: C.faint }}>{mode() === "handoff" ? "the other agent's own" : "n/a"}</span>}>
-          <For each={effortChoices()}>{(e) => <span style={{ fg: effort() === e ? C.bg : C.text, bg: effort() === e ? C.accent : undefined }}>{` ${e} `}</span>}</For>
+        <Show
+          when={effortChoices().length}
+          fallback={<span style={{ fg: C.faint }}>{mode() === "handoff" ? "the other agent's own" : "n/a"}</span>}
+        >
+          <For each={effortChoices()}>
+            {(e) => (
+              <span
+                style={{ fg: effort() === e ? C.bg : C.text, bg: effort() === e ? C.accent : undefined }}
+              >{` ${e} `}</span>
+            )}
+          </For>
         </Show>
       </text>
       <text> </text>
       <text wrapMode="none" fg={armed() ? C.yellow : C.faint}>
-        {armed() ? `  ${s().id} is mid-turn: ⏎ again stops that turn and switches` : busy() ? "  switching…" : `  ${mode() === "handoff" ? "⏎ hand off" : "⏎ switch"}   ↑↓ field   ←→ change   esc cancel`}
+        {armed()
+          ? `  ${s().id} is mid-turn: ⏎ again stops that turn and switches`
+          : busy()
+            ? "  switching…"
+            : `  ${mode() === "handoff" ? "⏎ hand off" : "⏎ switch"}   ↑↓ field   ←→ change   esc cancel`}
       </text>
     </box>
   )

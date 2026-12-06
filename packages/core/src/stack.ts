@@ -84,7 +84,12 @@ export function detectStack(root: string): StackSignal[] {
   const dirs = [root]
   try {
     for (const e of readdirSync(root, { withFileTypes: true })) {
-      if (e.isDirectory() && !e.name.startsWith(".") && !["node_modules", "dist", "build", "vendor", "target"].includes(e.name)) dirs.push(path.join(root, e.name))
+      if (
+        e.isDirectory() &&
+        !e.name.startsWith(".") &&
+        !["node_modules", "dist", "build", "vendor", "target"].includes(e.name)
+      )
+        dirs.push(path.join(root, e.name))
     }
   } catch {}
   for (const dir of dirs) {
@@ -92,7 +97,8 @@ export function detectStack(root: string): StackSignal[] {
     const pkg = readJson(path.join(dir, "package.json"))
     if (pkg) {
       const deps = Object.keys({ ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) })
-      for (const d of deps) for (const [re, topics] of NPM) if (re.test(d)) for (const t of topics) add(t, `${rel("package.json")}: ${d}`)
+      for (const d of deps)
+        for (const [re, topics] of NPM) if (re.test(d)) for (const t of topics) add(t, `${rel("package.json")}: ${d}`)
       if (deps.includes("typescript")) add("typescript", `${rel("package.json")}: typescript`)
     }
     const py = [readText(path.join(dir, "requirements.txt")), readText(path.join(dir, "pyproject.toml"))].join("\n")
@@ -100,15 +106,23 @@ export function detectStack(root: string): StackSignal[] {
       add("python", existsSync(path.join(dir, "pyproject.toml")) ? rel("pyproject.toml") : rel("requirements.txt"))
       for (const m of py.matchAll(/^\s*["']?([A-Za-z0-9_.-]+)/gm)) {
         const name = m[1]!.toLowerCase()
-        for (const [re, topics] of PY) if (re.test(name)) for (const t of topics) add(t, `${rel(existsSync(path.join(dir, "pyproject.toml")) ? "pyproject.toml" : "requirements.txt")}: ${name}`)
+        for (const [re, topics] of PY)
+          if (re.test(name))
+            for (const t of topics)
+              add(
+                t,
+                `${rel(existsSync(path.join(dir, "pyproject.toml")) ? "pyproject.toml" : "requirements.txt")}: ${name}`,
+              )
       }
     }
     if (existsSync(path.join(dir, "Cargo.toml"))) add("rust", rel("Cargo.toml"))
     if (existsSync(path.join(dir, "go.mod"))) add("go", rel("go.mod"))
     if (existsSync(path.join(dir, "pubspec.yaml"))) add("flutter", rel("pubspec.yaml"))
     if (existsSync(path.join(dir, "Dockerfile"))) add("docker", rel("Dockerfile"))
-    if (existsSync(path.join(dir, "vercel.json")) || existsSync(path.join(dir, ".vercel"))) add("vercel", existsSync(path.join(dir, "vercel.json")) ? rel("vercel.json") : rel(".vercel"))
-    if (existsSync(path.join(dir, "wrangler.toml")) || existsSync(path.join(dir, "wrangler.jsonc"))) add("cloudflare", rel("wrangler.toml"))
+    if (existsSync(path.join(dir, "vercel.json")) || existsSync(path.join(dir, ".vercel")))
+      add("vercel", existsSync(path.join(dir, "vercel.json")) ? rel("vercel.json") : rel(".vercel"))
+    if (existsSync(path.join(dir, "wrangler.toml")) || existsSync(path.join(dir, "wrangler.jsonc")))
+      add("cloudflare", rel("wrangler.toml"))
     const manifest = readJson(path.join(dir, "manifest.json"))
     if (manifest?.manifest_version) add("chrome-extensions", rel("manifest.json"))
     if (existsSync(path.join(dir, "index.html"))) add("web", rel("index.html"))
@@ -118,6 +132,7 @@ export function detectStack(root: string): StackSignal[] {
   } catch {}
   if (existsSync(path.join(root, ".github", "workflows"))) add("github-actions", ".github/workflows")
   // A web front end: the platform's own guidance applies.
-  if (out.some((s) => ["react", "vue", "svelte", "angular", "next.js", "web"].includes(s.topic))) add("web", out.find((s) => ["react", "vue", "svelte", "angular", "next.js"].includes(s.topic))?.why ?? "index.html")
+  if (out.some((s) => ["react", "vue", "svelte", "angular", "next.js", "web"].includes(s.topic)))
+    add("web", out.find((s) => ["react", "vue", "svelte", "angular", "next.js"].includes(s.topic))?.why ?? "index.html")
   return out
 }

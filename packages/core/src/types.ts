@@ -16,7 +16,16 @@ export type TaskType = "general" | "ui" | "backend" | "fullstack" | "tough" | "b
  *  queued    waiting for a free slot on its account (concurrency limit)
  *  idle      an agent arco did not start that has gone quiet (it may have been closed)
  */
-export type SessionStatus = "starting" | "working" | "waiting" | "exited" | "failed" | "stopped" | "detached" | "queued" | "idle"
+export type SessionStatus =
+  | "starting"
+  | "working"
+  | "waiting"
+  | "exited"
+  | "failed"
+  | "stopped"
+  | "detached"
+  | "queued"
+  | "idle"
 export const LIVE_STATUSES: SessionStatus[] = ["starting", "working", "waiting"]
 
 /** A turn that ended on an error other than the plan's limit (session meta.turnFailed). */

@@ -40,7 +40,9 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
 /** "4 repos · 2 working · 1 needs you", in colour. */
 function summary(repos: number | null, sessions: SessionInfo[]): Seg[] {
-  const segs: Seg[] = [{ text: repos === null ? "folder missing" : plural(repos, "repo"), fg: repos === null ? C.red : C.dim }]
+  const segs: Seg[] = [
+    { text: repos === null ? "folder missing" : plural(repos, "repo"), fg: repos === null ? C.red : C.dim },
+  ]
   const c = sessionCounts(sessions)
   if (c.working) segs.push({ text: `${c.working} working`, fg: C.cyan })
   if (c.attention) segs.push({ text: `${c.attention} need${c.attention === 1 ? "s" : ""} you`, fg: C.red })
@@ -75,7 +77,8 @@ export function Projects(props: {
 
   // A daemon started by an older arco keeps running until it is stopped, and knows no projects.
   const [outdated, setOutdated] = createSignal(false)
-  const OUTDATED = "The running daemon is from an older arco: q, then arco daemon restart (its agents wait to be resumed), then arco"
+  const OUTDATED =
+    "The running daemon is from an older arco: q, then arco daemon restart (its agents wait to be resumed), then arco"
 
   const flash = (t: string, error = false) => {
     setToast({ text: t, error })
@@ -92,7 +95,9 @@ export function Projects(props: {
 
   // The repo arco was started in (or a folder of repos), offered when no saved project holds it.
   const candidate = repoRootOf(props.cwd) ?? (findRepos(props.cwd, 1).length ? path.resolve(props.cwd) : null)
-  const sorted = createMemo(() => [...projects()].sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0) || b.createdAt - a.createdAt))
+  const sorted = createMemo(() =>
+    [...projects()].sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0) || b.createdAt - a.createdAt),
+  )
   const here = createMemo(() => (candidate && !projects().some((p) => isInside(p.path, candidate)) ? candidate : null))
   const items = createMemo<Item[]>(() => [
     ...sorted().map((p) => ({ kind: "project" as const, p })),
@@ -122,7 +127,12 @@ export function Projects(props: {
       // The deepest saved project that holds the folder arco was started in.
       let best = -1
       list.forEach((it, k) => {
-        if (it.kind === "project" && isInside(it.p.path, props.cwd) && (best < 0 || it.p.path.length > (list[best] as { p: ProjectView }).p.path.length)) best = k
+        if (
+          it.kind === "project" &&
+          isInside(it.p.path, props.cwd) &&
+          (best < 0 || it.p.path.length > (list[best] as { p: ProjectView }).p.path.length)
+        )
+          best = k
       })
       i = best
     }
@@ -144,14 +154,22 @@ export function Projects(props: {
     })
   const startNaming = (dir: string) => {
     setChosen({ path: dir, repos: findRepos(dir), from: mode() === "browse" ? "browse" : "list" })
-    setText(uniqueName(path.basename(dir) || dir, projects().map((p) => p.name)))
+    setText(
+      uniqueName(
+        path.basename(dir) || dir,
+        projects().map((p) => p.name),
+      ),
+    )
     setMode("name")
   }
   const save = () =>
     run(async () => {
       const c = chosen()
       if (!c) return
-      const r: { project: ProjectView } = await props.client.request("project.add", { path: c.path, name: text().trim() || undefined })
+      const r: { project: ProjectView } = await props.client.request("project.add", {
+        path: c.path,
+        name: text().trim() || undefined,
+      })
       const opened: ProjectView = await props.client.request("project.open", { id: r.project.id })
       setTimeout(() => props.onOpen(opened), 0)
     })
@@ -188,7 +206,11 @@ export function Projects(props: {
     for (const d of f.folders) if (!q || d.name.toLowerCase().includes(q)) rows.push({ kind: "dir", ...d })
     return rows
   })
-  const firstDir = () => Math.max(0, folderRows().findIndex((r) => r.kind === "dir"))
+  const firstDir = () =>
+    Math.max(
+      0,
+      folderRows().findIndex((r) => r.kind === "dir"),
+    )
   const visibleRows = createMemo(() => {
     const room = Math.max(3, dims().height - 10)
     const rows = folderRows()
@@ -285,7 +307,8 @@ export function Projects(props: {
   // ---- render
 
   // Wide enough for "+ open a folder…" and the names, up to a limit.
-  const nameW = () => Math.min(28, Math.max(16, ...sorted().map((p) => p.name.length), here() ? path.basename(here()!).length + 2 : 0))
+  const nameW = () =>
+    Math.min(28, Math.max(16, ...sorted().map((p) => p.name.length), here() ? path.basename(here()!).length + 2 : 0))
   const SUMMARY_W = 38
   const pathW = () => width() - CARD_CHROME - nameW() - SUMMARY_W - 8
 
@@ -328,84 +351,120 @@ export function Projects(props: {
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
-      <HomeHeader tab="projects" right={loaded() && !outdated() ? `${plural(projects().length, "project")} saved` : ""} />
+      <HomeHeader
+        tab="projects"
+        right={loaded() && !outdated() ? `${plural(projects().length, "project")} saved` : ""}
+      />
 
       <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="column" width={width()}>
           <Show when={mode() === "list" || mode() === "rename"}>
             <Card title="Projects" icon="projects" width={width()}>
-            <Show when={outdated()}>
-              <text fg={C.red}> The running arco daemon is from an older arco, which can't save or list projects.</text>
-              <text fg={C.dim}> To switch: q, then arco daemon restart (the agents it runs wait to be resumed), then arco.</text>
-              <text> </text>
-            </Show>
-            <Show when={loaded() && !outdated() && !projects().length}>
-              <text fg={C.dim}> No projects yet. Save the folder you work in, or choose one.</text>
-            </Show>
-            <For each={items()}>{(it, i) => <Row item={it} selected={i() === sel()} />}</For>
+              <Show when={outdated()}>
+                <text fg={C.red}>
+                  {" "}
+                  The running arco daemon is from an older arco, which can't save or list projects.
+                </text>
+                <text fg={C.dim}>
+                  {" "}
+                  To switch: q, then arco daemon restart (the agents it runs wait to be resumed), then arco.
+                </text>
+                <text> </text>
+              </Show>
+              <Show when={loaded() && !outdated() && !projects().length}>
+                <text fg={C.dim}> No projects yet. Save the folder you work in, or choose one.</text>
+              </Show>
+              <For each={items()}>{(it, i) => <Row item={it} selected={i() === sel()} />}</For>
             </Card>
             <Show when={mode() === "rename"}>
-              <Card title={`Rename ${current()?.kind === "project" ? (current() as { p: ProjectView }).p.name : ""}`} hint="⏎ save  esc cancel" width={width()} accent>
-                <input focused value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
+              <Card
+                title={`Rename ${current()?.kind === "project" ? (current() as { p: ProjectView }).p.name : ""}`}
+                hint="⏎ save  esc cancel"
+                width={width()}
+                accent
+              >
+                <input
+                  focused
+                  value={text()}
+                  onInput={(v: string) => setText(v)}
+                  backgroundColor={C.panel}
+                  textColor={C.text}
+                />
               </Card>
             </Show>
           </Show>
 
           <Show when={mode() === "browse" && folder()}>
             <Card title={`Open a folder · ${shortPath(folder()!.path || "drives", width() - 24)}`} width={width()}>
-            <Show when={filter()}>
-              <text>
-                <span style={{ fg: C.dim }}> filter </span>
-                <span style={{ fg: C.accent }}>{filter()}</span>
-              </text>
-            </Show>
-            <Show when={!folderRows().some((r) => r.kind === "dir")}>
-              <text fg={C.dim}>{filter() ? " No folder matches." : " No folders inside."}</text>
-            </Show>
-            <For each={visibleRows()}>
-              {({ r, i }) => (
-                <box backgroundColor={i === fsel() ? C.selection : undefined} paddingLeft={1}>
-                  <text>
-                    <span style={{ fg: i === fsel() ? C.accent : C.faint }}>{i === fsel() ? "› " : "  "}</span>
-                    <span style={{ fg: r.kind === "use" ? C.green : r.kind === "up" ? C.dim : C.text }}>{(r.kind === "use" ? "✓ " : "") + r.name}</span>
-                    <Show when={r.repo}>
-                      <span style={{ fg: C.purple }}>{"  git"}</span>
-                    </Show>
-                  </text>
-                </box>
-              )}
-            </For>
+              <Show when={filter()}>
+                <text>
+                  <span style={{ fg: C.dim }}> filter </span>
+                  <span style={{ fg: C.accent }}>{filter()}</span>
+                </text>
+              </Show>
+              <Show when={!folderRows().some((r) => r.kind === "dir")}>
+                <text fg={C.dim}>{filter() ? " No folder matches." : " No folders inside."}</text>
+              </Show>
+              <For each={visibleRows()}>
+                {({ r, i }) => (
+                  <box backgroundColor={i === fsel() ? C.selection : undefined} paddingLeft={1}>
+                    <text>
+                      <span style={{ fg: i === fsel() ? C.accent : C.faint }}>{i === fsel() ? "› " : "  "}</span>
+                      <span style={{ fg: r.kind === "use" ? C.green : r.kind === "up" ? C.dim : C.text }}>
+                        {(r.kind === "use" ? "✓ " : "") + r.name}
+                      </span>
+                      <Show when={r.repo}>
+                        <span style={{ fg: C.purple }}>{"  git"}</span>
+                      </Show>
+                    </text>
+                  </box>
+                )}
+              </For>
             </Card>
           </Show>
 
           <Show when={mode() === "name" && chosen()}>
             <Card title="New project" icon="add" width={width()} accent>
-            <text wrapMode="none">
-              <span style={{ fg: C.dim }}>{"folder  "}</span>
-              <span style={{ fg: C.text }}>{shortPath(chosen()!.path, width() - CARD_CHROME - 8)}</span>
-            </text>
-            <text wrapMode="none">
-              <span style={{ fg: C.dim }}>{"repos   "}</span>
-              <span style={{ fg: C.text }}>
-                {chosen()!.repos.length
-                  ? `${plural(chosen()!.repos.length, "repo")}: ${chosen()!
-                      .repos.map((r) => (r.rel === "." ? "this folder" : r.rel.replaceAll("\\", "/")))
-                      .join(", ")}`.slice(0, width() - CARD_CHROME - 8)
-                  : "no git repositories yet (agents can still work in it)"}
-              </span>
-            </text>
-            <text> </text>
-            <box flexDirection="row">
-              <text fg={C.dim}>{"name    "}</text>
-              <input flexGrow={1} focused value={text()} onInput={(v: string) => setText(v)} backgroundColor={C.panel} textColor={C.text} />
-            </box>
+              <text wrapMode="none">
+                <span style={{ fg: C.dim }}>{"folder  "}</span>
+                <span style={{ fg: C.text }}>{shortPath(chosen()!.path, width() - CARD_CHROME - 8)}</span>
+              </text>
+              <text wrapMode="none">
+                <span style={{ fg: C.dim }}>{"repos   "}</span>
+                <span style={{ fg: C.text }}>
+                  {chosen()!.repos.length
+                    ? `${plural(chosen()!.repos.length, "repo")}: ${chosen()!
+                        .repos.map((r) => (r.rel === "." ? "this folder" : r.rel.replaceAll("\\", "/")))
+                        .join(", ")}`.slice(0, width() - CARD_CHROME - 8)
+                    : "no git repositories yet (agents can still work in it)"}
+                </span>
+              </text>
+              <text> </text>
+              <box flexDirection="row">
+                <text fg={C.dim}>{"name    "}</text>
+                <input
+                  flexGrow={1}
+                  focused
+                  value={text()}
+                  onInput={(v: string) => setText(v)}
+                  backgroundColor={C.panel}
+                  textColor={C.text}
+                />
+              </box>
             </Card>
           </Show>
         </box>
       </box>
 
       <box height={1} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
-        <Show when={toast()} fallback={<text fg={C.dim} wrapMode="none">{fitHints(hints(), dims().width - 2, mode() === "list" ? 2 : 1)}</text>}>
+        <Show
+          when={toast()}
+          fallback={
+            <text fg={C.dim} wrapMode="none">
+              {fitHints(hints(), dims().width - 2, mode() === "list" ? 2 : 1)}
+            </text>
+          }
+        >
           <text fg={toast()!.error ? C.red : C.green}>{toast()!.text}</text>
         </Show>
       </box>

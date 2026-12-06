@@ -1,4 +1,3 @@
-
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { log } from "./shared.ts"
@@ -20,7 +19,10 @@ export function scheduleConflictScan(d: Daemon, repoPath: string, delay = 1500) 
 }
 
 /** Sessions whose files count for conflicts, grouped by the checkout they edit. */
-export function checkouts(d: Daemon, repoPath: string): { path: string; baseRef: string | null; sessions: SessionInfo[]; live: number }[] {
+export function checkouts(
+  d: Daemon,
+  repoPath: string,
+): { path: string; baseRef: string | null; sessions: SessionInfo[]; live: number }[] {
   const all: SessionInfo[] = []
   for (const r of d.runtimes.values()) {
     const i = r.info
@@ -56,7 +58,15 @@ export function setChanged(d: Daemon, id: string, changed: Record<string, unknow
 
 export async function scanConflicts(d: Daemon, repoPath: string): Promise<ConflictReport> {
   const groups = checkouts(d, repoPath)
-  const report: ConflictReport = { repoPath, scannedAt: Date.now(), overlaps: [], shared: [], conflicts: [], baseConflicts: [], errors: [] }
+  const report: ConflictReport = {
+    repoPath,
+    scannedAt: Date.now(),
+    overlaps: [],
+    shared: [],
+    conflicts: [],
+    baseConflicts: [],
+    errors: [],
+  }
   // Two live agents in one checkout edit the same files on disk with no isolation at all.
   for (const g of groups) {
     const live = g.sessions.filter((s) => LIVE_STATUSES.includes(s.status))
@@ -78,7 +88,8 @@ export async function scanConflicts(d: Daemon, repoPath: string): Promise<Confli
         const tip = await G.resolveRef(repoPath, g.baseRef)
         if (tip) {
           const m = await G.predictMerge(repoPath, snap.commit, tip)
-          if (!m.clean) for (const id of ids) report.baseConflicts.push({ session: id, baseRef: g.baseRef, files: m.files })
+          if (!m.clean)
+            for (const id of ids) report.baseConflicts.push({ session: id, baseRef: g.baseRef, files: m.files })
         }
       }
     } catch (e) {
@@ -90,12 +101,15 @@ export async function scanConflicts(d: Daemon, repoPath: string): Promise<Confli
   const multi = [...byFile].filter(([, keys]) => keys.length > 1)
   report.overlaps = multi.map(([p, keys]) => ({ path: p, sessions: keys.flatMap((k) => snaps.get(k)!.sessions) }))
   const pairs = new Set<string>()
-  for (const [, keys] of multi) for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) pairs.add(`${keys[i]}|${keys[j]}`)
+  for (const [, keys] of multi)
+    for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) pairs.add(`${keys[i]}|${keys[j]}`)
   for (const key of pairs) {
     const [a, b] = key.split("|") as [string, string]
     try {
       const m = await G.predictMerge(repoPath, snaps.get(a)!.commit, snaps.get(b)!.commit)
-      if (!m.clean) for (const sa of snaps.get(a)!.sessions) for (const sb of snaps.get(b)!.sessions) report.conflicts.push({ a: sa, b: sb, files: m.files })
+      if (!m.clean)
+        for (const sa of snaps.get(a)!.sessions)
+          for (const sb of snaps.get(b)!.sessions) report.conflicts.push({ a: sa, b: sb, files: m.files })
     } catch (e) {
       report.errors.push({ session: a, message: (e as Error).message })
     }

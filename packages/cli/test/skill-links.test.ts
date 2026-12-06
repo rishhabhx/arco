@@ -7,7 +7,18 @@
 import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { linkKind, linkSkill, removeSkill, repairProjectLinks, type ScopeRef } from "../../core/src/skills.ts"
 import { removeWhenFree } from "./cleanup.ts"
 
@@ -56,27 +67,30 @@ afterAll(async () => {
   await removeWhenFree(tmp)
 })
 
-test.skipIf(!win)("without symlinks, Claude's link is a junction git never sees, and removing it lets the path back", async () => {
-  process.env.ARCO_LINKS = "junction"
-  try {
-    const ref = repo("junctions", ["demo"])
-    const root = ref.root!
-    const link = path.join(root, ".claude", "skills", "demo")
-    expect(linkSkill(ref, "demo").every((l) => l.ok)).toBe(true)
-    expect(path.isAbsolute(readlinkSync(link))).toBe(true)
-    expect(sameDir(link, path.join(root, ".agents", "skills", "demo"))).toBe(true)
-    expect(exclude(root)).toContain("/.claude/skills/demo/")
-    // Git would otherwise read through the junction and offer a second copy of the skill.
-    expect(git(root, "status", "--porcelain", "-uall")).toBe("")
-    expect(repairProjectLinks(ref).changes).toEqual([])
+test.skipIf(!win)(
+  "without symlinks, Claude's link is a junction git never sees, and removing it lets the path back",
+  async () => {
+    process.env.ARCO_LINKS = "junction"
+    try {
+      const ref = repo("junctions", ["demo"])
+      const root = ref.root!
+      const link = path.join(root, ".claude", "skills", "demo")
+      expect(linkSkill(ref, "demo").every((l) => l.ok)).toBe(true)
+      expect(path.isAbsolute(readlinkSync(link))).toBe(true)
+      expect(sameDir(link, path.join(root, ".agents", "skills", "demo"))).toBe(true)
+      expect(exclude(root)).toContain("/.claude/skills/demo/")
+      // Git would otherwise read through the junction and offer a second copy of the skill.
+      expect(git(root, "status", "--porcelain", "-uall")).toBe("")
+      expect(repairProjectLinks(ref).changes).toEqual([])
 
-    await removeSkill(ref, "demo")
-    expect(existsSync(link)).toBe(false)
-    expect(exclude(root)).not.toContain("arco")
-  } finally {
-    delete process.env.ARCO_LINKS
-  }
-})
+      await removeSkill(ref, "demo")
+      expect(existsSync(link)).toBe(false)
+      expect(exclude(root)).not.toContain("arco")
+    } finally {
+      delete process.env.ARCO_LINKS
+    }
+  },
+)
 
 test("a copy of a skill where its link belongs becomes the link; one that differs is left alone", () => {
   const ref = repo("copies", ["demo", "other"])
@@ -97,28 +111,31 @@ test("a copy of a skill where its link belongs becomes the link; one that differ
   expect(readFileSync(path.join(claudeSkills, "other", "SKILL.md"), "utf8")).toContain("Edited here.")
 })
 
-test.skipIf(!symlinks)("where symlinks can be made, git shares the link as one, and a checkout that made it a file gets it back", () => {
-  const ref = repo("symlinks", ["demo"])
-  const root = ref.root!
-  const rel = ".claude/skills/demo"
-  const link = path.join(root, ".claude", "skills", "demo")
-  expect(linkSkill(ref, "demo").every((l) => l.ok)).toBe(true)
-  expect(path.isAbsolute(readlinkSync(link))).toBe(false)
-  git(root, "add", "-A")
-  expect(git(root, "ls-files", "-s", "--", rel)).toStartWith("120000 ")
-  expect(git(root, "cat-file", "-p", `:${rel}`)).toBe("../../.agents/skills/demo")
-  git(root, "commit", "-q", "-m", "link")
+test.skipIf(!symlinks)(
+  "where symlinks can be made, git shares the link as one, and a checkout that made it a file gets it back",
+  () => {
+    const ref = repo("symlinks", ["demo"])
+    const root = ref.root!
+    const rel = ".claude/skills/demo"
+    const link = path.join(root, ".claude", "skills", "demo")
+    expect(linkSkill(ref, "demo").every((l) => l.ok)).toBe(true)
+    expect(path.isAbsolute(readlinkSync(link))).toBe(false)
+    git(root, "add", "-A")
+    expect(git(root, "ls-files", "-s", "--", rel)).toStartWith("120000 ")
+    expect(git(root, "cat-file", "-p", `:${rel}`)).toBe("../../.agents/skills/demo")
+    git(root, "commit", "-q", "-m", "link")
 
-  // A checkout with symlinks off (git's default on Windows) writes the link as a small file.
-  git(root, "config", "core.symlinks", "false")
-  rmSync(link, { recursive: true, force: true })
-  git(root, "checkout", "--", rel)
-  expect(lstatSync(link).isFile()).toBe(true)
+    // A checkout with symlinks off (git's default on Windows) writes the link as a small file.
+    git(root, "config", "core.symlinks", "false")
+    rmSync(link, { recursive: true, force: true })
+    git(root, "checkout", "--", rel)
+    expect(lstatSync(link).isFile()).toBe(true)
 
-  const r = repairProjectLinks(ref)
-  expect(r.changes.map((c) => [c.name, c.what])).toEqual([["demo", "from-git"]])
-  expect(lstatSync(link).isSymbolicLink()).toBe(true)
-  expect(sameDir(link, path.join(root, ".agents", "skills", "demo"))).toBe(true)
-  if (win) expect([r.gitSymlinks, git(root, "config", "core.symlinks")]).toEqual(["turned on", "true"])
-  expect(git(root, "status", "--porcelain")).toBe("")
-})
+    const r = repairProjectLinks(ref)
+    expect(r.changes.map((c) => [c.name, c.what])).toEqual([["demo", "from-git"]])
+    expect(lstatSync(link).isSymbolicLink()).toBe(true)
+    expect(sameDir(link, path.join(root, ".agents", "skills", "demo"))).toBe(true)
+    if (win) expect([r.gitSymlinks, git(root, "config", "core.symlinks")]).toEqual(["turned on", "true"])
+    expect(git(root, "status", "--porcelain")).toBe("")
+  },
+)

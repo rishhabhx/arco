@@ -10,7 +10,10 @@ test("the plan's limit, in each agent's words, is a limit and not worth retrying
     ["rate_limit", "You've hit your 5-hour limit · resets 5:40am (Asia/Kolkata)"],
     ["rate_limit", "You've hit your weekly limit"],
     ["rate_limit", "You've reached your usage limit for this plan. It resets in 3 hours."],
-    ["provider.free-limit", "Free usage limit reached. Connect a provider or subscribe to keep going, or switch models."],
+    [
+      "provider.free-limit",
+      "Free usage limit reached. Connect a provider or subscribe to keep going, or switch models.",
+    ],
   ]) {
     expect(isLimitError(type!, message!)).toBe(true)
     expect(isTransientError(type!, message!)).toBe(false)
@@ -19,7 +22,10 @@ test("the plan's limit, in each agent's words, is a limit and not worth retrying
 
 test("a per-minute rate limit, an overloaded server or a cut-off response passes", () => {
   for (const [type, message] of [
-    ["rate_limit", "API error (status 429 Too Many Requests): resource-exhausted: Too many requests. Requests per Minute (actual/limit): 22/21."],
+    [
+      "rate_limit",
+      "API error (status 429 Too Many Requests): resource-exhausted: Too many requests. Requests per Minute (actual/limit): 22/21.",
+    ],
     ["overloaded", "529 Overloaded"],
     ["server_error", "API Error: The response stopped arriving. The response above may be incomplete."],
     ["", "Service temporarily unavailable"],

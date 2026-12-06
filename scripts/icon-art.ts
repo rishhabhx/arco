@@ -73,7 +73,12 @@ const ihdr = Buffer.alloc(13)
 ihdr.writeUInt32BE(SIZE, 0)
 ihdr.writeUInt32BE(SIZE, 4)
 ihdr.set([8, 6, 0, 0, 0], 8) // 8 bits, RGBA, deflate, no filter set, not interlaced
-const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))])
+const png = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  chunk("IHDR", ihdr),
+  chunk("IDAT", deflateSync(raw, { level: 9 })),
+  chunk("IEND", Buffer.alloc(0)),
+])
 
 const root = path.resolve(import.meta.dir, "..")
 writeFileSync(path.join(root, "assets", "arco-icon.png"), png)

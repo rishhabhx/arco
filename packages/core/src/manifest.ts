@@ -25,16 +25,33 @@ const cacheFile = () => path.join(paths.home, "models.json")
 /** A manifest as given, checked; null when it isn't one. */
 export function checkManifest(j: unknown): ModelManifest | null {
   const m = j as ModelManifest
-  if (!m || typeof m !== "object" || typeof m.updatedAt !== "string" || !Number.isFinite(Date.parse(m.updatedAt)) || !m.agents || typeof m.agents !== "object") return null
+  if (
+    !m ||
+    typeof m !== "object" ||
+    typeof m.updatedAt !== "string" ||
+    !Number.isFinite(Date.parse(m.updatedAt)) ||
+    !m.agents ||
+    typeof m.agents !== "object"
+  )
+    return null
   for (const a of Object.values(m.agents)) {
     if (!a || typeof a !== "object") return null
-    if (a.models !== undefined && !(Array.isArray(a.models) && a.models.every((x) => x && typeof x.id === "string" && /^[\w.:@/-]+$/.test(x.id)))) return null
-    if (a.efforts !== undefined && !(Array.isArray(a.efforts) && a.efforts.every((e) => typeof e === "string" && /^[\w-]+$/.test(e)))) return null
+    if (
+      a.models !== undefined &&
+      !(Array.isArray(a.models) && a.models.every((x) => x && typeof x.id === "string" && /^[\w.:@/-]+$/.test(x.id)))
+    )
+      return null
+    if (
+      a.efforts !== undefined &&
+      !(Array.isArray(a.efforts) && a.efforts.every((e) => typeof e === "string" && /^[\w-]+$/.test(e)))
+    )
+      return null
   }
   return m
 }
 
-const newer = (a: ModelManifest, b: ModelManifest | null) => (b && Date.parse(b.updatedAt) > Date.parse(a.updatedAt) ? b : a)
+const newer = (a: ModelManifest, b: ModelManifest | null) =>
+  b && Date.parse(b.updatedAt) > Date.parse(a.updatedAt) ? b : a
 
 /** The manifest in use: the bundled one, or the fetched one when it's newer. */
 export function modelManifest(): ModelManifest {

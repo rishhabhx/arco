@@ -187,7 +187,10 @@ function merge<T>(defaults: T, over: Record<string, any>): T {
   const out: any = Array.isArray(defaults) ? [...(defaults as any)] : { ...defaults }
   for (const [k, v] of Object.entries(over ?? {})) {
     const d = (defaults as any)?.[k]
-    out[k] = d && typeof d === "object" && !Array.isArray(d) && v && typeof v === "object" && !Array.isArray(v) ? merge(d, v) : v
+    out[k] =
+      d && typeof d === "object" && !Array.isArray(d) && v && typeof v === "object" && !Array.isArray(v)
+        ? merge(d, v)
+        : v
   }
   return out
 }
@@ -214,13 +217,20 @@ export type SessionPref = "continueAfterRestart" | "resumeAtLimitReset" | "notif
 export const SESSION_PREFS: SessionPref[] = ["continueAfterRestart", "resumeAtLimitReset", "notify", "watchPr"]
 
 /** A session's own choice (meta.prefs), else the default. */
-export function sessionPref(meta: Record<string, unknown>, key: SessionPref, cfg: UserConfig = loadUserConfig()): boolean {
+export function sessionPref(
+  meta: Record<string, unknown>,
+  key: SessionPref,
+  cfg: UserConfig = loadUserConfig(),
+): boolean {
   const own = (meta.prefs as Partial<Record<SessionPref, boolean>> | null | undefined)?.[key]
   return typeof own === "boolean" ? own : cfg.sessions[key] !== false
 }
 
 /** Change the session defaults in ~/.arco/config.toml's [sessions] table, the rest of the file as it was. */
-export function saveSessionDefaults(patch: Partial<UserConfig["sessions"]>, file = paths.config): UserConfig["sessions"] {
+export function saveSessionDefaults(
+  patch: Partial<UserConfig["sessions"]>,
+  file = paths.config,
+): UserConfig["sessions"] {
   const next = { ...loadUserConfig().sessions, ...patch }
   saveTable("sessions", next, file)
   return next

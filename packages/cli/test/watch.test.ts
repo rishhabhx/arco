@@ -79,9 +79,49 @@ function claudeTranscript(id: string, cwd: string, title: string, entrypoint: st
     path.join(dir, `${id}.jsonl`),
     jsonl([
       { ...base, type: "user", timestamp: iso(60_000), message: { role: "user", content: `please ${title}` } },
-      { ...base, type: "assistant", timestamp: iso(50_000), message: { id: `m-${id}-1`, model: "claude-haiku-5-5", stop_reason: "tool_use", usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 1000, cache_creation_input_tokens: 50 } } },
-      { ...base, type: "assistant", timestamp: iso(50_000), message: { id: `m-${id}-1`, model: "claude-haiku-5-5", stop_reason: "tool_use", usage: { input_tokens: 100, output_tokens: 25, cache_read_input_tokens: 1000, cache_creation_input_tokens: 50 } } },
-      { ...base, type: "assistant", timestamp: iso(40_000), message: { id: `m-${id}-2`, model: "claude-haiku-5-5", stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } },
+      {
+        ...base,
+        type: "assistant",
+        timestamp: iso(50_000),
+        message: {
+          id: `m-${id}-1`,
+          model: "claude-haiku-5-5",
+          stop_reason: "tool_use",
+          usage: {
+            input_tokens: 100,
+            output_tokens: 20,
+            cache_read_input_tokens: 1000,
+            cache_creation_input_tokens: 50,
+          },
+        },
+      },
+      {
+        ...base,
+        type: "assistant",
+        timestamp: iso(50_000),
+        message: {
+          id: `m-${id}-1`,
+          model: "claude-haiku-5-5",
+          stop_reason: "tool_use",
+          usage: {
+            input_tokens: 100,
+            output_tokens: 25,
+            cache_read_input_tokens: 1000,
+            cache_creation_input_tokens: 50,
+          },
+        },
+      },
+      {
+        ...base,
+        type: "assistant",
+        timestamp: iso(40_000),
+        message: {
+          id: `m-${id}-2`,
+          model: "claude-haiku-5-5",
+          stop_reason: "end_turn",
+          usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+        },
+      },
       { type: "ai-title", sessionId: id, aiTitle: title },
       { type: "cost-state", sessionId: id, totalCostUSD: 0.0123 },
     ]),
@@ -119,13 +159,22 @@ beforeAll(() => {
   claudeTranscript("11111111-1111-4111-8111-111111111111", repo, "fix cart rounding", "claude-vscode")
   claudeTranscript("22222222-2222-4222-8222-222222222222", repo, "add cart tests", "cli")
   // Recent, but its folder is gone (a removed worktree): nothing to show, so not listed.
-  claudeTranscript("33333333-3333-4333-8333-333333333333", path.join(tmp, "removed-worktree"), "work in a removed worktree", "cli")
+  claudeTranscript(
+    "33333333-3333-4333-8333-333333333333",
+    path.join(tmp, "removed-worktree"),
+    "work in a removed worktree",
+    "cli",
+  )
 
   mkdirSync(path.dirname(codexFile), { recursive: true })
   writeFileSync(
     codexFile,
     jsonl([
-      { timestamp: iso(30_000), type: "session_meta", payload: { id: codexId, cwd: wt, originator: "codex_vscode", source: "vscode", timestamp: iso(30_000) } },
+      {
+        timestamp: iso(30_000),
+        type: "session_meta",
+        payload: { id: codexId, cwd: wt, originator: "codex_vscode", source: "vscode", timestamp: iso(30_000) },
+      },
       { timestamp: iso(29_000), type: "turn_context", payload: { cwd: wt, model: "gpt-6-luna" } },
       { timestamp: iso(28_000), type: "event_msg", payload: { type: "task_started", turn_id: "t1" } },
       {
@@ -133,8 +182,20 @@ beforeAll(() => {
         type: "event_msg",
         payload: {
           type: "token_count",
-          info: { total_token_usage: { input_tokens: 5000, cached_input_tokens: 4000, output_tokens: 300, reasoning_output_tokens: 100, total_tokens: 5300 } },
-          rate_limits: { primary: { used_percent: 12.5, window_minutes: 300, resets_at: 2000000000 }, secondary: { used_percent: 40, window_minutes: 10080, resets_at: 2000500000 }, plan_type: "plus" },
+          info: {
+            total_token_usage: {
+              input_tokens: 5000,
+              cached_input_tokens: 4000,
+              output_tokens: 300,
+              reasoning_output_tokens: 100,
+              total_tokens: 5300,
+            },
+          },
+          rate_limits: {
+            primary: { used_percent: 12.5, window_minutes: 300, resets_at: 2000000000 },
+            secondary: { used_percent: 40, window_minutes: 10080, resets_at: 2000500000 },
+            plan_type: "plus",
+          },
         },
       },
     ]),
@@ -146,9 +207,10 @@ beforeAll(() => {
     tokens_output integer, tokens_reasoning integer, tokens_cache_read integer, tokens_cache_write integer, time_created integer,
     time_updated integer, time_busy integer, time_idle integer, time_archived integer)`)
   const t = Date.now()
-  db.run(`insert into session_v2 values ('ses_blog1', null, ?, 'draft post', 'opencode/free-model', 0, 900, 80, 0, 0, 0, ?, ?, ?, ?, null)`, [
-    other, t - 20_000, t - 5_000, t - 20_000, t - 5_000,
-  ])
+  db.run(
+    `insert into session_v2 values ('ses_blog1', null, ?, 'draft post', 'opencode/free-model', 0, 900, 80, 0, 0, 0, ?, ?, ?, ?, null)`,
+    [other, t - 20_000, t - 5_000, t - 20_000, t - 5_000],
+  )
   db.close()
 })
 
@@ -183,7 +245,10 @@ test("agents started outside arco appear, across checkouts and repos, with statu
   expect(codex.meta.where).toBe("VS Code")
   expect(codex.branch).toBe("feature")
   expect(codex.meta.usage.tokensSource).toBe("reported")
-  expect(codex.meta.usage.limits.map((l: any) => [l.name, l.usedPercent])).toEqual([["5h", 12.5], ["weekly", 40]])
+  expect(codex.meta.usage.limits.map((l: any) => [l.name, l.usedPercent])).toEqual([
+    ["5h", 12.5],
+    ["weekly", 40],
+  ])
 
   expect(path.resolve(oc.repoPath).toLowerCase()).toBe(path.resolve(other).toLowerCase())
   expect(oc.status).toBe("waiting")
@@ -195,7 +260,13 @@ test("agents started outside arco appear, across checkouts and repos, with statu
 test("usage totals keep each number's source and never count missing data as zero", async () => {
   const u = await arco("usage")
   const claude = u.providers.find((p: any) => p.key === "claude")
-  expect(claude).toMatchObject({ sessions: 2, withTokens: 2, tokensSource: "counted", withCost: 2, costSource: "estimated" })
+  expect(claude).toMatchObject({
+    sessions: 2,
+    withTokens: 2,
+    tokensSource: "counted",
+    withCost: 2,
+    costSource: "estimated",
+  })
   expect(claude.tokens).toEqual({ input: 220, output: 60, cacheRead: 2000, cacheWrite: 100, reasoning: 0 })
   expect(claude.costUSD).toBeCloseTo(0.0246, 6)
   // Codex reports tokens but no cost: unknown, not $0. Its plan limits belong to the account.
@@ -203,9 +274,18 @@ test("usage totals keep each number's source and never count missing data as zer
   expect(codex).toMatchObject({ tokensSource: "reported", costUSD: null, costSource: "unknown", limits: null })
   const codexAccount = u.accounts.find((a: any) => a.key.startsWith("codex"))
   expect(codexAccount).toMatchObject({ limitsSource: "reported", plan: "plus" })
-  expect(codexAccount.limits.map((l: any) => [l.name, l.usedPercent])).toEqual([["5h", 12.5], ["weekly", 40]])
+  expect(codexAccount.limits.map((l: any) => [l.name, l.usedPercent])).toEqual([
+    ["5h", 12.5],
+    ["weekly", 40],
+  ])
   // The total is as good as its weakest part, and a lower bound where data is missing.
-  expect(u.total).toMatchObject({ sessions: 4, withTokens: 4, tokensSource: "counted", withCost: 3, costSource: "estimated" })
+  expect(u.total).toMatchObject({
+    sessions: 4,
+    withTokens: 4,
+    tokensSource: "counted",
+    withCost: 3,
+    costSource: "estimated",
+  })
 
   const human = await run(["usage"])
   expect(human.code).toBe(0)
@@ -239,11 +319,17 @@ test("diff works for an outside session; attaching explains why it can't", async
 })
 
 test("records and global hooks update status live", async () => {
-  appendFileSync(codexFile, jsonl([{ timestamp: iso(), type: "event_msg", payload: { type: "task_complete", turn_id: "t1" } }]))
+  appendFileSync(
+    codexFile,
+    jsonl([{ timestamp: iso(), type: "event_msg", payload: { type: "task_complete", turn_id: "t1" } }]),
+  )
   await waitFor(async () => (await arco("ls")).sessions.find((s: any) => s.agent === "codex")?.status === "waiting")
 
   const hook = await run(["hook", "claude", "Notification", "--external"], {
-    stdin: JSON.stringify({ session_id: "11111111-1111-4111-8111-111111111111", message: "Claude needs your permission to use Bash" }),
+    stdin: JSON.stringify({
+      session_id: "11111111-1111-4111-8111-111111111111",
+      message: "Claude needs your permission to use Bash",
+    }),
   })
   expect(hook.code).toBe(0)
   expect(hook.out).toBe("")
@@ -260,7 +346,14 @@ test("an Antigravity conversation started outside arco shows with its folder, st
   writeAgyConversation(home, id, other, [
     agyAsk("write the changelog\nfor the blog", iso(30_000)),
     agyReply(iso(25_000), { input: 1000, cacheRead: 0, output: 20 }, ["write_file"]),
-    { step_index: 2, source: "SYSTEM", type: "GENERIC", status: "DONE", created_at: iso(24_000), content: "wrote CHANGELOG.md" },
+    {
+      step_index: 2,
+      source: "SYSTEM",
+      type: "GENERIC",
+      status: "DONE",
+      created_at: iso(24_000),
+      content: "wrote CHANGELOG.md",
+    },
     agyReply(iso(20_000), { input: 200, cacheRead: 800, output: 14 }),
   ])
   // Its folder isn't recorded: nothing to place it in, so it isn't listed.
@@ -275,12 +368,20 @@ test("an Antigravity conversation started outside arco shows with its folder, st
   expect(agy.status).toBe("waiting")
   // agy's own counts per step, input without cache reads; no cost, and no limits read for a home
   // that may not be the signed-in account's.
-  expect(agy.meta.usage).toMatchObject({ model: "gemini-4-hydrogen-low", tokensSource: "reported", costUSD: null, costSource: "unknown", limits: null })
+  expect(agy.meta.usage).toMatchObject({
+    model: "gemini-4-hydrogen-low",
+    tokensSource: "reported",
+    costUSD: null,
+    costSource: "unknown",
+    limits: null,
+  })
   expect(agy.meta.usage.tokens).toEqual({ input: 1200, output: 34, cacheRead: 800, cacheWrite: 0, reasoning: 0 })
   expect((await arco("ls")).sessions.filter((s: any) => s.agent === "antigravity").length).toBe(1)
 
   appendFileSync(agyTranscriptPath(home, id), jsonl([agyAsk("now the readme", iso())]))
-  await waitFor(async () => (await arco("ls")).sessions.find((s: any) => s.agent === "antigravity")?.status === "working")
+  await waitFor(
+    async () => (await arco("ls")).sessions.find((s: any) => s.agent === "antigravity")?.status === "working",
+  )
   // New conversations turn up on the watcher's next folder listing, up to 15 s away.
 }, 45_000)
 
@@ -294,8 +395,18 @@ test("Claude Code's cost adds up its runs and ignores a run's empty record", asy
   await Bun.sleep(1500)
   expect(await cost()).toBeCloseTo(0.0123, 6)
   // Each run reports its own total: the session's cost is their sum, the latest record per run.
-  appendFileSync(file, jsonl([{ type: "cost-state", sessionId: id, startTime: 2, totalCostUSD: 0.01, modelUsage: { "claude-haiku-5-5": {} } }]))
+  appendFileSync(
+    file,
+    jsonl([
+      { type: "cost-state", sessionId: id, startTime: 2, totalCostUSD: 0.01, modelUsage: { "claude-haiku-5-5": {} } },
+    ]),
+  )
   await waitFor(async () => Math.abs(((await cost()) ?? 0) - 0.0223) < 1e-6)
-  appendFileSync(file, jsonl([{ type: "cost-state", sessionId: id, startTime: 2, totalCostUSD: 0.015, modelUsage: { "claude-haiku-5-5": {} } }]))
+  appendFileSync(
+    file,
+    jsonl([
+      { type: "cost-state", sessionId: id, startTime: 2, totalCostUSD: 0.015, modelUsage: { "claude-haiku-5-5": {} } },
+    ]),
+  )
   await waitFor(async () => Math.abs(((await cost()) ?? 0) - 0.0273) < 1e-6)
 }, 30_000)

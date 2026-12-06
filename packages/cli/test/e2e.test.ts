@@ -63,7 +63,13 @@ function ptyAttach(id: string) {
     cwd: repo,
     terminal: { cols: 100, rows: 30, data: (_t, d) => (output += new TextDecoder().decode(d)) },
   })
-  return { proc, get output() { return output }, write: (s: string) => proc.terminal!.write(s) }
+  return {
+    proc,
+    get output() {
+      return output
+    },
+    write: (s: string) => proc.terminal!.write(s),
+  }
 }
 
 const shellLine = (cmd: string) => cmd + "\r"
@@ -105,7 +111,8 @@ test("daemon autostarts and creates sessions in separate worktrees", async () =>
   const { ArcoClient } = await import("@arco/core")
   Object.assign(process.env, { ARCO_HOME: home, ARCO_SOCKET: socket })
   const c = await ArcoClient.connect({ autostart: false })
-  for (const s of [s1, s2]) await waitFor(async () => promptRe.test((await c.request("session.screen", { id: s.id })).text), 20000)
+  for (const s of [s1, s2])
+    await waitFor(async () => promptRe.test((await c.request("session.screen", { id: s.id })).text), 20000)
   c.close()
 }, 45000)
 
@@ -146,7 +153,9 @@ test("attach from two terminals at once; both mirror the same session; Ctrl+] de
   const t2 = ptyAttach(s1.id)
   await waitFor(async () => t1.output.length > 0 && t2.output.length > 0)
   await Bun.sleep(800)
-  t1.write(shellLine("echo attach-marker-$((6*7))".replace("$((6*7))", process.platform === "win32" ? "$(6*7)" : "$((6*7))")))
+  t1.write(
+    shellLine("echo attach-marker-$((6*7))".replace("$((6*7))", process.platform === "win32" ? "$(6*7)" : "$((6*7))")),
+  )
   await waitFor(async () => t1.output.includes("attach-marker-42") && t2.output.includes("attach-marker-42"))
   const listed = (await arco("ls")).sessions.find((s: any) => s.id === s1.id)
   expect(listed.attached).toBe(2)
@@ -168,7 +177,10 @@ test("a late attach sees the current screen (snapshot), not an empty terminal", 
 }, 20000)
 
 test("daemon restart: running sessions continue in the new daemon, or wait to be resumed when that's off", async () => {
-  const running = (await arco("ls")).sessions.filter((s: any) => s.pid !== null).map((s: any) => s.id).sort()
+  const running = (await arco("ls")).sessions
+    .filter((s: any) => s.pid !== null)
+    .map((s: any) => s.id)
+    .sort()
   expect(running).toContain(s1.id)
   // Stopping says which agents were running and stopped with it, and that they continue.
   const stop = await arco("daemon", "stop")
@@ -236,7 +248,9 @@ test("Ctrl+] detaches after the session asks the terminal for Windows' key recor
   await waitFor(async () => t.output.length > 0)
   await Bun.sleep(500)
   // A Windows console asks for it as it starts; from then on Windows sends Ctrl+] as a key record.
-  t.write(shellLine(process.platform === "win32" ? 'Write-Host -NoNewline "$([char]27)[?9001h"' : "printf '\\033[?9001h'"))
+  t.write(
+    shellLine(process.platform === "win32" ? 'Write-Host -NoNewline "$([char]27)[?9001h"' : "printf '\\033[?9001h'"),
+  )
   await Bun.sleep(1500)
   t.write("\x1d")
   expect(await t.proc.exited).toBe(0)

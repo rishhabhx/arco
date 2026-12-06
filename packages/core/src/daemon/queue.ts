@@ -15,7 +15,8 @@ export function limitFor(rt: Runtime): number {
 /** Agents at work on this account, not counting `except` (the one deciding whether to start). */
 export function activeOn(d: Daemon, accountId: string | null, except: Runtime): number {
   let n = 0
-  for (const rt of d.runtimes.values()) if (rt !== except && rt.info.accountId === accountId && ACTIVE.includes(rt.info.status)) n++
+  for (const rt of d.runtimes.values())
+    if (rt !== except && rt.info.accountId === accountId && ACTIVE.includes(rt.info.status)) n++
   return n
 }
 
@@ -25,7 +26,9 @@ export function launch(d: Daemon, rt: Runtime, how: Launch) {
   if (limit > 0 && activeOn(d, rt.info.accountId, rt) >= limit) {
     rt.pendingLaunch = how
     if (rt.info.status !== "queued") {
-      rt.mirror.write(`\x1b[2m[arco] queued: ${rt.info.accountId} already has ${limit} agent${limit > 1 ? "s" : ""} at work\x1b[0m\r\n`)
+      rt.mirror.write(
+        `\x1b[2m[arco] queued: ${rt.info.accountId} already has ${limit} agent${limit > 1 ? "s" : ""} at work\x1b[0m\r\n`,
+      )
       d.patch(rt, { status: "queued", meta: { ...rt.info.meta, queuedAt: Date.now() } }, "queued")
     }
     return
@@ -37,10 +40,19 @@ export function launch(d: Daemon, rt: Runtime, how: Launch) {
     rt.mirror.write(`[2m[arco] warming ${how.warm.join(", ")} from the main checkout…[0m
 `)
     void warmWorktree(rt.info.repoPath, rt.info.worktreePath, how.warm)
-      .catch((e) => [{ entry: how.warm!.join(","), status: "failed" as const, method: null, ms: 0, note: String((e as Error)?.message ?? e) }])
+      .catch((e) => [
+        {
+          entry: how.warm!.join(","),
+          status: "failed" as const,
+          method: null,
+          ms: 0,
+          note: String((e as Error)?.message ?? e),
+        },
+      ])
       .then((results) => {
         for (const r of results) {
-          const what = r.status === "copied" ? `copied in ${(r.ms / 1000).toFixed(1)}s, ${r.method}` : `${r.status}: ${r.note}`
+          const what =
+            r.status === "copied" ? `copied in ${(r.ms / 1000).toFixed(1)}s, ${r.method}` : `${r.status}: ${r.note}`
           rt.mirror.write(`[2m[arco] ${r.entry}: ${what}[0m
 `)
         }

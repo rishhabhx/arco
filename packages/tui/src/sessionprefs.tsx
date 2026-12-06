@@ -14,10 +14,22 @@ export const PREFS_H = 4 + SESSION_PREFS.length * 2
 
 /** What each setting is called and does, here and in Settings. */
 export const PREF_TEXT: Record<SessionPref, { name: string; hint: string }> = {
-  continueAfterRestart: { name: "continue after arco restarts", hint: "resumes its conversation; a turn that was cut off is asked to go on" },
-  resumeAtLimitReset: { name: "resume when its limit resets", hint: "a minute after the usage limit it hit resets, it's asked to go on" },
-  notify: { name: "tell you when it needs you", hint: "a desktop notification and the bell (how: Settings, Notifications)" },
-  watchPr: { name: "watch its pull request", hint: "failed checks, conflicts and reviewers' comments wake it; a merge marks it done" },
+  continueAfterRestart: {
+    name: "continue after arco restarts",
+    hint: "resumes its conversation; a turn that was cut off is asked to go on",
+  },
+  resumeAtLimitReset: {
+    name: "resume when its limit resets",
+    hint: "a minute after the usage limit it hit resets, it's asked to go on",
+  },
+  notify: {
+    name: "tell you when it needs you",
+    hint: "a desktop notification and the bell (how: Settings, Notifications)",
+  },
+  watchPr: {
+    name: "watch its pull request",
+    hint: "failed checks, conflicts and reviewers' comments wake it; a merge marks it done",
+  },
 }
 
 type Choice = "default" | "on" | "off"
@@ -40,8 +52,14 @@ export function SessionPrefs(props: {
 
   const set = async (k: SessionPref, c: Choice) => {
     try {
-      const next: SessionInfo = await props.client.request("session.prefs", { id: s().id, prefs: { [k]: c === "default" ? null : c === "on" } })
-      props.onChange(next, `${s().id}: ${PREF_TEXT[k].name}, ${c === "default" ? `as by default (${byDefault(k) ? "on" : "off"})` : c}`)
+      const next: SessionInfo = await props.client.request("session.prefs", {
+        id: s().id,
+        prefs: { [k]: c === "default" ? null : c === "on" },
+      })
+      props.onChange(
+        next,
+        `${s().id}: ${PREF_TEXT[k].name}, ${c === "default" ? `as by default (${byDefault(k) ? "on" : "off"})` : c}`,
+      )
     } catch (e: any) {
       props.onError(`settings: ${e?.message ?? e}`)
     }
@@ -52,9 +70,15 @@ export function SessionPrefs(props: {
     key.preventDefault()
     const n = SESSION_PREFS.length
     if (key.name === "escape" || key.name === "e" || key.name === "q") return props.onClose()
-    if (key.name === "up" || key.name === "k" || (key.name === "tab" && key.shift)) return setField((f) => (f + n - 1) % n)
+    if (key.name === "up" || key.name === "k" || (key.name === "tab" && key.shift))
+      return setField((f) => (f + n - 1) % n)
     if (key.name === "down" || key.name === "j" || key.name === "tab") return setField((f) => (f + 1) % n)
-    const d = key.name === "left" || key.name === "h" ? -1 : key.name === "right" || key.name === "l" || key.name === "space" || key.name === "return" ? 1 : 0
+    const d =
+      key.name === "left" || key.name === "h"
+        ? -1
+        : key.name === "right" || key.name === "l" || key.name === "space" || key.name === "return"
+          ? 1
+          : 0
     if (!d) return
     const k = SESSION_PREFS[field()]!
     void set(k, CHOICES[(CHOICES.indexOf(choice(k)) + d + CHOICES.length) % CHOICES.length]!)
@@ -82,22 +106,33 @@ export function SessionPrefs(props: {
           return (
             <>
               <text wrapMode="none">
-                <span style={{ fg: on() ? C.accent : C.dim }}>{(on() ? "▸ " : "  ") + PREF_TEXT[k].name.padEnd(30)}</span>
+                <span style={{ fg: on() ? C.accent : C.dim }}>
+                  {(on() ? "▸ " : "  ") + PREF_TEXT[k].name.padEnd(30)}
+                </span>
                 <For each={CHOICES}>
                   {(c) => (
-                    <span style={{ fg: choice(k) === c ? C.bg : c === "default" ? C.dim : C.text, bg: choice(k) === c ? (on() ? C.accent : C.dim) : undefined }}>
+                    <span
+                      style={{
+                        fg: choice(k) === c ? C.bg : c === "default" ? C.dim : C.text,
+                        bg: choice(k) === c ? (on() ? C.accent : C.dim) : undefined,
+                      }}
+                    >
                       {c === "default" ? ` default (${byDefault(k) ? "on" : "off"}) ` : ` ${c} `}
                     </span>
                   )}
                 </For>
               </text>
-              <text wrapMode="none" fg={C.faint}>{`    ${PREF_TEXT[k].hint}`.slice(0, PREFS_W - 4)}</text>
+              <text wrapMode="none" fg={C.faint}>
+                {`    ${PREF_TEXT[k].hint}`.slice(0, PREFS_W - 4)}
+              </text>
             </>
           )
         }}
       </For>
       <text> </text>
-      <text wrapMode="none" fg={C.faint}>{"  ↑↓ setting  ←→ change  esc close    defaults for every session: esc, 5"}</text>
+      <text wrapMode="none" fg={C.faint}>
+        {"  ↑↓ setting  ←→ change  esc close    defaults for every session: esc, 5"}
+      </text>
     </box>
   )
 }

@@ -64,22 +64,45 @@ function addTokens(a: Tokens | null, b: Tokens): Tokens {
 function minusTokens(a: Tokens, b: Tokens | null): Tokens {
   if (!b) return { ...a }
   const d = (x: number, y: number) => Math.max(0, x - y)
-  return { input: d(a.input, b.input), output: d(a.output, b.output), cacheRead: d(a.cacheRead, b.cacheRead), cacheWrite: d(a.cacheWrite, b.cacheWrite), reasoning: d(a.reasoning, b.reasoning) }
+  return {
+    input: d(a.input, b.input),
+    output: d(a.output, b.output),
+    cacheRead: d(a.cacheRead, b.cacheRead),
+    cacheWrite: d(a.cacheWrite, b.cacheWrite),
+    reasoning: d(a.reasoning, b.reasoning),
+  }
 }
 
 const knownTokens = (u: UsageInfo | null) => (u?.tokens && u.tokensSource !== "unknown" ? u.tokens : null)
-const knownCost = (u: UsageInfo | null) => (typeof u?.costUSD === "number" && u.costSource !== "unknown" ? u.costUSD : null)
+const knownCost = (u: UsageInfo | null) =>
+  typeof u?.costUSD === "number" && u.costSource !== "unknown" ? u.costUSD : null
 const readAt = (u: UsageInfo) => u.limitsAt ?? u.updatedAt
 
 /**
  * What a conversation used between two readings of its totals, with the limits read in [from, to).
  * `later` null: the record had nothing yet. undefined: not known.
  */
-function between(later: UsageInfo | null | undefined, earlier: UsageInfo | null, from: number, to: number): UsageInfo | undefined {
+function between(
+  later: UsageInfo | null | undefined,
+  earlier: UsageInfo | null,
+  from: number,
+  to: number,
+): UsageInfo | undefined {
   if (later === undefined) return undefined
   if (later === null) {
     const t = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 }
-    return { model: null, tokens: t, tokensSource: "counted", costUSD: null, costSource: "unknown", costNote: null, limits: null, limitsSource: "unknown", plan: null, updatedAt: from }
+    return {
+      model: null,
+      tokens: t,
+      tokensSource: "counted",
+      costUSD: null,
+      costSource: "unknown",
+      costNote: null,
+      limits: null,
+      limitsSource: "unknown",
+      plan: null,
+      updatedAt: from,
+    }
   }
   const lt = knownTokens(later)
   const lc = knownCost(later)
@@ -110,7 +133,7 @@ function together(a: UsageInfo | undefined, b: UsageInfo | undefined): UsageInfo
   return {
     ...b,
     model: b.model ?? a.model,
-    tokens: ta && tb ? addTokens(ta, tb) : ta ?? tb,
+    tokens: ta && tb ? addTokens(ta, tb) : (ta ?? tb),
     tokensSource: weakest([ta ? a.tokensSource : "unknown", tb ? b.tokensSource : "unknown"]),
     costUSD: ca === null && cb === null ? null : (ca ?? 0) + (cb ?? 0),
     costSource: weakest([ca === null ? "unknown" : a.costSource, cb === null ? "unknown" : b.costSource]),
@@ -138,7 +161,8 @@ export function accountShares(s: SessionInfo): Share[] {
   const current = s.accountId ?? `${s.agent}:unknown`
   const now = s.meta.usage as UsageInfo | undefined
   const moves = ((s.meta.switches as Switch[] | undefined) ?? []).filter((w) => w.from && w.to && w.from !== w.to)
-  if (!moves.length || moves.some((w) => w.usage === undefined)) return [{ accountKey: current, usage: now, partial: false }]
+  if (!moves.length || moves.some((w) => w.usage === undefined))
+    return [{ accountKey: current, usage: now, partial: false }]
   const shares = new Map<string, { usage: UsageInfo | undefined; partial: boolean }>()
   const add = (key: string, u: UsageInfo | undefined) => {
     const prev = shares.get(key)
@@ -225,8 +249,13 @@ function groupBy<T>(items: T[], key: (s: T) => string) {
 const whole = (s: SessionInfo): Item => ({ id: s.id, usage: s.meta.usage as UsageInfo | undefined })
 
 /** Shells and logins use no model; everything else counts, with or without data. */
-export function summarizeUsage(all: SessionInfo[], opts: { repoPath?: string | null; windowHours?: number } = {}): UsageSummary {
-  const sessions = all.filter((s) => s.agent !== "shell" && s.kind !== "login" && (!opts.repoPath || s.repoPath === opts.repoPath))
+export function summarizeUsage(
+  all: SessionInfo[],
+  opts: { repoPath?: string | null; windowHours?: number } = {},
+): UsageSummary {
+  const sessions = all.filter(
+    (s) => s.agent !== "shell" && s.kind !== "login" && (!opts.repoPath || s.repoPath === opts.repoPath),
+  )
   const scope = [
     opts.repoPath ? `sessions in ${opts.repoPath}` : "every session arco knows about",
     `(arco's own, plus agents started elsewhere that were active in the last ${opts.windowHours ?? 12}h)`,
@@ -235,8 +264,12 @@ export function summarizeUsage(all: SessionInfo[], opts: { repoPath?: string | n
   return {
     scope,
     total: row("total", sessions.map(whole), false),
-    providers: [...groupBy(sessions, (s) => s.agent)].map(([k, v]) => row(k, v.map(whole), false)).sort((a, b) => a.key.localeCompare(b.key)),
-    accounts: [...groupBy(shares, (p) => p.accountKey)].map(([k, v]) => row(k, v, true)).sort((a, b) => a.key.localeCompare(b.key)),
+    providers: [...groupBy(sessions, (s) => s.agent)]
+      .map(([k, v]) => row(k, v.map(whole), false))
+      .sort((a, b) => a.key.localeCompare(b.key)),
+    accounts: [...groupBy(shares, (p) => p.accountKey)]
+      .map(([k, v]) => row(k, v, true))
+      .sort((a, b) => a.key.localeCompare(b.key)),
     sessions: sessions.map((s) => {
       // The whole conversation, with the plan limits of the account it is on now.
       const mine = accountShares(s).find((p) => p.accountKey === (s.accountId ?? `${s.agent}:unknown`))?.usage
@@ -287,7 +320,10 @@ export function formatLimits(r: Pick<UsageRow, "limits">, now = Date.now()): str
       // A window that has reset since the reading no longer has that usage.
       if (l.resetsAt && l.resetsAt <= now) return `${l.name} reset since last reading`
       const mins = l.resetsAt ? Math.max(1, Math.round((l.resetsAt - now) / 60000)) : null
-      const reset = mins === null ? "" : ` (resets in ${mins < 60 ? `${mins}m` : mins < 2880 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`})`
+      const reset =
+        mins === null
+          ? ""
+          : ` (resets in ${mins < 60 ? `${mins}m` : mins < 2880 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`})`
       return `${l.name} ${Math.round(l.usedPercent)}%${reset}`
     })
     .join(" · ")

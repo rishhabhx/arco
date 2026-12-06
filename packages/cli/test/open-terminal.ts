@@ -28,10 +28,17 @@ Object.assign(process.env, {
 delete process.env.ARCO_SESSION_ID
 mkdirSync(repo, { recursive: true })
 mkdirSync(home, { recursive: true })
-const setTarget = (target: "window" | "tab") => writeFileSync(path.join(home, "config.toml"), `[terminal]\nwindowsTarget = "${target}"\n`)
+const setTarget = (target: "window" | "tab") =>
+  writeFileSync(path.join(home, "config.toml"), `[terminal]\nwindowsTarget = "${target}"\n`)
 
 async function arco(...args: string[]) {
-  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env: process.env, cwd: repo, stdout: "pipe", stderr: "pipe", windowsHide: true })
+  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
+    env: process.env,
+    cwd: repo,
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
   if (code !== 0) throw new Error(`arco ${args.join(" ")} exited ${code}: ${err}`)
   return out.trim() ? JSON.parse(out) : null
@@ -56,13 +63,25 @@ async function attachProcesses(id: string, all = false): Promise<{ pid: number; 
     .toString()
     .split("\n")
     .filter((l) => l.includes(`attach ${id}`) && l.includes("main.ts") && (all || l.includes(process.execPath)))
-    .map((l) => ({ pid: Number(l.trim().split(/\s+/)[0]), name: l.trim().split(/\s+/)[2] ?? "?", parent: l.trim().split(/\s+/)[1]! }))
+    .map((l) => ({
+      pid: Number(l.trim().split(/\s+/)[0]),
+      name: l.trim().split(/\s+/)[2] ?? "?",
+      parent: l.trim().split(/\s+/)[1]!,
+    }))
 }
 
 /** Windows Terminal processes, to close only the windows this check opened. */
 function terminalPids(): number[] {
   if (!win) return []
-  const p = Bun.spawnSync(["powershell.exe", "-NoProfile", "-Command", "Get-Process WindowsTerminal -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }"], { windowsHide: true })
+  const p = Bun.spawnSync(
+    [
+      "powershell.exe",
+      "-NoProfile",
+      "-Command",
+      "Get-Process WindowsTerminal -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }",
+    ],
+    { windowsHide: true },
+  )
   return p.stdout.toString().trim().split(/\r?\n/).filter(Boolean).map(Number)
 }
 const terminalsBefore = new Set(terminalPids())
@@ -100,7 +119,14 @@ await arco("daemon", "start")
 const c = await ArcoClient.connect({ autostart: false })
 let id = ""
 try {
-  const s: any = await c.request("session.create", { agent: "shell", cwd: repo, worktree: false, title: "terminal check", cols: 77, rows: 19 })
+  const s: any = await c.request("session.create", {
+    agent: "shell",
+    cwd: repo,
+    worktree: false,
+    title: "terminal check",
+    cols: 77,
+    rows: 19,
+  })
   id = s.id
   const get = async () => (await c.request("session.get", { id })) as any
   await until(async () => (await get()).status === "waiting")
@@ -112,7 +138,11 @@ try {
     const x = await get()
     return x.attached === 1 && x.cols !== 77 && x
   })
-  check("opens in a new window and attaches", Boolean(first), first ? `${opened.terminal}, session resized to ${first.cols}x${first.rows}` : "never attached")
+  check(
+    "opens in a new window and attaches",
+    Boolean(first),
+    first ? `${opened.terminal}, session resized to ${first.cols}x${first.rows}` : "never attached",
+  )
   const procs1 = await attachProcesses(id)
   const everything = await attachProcesses(id, true)
   check(
@@ -123,7 +153,9 @@ try {
 
   // 2. Input reaches the session while the window is attached.
   await arco("send", id, "echo arco-open-check")
-  const echoed = await until(async () => ((await c.request("session.screen", { id })) as any).text.includes("arco-open-check"))
+  const echoed = await until(async () =>
+    ((await c.request("session.screen", { id })) as any).text.includes("arco-open-check"),
+  )
   check("input reaches the attached session", Boolean(echoed))
 
   // 3. A second open: a tab in the open window, another view of the same process.
@@ -132,23 +164,39 @@ try {
   await arco("open", id)
   const second = await until(async () => (await get()).attached === 2)
   const procs2 = await attachProcesses(id)
-  check("a second open adds a tab with another live view", Boolean(second) && procs2.length === 2 && (await get()).pid === pidBefore, `${procs2.length} attach processes, same shell pid ${pidBefore}`)
+  check(
+    "a second open adds a tab with another live view",
+    Boolean(second) && procs2.length === 2 && (await get()).pid === pidBefore,
+    `${procs2.length} attach processes, same shell pid ${pidBefore}`,
+  )
 
   // 4. Closing one terminal leaves the session running.
   const newest = procs2.at(-1)
   if (newest) process.kill(newest.pid)
   const one = await until(async () => (await get()).attached === 1)
   const still = await get()
-  check("closing a terminal leaves the session running", Boolean(one) && still.status === "waiting", `status ${still.status}, ${still.attached} view left`)
+  check(
+    "closing a terminal leaves the session running",
+    Boolean(one) && still.status === "waiting",
+    `status ${still.status}, ${still.attached} view left`,
+  )
 
   // 5. Stopping the session closes the last terminal; nothing is left behind.
   await c.request("session.stop", { id })
   const zero = await until(async () => (await get()).attached === 0 && (await attachProcesses(id)).length === 0)
-  check("stopping the session closes the remaining terminal", Boolean(zero), `${(await attachProcesses(id)).length} attach processes left`)
+  check(
+    "stopping the session closes the remaining terminal",
+    Boolean(zero),
+    `${(await attachProcesses(id)).length} attach processes left`,
+  )
 } catch (e) {
   check("no unexpected error", false, String(e))
 } finally {
-  if (id) for (const p of await attachProcesses(id)) try { process.kill(p.pid) } catch {}
+  if (id)
+    for (const p of await attachProcesses(id))
+      try {
+        process.kill(p.pid)
+      } catch {}
   await Bun.sleep(500)
   closeOwnWindows()
   c.close()

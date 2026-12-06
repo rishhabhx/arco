@@ -93,24 +93,50 @@ export function writeIndex(index: CatalogIndex) {
 export function catalogList(): { source: string; official: boolean; owner: string | null }[] {
   const cfg = loadUserConfig().skills
   const hidden = new Set(cfg.hide.map((h) => h.toLowerCase()))
-  const out: { source: string; official: boolean; owner: string | null }[] = OFFICIAL_CATALOGS.filter((c) => !hidden.has(c.source.toLowerCase())).map((c) => ({ ...c, official: true }))
-  for (const c of cfg.catalogs) if (!out.some((o) => o.source.toLowerCase() === c.toLowerCase())) out.push({ source: c, official: false, owner: null })
+  const out: { source: string; official: boolean; owner: string | null }[] = OFFICIAL_CATALOGS.filter(
+    (c) => !hidden.has(c.source.toLowerCase()),
+  ).map((c) => ({ ...c, official: true }))
+  for (const c of cfg.catalogs)
+    if (!out.some((o) => o.source.toLowerCase() === c.toLowerCase()))
+      out.push({ source: c, official: false, owner: null })
   return out
 }
 
 /** A catalog's skills: a sparse, shallow clone of only its SKILL.md files. */
-async function readCatalog(src: SkillSource): Promise<{ commit: string; skills: { name: string; description: string; path: string }[] }> {
+async function readCatalog(
+  src: SkillSource,
+): Promise<{ commit: string; skills: { name: string; description: string; path: string }[] }> {
   const cache = path.join(paths.home, "cache")
   mkdirSync(cache, { recursive: true })
   const tmp = mkdtempSync(path.join(cache, "catalog-"))
   try {
     const dir = path.join(tmp, "repo")
-    const clone = await G.git(["clone", "--quiet", "--config", "core.longpaths=true", "--depth", "1", "--filter=blob:none", "--no-checkout", ...(src.ref ? ["--branch", src.ref] : []), src.url, dir], { cwd: tmp, allowFail: true })
+    const clone = await G.git(
+      [
+        "clone",
+        "--quiet",
+        "--config",
+        "core.longpaths=true",
+        "--depth",
+        "1",
+        "--filter=blob:none",
+        "--no-checkout",
+        ...(src.ref ? ["--branch", src.ref] : []),
+        src.url,
+        dir,
+      ],
+      { cwd: tmp, allowFail: true },
+    )
     if (clone.code !== 0) throw new Error(clone.stderr.trim().split("\n").pop() || `git clone exited ${clone.code}`)
     await G.git(["sparse-checkout", "set", "--no-cone", "SKILL.md"], { cwd: dir })
     await G.git(["checkout", "--quiet"], { cwd: dir })
     const commit = (await G.git(["rev-parse", "HEAD"], { cwd: dir })).stdout.trim()
-    return { commit, skills: discoverSkills(dir).filter((s) => !s.internal).map((s) => ({ name: s.name, description: s.description, path: s.path })) }
+    return {
+      commit,
+      skills: discoverSkills(dir)
+        .filter((s) => !s.internal)
+        .map((s) => ({ name: s.name, description: s.description, path: s.path })),
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }
@@ -130,7 +156,15 @@ export async function refreshCatalogs(opts: { force?: boolean; only?: string[] }
     try {
       src = parseSkillSource(c.source, paths.home)
     } catch (e) {
-      index.catalogs[c.source] = { source: c.source, official: c.official, owner: c.owner, commit: null, indexedAt: prev?.indexedAt ?? null, count: prev?.count ?? 0, error: (e as Error).message }
+      index.catalogs[c.source] = {
+        source: c.source,
+        official: c.official,
+        owner: c.owner,
+        commit: null,
+        indexedAt: prev?.indexedAt ?? null,
+        count: prev?.count ?? 0,
+        error: (e as Error).message,
+      }
       return
     }
     const latest = await latestCommit(src)
@@ -152,16 +186,34 @@ export async function refreshCatalogs(opts: { force?: boolean; only?: string[] }
         })
       }
       index.skills = kept
-      index.catalogs[c.source] = { source: c.source, official: c.official, owner: c.owner, commit: read.commit, indexedAt: now, count: read.skills.length, error: null }
+      index.catalogs[c.source] = {
+        source: c.source,
+        official: c.official,
+        owner: c.owner,
+        commit: read.commit,
+        indexedAt: now,
+        count: read.skills.length,
+        error: null,
+      }
     } catch (e) {
-      index.catalogs[c.source] = { source: c.source, official: c.official, owner: c.owner, commit: prev?.commit ?? null, indexedAt: prev?.indexedAt ?? null, count: prev?.count ?? 0, error: (e as Error).message.slice(0, 300) }
+      index.catalogs[c.source] = {
+        source: c.source,
+        official: c.official,
+        owner: c.owner,
+        commit: prev?.commit ?? null,
+        indexedAt: prev?.indexedAt ?? null,
+        count: prev?.count ?? 0,
+        error: (e as Error).message.slice(0, 300),
+      }
     }
   })
   // A few at a time: each is a git fetch.
   const queue = [...work]
-  await Promise.all(Array.from({ length: 4 }, async () => {
-    for (let job = queue.shift(); job; job = queue.shift()) await job()
-  }))
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      for (let job = queue.shift(); job; job = queue.shift()) await job()
+    }),
+  )
   // Catalogs no longer listed drop out of the index.
   const listed = new Set(catalogList().map((c) => c.source))
   for (const k of Object.keys(index.catalogs)) if (!listed.has(k)) delete index.catalogs[k]
@@ -191,25 +243,43 @@ function skillsShOrigin() {
 }
 
 /** skills.sh's search: skills by name and their install counts. Empty when it can't be reached. */
-export async function searchSkillsSh(query: string, limit = 20, owner: string | null = null): Promise<{ results: { name: string; source: string; installs: number | null }[]; error: string | null }> {
+export async function searchSkillsSh(
+  query: string,
+  limit = 20,
+  owner: string | null = null,
+): Promise<{ results: { name: string; source: string; installs: number | null }[]; error: string | null }> {
   try {
-    const res = await fetch(`${skillsShOrigin()}/api/search?q=${encodeURIComponent(query)}&limit=${limit}${owner ? `&owner=${encodeURIComponent(owner)}` : ""}`, { signal: AbortSignal.timeout(8000) })
+    const res = await fetch(
+      `${skillsShOrigin()}/api/search?q=${encodeURIComponent(query)}&limit=${limit}${owner ? `&owner=${encodeURIComponent(owner)}` : ""}`,
+      { signal: AbortSignal.timeout(8000) },
+    )
     if (!res.ok) return { results: [], error: `skills.sh answered ${res.status}` }
     const body: any = await res.json()
     const list: any[] = Array.isArray(body?.skills) ? body.skills : []
     return {
       results: list
         .filter((s) => typeof s?.source === "string" && /^[^/]+\/[^/]+$/.test(s.source))
-        .map((s) => ({ name: String(s.skillId ?? s.name ?? ""), source: s.source, installs: typeof s.installs === "number" ? s.installs : null }))
+        .map((s) => ({
+          name: String(s.skillId ?? s.name ?? ""),
+          source: s.source,
+          installs: typeof s.installs === "number" ? s.installs : null,
+        }))
         .filter((s) => s.name),
       error: null,
     }
   } catch (e) {
-    return { results: [], error: `couldn't reach skills.sh (${(e as Error).name === "TimeoutError" ? "timed out" : (e as Error).message})` }
+    return {
+      results: [],
+      error: `couldn't reach skills.sh (${(e as Error).name === "TimeoutError" ? "timed out" : (e as Error).message})`,
+    }
   }
 }
 
-const words = (s: string) => s.toLowerCase().split(/[^a-z0-9.+#]+/).filter((w) => w.length > 1)
+const words = (s: string) =>
+  s
+    .toLowerCase()
+    .split(/[^a-z0-9.+#]+/)
+    .filter((w) => w.length > 1)
 
 /** How well a skill matches the words: its name counts most, then its description. */
 function textScore(name: string, description: string | null, terms: string[]): number {
@@ -229,7 +299,10 @@ function textScore(name: string, description: string | null, terms: string[]): n
  * Skills for a query, from the catalogs' index and skills.sh, best first: matching text, then an
  * official source, then how often it's installed.
  */
-export async function searchSkills(query: string, opts: { limit?: number; online?: boolean } = {}): Promise<{ hits: SkillHit[]; notes: string[] }> {
+export async function searchSkills(
+  query: string,
+  opts: { limit?: number; online?: boolean } = {},
+): Promise<{ hits: SkillHit[]; notes: string[] }> {
   const terms = words(query)
   const index = readIndex()
   const hits = new Map<string, SkillHit>()
@@ -237,7 +310,16 @@ export async function searchSkills(query: string, opts: { limit?: number; online
   for (const s of index.skills) {
     const score = textScore(s.name, s.description, terms)
     if (!score) continue
-    hits.set(key(s.source, s.name), { name: s.name, description: s.description, source: s.source, id: `${s.source}/${s.name}`, official: s.official, installs: null, from: ["catalog"], score })
+    hits.set(key(s.source, s.name), {
+      name: s.name,
+      description: s.description,
+      source: s.source,
+      id: `${s.source}/${s.name}`,
+      official: s.official,
+      installs: null,
+      from: ["catalog"],
+      score,
+    })
   }
   const notes: string[] = []
   if (!index.refreshedAt) notes.push("The catalogs haven't been read yet: arco skills refresh")
@@ -274,7 +356,46 @@ export async function searchSkills(query: string, opts: { limit?: number; online
 
 // Platforms a skill's name can be for: one named for a platform the project doesn't use doesn't fit
 // it (an Expo skill for a web app). Vendors that prefix every skill of theirs aren't platforms here.
-const PLATFORMS = ["expo", "react-native", "flutter", "dart", "angular", "vue", "nuxt", "svelte", "azure", "aws", "amazon", "gcp", "google-cloud", "cloudflare", "supabase", "firebase", "stripe", "django", "fastapi", "flask", "rails", "laravel", "dotnet", "java", "kotlin", "swift", "ios", "android", "terraform", "remotion", "prisma", "drizzle", "convex", "clerk", "shopify", "wordpress", "unity", "unreal"]
+const PLATFORMS = [
+  "expo",
+  "react-native",
+  "flutter",
+  "dart",
+  "angular",
+  "vue",
+  "nuxt",
+  "svelte",
+  "azure",
+  "aws",
+  "amazon",
+  "gcp",
+  "google-cloud",
+  "cloudflare",
+  "supabase",
+  "firebase",
+  "stripe",
+  "django",
+  "fastapi",
+  "flask",
+  "rails",
+  "laravel",
+  "dotnet",
+  "java",
+  "kotlin",
+  "swift",
+  "ios",
+  "android",
+  "terraform",
+  "remotion",
+  "prisma",
+  "drizzle",
+  "convex",
+  "clerk",
+  "shopify",
+  "wordpress",
+  "unity",
+  "unreal",
+]
 
 function forOtherPlatform(name: string, topics: Set<string>): boolean {
   const parts = name.toLowerCase().split(/[-_.]/)
@@ -291,7 +412,11 @@ export interface Suggestion extends SkillHit {
  * Skills that fit a project, from what it's built with: for each topic its files point to, the
  * catalogs' and skills.sh's best matches, leaving out skills already installed (by name).
  */
-export async function suggestSkills(signals: { topic: string; why: string }[], installed: Set<string>, opts: { limit?: number; online?: boolean } = {}): Promise<{ suggestions: Suggestion[]; notes: string[] }> {
+export async function suggestSkills(
+  signals: { topic: string; why: string }[],
+  installed: Set<string>,
+  opts: { limit?: number; online?: boolean } = {},
+): Promise<{ suggestions: Suggestion[]; notes: string[] }> {
   const found = new Map<string, Suggestion>()
   const notes = new Set<string>()
   const topics = new Set(signals.flatMap((s) => [s.topic, s.topic.replace(/\.js$/, "")]))
@@ -305,7 +430,11 @@ export async function suggestSkills(signals: { topic: string; why: string }[], i
       if (taken >= 3) break
       if (installed.has(h.name) || forOtherPlatform(h.name, topics)) continue
       // A match on the topic itself, not on words around it.
-      if (!h.name.toLowerCase().includes(s.topic.split(/[^a-z0-9]/)[0]!) && !(h.description ?? "").toLowerCase().includes(s.topic)) continue
+      if (
+        !h.name.toLowerCase().includes(s.topic.split(/[^a-z0-9]/)[0]!) &&
+        !(h.description ?? "").toLowerCase().includes(s.topic)
+      )
+        continue
       const k = h.id.toLowerCase()
       const prev = found.get(k)
       taken++
@@ -319,7 +448,10 @@ export async function suggestSkills(signals: { topic: string; why: string }[], i
   // The leading ones skills.sh's topic searches didn't count: asked by name, so how widely each is
   // used weighs in before the list is cut.
   if (opts.online !== false) {
-    const lead = [...found.values()].sort((a, b) => rank(b) - rank(a)).slice(0, 24).filter((h) => h.installs === null)
+    const lead = [...found.values()]
+      .sort((a, b) => rank(b) - rank(a))
+      .slice(0, 24)
+      .filter((h) => h.installs === null)
     await Promise.all(
       lead.map(async (h) => {
         const r = await searchSkillsSh(h.name, 5, h.source.split("/")[0]!)

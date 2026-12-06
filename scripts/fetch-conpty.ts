@@ -51,7 +51,9 @@ function unzip(zip: Buffer, wanted: Set<string>): Map<string, Buffer> {
 
 async function main() {
   if (process.platform !== "win32") return
-  const missing = CONPTY_ARCHES.some((arch) => Object.keys(ENTRIES(arch)).some((f) => !existsSync(path.join(vendor, arch, f))))
+  const missing = CONPTY_ARCHES.some((arch) =>
+    Object.keys(ENTRIES(arch)).some((f) => !existsSync(path.join(vendor, arch, f))),
+  )
   if (!missing) return
   console.log(`fetching Microsoft ConPTY ${CONPTY_VERSION} from nuget.org`)
   const res = await fetch(URL)
@@ -85,5 +87,7 @@ try {
     console.error(message)
     process.exit(1)
   }
-  console.warn(`${message}\narco will run Windows sessions on Bun's built-in console until \`bun run fetch-conpty\` succeeds.`)
+  console.warn(
+    `${message}\narco will run Windows sessions on Bun's built-in console until \`bun run fetch-conpty\` succeeds.`,
+  )
 }

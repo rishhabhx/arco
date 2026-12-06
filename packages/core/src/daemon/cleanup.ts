@@ -1,4 +1,3 @@
-
 import { existsSync, rmSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, type PrWatch, dirSize } from "./shared.ts"
@@ -17,12 +16,18 @@ export async function removeSession(d: Daemon, rt: Runtime, opts: { worktree: bo
   }
   if (opts.worktree && rt.info.meta.ownsWorktree && rt.info.repoPath) {
     await Bun.sleep(300)
-    await G.removeWorktree(rt.info.repoPath, rt.info.worktreePath, { deleteBranch: opts.deleteBranch ? rt.info.branch : null })
+    await G.removeWorktree(rt.info.repoPath, rt.info.worktreePath, {
+      deleteBranch: opts.deleteBranch ? rt.info.branch : null,
+    })
     await G.git(["update-ref", "-d", `refs/arco/snapshots/${rt.info.id}`], { cwd: rt.info.repoPath, allowFail: true })
   }
   if (rt.info.repoPath) {
-    const r = await G.git(["for-each-ref", "--format=%(refname)", `refs/arco/turns/${rt.info.id}/`], { cwd: rt.info.repoPath, allowFail: true })
-    for (const ref of r.stdout.split("\n").filter(Boolean)) await G.git(["update-ref", "-d", ref], { cwd: rt.info.repoPath, allowFail: true })
+    const r = await G.git(["for-each-ref", "--format=%(refname)", `refs/arco/turns/${rt.info.id}/`], {
+      cwd: rt.info.repoPath,
+      allowFail: true,
+    })
+    for (const ref of r.stdout.split("\n").filter(Boolean))
+      await G.git(["update-ref", "-d", ref], { cwd: rt.info.repoPath, allowFail: true })
   }
   rt.mirror.dispose()
   d.runtimes.delete(rt.info.id)
@@ -42,7 +47,13 @@ export async function cleanPlan(d: Daemon, repoPath: string | null) {
   const keep: { id: string; title: string; path: string; why: string }[] = []
   for (const rt of d.runtimes.values()) {
     const i = rt.info
-    if (!["task", "shell", "review"].includes(i.kind) || !i.meta.ownsWorktree || !i.repoPath || !existsSync(i.worktreePath)) continue
+    if (
+      !["task", "shell", "review"].includes(i.kind) ||
+      !i.meta.ownsWorktree ||
+      !i.repoPath ||
+      !existsSync(i.worktreePath)
+    )
+      continue
     if (repoPath && !samePath(i.repoPath, repoPath)) continue
     if ((rt.pty && !rt.pty.exited) || i.status === "queued") continue
     const prState = (i.meta.pr as PrWatch | undefined)?.snapshot?.state
@@ -59,12 +70,26 @@ export async function cleanPlan(d: Daemon, repoPath: string | null) {
               ? "a review that's over"
               : null
     if (!why) continue
-    const dirty = (await G.git(["status", "--porcelain"], { cwd: i.worktreePath, allowFail: true })).stdout.split("\n").filter(Boolean)
+    const dirty = (await G.git(["status", "--porcelain"], { cwd: i.worktreePath, allowFail: true })).stdout
+      .split("\n")
+      .filter(Boolean)
     if (dirty.length) {
-      keep.push({ id: i.id, title: i.title, path: i.worktreePath, why: `${dirty.length} ${dirty.length === 1 ? "file has" : "files have"} uncommitted changes` })
+      keep.push({
+        id: i.id,
+        title: i.title,
+        path: i.worktreePath,
+        why: `${dirty.length} ${dirty.length === 1 ? "file has" : "files have"} uncommitted changes`,
+      })
       continue
     }
-    go.push({ id: i.id, title: i.title, path: i.worktreePath, why, bytes: dirSize(i.worktreePath), deleteBranch: merged && i.kind !== "review" })
+    go.push({
+      id: i.id,
+      title: i.title,
+      path: i.worktreePath,
+      why,
+      bytes: dirSize(i.worktreePath),
+      deleteBranch: merged && i.kind !== "review",
+    })
   }
   return { go, keep }
 }
@@ -74,7 +99,12 @@ export async function branchLanded(i: SessionInfo): Promise<boolean> {
   const cwd = i.repoPath!
   // Where it started: recorded when the worktree was made, else the oldest entry of the branch's reflog.
   let start = typeof i.meta.startCommit === "string" ? i.meta.startCommit : null
-  if (!start) start = (await G.git(["reflog", "show", "--format=%H", i.branch!], { cwd, allowFail: true })).stdout.trim().split("\n").pop() || null
+  if (!start)
+    start =
+      (await G.git(["reflog", "show", "--format=%H", i.branch!], { cwd, allowFail: true })).stdout
+        .trim()
+        .split("\n")
+        .pop() || null
   if (!start) return false
   const made = await G.git(["rev-list", "--count", `${start}..${i.branch}`], { cwd, allowFail: true })
   const ahead = await G.git(["rev-list", "--count", `${i.baseRef}..${i.branch}`], { cwd, allowFail: true })

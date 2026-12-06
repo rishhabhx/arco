@@ -34,7 +34,10 @@ async function copyTree(src: string, dst: string): Promise<{ ok: boolean; method
   }
   if (process.platform === "win32") {
     // robocopy exit codes below 8 mean success (1: files were copied).
-    const r = await exec(["robocopy", src, dst, "/E", "/MT:16", "/R:0", "/W:0", "/NFL", "/NDL", "/NJH", "/NJS", "/NP"], (c) => c < 8)
+    const r = await exec(
+      ["robocopy", src, dst, "/E", "/MT:16", "/R:0", "/W:0", "/NFL", "/NDL", "/NJH", "/NJS", "/NP"],
+      (c) => c < 8,
+    )
     return { ...r, method: "copy (robocopy)" }
   }
   const r = await exec(["cp", "-R", "--reflink=auto", src, dst], (c) => c === 0)

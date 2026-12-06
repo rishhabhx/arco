@@ -34,18 +34,24 @@ export function terminalCommand(sessionId: string, title: string, cwd: string): 
   const cfg = loadUserConfig().terminal
 
   if (cfg.command?.length) {
-    const argv = cfg.command.flatMap((part) => (part === "{cmd}" ? attach : [part.replace("{title}", title).replace("{cwd}", cwd)]))
+    const argv = cfg.command.flatMap((part) =>
+      part === "{cmd}" ? attach : [part.replace("{title}", title).replace("{cwd}", cwd)],
+    )
     return { terminal: "custom", argv }
   }
 
-  if (process.env.TMUX) return { terminal: "tmux", argv: ["tmux", "new-window", "-n", title, "-c", cwd, posixJoin(attach)] }
+  if (process.env.TMUX)
+    return { terminal: "tmux", argv: ["tmux", "new-window", "-n", title, "-c", cwd, posixJoin(attach)] }
 
   if (process.platform === "win32") {
     if (Bun.which("wt")) {
       // `;` separates Windows Terminal subcommands, so escape it inside arguments.
       const esc = (s: string) => s.replace(/;/g, "\\;")
       const target = cfg.windowsTarget === "window" ? ["-w", "new"] : ["-w", "0"]
-      return { terminal: "windows-terminal", argv: ["wt", ...target, "new-tab", "--title", esc(title), "-d", cwd, ...attach.map(esc)] }
+      return {
+        terminal: "windows-terminal",
+        argv: ["wt", ...target, "new-tab", "--title", esc(title), "-d", cwd, ...attach.map(esc)],
+      }
     }
     return { terminal: "conhost", argv: ["cmd.exe", "/c", "start", JSON.stringify(title), "/D", cwd, ...attach] }
   }
@@ -53,9 +59,12 @@ export function terminalCommand(sessionId: string, title: string, cwd: string): 
   if (process.platform === "darwin") {
     const prog = process.env.TERM_PROGRAM ?? ""
     const shellCmd = `cd ${posixJoin([cwd])} && ${posixJoin(attach)}`
-    if (/ghostty/i.test(prog)) return { terminal: "ghostty", argv: ["open", "-na", "Ghostty", "--args", "-e", ...attach] }
-    if (/wezterm/i.test(prog)) return { terminal: "wezterm", argv: ["wezterm", "cli", "spawn", "--new-window", "--cwd", cwd, "--", ...attach] }
-    if (/kitty/i.test(prog) || process.env.KITTY_WINDOW_ID) return { terminal: "kitty", argv: ["kitty", "@", "launch", "--type=os-window", "--cwd", cwd, ...attach] }
+    if (/ghostty/i.test(prog))
+      return { terminal: "ghostty", argv: ["open", "-na", "Ghostty", "--args", "-e", ...attach] }
+    if (/wezterm/i.test(prog))
+      return { terminal: "wezterm", argv: ["wezterm", "cli", "spawn", "--new-window", "--cwd", cwd, "--", ...attach] }
+    if (/kitty/i.test(prog) || process.env.KITTY_WINDOW_ID)
+      return { terminal: "kitty", argv: ["kitty", "@", "launch", "--type=os-window", "--cwd", cwd, ...attach] }
     if (/iterm/i.test(prog)) {
       const script = `tell application "iTerm" to create window with default profile command "${quoteForAppleScript(shellCmd)}"`
       return { terminal: "iterm", argv: ["osascript", "-e", script] }
@@ -78,7 +87,9 @@ export function terminalCommand(sessionId: string, title: string, cwd: string): 
     ["xterm", (a) => ["xterm", "-e", ...a]],
   ]
   for (const [bin, build] of candidates) if (bin && Bun.which(bin)) return { terminal: bin, argv: build(attach) }
-  throw new Error('No terminal emulator found. Set terminal.command in ~/.arco/config.toml, e.g. command = ["kitty", "{cmd}"].')
+  throw new Error(
+    'No terminal emulator found. Set terminal.command in ~/.arco/config.toml, e.g. command = ["kitty", "{cmd}"].',
+  )
 }
 
 export function openInTerminal(sessionId: string, title: string, cwd: string): OpenResult {

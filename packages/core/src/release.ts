@@ -15,7 +15,16 @@ export const NPM_PACKAGE = "arcocode"
 export const NPM_SCOPE = "@arcocode"
 
 /** Every platform arco is built for; each is one npm package. */
-export const TARGETS = ["win32-x64", "win32-arm64", "darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl"] as const
+export const TARGETS = [
+  "win32-x64",
+  "win32-arm64",
+  "darwin-arm64",
+  "darwin-x64",
+  "linux-x64",
+  "linux-arm64",
+  "linux-x64-musl",
+  "linux-arm64-musl",
+] as const
 export type Target = (typeof TARGETS)[number]
 
 export interface TargetParts {
@@ -66,12 +75,18 @@ export function currentTarget(): Target | null {
 export type InstallKind = "npm" | "bun" | "pnpm" | "yarn" | "npx" | "project" | "managed" | "standalone" | "source"
 
 /** `npmGlobalRoot`: what `npm root --global` prints, when known; it tells npm's global folder from a project. */
-export function installKind(exe = process.execPath, compiled = isCompiled(), npmGlobalRoot: string | null = null): InstallKind {
+export function installKind(
+  exe = process.execPath,
+  compiled = isCompiled(),
+  npmGlobalRoot: string | null = null,
+): InstallKind {
   if (!compiled) return "source"
   const p = exe.replace(/\\/g, "/").toLowerCase()
   if (p.includes("/_npx/") || p.includes("/.bun/install/cache/") || /\/bunx-[^/]*\//.test(p)) return "npx"
   if (!new RegExp(`/node_modules/${NPM_SCOPE}/[a-z0-9-]+/bin/arco(\\.exe)?$`).test(p)) {
-    return /\/(cellar|homebrew|linuxbrew)\/|\/scoop\/(apps|shims)\/|\/winget\/(packages|links)\//.test(p) ? "managed" : "standalone"
+    return /\/(cellar|homebrew|linuxbrew)\/|\/scoop\/(apps|shims)\/|\/winget\/(packages|links)\//.test(p)
+      ? "managed"
+      : "standalone"
   }
   if (p.includes("/.bun/install/global/")) return "bun"
   if (p.includes("/pnpm/global/")) return "pnpm"

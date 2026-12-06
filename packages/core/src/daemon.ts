@@ -88,13 +88,23 @@ export class Daemon {
         approve: step.approve,
       }),
     startReview: async (run, step, authorId) => {
-      const rv = await startReview(this, { id: authorId, agent: step.agent ?? "auto", model: step.model, accountId: step.account ?? null })
+      const rv = await startReview(this, {
+        id: authorId,
+        agent: step.agent ?? "auto",
+        model: step.model,
+        accountId: step.account ?? null,
+      })
       const rt = this.runtimes.get(rv.id)
       if (rt) this.setMeta(rt, { pipeline: { run: run.id, step: step.id } })
       return rv
     },
     applyReview: async (reviewId) => void (await applyReview(this, reviewId)),
-    merge: async (id, strategy) => (await this.handlers["session.merge"]!(null as any, { id, strategy })) as { status: string; target?: string; files?: string[] },
+    merge: async (id, strategy) =>
+      (await this.handlers["session.merge"]!(null as any, { id, strategy })) as {
+        status: string
+        target?: string
+        files?: string[]
+      },
     session: (id) => this.runtimes.get(id)?.info ?? null,
     stopSession: (id) => {
       const rt = this.runtimes.get(id)
@@ -132,7 +142,10 @@ export class Daemon {
   refreshing: Promise<unknown> | null = null
   watching = false
   watchExternal = true
-  repoCache = new Map<string, { at: number; repoPath: string | null; root: string | null; branch: string | null; baseRef: string | null }>()
+  repoCache = new Map<
+    string,
+    { at: number; repoPath: string | null; root: string | null; branch: string | null; baseRef: string | null }
+  >()
 
   async start() {
     ensureDir(paths.logs)
@@ -166,7 +179,10 @@ export class Daemon {
     }, 2000)
     this.skillsTimer = setInterval(() => void skillsTick(this), 3_600_000)
     this.prTimer = setInterval(() => void watchPrs(this), PR_POLL_MS)
-    this.scheduleTimer = setInterval(() => void runSchedules(this).catch((e) => log("schedules", String((e as Error).message))), SCHEDULE_TICK_MS)
+    this.scheduleTimer = setInterval(
+      () => void runSchedules(this).catch((e) => log("schedules", String((e as Error).message))),
+      SCHEDULE_TICK_MS,
+    )
     setTimeout(() => void skillsTick(this), 90_000)
     // Executables an update moved aside (Windows can't replace a running one) go once nothing runs them.
     if (isCompiled()) cleanupMovedAside()
@@ -219,7 +235,13 @@ export class Daemon {
   // ---------------------------------------------------------------- connections
 
   onConnection(socket: net.Socket) {
-    const conn: Conn = { socket, decoder: new FrameDecoder(), channels: new Map(), subscribed: false, client: "unknown" }
+    const conn: Conn = {
+      socket,
+      decoder: new FrameDecoder(),
+      channels: new Map(),
+      subscribed: false,
+      client: "unknown",
+    }
     this.conns.add(conn)
     socket.on("data", (chunk: Buffer) => {
       let frames: ReturnType<FrameDecoder["push"]>
@@ -266,7 +288,9 @@ export class Daemon {
       }
     } catch (e) {
       const err =
-        e instanceof ArcoError ? e.toBody() : { reason: (e as any)?.reason ?? "internal_error", message: (e as Error)?.message ?? String(e) }
+        e instanceof ArcoError
+          ? e.toBody()
+          : { reason: (e as any)?.reason ?? "internal_error", message: (e as Error)?.message ?? String(e) }
       if (err.reason === "internal_error") log("handler error", req.method, (e as Error)?.stack ?? String(e))
       this.send(conn, { t: "res", id: req.id, ok: false, error: err })
     }
@@ -351,7 +375,8 @@ export class Daemon {
     try {
       mtime = statSync(paths.config).mtimeMs
     } catch {}
-    if (!this.cfg.value || mtime !== this.cfg.mtime || Date.now() - this.cfg.at > 2000) this.cfg = { at: Date.now(), mtime, value: loadUserConfig() }
+    if (!this.cfg.value || mtime !== this.cfg.mtime || Date.now() - this.cfg.at > 2000)
+      this.cfg = { at: Date.now(), mtime, value: loadUserConfig() }
     return this.cfg.value!
   }
 
@@ -428,7 +453,12 @@ export class Daemon {
   scheduling = false
 
   /** Keeping the computer awake (daemon/awake.ts). */
-  awake: { hold: AwakeHold | null; release: ReturnType<typeof setTimeout> | null; error: string | null; failedAt: number } = { hold: null, release: null, error: null, failedAt: 0 }
+  awake: {
+    hold: AwakeHold | null
+    release: ReturnType<typeof setTimeout> | null
+    error: string | null
+    failedAt: number
+  } = { hold: null, release: null, error: null, failedAt: 0 }
 
   /** The per-account queue (daemon/queue.ts). */
   drainTimer: ReturnType<typeof setTimeout> | null = null
@@ -440,7 +470,8 @@ export class Daemon {
 
   owner(rt: Runtime): Channel | null {
     let best: Channel | null = null
-    for (const ch of rt.channels) if (ch.interactive && ch.claimedAt > 0 && (!best || ch.claimedAt > best.claimedAt)) best = ch
+    for (const ch of rt.channels)
+      if (ch.interactive && ch.claimedAt > 0 && (!best || ch.claimedAt > best.claimedAt)) best = ch
     return best
   }
 
@@ -494,7 +525,8 @@ export class Daemon {
     // The user's terminal colours, so agents that ask for them get them (merged with what's known).
     "colors.set": (_c, p) => {
       const next = parseColors(p)
-      if (!next) throw new ArcoError("invalid_arguments", "No colours given: send palette, foreground or background as #rrggbb.")
+      if (!next)
+        throw new ArcoError("invalid_arguments", "No colours given: send palette, foreground or background as #rrggbb.")
       this.colors = mergeColors(this.colors, next)
       try {
         writeFileSync(colorsFile(), JSON.stringify(this.colors) + "\n")
@@ -527,7 +559,9 @@ export class Daemon {
   modelsRefreshedAt = 0
 
   allSessions(): SessionInfo[] {
-    return [...[...this.runtimes.values()].map((r) => this.view(r)), ...this.external.values()].sort((a, b) => b.createdAt - a.createdAt)
+    return [...[...this.runtimes.values()].map((r) => this.view(r)), ...this.external.values()].sort(
+      (a, b) => b.createdAt - a.createdAt,
+    )
   }
 
   /** restart: a new daemon follows at once, so clients wait for it instead of going away. */
@@ -549,7 +583,13 @@ export class Daemon {
     for (const rt of this.runtimes.values()) {
       // As it is before its process goes: the next daemon continues it from here.
       if (LIVE_STATUSES.includes(rt.info.status)) {
-        const continuation: Continuation = { from: rt.info.status, attention: rt.info.attention, inSetup: rt.phase === "setup", at: Date.now(), cause: "stopped" }
+        const continuation: Continuation = {
+          from: rt.info.status,
+          attention: rt.info.attention,
+          inSetup: rt.phase === "setup",
+          at: Date.now(),
+          cause: "stopped",
+        }
         rt.info.meta = { ...rt.info.meta, continuation }
         this.store.updateSession(rt.info.id, { status: "detached", pid: null, attention: null, meta: rt.info.meta })
         this.store.addEvent(rt.info.id, "detached", { reason: "daemon stopped" })

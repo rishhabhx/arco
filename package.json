@@ -12,6 +12,8 @@
     "dev": "bun packages/cli/src/main.ts",
     "test": "bun scripts/test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check",
+    "format": "biome check --write",
     "drive-tui": "bun packages/cli/test/tui-drive.ts",
     "build": "bun scripts/build.ts",
     "fetch-conpty": "bun scripts/fetch-conpty.ts",
@@ -21,6 +23,7 @@
     "install:local": "bun scripts/install.ts"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@types/bun": "latest",
     "typescript": "^5.9.0"
   }

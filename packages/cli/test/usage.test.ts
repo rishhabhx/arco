@@ -28,8 +28,22 @@ function usage(input: number, output: number, extra: Partial<UsageInfo> = {}): U
 
 const limits = (used: number) => [{ name: "5h", usedPercent: used, windowMinutes: 300, resetsAt: null }]
 
-function session(id: string, agent: string, accountId: string, u: UsageInfo | undefined, switches: unknown[] = []): SessionInfo {
-  return { id, agent, accountId, kind: "agent", title: id, repoPath: "/r", meta: { usage: u, switches } } as unknown as SessionInfo
+function session(
+  id: string,
+  agent: string,
+  accountId: string,
+  u: UsageInfo | undefined,
+  switches: unknown[] = [],
+): SessionInfo {
+  return {
+    id,
+    agent,
+    accountId,
+    kind: "agent",
+    title: id,
+    repoPath: "/r",
+    meta: { usage: u, switches },
+  } as unknown as SessionInfo
 }
 
 const tokensOf = (u: UsageInfo | undefined) => (u?.tokens ? [u.tokens.input, u.tokens.output] : null)
@@ -37,9 +51,23 @@ const tokensOf = (u: UsageInfo | undefined) => (u?.tokens ? [u.tokens.input, u.t
 test("a conversation moved from one account to another is split at the switch", () => {
   // On codex:a until T0+10m (limits read at T0+5m), then on codex:b. The record b resumed still
   // holds a's last limits reading, so b has no limits of its own until it reads them.
-  const atSwitch = usage(100, 10, { limits: limits(40), limitsSource: "reported", limitsAt: T0 + 5 * MIN, plan: "plus", updatedAt: T0 + 9 * MIN })
-  const now = usage(250, 30, { limits: limits(40), limitsSource: "reported", limitsAt: T0 + 5 * MIN, plan: "plus", updatedAt: T0 + 20 * MIN })
-  const s = session("s1", "codex", "codex:b", now, [{ at: T0 + 10 * MIN, from: "codex:a", to: "codex:b", model: null, effort: null, usage: atSwitch }])
+  const atSwitch = usage(100, 10, {
+    limits: limits(40),
+    limitsSource: "reported",
+    limitsAt: T0 + 5 * MIN,
+    plan: "plus",
+    updatedAt: T0 + 9 * MIN,
+  })
+  const now = usage(250, 30, {
+    limits: limits(40),
+    limitsSource: "reported",
+    limitsAt: T0 + 5 * MIN,
+    plan: "plus",
+    updatedAt: T0 + 20 * MIN,
+  })
+  const s = session("s1", "codex", "codex:b", now, [
+    { at: T0 + 10 * MIN, from: "codex:a", to: "codex:b", model: null, effort: null, usage: atSwitch },
+  ])
 
   const shares = accountShares(s)
   expect(shares.map((p) => [p.accountKey, tokensOf(p.usage)])).toEqual([
@@ -61,7 +89,15 @@ test("a conversation moved from one account to another is split at the switch", 
   expect(sum.total.tokens?.input).toBe(250)
 
   // Once b reads its own limits, they are b's (and the session's).
-  const later = summarizeUsage([session("s1", "codex", "codex:b", { ...now, limits: limits(7), limitsAt: T0 + 15 * MIN }, s.meta.switches as unknown[])])
+  const later = summarizeUsage([
+    session(
+      "s1",
+      "codex",
+      "codex:b",
+      { ...now, limits: limits(7), limitsAt: T0 + 15 * MIN },
+      s.meta.switches as unknown[],
+    ),
+  ])
   expect(later.accounts.find((r) => r.key === "codex:b")!.limits).toEqual(limits(7))
   expect(later.accounts.find((r) => r.key === "codex:a")!.limits).toEqual(limits(40))
   expect(later.sessions[0]!.limits).toEqual(limits(7))
@@ -87,15 +123,21 @@ test("there and back again: each account's turns and cost add up, and only real 
 })
 
 test("a switch before any turn gives the first account nothing; switches noted without totals don't split", () => {
-  const early = session("s3", "claude", "claude:b", usage(8, 1), [{ at: T0, from: "claude:a", to: "claude:b", model: null, effort: null, usage: null }])
+  const early = session("s3", "claude", "claude:b", usage(8, 1), [
+    { at: T0, from: "claude:a", to: "claude:b", model: null, effort: null, usage: null },
+  ])
   expect(accountShares(early).map((p) => [p.accountKey, tokensOf(p.usage)])).toEqual([
     ["claude:a", [0, 0]],
     ["claude:b", [8, 1]],
   ])
-  const old = session("s4", "claude", "claude:b", usage(8, 1), [{ at: T0, from: "claude:a", to: "claude:b", model: null, effort: null }])
+  const old = session("s4", "claude", "claude:b", usage(8, 1), [
+    { at: T0, from: "claude:a", to: "claude:b", model: null, effort: null },
+  ])
   expect(accountShares(old).map((p) => [p.accountKey, tokensOf(p.usage)])).toEqual([["claude:b", [8, 1]]])
   // Not yet read since the switch: the new account's share is unknown, not zero.
-  const unread = session("s5", "claude", "claude:b", undefined, [{ at: T0, from: "claude:a", to: "claude:b", model: null, effort: null, usage: usage(5, 1) }])
+  const unread = session("s5", "claude", "claude:b", undefined, [
+    { at: T0, from: "claude:a", to: "claude:b", model: null, effort: null, usage: usage(5, 1) },
+  ])
   const sum = summarizeUsage([unread])
   const b = sum.accounts.find((r) => r.key === "claude:b")!
   expect([b.sessions, b.withTokens, b.tokens]).toEqual([1, 0, null])

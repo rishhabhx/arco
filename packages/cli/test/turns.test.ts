@@ -47,16 +47,24 @@ async function waitFor<T>(fn: () => Promise<T | undefined | false | null>, ms = 
   }
   throw new Error("timed out")
 }
-const git = (cwd: string, ...a: string[]) => Bun.spawnSync(["git", ...a], { cwd, stdout: "pipe" }).stdout.toString().trim()
+const git = (cwd: string, ...a: string[]) =>
+  Bun.spawnSync(["git", ...a], { cwd, stdout: "pipe" })
+    .stdout.toString()
+    .trim()
 const session = async (id: string) => (await arco("ls")).sessions.find((s: any) => s.id === id)
-const turnsOf = async (id: string) => (await arco("turns", id)).turns as { n: number; files: number | null; note: string | null }[]
+const turnsOf = async (id: string) =>
+  (await arco("turns", id)).turns as { n: number; files: number | null; note: string | null }[]
 function asked(agentSessionId: string): string {
   const out: string[] = []
-  for (const f of new Bun.Glob(`projects/*/${agentSessionId}.jsonl`).scanSync({ cwd: path.join(tmp, "claude"), absolute: true })) {
-    for (const line of readFileSync(f, "utf8").split("\n")) if (line.trim()) {
-      const rec = JSON.parse(line)
-      if (rec.type === "user") out.push(String(rec.message?.content ?? ""))
-    }
+  for (const f of new Bun.Glob(`projects/*/${agentSessionId}.jsonl`).scanSync({
+    cwd: path.join(tmp, "claude"),
+    absolute: true,
+  })) {
+    for (const line of readFileSync(f, "utf8").split("\n"))
+      if (line.trim()) {
+        const rec = JSON.parse(line)
+        if (rec.type === "user") out.push(String(rec.message?.content ?? ""))
+      }
   }
   return out.join("\n")
 }
@@ -74,7 +82,10 @@ beforeAll(() => {
   // Written like npm's shims, which resolveArgv reads to run the script without cmd.exe.
   if (win) writeFileSync(path.join(fakeBin, "claude.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-claude.cjs" %*\r\n`)
   else {
-    writeFileSync(path.join(fakeBin, "claude"), `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`)
+    writeFileSync(
+      path.join(fakeBin, "claude"),
+      `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`,
+    )
     chmodSync(path.join(fakeBin, "claude"), 0o755)
   }
 })
@@ -87,52 +98,64 @@ afterAll(async () => {
 
 let s: any
 
-test.skipIf(!canRun)("each turn's end is a checkpoint, and says what that turn changed", async () => {
-  s = (await arco("new", "--agent", "claude", "--worktree", "--title", "turns", "write one.txt")).session
-  await waitFor(async () => (await turnsOf(s.id)).length === 2)
-  await waitFor(async () => (await session(s.id))?.status === "waiting")
-  await arco("send", s.id, "write two.txt")
-  const turns = await waitFor(async () => {
-    const t = await turnsOf(s.id)
-    return t.length === 3 ? t : null
-  })
-  expect(turns.map((t) => [t.n, t.files])).toEqual([
-    [0, null],
-    [1, 1],
-    [2, 1],
-  ])
-  expect(turns[0]!.note).toBe("as the agent found the files")
-  const two = await arco("turns", s.id, "2")
-  expect(two.files.map((f: any) => [f.status, f.path])).toEqual([["A", "two.txt"]])
-  expect(two.patch).toContain("+two.txt")
-}, 60000)
+test.skipIf(!canRun)(
+  "each turn's end is a checkpoint, and says what that turn changed",
+  async () => {
+    s = (await arco("new", "--agent", "claude", "--worktree", "--title", "turns", "write one.txt")).session
+    await waitFor(async () => (await turnsOf(s.id)).length === 2)
+    await waitFor(async () => (await session(s.id))?.status === "waiting")
+    await arco("send", s.id, "write two.txt")
+    const turns = await waitFor(async () => {
+      const t = await turnsOf(s.id)
+      return t.length === 3 ? t : null
+    })
+    expect(turns.map((t) => [t.n, t.files])).toEqual([
+      [0, null],
+      [1, 1],
+      [2, 1],
+    ])
+    expect(turns[0]!.note).toBe("as the agent found the files")
+    const two = await arco("turns", s.id, "2")
+    expect(two.files.map((f: any) => [f.status, f.path])).toEqual([["A", "two.txt"]])
+    expect(two.patch).toContain("+two.txt")
+  },
+  60000,
+)
 
-test.skipIf(!canRun)("rewinding puts the files back, tells the agent, leaves the index alone, and can be undone", async () => {
-  const wt = s.worktreePath
-  // Something the user staged stays staged.
-  git(wt, "add", "one.txt")
-  const r = await arco("rewind", s.id, "1")
-  expect(r).toMatchObject({ to: 1, deleted: ["two.txt"], restored: [], saved: 3, told: true })
-  expect(existsSync(path.join(wt, "two.txt"))).toBe(false)
-  expect(existsSync(path.join(wt, "one.txt"))).toBe(true)
-  expect(git(wt, "diff", "--cached", "--name-only")).toBe("one.txt")
-  await waitFor(async () => asked(s.agentSessionId).includes("back to how they were after turn 1"))
-  expect((await turnsOf(s.id)).find((t) => t.n === 3)?.note).toBe("before going back to turn 1")
+test.skipIf(!canRun)(
+  "rewinding puts the files back, tells the agent, leaves the index alone, and can be undone",
+  async () => {
+    const wt = s.worktreePath
+    // Something the user staged stays staged.
+    git(wt, "add", "one.txt")
+    const r = await arco("rewind", s.id, "1")
+    expect(r).toMatchObject({ to: 1, deleted: ["two.txt"], restored: [], saved: 3, told: true })
+    expect(existsSync(path.join(wt, "two.txt"))).toBe(false)
+    expect(existsSync(path.join(wt, "one.txt"))).toBe(true)
+    expect(git(wt, "diff", "--cached", "--name-only")).toBe("one.txt")
+    await waitFor(async () => asked(s.agentSessionId).includes("back to how they were after turn 1"))
+    expect((await turnsOf(s.id)).find((t) => t.n === 3)?.note).toBe("before going back to turn 1")
 
-  await waitFor(async () => (await session(s.id))?.status === "waiting")
-  const undo = await arco("rewind", s.id, "3", "--quiet")
-  expect(undo).toMatchObject({ to: 3, told: false })
-  // As git checks files out here (with core.autocrlf, CRLF on Windows).
-  expect(readFileSync(path.join(wt, "two.txt"), "utf8").replace(/\r/g, "")).toBe("two.txt\n")
-}, 60000)
+    await waitFor(async () => (await session(s.id))?.status === "waiting")
+    const undo = await arco("rewind", s.id, "3", "--quiet")
+    expect(undo).toMatchObject({ to: 3, told: false })
+    // As git checks files out here (with core.autocrlf, CRLF on Windows).
+    expect(readFileSync(path.join(wt, "two.txt"), "utf8").replace(/\r/g, "")).toBe("two.txt\n")
+  },
+  60000,
+)
 
-test.skipIf(!canRun)("mid-turn, a rewind is refused before any file changes", async () => {
-  await waitFor(async () => (await session(s.id))?.status === "waiting")
-  await arco("send", s.id, "take your time, then write three.txt")
-  await waitFor(async () => (await session(s.id))?.status === "working")
-  const r = await run("rewind", s.id, "0")
-  expect(r.code).toBe(1)
-  expect(r.err).toContain("busy")
-  expect(existsSync(path.join(s.worktreePath, "one.txt"))).toBe(true)
-  expect((await run("rewind", s.id, "99")).code).toBe(1)
-}, 60000)
+test.skipIf(!canRun)(
+  "mid-turn, a rewind is refused before any file changes",
+  async () => {
+    await waitFor(async () => (await session(s.id))?.status === "waiting")
+    await arco("send", s.id, "take your time, then write three.txt")
+    await waitFor(async () => (await session(s.id))?.status === "working")
+    const r = await run("rewind", s.id, "0")
+    expect(r.code).toBe(1)
+    expect(r.err).toContain("busy")
+    expect(existsSync(path.join(s.worktreePath, "one.txt"))).toBe(true)
+    expect((await run("rewind", s.id, "99")).code).toBe(1)
+  },
+  60000,
+)

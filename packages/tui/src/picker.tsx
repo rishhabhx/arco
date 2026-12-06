@@ -101,7 +101,10 @@ export function Picker(props: {
         </For>
       </Show>
       <box flexGrow={1} />
-      <text wrapMode="none" fg={C.faint}>{`  ↑↓ choose  ⏎ pick  esc close  ${shown().length} of ${props.items.length}`}</text>
+      <text
+        wrapMode="none"
+        fg={C.faint}
+      >{`  ↑↓ choose  ⏎ pick  esc close  ${shown().length} of ${props.items.length}`}</text>
     </box>
   )
 }

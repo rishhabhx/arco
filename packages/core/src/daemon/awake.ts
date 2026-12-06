@@ -7,7 +7,9 @@ import { holdAwake } from "../awake.ts"
 export function updateAwake(d: Daemon) {
   if (d.stopping) return
   const a = d.awake
-  const want = d.config().power.keepAwake !== false && [...d.runtimes.values()].some((r) => ACTIVE.includes(r.info.status) && r.pty && !r.pty.exited)
+  const want =
+    d.config().power.keepAwake !== false &&
+    [...d.runtimes.values()].some((r) => ACTIVE.includes(r.info.status) && r.pty && !r.pty.exited)
   if (want) {
     if (a.release) clearTimeout(a.release)
     a.release = null

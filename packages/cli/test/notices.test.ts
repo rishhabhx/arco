@@ -50,10 +50,18 @@ async function waitFor<T>(fn: () => Promise<T | undefined | false | null>, ms = 
   }
   throw new Error("timed out")
 }
-const git = (cwd: string, ...a: string[]) => Bun.spawnSync(["git", ...a], { cwd, stdout: "pipe" }).stdout.toString().trim()
+const git = (cwd: string, ...a: string[]) =>
+  Bun.spawnSync(["git", ...a], { cwd, stdout: "pipe" })
+    .stdout.toString()
+    .trim()
 /** What would have been shown, one notification per line. */
 const shown = (): { title: string; body: string; kinds: string[]; ids: string[] }[] =>
-  existsSync(noticeLog) ? readFileSync(noticeLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []
+  existsSync(noticeLog)
+    ? readFileSync(noticeLog, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : []
 const about = (id: string) => shown().filter((n) => n.ids.includes(id))
 const session = async (id: string) => (await arco("ls")).sessions.find((s: any) => s.id === id)
 
@@ -80,7 +88,10 @@ beforeAll(() => {
   // Written like npm's shims, which resolveArgv reads to run the script without cmd.exe.
   if (win) writeFileSync(path.join(fakeBin, "claude.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-claude.cjs" %*\r\n`)
   else {
-    writeFileSync(path.join(fakeBin, "claude"), `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`)
+    writeFileSync(
+      path.join(fakeBin, "claude"),
+      `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`,
+    )
     chmodSync(path.join(fakeBin, "claude"), 0o755)
   }
 })
@@ -92,67 +103,102 @@ afterAll(async () => {
   await removeWhenFree(tmp)
 }, 30000)
 
-test.skipIf(!canRun)("a finished turn, a usage limit and a failure each tell the user once", async () => {
-  const s = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "notify me", "write one.txt")).session
-  const finished = await waitFor(async () => about(s.id).find((n) => n.kinds.includes("finished")))
-  expect(finished.title).toBe("arco · claude finished its turn")
-  expect(finished.body).toBe("notify me (proj)")
+test.skipIf(!canRun)(
+  "a finished turn, a usage limit and a failure each tell the user once",
+  async () => {
+    const s = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "notify me", "write one.txt")).session
+    const finished = await waitFor(async () => about(s.id).find((n) => n.kinds.includes("finished")))
+    expect(finished.title).toBe("arco · claude finished its turn")
+    expect(finished.body).toBe("notify me (proj)")
 
-  await arco("send", s.id, "go on [limit try again in 30 minutes]")
-  const limit = await waitFor(async () => about(s.id).find((n) => n.kinds.includes("limit")))
-  expect(limit.title).toMatch(/^arco · claude hit its usage limit; goes on at /)
+    await arco("send", s.id, "go on [limit try again in 30 minutes]")
+    const limit = await waitFor(async () => about(s.id).find((n) => n.kinds.includes("limit")))
+    expect(limit.title).toMatch(/^arco · claude hit its usage limit; goes on at /)
 
-  const f = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "bad key", "check [badkey]")).session
-  const failed = await waitFor(async () => about(f.id).find((n) => n.kinds.includes("failed")))
-  expect(failed.title).toBe("arco · claude failed")
-  // Each once: no news is sent twice.
-  await Bun.sleep(2500)
-  expect(about(f.id).filter((n) => n.kinds.includes("failed")).length).toBe(1)
-}, 60000)
+    const f = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "bad key", "check [badkey]")).session
+    const failed = await waitFor(async () => about(f.id).find((n) => n.kinds.includes("failed")))
+    expect(failed.title).toBe("arco · claude failed")
+    // Each once: no news is sent twice.
+    await Bun.sleep(2500)
+    expect(about(f.id).filter((n) => n.kinds.includes("failed")).length).toBe(1)
+  },
+  60000,
+)
 
-test.skipIf(!canRun)("a session that's set not to notify doesn't", async () => {
-  const s = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "quiet one", "write two.txt")).session
-  await waitFor(async () => about(s.id).length > 0)
-  expect((await arco("settings", "session", s.id, "--notify", "off")).prefs.notify).toEqual({ on: false, own: true })
-  const before = about(s.id).length
-  await arco("send", s.id, "write three.txt")
-  await waitFor(async () => existsSync(path.join(repo, "three.txt")))
-  await waitFor(async () => (await session(s.id))?.status === "waiting")
-  await Bun.sleep(2500)
-  expect(about(s.id).length).toBe(before)
-}, 60000)
+test.skipIf(!canRun)(
+  "a session that's set not to notify doesn't",
+  async () => {
+    const s = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "quiet one", "write two.txt")).session
+    await waitFor(async () => about(s.id).length > 0)
+    expect((await arco("settings", "session", s.id, "--notify", "off")).prefs.notify).toEqual({ on: false, own: true })
+    const before = about(s.id).length
+    await arco("send", s.id, "write three.txt")
+    await waitFor(async () => existsSync(path.join(repo, "three.txt")))
+    await waitFor(async () => (await session(s.id))?.status === "waiting")
+    await Bun.sleep(2500)
+    expect(about(s.id).length).toBe(before)
+  },
+  60000,
+)
 
-test.skipIf(!canRun)("a test notification reaches the phone topic and the webhook the user set", async () => {
-  const base = `http://localhost:${server.port}`
-  const set = await arco("settings", "notify", "--ntfy", `${base}/my-topic`, "--webhook", `${base}/hook`, "--finished", "off")
-  expect(set.notify).toMatchObject({ ntfy: `${base}/my-topic`, webhook: `${base}/hook`, finished: false })
-  const r = await arco("settings", "notify", "--test")
-  expect(r.test).toEqual({ desktop: true, ntfy: "sent", webhook: "sent" })
-  const topic = received.find((x) => x.path === "/my-topic")!
-  expect(topic.title).toBe("arco ? arco can reach you here")
-  expect(topic.body).toBe("a test notification")
-  const hook = JSON.parse(received.find((x) => x.path === "/hook")!.body)
-  expect(hook.notices[0]).toMatchObject({ kind: "approval", text: "arco can reach you here" })
-  // Bad values are refused, not saved.
-  expect((await run("settings", "notify", "--ntfy", "not a url")).code).toBe(2)
-  await arco("settings", "notify", "--ntfy", "off", "--webhook", "off", "--finished", "on")
-}, 30000)
+test.skipIf(!canRun)(
+  "a test notification reaches the phone topic and the webhook the user set",
+  async () => {
+    const base = `http://localhost:${server.port}`
+    const set = await arco(
+      "settings",
+      "notify",
+      "--ntfy",
+      `${base}/my-topic`,
+      "--webhook",
+      `${base}/hook`,
+      "--finished",
+      "off",
+    )
+    expect(set.notify).toMatchObject({ ntfy: `${base}/my-topic`, webhook: `${base}/hook`, finished: false })
+    const r = await arco("settings", "notify", "--test")
+    expect(r.test).toEqual({ desktop: true, ntfy: "sent", webhook: "sent" })
+    const topic = received.find((x) => x.path === "/my-topic")!
+    expect(topic.title).toBe("arco ? arco can reach you here")
+    expect(topic.body).toBe("a test notification")
+    const hook = JSON.parse(received.find((x) => x.path === "/hook")!.body)
+    expect(hook.notices[0]).toMatchObject({ kind: "approval", text: "arco can reach you here" })
+    // Bad values are refused, not saved.
+    expect((await run("settings", "notify", "--ntfy", "not a url")).code).toBe(2)
+    await arco("settings", "notify", "--ntfy", "off", "--webhook", "off", "--finished", "on")
+  },
+  30000,
+)
 
-test.skipIf(!canRun)("the computer is held awake while an agent works, and let go after", async () => {
-  const s = (await arco("new", "--agent", "claude", "--no-worktree", "--title", "long one", "take your time, then write four.txt")).session
-  await waitFor(async () => (await session(s.id))?.status === "working")
-  const during = (await arco("daemon", "status")).awake
-  // Windows and macOS always have a way; Linux needs logind's systemd-inhibit.
-  if (win || process.platform === "darwin") expect(during).toMatchObject({ held: true })
-  else expect(during.held || Boolean(during.error) || !Bun.which("systemd-inhibit")).toBe(true)
-  await waitFor(async () => (await session(s.id))?.status === "waiting", 30000)
-  await waitFor(async () => (await arco("daemon", "status")).awake.held === false, 10000)
+test.skipIf(!canRun)(
+  "the computer is held awake while an agent works, and let go after",
+  async () => {
+    const s = (
+      await arco(
+        "new",
+        "--agent",
+        "claude",
+        "--no-worktree",
+        "--title",
+        "long one",
+        "take your time, then write four.txt",
+      )
+    ).session
+    await waitFor(async () => (await session(s.id))?.status === "working")
+    const during = (await arco("daemon", "status")).awake
+    // Windows and macOS always have a way; Linux needs logind's systemd-inhibit.
+    if (win || process.platform === "darwin") expect(during).toMatchObject({ held: true })
+    else expect(during.held || Boolean(during.error) || !Bun.which("systemd-inhibit")).toBe(true)
+    await waitFor(async () => (await session(s.id))?.status === "waiting", 30000)
+    await waitFor(async () => (await arco("daemon", "status")).awake.held === false, 10000)
 
-  // Off in the settings: never held.
-  await arco("settings", "power", "--keep-awake", "off")
-  await arco("send", s.id, "take your time, then write five.txt")
-  await waitFor(async () => (await session(s.id))?.status === "working")
-  await Bun.sleep(2500)
-  expect((await arco("daemon", "status")).awake.held).toBe(false)
-  await arco("settings", "power", "--keep-awake", "on")
-}, 60000)
+    // Off in the settings: never held.
+    await arco("settings", "power", "--keep-awake", "off")
+    await arco("send", s.id, "take your time, then write five.txt")
+    await waitFor(async () => (await session(s.id))?.status === "working")
+    await Bun.sleep(2500)
+    expect((await arco("daemon", "status")).awake.held).toBe(false)
+    await arco("settings", "power", "--keep-awake", "on")
+  },
+  60000,
+)

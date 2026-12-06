@@ -7,9 +7,24 @@ import { ArcoError } from "../../protocol.ts"
 import { detectAgents } from "../../adapters.ts"
 import { codexHome, codexHooksTrust } from "../../codexhooks.ts"
 import * as G from "../../git.ts"
-import { developerMode, linkKind, listSkills, openDeveloperSettings, removeSkill, repairProjectLinks } from "../../skills.ts"
+import {
+  developerMode,
+  linkKind,
+  listSkills,
+  openDeveloperSettings,
+  removeSkill,
+  repairProjectLinks,
+} from "../../skills.ts"
 import { addSkills, checkSkills, inspectSource, restoreSkills, updateSkills } from "../../skillops.ts"
-import { catalogList, catalogNews, readIndex, refreshCatalogs, searchSkills, suggestSkills, writeIndex } from "../../catalog.ts"
+import {
+  catalogList,
+  catalogNews,
+  readIndex,
+  refreshCatalogs,
+  searchSkills,
+  suggestSkills,
+  writeIndex,
+} from "../../catalog.ts"
 import { detectStack } from "../../stack.ts"
 import { parseSkillSource } from "../../skillsource.ts"
 import {
@@ -59,12 +74,26 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
       const opened = Boolean(p?.enable) && linkKind() === "junction" && openDeveloperSettings()
       const project = await skillScope(d, { cwd: p?.cwd }).catch(() => null)
       const repair = project ? repairProjectLinks(project) : null
-      return { platform: process.platform, kind: linkKind(), developerMode: developerMode(), opened, project: project && repair ? { root: project.root, ...repair } : null }
+      return {
+        platform: process.platform,
+        kind: linkKind(),
+        developerMode: developerMode(),
+        opened,
+        project: project && repair ? { root: project.root, ...repair } : null,
+      }
     },
-    "skills.inspect": (_c, p) => inspectSource(String(p?.spec ?? ""), p?.cwd ?? process.cwd(), { audits: true, ref: p?.ref ?? null }),
+    "skills.inspect": (_c, p) =>
+      inspectSource(String(p?.spec ?? ""), p?.cwd ?? process.cwd(), { audits: true, ref: p?.ref ?? null }),
     "skills.add": async (_c, p) => {
       const ref = await skillScope(d, { global: Boolean(p?.global), cwd: p?.cwd })
-      return addSkills(ref, { spec: String(p?.spec ?? ""), cwd: p?.cwd ?? process.cwd(), names: p?.names ?? [], all: Boolean(p?.all), force: Boolean(p?.force), ref: p?.ref ?? null })
+      return addSkills(ref, {
+        spec: String(p?.spec ?? ""),
+        cwd: p?.cwd ?? process.cwd(),
+        names: p?.names ?? [],
+        all: Boolean(p?.all),
+        force: Boolean(p?.force),
+        ref: p?.ref ?? null,
+      })
     },
     "skills.remove": async (_c, p) => {
       const ref = await skillScope(d, { global: Boolean(p?.global), cwd: p?.cwd })
@@ -106,7 +135,8 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
           continue
         }
         const homes = []
-        for (const h of pluginHomes(d, agent)) homes.push({ account: h.account, ...(await listPlugins(agent, h, root ?? paths.home)) })
+        for (const h of pluginHomes(d, agent))
+          homes.push({ account: h.account, ...(await listPlugins(agent, h, root ?? paths.home)) })
         agents.push({ agent, installed: true, homes })
       }
       return { agents, project: root ? { root, plugins: loadRepoConfig(root).plugins } : null }
@@ -114,11 +144,22 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
     "plugins.inspect": (_c, p) => inspectPluginSource(String(p?.spec ?? ""), p?.cwd ?? process.cwd()),
     "plugins.add": async (_c, p) => {
       const root = p?.cwd ? await G.worktreeRoot(p.cwd).catch(() => null) : null
-      if (p?.project && !root) throw new ArcoError("not_in_project", `${p?.cwd ?? "Here"} isn't in a git repository.`, "arco plugins add <source>")
+      if (p?.project && !root)
+        throw new ArcoError(
+          "not_in_project",
+          `${p?.cwd ?? "Here"} isn't in a git repository.`,
+          "arco plugins add <source>",
+        )
       const info = await inspectPluginSource(String(p?.spec ?? ""), p?.cwd ?? process.cwd())
       const plugin = pickPlugin(info, p?.plugin ?? null, String(p?.spec))
       const results = await installPlugins(d, info, plugin, p?.agents ?? null, Boolean(p?.project), root ?? paths.home)
-      const recorded = p?.project ? addProjectPlugin(root!, { source: info.source, plugin, ...(p?.agents?.length ? { agents: p.agents } : {}) }, loadRepoConfig(root!).plugins) : false
+      const recorded = p?.project
+        ? addProjectPlugin(
+            root!,
+            { source: info.source, plugin, ...(p?.agents?.length ? { agents: p.agents } : {}) },
+            loadRepoConfig(root!).plugins,
+          )
+        : false
       return { source: info.source, plugin, results, recorded }
     },
     "plugins.remove": async (_c, p) => {
@@ -135,7 +176,8 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
     },
     "plugins.sync": async (_c, p) => {
       const root = p?.cwd ? await G.worktreeRoot(p.cwd).catch(() => null) : null
-      if (!root) throw new ArcoError("not_in_project", `${p?.cwd ?? "Here"} isn't in a git repository.`, "arco plugins ls")
+      if (!root)
+        throw new ArcoError("not_in_project", `${p?.cwd ?? "Here"} isn't in a git repository.`, "arco plugins ls")
       const results: (PluginResult & { plugin: string })[] = []
       for (const want of loadRepoConfig(root).plugins) {
         let info: Awaited<ReturnType<typeof inspectPluginSource>>
@@ -145,7 +187,16 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
           results.push({ agent: "claude", account: null, ok: false, detail: (e as Error).message, plugin: want.plugin })
           continue
         }
-        for (const r of await installPlugins(d, info, want.plugin, (want.agents as PluginAgent[] | undefined) ?? null, false, root, true)) results.push({ ...r, plugin: want.plugin })
+        for (const r of await installPlugins(
+          d,
+          info,
+          want.plugin,
+          (want.agents as PluginAgent[] | undefined) ?? null,
+          false,
+          root,
+          true,
+        ))
+          results.push({ ...r, plugin: want.plugin })
       }
       return { root, results }
     },
@@ -158,13 +209,21 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
       const project = await skillScope(d, { cwd: p?.cwd })
       await catalogsRead(d)
       const signals = detectStack(project.root!)
-      const installed = new Set([...listSkills(project), ...listSkills(await skillScope(d, { global: true }))].map((s) => s.name))
+      const installed = new Set(
+        [...listSkills(project), ...listSkills(await skillScope(d, { global: true }))].map((s) => s.name),
+      )
       const r = await suggestSkills(signals, installed, { limit: p?.limit ?? 12, online: p?.online !== false })
       return { root: project.root, signals, ...r }
     },
     "skills.catalogs": () => {
       const index = readIndex()
-      return { refreshedAt: index.refreshedAt, catalogs: catalogList().map((c) => ({ ...c, ...(index.catalogs[c.source] ?? { commit: null, indexedAt: null, count: 0, error: null }) })) }
+      return {
+        refreshedAt: index.refreshedAt,
+        catalogs: catalogList().map((c) => ({
+          ...c,
+          ...(index.catalogs[c.source] ?? { commit: null, indexedAt: null, count: 0, error: null }),
+        })),
+      }
     },
     "skills.catalogs.add": async (_c, p) => {
       const source = String(p?.source ?? "").trim()
@@ -172,7 +231,10 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
       const cfg = loadUserConfig().skills
       const hidden = cfg.hide.filter((h) => h.toLowerCase() !== source.toLowerCase())
       const official = catalogList().some((c) => c.official && c.source.toLowerCase() === source.toLowerCase())
-      const catalogs = official || cfg.catalogs.some((c) => c.toLowerCase() === source.toLowerCase()) ? cfg.catalogs : [...cfg.catalogs, source]
+      const catalogs =
+        official || cfg.catalogs.some((c) => c.toLowerCase() === source.toLowerCase())
+          ? cfg.catalogs
+          : [...cfg.catalogs, source]
       saveSkills({ ...cfg, catalogs, hide: hidden })
       const index = await refreshCatalogs({ only: [source] })
       return { source, ...index.catalogs[source] }
@@ -182,7 +244,8 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
       const cfg = loadUserConfig().skills
       const own = cfg.catalogs.filter((c) => c.toLowerCase() !== source.toLowerCase())
       const official = catalogList().some((c) => c.official && c.source.toLowerCase() === source.toLowerCase())
-      if (own.length === cfg.catalogs.length && !official) throw new ArcoError("not_found", `${source} isn't one of the catalogs.`, "arco skills catalogs")
+      if (own.length === cfg.catalogs.length && !official)
+        throw new ArcoError("not_found", `${source} isn't one of the catalogs.`, "arco skills catalogs")
       // A built-in catalog is hidden; one of the user's own is dropped.
       saveSkills({ ...cfg, catalogs: own, hide: official ? [...cfg.hide, source] : cfg.hide })
       const index = readIndex()
@@ -203,20 +266,37 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
     },
     "skills.scout": (_c, p) => scoutSkills(d, String(p?.cwd ?? process.cwd()), { agent: p?.agent, model: p?.model }),
     // Codex: whether each account trusts arco's hooks (read from its config), and their review.
-    "codexhooks.status": (_c, p) => codexAccounts(d, p?.account).map((a) => ({ account: a.id, ...codexHooksTrust(codexHome(a.profileDir), selfCommand()) })),
+    "codexhooks.status": (_c, p) =>
+      codexAccounts(d, p?.account).map((a) => ({
+        account: a.id,
+        ...codexHooksTrust(codexHome(a.profileDir), selfCommand()),
+      })),
     "codexhooks.review": (_c, p) => reviewCodexHooks(d, p?.account ?? null),
     // arco's entries in the config files of agents that only read hooks and MCP servers from there.
-    "agentconfig.status": (_c, p) => globalSetup(p?.agent).status(selfCommand()).map((f) => ({ ...f, changed: false })),
+    "agentconfig.status": (_c, p) =>
+      globalSetup(p?.agent)
+        .status(selfCommand())
+        .map((f) => ({ ...f, changed: false })),
     "agentconfig.install": (_c, p) => {
       const r = globalSetup(p?.agent).ensure(selfCommand())
       // Installed on purpose: it stays when no session runs.
       if (p?.agent === "grok") writeFileSync(grokKeepFile(), "")
-      return [r.hooks, r.mcp].map((f) => ({ file: f.file, state: f.ok ? "installed" : "invalid", changed: f.changed, error: f.error }))
+      return [r.hooks, r.mcp].map((f) => ({
+        file: f.file,
+        state: f.ok ? "installed" : "invalid",
+        changed: f.changed,
+        error: f.error,
+      }))
     },
     "agentconfig.uninstall": (_c, p) => {
       const r = globalSetup(p?.agent).remove()
       if (p?.agent === "grok") rmSync(grokKeepFile(), { force: true })
-      return [r.hooks, r.mcp].map((f) => ({ file: f.file, state: f.ok ? "missing" : "invalid", changed: f.changed, error: f.error }))
+      return [r.hooks, r.mcp].map((f) => ({
+        file: f.file,
+        state: f.ok ? "missing" : "invalid",
+        changed: f.changed,
+        error: f.error,
+      }))
     },
   }
 }

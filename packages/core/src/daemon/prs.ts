@@ -5,7 +5,17 @@ import { type Runtime, type PrWatch, PR_MAX_COMMENT_WAKES, PR_MAX_FAILURES, log,
 import { adapterFor, resolveArgv } from "../adapters.ts"
 import * as G from "../git.ts"
 import { sessionPref } from "../config.ts"
-import { mergePrNews, prNews, prNotice, prPrompt, PR_FIELDS, readPr, wakesAgent, type PrNews, type PrSnapshot } from "../prwatch.ts"
+import {
+  mergePrNews,
+  prNews,
+  prNotice,
+  prPrompt,
+  PR_FIELDS,
+  readPr,
+  wakesAgent,
+  type PrNews,
+  type PrSnapshot,
+} from "../prwatch.ts"
 import { roleOf } from "../subagents.ts"
 import { notice } from "./notices.ts"
 import { launch } from "./queue.ts"
@@ -25,7 +35,13 @@ export async function watchPrs(d: Daemon) {
       const pr = i.meta.pr as PrWatch | undefined
       if (pr && !pr.watching) continue
       // Without a PR seen yet, only a branch pushed somewhere can have one.
-      if (!pr && !(await G.git(["config", "--get", `branch.${i.branch}.remote`], { cwd: i.worktreePath, allowFail: true })).stdout.trim()) continue
+      if (
+        !pr &&
+        !(
+          await G.git(["config", "--get", `branch.${i.branch}.remote`], { cwd: i.worktreePath, allowFail: true })
+        ).stdout.trim()
+      )
+        continue
       await lookAtPr(d, rt).catch((e) => log(`session ${i.id}: looking at its pull request: ${(e as Error).message}`))
     }
   } finally {
@@ -34,7 +50,14 @@ export async function watchPrs(d: Daemon) {
 }
 
 export async function gh(cwd: string, args: string[]) {
-  const p = Bun.spawn(resolveArgv(["gh", ...args]), { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } })
+  const p = Bun.spawn(resolveArgv(["gh", ...args]), {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+    stdin: "ignore",
+    windowsHide: true,
+    env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" },
+  })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
   return { out, err, code }
 }
@@ -50,7 +73,15 @@ export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> 
     if (!prev) return null
     const failures = prev.failures + 1
     const stop = failures >= PR_MAX_FAILURES
-    const next: PrWatch = { ...prev, failures, watching: !stop, note: stop ? `stopped watching: gh failed ${failures} times in a row (${v.err.trim().split("\n").pop()})` : prev.note, at: Date.now() }
+    const next: PrWatch = {
+      ...prev,
+      failures,
+      watching: !stop,
+      note: stop
+        ? `stopped watching: gh failed ${failures} times in a row (${v.err.trim().split("\n").pop()})`
+        : prev.note,
+      at: Date.now(),
+    }
     d.setMeta(rt, { pr: next })
     if (stop && prev.snapshot) notice(d, rt, "pr", `PR #${prev.snapshot.number}: ${next.note}`)
     return next
@@ -74,7 +105,9 @@ export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> 
   const wake = news.filter(wakesAgent)
   if (wake.length && wake.every((n) => n.type === "feedback")) wakes++
   let watching = !news.some((n) => n.type === "merged" || n.type === "closed")
-  let note: string | null = watching ? null : `stopped watching: the pull request was ${news.some((n) => n.type === "merged") ? "merged" : "closed"}`
+  let note: string | null = watching
+    ? null
+    : `stopped watching: the pull request was ${news.some((n) => n.type === "merged") ? "merged" : "closed"}`
   if (wakes > PR_MAX_COMMENT_WAKES) {
     watching = false
     note = `stopped watching: ${PR_MAX_COMMENT_WAKES} wakes for comments in a row without a push`
@@ -83,11 +116,20 @@ export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> 
   d.setMeta(rt, { pr: next })
   if (!news.length) return next
   d.store.addEvent(i.id, "pr_news", { number: snapshot.number, news: news.map((n) => n.type) })
-  notice(d, rt, "pr", prNotice(snapshot, news) + (note && !news.some((n) => n.type === "merged" || n.type === "closed") ? `; ${note}` : ""))
+  notice(
+    d,
+    rt,
+    "pr",
+    prNotice(snapshot, news) +
+      (note && !news.some((n) => n.type === "merged" || n.type === "closed") ? `; ${note}` : ""),
+  )
   // Merged: the work landed.
   if (news.some((n) => n.type === "merged") && !rt.info.done) d.patch(rt, { done: true }, "done")
   // News not typed in yet (it was mid-turn) is kept, with this look's added to it.
-  const held = typeof rt.info.meta.prPending === "string" && Array.isArray(rt.info.meta.prPendingNews) ? (rt.info.meta.prPendingNews as PrNews[]) : []
+  const held =
+    typeof rt.info.meta.prPending === "string" && Array.isArray(rt.info.meta.prPendingNews)
+      ? (rt.info.meta.prPendingNews as PrNews[])
+      : []
   if (watching && (wake.length || held.length)) {
     const all = mergePrNews(held, news)
     if (all.length) {
@@ -146,7 +188,8 @@ export async function deliverPr(d: Daemon, rt: Runtime) {
   if (typeof text !== "string" || d.stopping) return
   if (rt.delivering) return void (rt.deliverMissed = true)
   const i = rt.info
-  if (i.status === "stopped" || rt.stopRequested || i.done) return d.setMeta(rt, { prPending: null, prPendingNews: null })
+  if (i.status === "stopped" || rt.stopRequested || i.done)
+    return d.setMeta(rt, { prPending: null, prPendingNews: null })
   // Mid-turn, or asking the user something: after that.
   if (rt.pty && !rt.pty.exited && (i.status === "working" || i.status === "starting" || i.attention)) return
   if (!rt.pty || rt.pty.exited) {
@@ -170,7 +213,12 @@ export async function deliverPr(d: Daemon, rt: Runtime) {
     const since = Array.isArray(rt.info.meta.prPendingNews) ? (rt.info.meta.prPendingNews as PrNews[]) : []
     const all = Array.isArray(news) ? mergePrNews(news as PrNews[], since) : since
     const pr = (rt.info.meta.pr as PrWatch | undefined)?.snapshot
-    d.setMeta(rt, all.length && pr ? { prPending: prPrompt(pr, all), prPendingNews: all } : { prPending: text, prPendingNews: news })
+    d.setMeta(
+      rt,
+      all.length && pr
+        ? { prPending: prPrompt(pr, all), prPendingNews: all }
+        : { prPending: text, prPendingNews: news },
+    )
     log(`session ${i.id}: pull request news not typed: ${(e as Error).message}`)
   } finally {
     delivered(d, rt)

@@ -39,7 +39,12 @@ export async function runHook(argv: string[]): Promise<number> {
       payload = { raw: raw.slice(0, 2000) }
     }
     if (!sessionId && payload && typeof payload === "object") {
-      const where = process.env.TERM_PROGRAM === "vscode" ? "VS Code" : process.env.CLAUDE_CODE_ENTRYPOINT?.includes("vscode") ? "VS Code" : undefined
+      const where =
+        process.env.TERM_PROGRAM === "vscode"
+          ? "VS Code"
+          : process.env.CLAUDE_CODE_ENTRYPOINT?.includes("vscode")
+            ? "VS Code"
+            : undefined
       if (where) (payload as Record<string, unknown>).__where = where
     }
     const c = await ArcoClient.connect({ autostart: false, client: "hook", timeoutMs: 1500 })

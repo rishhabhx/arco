@@ -6,7 +6,16 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs"
 import { OFFICIAL_CATALOGS } from "../../core/src/catalog.ts"
 import { detectStack } from "../../core/src/stack.ts"
 import { removeWhenFree } from "./cleanup.ts"
@@ -38,7 +47,9 @@ const skillsSh = Bun.serve({
     const q = (url.searchParams.get("q") ?? "").toLowerCase()
     const owner = url.searchParams.get("owner")
     searched.push(q)
-    const skills = KNOWN.filter((k) => k.skillId.includes(q.split(" ")[0]!) && (!owner || k.source.startsWith(`${owner}/`))).map((k) => ({ id: `${k.source}/${k.skillId}`, ...k, name: k.skillId }))
+    const skills = KNOWN.filter(
+      (k) => k.skillId.includes(q.split(" ")[0]!) && (!owner || k.source.startsWith(`${owner}/`)),
+    ).map((k) => ({ id: `${k.source}/${k.skillId}`, ...k, name: k.skillId }))
     return Response.json({ query: q, searchType: "fuzzy", skills, count: skills.length })
   },
 })
@@ -63,9 +74,20 @@ const env: Record<string, string> = {
 delete env.ARCO_SESSION_ID
 
 async function run(args: string[], cwd = proj) {
-  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true })
+  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
+    env,
+    cwd,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return { code, out: out.trim() ? JSON.parse(out) : null, err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null }
+  return {
+    code,
+    out: out.trim() ? JSON.parse(out) : null,
+    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
+  }
 }
 async function arco(args: string[], cwd = proj) {
   const r = await run(args, cwd)
@@ -73,7 +95,11 @@ async function arco(args: string[], cwd = proj) {
   return r.out
 }
 function git(cwd: string, ...args: string[]) {
-  const r = Bun.spawnSync(["git", "-c", "user.email=t@e", "-c", "user.name=t", ...args], { cwd, stdout: "pipe", stderr: "pipe" })
+  const r = Bun.spawnSync(["git", "-c", "user.email=t@e", "-c", "user.name=t", ...args], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`)
   return r.stdout.toString().trim()
 }
@@ -111,7 +137,10 @@ beforeAll(() => {
   writeFileSync(path.join(home, "config.toml"), `[skills]\nhide = ${JSON.stringify(hide)}\n`)
   // A Next.js shop on Supabase.
   mkdirSync(proj, { recursive: true })
-  writeFileSync(path.join(proj, "package.json"), JSON.stringify({ name: "shop", dependencies: { next: "16", react: "19", "@supabase/supabase-js": "2" } }))
+  writeFileSync(
+    path.join(proj, "package.json"),
+    JSON.stringify({ name: "shop", dependencies: { next: "16", react: "19", "@supabase/supabase-js": "2" } }),
+  )
   git(proj, "init", "-q", "-b", "main")
   git(proj, "add", "-A")
   git(proj, "commit", "-q", "-m", "init")
@@ -138,7 +167,9 @@ setDefaultTimeout(60_000)
 
 test("a project's stack is read from its manifests, with where each part was seen", () => {
   const signals = detectStack(proj)
-  expect(signals.map((s) => s.topic)).toEqual(expect.arrayContaining(["next.js", "react", "supabase", "postgres", "web"]))
+  expect(signals.map((s) => s.topic)).toEqual(
+    expect.arrayContaining(["next.js", "react", "supabase", "postgres", "web"]),
+  )
   expect(signals.find((s) => s.topic === "supabase")!.why).toBe("package.json: @supabase/supabase-js")
   // Vercel only when the project shows it deploys there.
   expect(signals.some((s) => s.topic === "vercel")).toBe(false)
@@ -146,7 +177,9 @@ test("a project's stack is read from its manifests, with where each part was see
 
 test("catalogs are read into an index; a catalog of your own joins the official ones", async () => {
   const before = await arco(["skills", "catalogs"])
-  expect(before.catalogs).toEqual([expect.objectContaining({ source: "supabase/agent-skills", official: true, owner: "Supabase", indexedAt: null })])
+  expect(before.catalogs).toEqual([
+    expect.objectContaining({ source: "supabase/agent-skills", official: true, owner: "Supabase", indexedAt: null }),
+  ])
   const r = await arco(["skills", "refresh"])
   expect(r.skills).toBe(2)
   const added = await arco(["skills", "catalogs", "add", "acme/tools"])
@@ -166,7 +199,11 @@ test("search ranks the catalogs' and skills.sh's matches: text, then official, t
   expect(r.hits[0]).toMatchObject({ official: true, installs: 382_700, from: ["catalog", "skills.sh"] })
   // Known only to skills.sh, and only to the catalog: both found.
   expect(ids).toContain("someone/misc/supabase-helper")
-  expect(r.hits.find((h: any) => h.id === "acme/tools/expo-supabase")).toMatchObject({ official: false, installs: null, from: ["catalog"] })
+  expect(r.hits.find((h: any) => h.id === "acme/tools/expo-supabase")).toMatchObject({
+    official: false,
+    installs: null,
+    from: ["catalog"],
+  })
 })
 
 test("suggestions fit the project: its stack's skills, not other platforms', not installed, not unused", async () => {
@@ -208,7 +245,11 @@ test("the scout is a read-only research agent on a cheap model, told what the pr
   const launch = await (async () => {
     for (let i = 0; i < 100; i++) {
       if (existsSync(launches)) {
-        const l = readFileSync(launches, "utf8").split("\n").filter(Boolean).map((x) => JSON.parse(x)).find((x) => x.session === r.session.id)
+        const l = readFileSync(launches, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((x) => JSON.parse(x))
+          .find((x) => x.session === r.session.id)
         if (l) return l
       }
       await Bun.sleep(200)

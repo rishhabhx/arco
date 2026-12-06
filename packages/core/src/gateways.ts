@@ -97,7 +97,8 @@ const filesOnly = () => process.env.ARCO_KEYSTORE === "file"
 export function cleanKey(key: unknown): string {
   const k = String(key ?? "").trim()
   if (!k) throw new ArcoError("invalid_arguments", "The key is empty.")
-  if (/\s/.test(k)) throw new ArcoError("invalid_arguments", "A key has no spaces or line breaks in it; paste only the key.")
+  if (/\s/.test(k))
+    throw new ArcoError("invalid_arguments", "A key has no spaces or line breaks in it; paste only the key.")
   return k
 }
 
@@ -189,7 +190,11 @@ const dollars = (v: unknown) => {
  * Vercel's GET /v1/credits (the team's balance), OpenRouter's GET /api/v1/key (the key's limit and
  * spend). A gateway that can't be reached leaves it unknown.
  */
-export async function gatewayStatus(acc: AccountInfo, stored: StoredKey | null, timeoutMs = 10_000): Promise<AccountStatus> {
+export async function gatewayStatus(
+  acc: AccountInfo,
+  stored: StoredKey | null,
+  timeoutMs = 10_000,
+): Promise<AccountStatus> {
   const gw = acc.gateway!
   const g = GATEWAYS[gw]
   const base = { email: null, org: null, checkedAt: Date.now() }
@@ -199,13 +204,30 @@ export async function gatewayStatus(acc: AccountInfo, stored: StoredKey | null, 
   const method = `${g.label} key`
   let res: Response
   try {
-    res = await fetch(url, { headers: { Authorization: `Bearer ${stored.key}` }, signal: AbortSignal.timeout(timeoutMs) })
+    res = await fetch(url, {
+      headers: { Authorization: `Bearer ${stored.key}` },
+      signal: AbortSignal.timeout(timeoutMs),
+    })
   } catch (e) {
-    return { ...base, signedIn: null, method, plan: null, source: `${where}; ${g.label} didn't answer (${(e as Error).name === "TimeoutError" ? "timed out" : "unreachable"})` }
+    return {
+      ...base,
+      signedIn: null,
+      method,
+      plan: null,
+      source: `${where}; ${g.label} didn't answer (${(e as Error).name === "TimeoutError" ? "timed out" : "unreachable"})`,
+    }
   }
   const asked = `${where}, checked with ${new URL(url).pathname}`
-  if (res.status === 401 || res.status === 403) return { ...base, signedIn: false, method, plan: null, source: `${g.label} refused the key (${res.status}); ${where}` }
-  if (!res.ok) return { ...base, signedIn: null, method, plan: null, source: `${g.label} answered ${res.status}; ${where}` }
+  if (res.status === 401 || res.status === 403)
+    return {
+      ...base,
+      signedIn: false,
+      method,
+      plan: null,
+      source: `${g.label} refused the key (${res.status}); ${where}`,
+    }
+  if (!res.ok)
+    return { ...base, signedIn: null, method, plan: null, source: `${g.label} answered ${res.status}; ${where}` }
   let j: any = null
   try {
     j = await res.json()
@@ -214,12 +236,18 @@ export async function gatewayStatus(acc: AccountInfo, stored: StoredKey | null, 
   if (gw === "vercel") {
     const balance = dollars(j?.balance)
     const pass = dollars(j?.token_pass?.remaining)
-    plan = [balance ? `${balance} credit` : null, pass ? `${pass} token pass` : null].filter(Boolean).join(" + ") || null
+    plan =
+      [balance ? `${balance} credit` : null, pass ? `${pass} token pass` : null].filter(Boolean).join(" + ") || null
   } else {
     const d = j?.data ?? {}
     const left = dollars(d.limit_remaining)
     const cap = dollars(d.limit)
-    plan = left && cap ? `${left} of ${cap} left${d.limit_reset ? ` (${d.limit_reset})` : ""}` : dollars(d.usage) ? `${dollars(d.usage)} used` : null
+    plan =
+      left && cap
+        ? `${left} of ${cap} left${d.limit_reset ? ` (${d.limit_reset})` : ""}`
+        : dollars(d.usage)
+          ? `${dollars(d.usage)} used`
+          : null
   }
   return { ...base, signedIn: true, method, plan, source: asked }
 }

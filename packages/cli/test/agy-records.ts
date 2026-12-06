@@ -33,7 +33,9 @@ export function writeAgyConversation(home: string, id: string, cwd: string | nul
   db.run("create table trajectory_metadata_blob (id integer primary key, data blob)")
   const uri = Buffer.from(pathToFileURL(cwd).href + "/")
   const inner = Buffer.concat([Buffer.from([0x0a, ...varint(uri.length)]), uri, Buffer.from([0x10, 0x01])])
-  db.run("insert into trajectory_metadata_blob (data) values (?)", [Buffer.concat([Buffer.from([0x12, ...varint(inner.length)]), inner])])
+  db.run("insert into trajectory_metadata_blob (data) values (?)", [
+    Buffer.concat([Buffer.from([0x12, ...varint(inner.length)]), inner]),
+  ])
   db.close()
 }
 
@@ -50,7 +52,12 @@ export function agyAsk(text: string, at: string, source = "USER_EXPLICIT") {
 }
 
 /** A model step: its token counts (input without cache reads) and the tools it called. */
-export function agyReply(at: string, tokens: { input: number; cacheRead: number; output: number }, tools: string[] = [], model = "gemini-4-hydrogen-low") {
+export function agyReply(
+  at: string,
+  tokens: { input: number; cacheRead: number; output: number },
+  tools: string[] = [],
+  model = "gemini-4-hydrogen-low",
+) {
   return {
     step_index: 1,
     source: "MODEL",

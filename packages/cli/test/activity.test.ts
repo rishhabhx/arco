@@ -11,7 +11,14 @@ import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { ActivityScanner, buildActivity, buildHistory, dayKey, lastDays, type RecordActivity } from "../../core/src/activity.ts"
+import {
+  ActivityScanner,
+  buildActivity,
+  buildHistory,
+  dayKey,
+  lastDays,
+  type RecordActivity,
+} from "../../core/src/activity.ts"
 import type { SessionInfo } from "../../core/src/types.ts"
 import { recordKey } from "../../core/src/accounts.ts"
 import { agyAsk, agyReply, writeAgyConversation } from "./agy-records.ts"
@@ -30,10 +37,36 @@ const transcript = path.join(claudeDir, "projects", "p", "s1.jsonl")
 mkdirSync(path.dirname(transcript), { recursive: true })
 const yesterday = now - DAY
 const claudeLines = [
-  { type: "user", sessionId: "c-1", cwd: path.join(tmp, "product.arco", "fix-login"), timestamp: iso(yesterday), message: { content: "fix the login" } },
-  { type: "assistant", timestamp: iso(yesterday + 1000), message: { id: "m1", model: "claude-opus-5-5", usage: { input_tokens: 100, cache_creation_input_tokens: 50, cache_read_input_tokens: 9999, output_tokens: 10 } } },
-  { type: "assistant", timestamp: iso(yesterday + 2000), message: { id: "m1", model: "claude-opus-5-5", usage: { input_tokens: 100, cache_creation_input_tokens: 50, cache_read_input_tokens: 9999, output_tokens: 40 } } },
-  { type: "user", timestamp: iso(yesterday + 3000), message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } },
+  {
+    type: "user",
+    sessionId: "c-1",
+    cwd: path.join(tmp, "product.arco", "fix-login"),
+    timestamp: iso(yesterday),
+    message: { content: "fix the login" },
+  },
+  {
+    type: "assistant",
+    timestamp: iso(yesterday + 1000),
+    message: {
+      id: "m1",
+      model: "claude-opus-5-5",
+      usage: { input_tokens: 100, cache_creation_input_tokens: 50, cache_read_input_tokens: 9999, output_tokens: 10 },
+    },
+  },
+  {
+    type: "assistant",
+    timestamp: iso(yesterday + 2000),
+    message: {
+      id: "m1",
+      model: "claude-opus-5-5",
+      usage: { input_tokens: 100, cache_creation_input_tokens: 50, cache_read_input_tokens: 9999, output_tokens: 40 },
+    },
+  },
+  {
+    type: "user",
+    timestamp: iso(yesterday + 3000),
+    message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] },
+  },
   { type: "system", subtype: "turn_duration", timestamp: iso(yesterday + 4000) },
   { type: "user", timestamp: iso(yesterday + 5000), message: { content: "and the logout" } },
 ]
@@ -42,17 +75,31 @@ writeFileSync(transcript, claudeLines.map((l) => JSON.stringify(l)).join("\n") +
 // Codex: running totals across two days; cached input is inside input_tokens.
 const codexDir = path.join(tmp, "codex")
 const d = new Date(now)
-const rollout = path.join(codexDir, "sessions", String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"), "rollout-x.jsonl")
+const rollout = path.join(
+  codexDir,
+  "sessions",
+  String(d.getFullYear()),
+  String(d.getMonth() + 1).padStart(2, "0"),
+  String(d.getDate()).padStart(2, "0"),
+  "rollout-x.jsonl",
+)
 mkdirSync(path.dirname(rollout), { recursive: true })
 const tokenCount = (ts: number, input: number, cached: number, output: number) => ({
   type: "event_msg",
   timestamp: iso(ts),
-  payload: { type: "token_count", info: { total_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } } },
+  payload: {
+    type: "token_count",
+    info: { total_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } },
+  },
 })
 const codexLines = [
   { type: "session_meta", timestamp: iso(yesterday), payload: { id: "x-1", cwd: path.join(product, "backend") } },
   { type: "event_msg", timestamp: iso(yesterday), payload: { type: "task_started" } },
-  { type: "turn_context", timestamp: iso(yesterday), payload: { cwd: path.join(product, "backend"), model: "gpt-6-luna" } },
+  {
+    type: "turn_context",
+    timestamp: iso(yesterday),
+    payload: { cwd: path.join(product, "backend"), model: "gpt-6-luna" },
+  },
   tokenCount(yesterday + 1000, 1000, 400, 100), // 700 fresh
   { type: "event_msg", timestamp: iso(yesterday + 2000), payload: { type: "task_complete" } },
 ]
@@ -102,11 +149,26 @@ test("prompts, turns and tokens per day from Claude and Codex records", async ()
   expect(codex.days.get(y)).toEqual({ prompts: 1, turns: 1, tokens: 700 })
   expect(codex.nativeId).toBe("x-1")
   // Per model, by kind: Claude reports cache writes, this Codex doesn't (unknown, not zero).
-  expect(claude.models.get("claude-opus-5-5")!.get(y)).toEqual({ total: 190, input: 100, output: 40, cacheRead: 9999, cacheWrite: 50 })
-  expect(codex.models.get("gpt-6-luna")!.get(y)).toEqual({ total: 700, input: 600, output: 100, cacheRead: 400, cacheWrite: null })
+  expect(claude.models.get("claude-opus-5-5")!.get(y)).toEqual({
+    total: 190,
+    input: 100,
+    output: 40,
+    cacheRead: 9999,
+    cacheWrite: 50,
+  })
+  expect(codex.models.get("gpt-6-luna")!.get(y)).toEqual({
+    total: 700,
+    input: 600,
+    output: 100,
+    cacheRead: 400,
+    cacheWrite: null,
+  })
 
   // Appended lines are read on the next scan; a running total becomes today's amount.
-  appendFileSync(rollout, JSON.stringify({ type: "event_msg", timestamp: iso(now), payload: { type: "task_started" } }) + "\n")
+  appendFileSync(
+    rollout,
+    JSON.stringify({ type: "event_msg", timestamp: iso(now), payload: { type: "task_started" } }) + "\n",
+  )
   appendFileSync(rollout, JSON.stringify(tokenCount(now, 3000, 1400, 300)) + "\n") // 1900 fresh in all: 1200 today
   const again = await scanner.scan(roots, 14, now)
   const today = again.find((r) => r.agent === "codex")!.days.get(dayKey(now))!
@@ -124,7 +186,13 @@ test("the report: agents, accounts, projects (worktrees count as their repo), re
     records,
     sessions: [
       session({ id: "o1", agent: "opencode", accountId: "opencode:default", lastActivityAt: now }),
-      session({ id: "w1", agent: "codex", status: "working", repoPath: path.join(product, "backend"), worktreePath: path.join(product, "backend.arco", "x") }),
+      session({
+        id: "w1",
+        agent: "codex",
+        status: "working",
+        repoPath: path.join(product, "backend"),
+        worktreePath: path.join(product, "backend.arco", "x"),
+      }),
     ],
     events: [
       { sessionId: "a", ts: yesterday, type: "review_requested" },
@@ -172,7 +240,11 @@ test("a wider window reads the records again for the days it adds", async () => 
   const today = await fresh.scan(roots, 1, now)
   expect(today.find((r) => r.agent === "claude")?.days.get(dayKey(yesterday))).toBeUndefined()
   const wider = await fresh.scan(roots, 14, now)
-  expect(wider.find((r) => r.agent === "claude")!.days.get(dayKey(yesterday))).toEqual({ prompts: 2, turns: 1, tokens: 190 })
+  expect(wider.find((r) => r.agent === "claude")!.days.get(dayKey(yesterday))).toEqual({
+    prompts: 2,
+    turns: 1,
+    tokens: 190,
+  })
 })
 
 test("a conversation carried to another account counts each turn once, for the account that took it", async () => {
@@ -185,7 +257,11 @@ test("a conversation carried to another account counts each turn once, for the a
   const turn = (n: number, ts: number) =>
     jsonl([
       { type: "user", sessionId: "c-2", cwd: product, timestamp: iso(ts), message: { content: `prompt ${n}` } },
-      { type: "assistant", timestamp: iso(ts + 1000), message: { id: `m-${n}`, model: "claude-opus-5-5", usage: { input_tokens: 10 * n, output_tokens: n } } },
+      {
+        type: "assistant",
+        timestamp: iso(ts + 1000),
+        message: { id: `m-${n}`, model: "claude-opus-5-5", usage: { input_tokens: 10 * n, output_tokens: n } },
+      },
       { type: "system", subtype: "turn_duration", timestamp: iso(ts + 2000) },
     ])
   // Turn 1 on account a; the record carried to b, where turn 2 is taken.
@@ -236,7 +312,11 @@ test("Antigravity: prompts, finished turns and tokens per day, placed by the fol
     agyAsk("now the footer", iso(now - 3000)),
     agyReply(iso(now - 2000), { input: 300, cacheRead: 0, output: 30 }),
   ])
-  const records = await new ActivityScanner().scan([{ provider: "antigravity", accountId: "antigravity:default", dir: home }], 14, now)
+  const records = await new ActivityScanner().scan(
+    [{ provider: "antigravity", accountId: "antigravity:default", dir: home }],
+    14,
+    now,
+  )
   const agy = records.find((r) => r.agent === "antigravity")!
   expect(agy.nativeId).toBe("agy-1")
   expect(path.resolve(agy.cwd!).toLowerCase()).toBe(path.resolve(product, "web").toLowerCase())
@@ -263,7 +343,14 @@ test("Antigravity: prompts, finished turns and tokens per day, placed by the fol
   // Its model and kinds: agy reports cache reads but not writes.
   expect(report.byModel).toHaveLength(1)
   const m = report.byModel[0]!
-  expect([m.agent, m.model, m.input, m.output, m.cacheRead, m.cacheWrite]).toEqual(["antigravity", "gemini-4-hydrogen-low", 1500, 64, 5800, null])
+  expect([m.agent, m.model, m.input, m.output, m.cacheRead, m.cacheWrite]).toEqual([
+    "antigravity",
+    "gemini-4-hydrogen-low",
+    1500,
+    64,
+    5800,
+    null,
+  ])
 })
 
 test("history: active days, streaks and conversations; a record without work in a window adds nothing to it", () => {
@@ -293,7 +380,13 @@ test("history: active days, streaks and conversations; a record without work in 
   // Today's work extends the streak; a day without work ends it.
   expect(buildHistory({ records: [...records, record("c", { [d[9]!]: 1 })], days: 10, now: at }).currentStreak).toBe(2)
   expect(buildHistory({ records: [record("d", { [d[7]!]: 1 })], days: 10, now: at }).currentStreak).toBe(0)
-  expect(buildHistory({ records: [], days: 10, now: at })).toMatchObject({ first: null, activeDays: 0, longestStreak: 0, currentStreak: 0, conversations: 0 })
+  expect(buildHistory({ records: [], days: 10, now: at })).toMatchObject({
+    first: null,
+    activeDays: 0,
+    longestStreak: 0,
+    currentStreak: 0,
+    conversations: 0,
+  })
   // The last three days: only "a" (day 8) has work there; "b" and "old" add no line at zero.
   const recent = buildActivity({ days: 3, now: at, records, sessions: [], events: [], projects: [], accounts: [] })
   expect(recent.byAgent.map((a) => [a.agent, a.prompts])).toEqual([["claude", [0, 1, 0]]])
@@ -310,7 +403,15 @@ test("a record the agent deletes stays in the history: kept in arco's home, merg
   const twoDaysAgo = now - 2 * DAY
   const lines = [
     { type: "user", sessionId: "c-old", cwd: product, timestamp: iso(twoDaysAgo), message: { content: "old work" } },
-    { type: "assistant", timestamp: iso(twoDaysAgo + 1000), message: { id: "o1", model: "claude-opus-5-5", usage: { input_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 5, output_tokens: 20 } } },
+    {
+      type: "assistant",
+      timestamp: iso(twoDaysAgo + 1000),
+      message: {
+        id: "o1",
+        model: "claude-opus-5-5",
+        usage: { input_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 5, output_tokens: 20 },
+      },
+    },
     { type: "system", subtype: "turn_duration", timestamp: iso(twoDaysAgo + 2000) },
   ]
   writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n")
@@ -327,9 +428,23 @@ test("a record the agent deletes stays in the history: kept in arco's home, merg
   const kept = after[0]!
   expect([kept.file, kept.accountId, kept.nativeId, kept.cwd]).toEqual([file, "claude:work", "c-old", product])
   expect(kept.days.get(old)).toEqual({ prompts: 1, turns: 1, tokens: 30 })
-  expect(kept.models.get("claude-opus-5-5")!.get(old)).toEqual({ total: 30, input: 10, output: 20, cacheRead: 5, cacheWrite: 0 })
+  expect(kept.models.get("claude-opus-5-5")!.get(old)).toEqual({
+    total: 30,
+    input: 10,
+    output: 20,
+    cacheRead: 5,
+    cacheWrite: 0,
+  })
   // It counts like a live record: in the report (by its project) and in the year's history.
-  const report = buildActivity({ days: 14, now, records: after, sessions: [], events: [], projects: [{ id: "p1", name: "product", path: product } as any], accounts: [] })
+  const report = buildActivity({
+    days: 14,
+    now,
+    records: after,
+    sessions: [],
+    events: [],
+    projects: [{ id: "p1", name: "product", path: product } as any],
+    accounts: [],
+  })
   expect(report.byProject[0]!.prompts[11]).toBe(1)
   expect(buildHistory({ records: after, days: 14, now }).first).toBe(old)
 
@@ -337,10 +452,17 @@ test("a record the agent deletes stays in the history: kept in arco's home, merg
   const otherDir = path.join(home, "claude-2")
   const other = path.join(otherDir, "projects", "q", "new.jsonl")
   mkdirSync(path.dirname(other), { recursive: true })
-  writeFileSync(other, JSON.stringify({ type: "user", sessionId: "c-new", timestamp: iso(now), message: { content: "new" } }) + "\n")
+  writeFileSync(
+    other,
+    JSON.stringify({ type: "user", sessionId: "c-new", timestamp: iso(now), message: { content: "new" } }) + "\n",
+  )
   const second = new ActivityScanner({ historyFile })
   await second.scan([{ provider: "claude", accountId: "claude:home", dir: otherDir }], 14, now)
-  const both = await new ActivityScanner({ historyFile }).scan([...mine, { provider: "claude", accountId: "claude:home", dir: otherDir }], 14, now)
+  const both = await new ActivityScanner({ historyFile }).scan(
+    [...mine, { provider: "claude", accountId: "claude:home", dir: otherDir }],
+    14,
+    now,
+  )
   expect(both.map((r) => r.nativeId).sort()).toEqual(["c-new", "c-old"])
 
   // Records with no work in the days kept are dropped from the file.

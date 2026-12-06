@@ -4,7 +4,15 @@ import { appendFileSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, NOTICE_GATHER_MS, NOTICE_REPEAT_MS, NOTICE_LOOKING_MS, log } from "./shared.ts"
 import { sessionPref } from "../config.ts"
-import { desktopCommand, noticeText, notifyIcon, ntfyRequest, summarize, type Notice, type NotifyKind } from "../notify.ts"
+import {
+  desktopCommand,
+  noticeText,
+  notifyIcon,
+  ntfyRequest,
+  summarize,
+  type Notice,
+  type NotifyKind,
+} from "../notify.ts"
 import { roleOf } from "../subagents.ts"
 
 /** Something the user waits on happened in a session: tell them shortly, with whatever else happens meanwhile. */
@@ -37,13 +45,19 @@ export function notice(d: Daemon, rt: Runtime, kind: NotifyKind, text?: string) 
     at: now,
   }
   // The latest of each kind of news per session; news on a pull request adds up (each says what's new).
-  d.notices = [...d.notices.filter((x) => x.id !== n.id || x.kind !== n.kind || (n.kind === "pr" && x.text !== n.text)), n]
+  d.notices = [
+    ...d.notices.filter((x) => x.id !== n.id || x.kind !== n.kind || (n.kind === "pr" && x.text !== n.text)),
+    n,
+  ]
   d.store.addEvent(rt.info.id, "notified", { kind })
   if (!d.noticeTimer) d.noticeTimer = setTimeout(() => void sendNotices(d), NOTICE_GATHER_MS)
 }
 
 /** Sends what gathered: a desktop notification, and to the phone topic and webhook the user set. */
-export async function sendNotices(d: Daemon, batch = d.notices): Promise<{ desktop: boolean; ntfy: string | null; webhook: string | null }> {
+export async function sendNotices(
+  d: Daemon,
+  batch = d.notices,
+): Promise<{ desktop: boolean; ntfy: string | null; webhook: string | null }> {
   if (batch === d.notices) {
     d.noticeTimer = null
     d.notices = []
@@ -61,13 +75,22 @@ export async function sendNotices(d: Daemon, batch = d.notices): Promise<{ deskt
   // Tests read what would have been shown instead of a desktop notification.
   const record = process.env.ARCO_NOTIFY_LOG
   if (record) {
-    appendFileSync(record, JSON.stringify({ ...sum, kinds: batch.map((n) => n.kind), ids: batch.map((n) => n.id) }) + "\n")
+    appendFileSync(
+      record,
+      JSON.stringify({ ...sum, kinds: batch.map((n) => n.kind), ids: batch.map((n) => n.id) }) + "\n",
+    )
     sent.desktop = true
   } else if (cfg.desktop) {
     const c = desktopCommand(process.platform, sum.title, sum.body, (b) => Boolean(Bun.which(b)), notifyIcon())
     if (c) {
       try {
-        Bun.spawn(c.argv, { env: { ...process.env, ...c.env }, stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true })
+        Bun.spawn(c.argv, {
+          env: { ...process.env, ...c.env },
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+          windowsHide: true,
+        })
         sent.desktop = true
       } catch (e) {
         log(`desktop notification: ${(e as Error).message}`)
@@ -88,7 +111,14 @@ export async function sendNotices(d: Daemon, batch = d.notices): Promise<{ deskt
     const r = ntfyRequest(cfg.ntfy, sum, urgent)
     posts.push(deliver("ntfy", r.url, r.init))
   }
-  if (cfg.webhook) posts.push(deliver("webhook", cfg.webhook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: sum.title, body: sum.body, notices: batch }) }))
+  if (cfg.webhook)
+    posts.push(
+      deliver("webhook", cfg.webhook, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: sum.title, body: sum.body, notices: batch }),
+      }),
+    )
   await Promise.all(posts)
   return sent
 }

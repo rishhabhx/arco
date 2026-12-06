@@ -11,7 +11,17 @@
  */
 import path from "node:path"
 import os from "node:os"
-import { copyFileSync, existsSync, mkdirSync, rmSync, cpSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  rmSync,
+  cpSync,
+  readFileSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs"
 import { ArcoError } from "./protocol.ts"
 import type { ChangedFile } from "./types.ts"
 
@@ -21,7 +31,10 @@ export interface GitResult {
   stderr: string
 }
 
-export async function git(args: string[], opts: { cwd: string; env?: Record<string, string>; allowFail?: boolean }): Promise<GitResult> {
+export async function git(
+  args: string[],
+  opts: { cwd: string; env?: Record<string, string>; allowFail?: boolean },
+): Promise<GitResult> {
   const proc = Bun.spawn(["git", ...args], {
     cwd: opts.cwd,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...opts.env },
@@ -31,9 +44,16 @@ export async function git(args: string[], opts: { cwd: string; env?: Record<stri
     // The daemon has no console; without this every git call would open a console window on Windows.
     windowsHide: true,
   })
-  const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ])
   if (code !== 0 && !opts.allowFail) {
-    throw new ArcoError("git_failed", `git ${args.slice(0, 3).join(" ")} failed: ${stderr.trim() || stdout.trim() || `exit ${code}`}`)
+    throw new ArcoError(
+      "git_failed",
+      `git ${args.slice(0, 3).join(" ")} failed: ${stderr.trim() || stdout.trim() || `exit ${code}`}`,
+    )
   }
   return { code, stdout, stderr }
 }
@@ -110,7 +130,11 @@ export async function createWorktree(opts: {
 }): Promise<{ path: string; branch: string | null; baseRef: string }> {
   const { repoRoot } = opts
   if (!(await headCommit(repoRoot))) {
-    throw new ArcoError("no_commits", "This repository has no commits yet, so there is nothing to branch from.", 'git commit --allow-empty -m "init"')
+    throw new ArcoError(
+      "no_commits",
+      "This repository has no commits yet, so there is nothing to branch from.",
+      'git commit --allow-empty -m "init"',
+    )
   }
   const base = worktreeBase(repoRoot, opts.location)
   if (opts.location === "inside" && !process.env.ARCO_WORKTREES) await excludeInside(repoRoot)
@@ -124,7 +148,10 @@ export async function createWorktree(opts: {
     return { path: dir, branch: null, baseRef }
   }
   let branch = `arco/${opts.slug}`
-  const exists = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { cwd: repoRoot, allowFail: true })
+  const exists = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], {
+    cwd: repoRoot,
+    allowFail: true,
+  })
   if (exists.code === 0) branch = `arco/${opts.slug}-${opts.sessionId}`
   await git(["worktree", "add", "-b", branch, dir, baseRef], { cwd: repoRoot })
   return { path: dir, branch, baseRef }
@@ -204,7 +231,10 @@ export async function changedFiles(cwd: string, from: string, to: string): Promi
   const stats = new Map<string, { a: number | null; d: number | null }>()
   for (const line of numstat.split("\n").filter(Boolean)) {
     const [a, d, ...rest] = line.split("\t")
-    const file = rest.join("\t").replace(/^.*=> /, "").replace(/[{}]/g, "")
+    const file = rest
+      .join("\t")
+      .replace(/^.*=> /, "")
+      .replace(/[{}]/g, "")
     stats.set(file, { a: a === "-" ? null : Number(a), d: d === "-" ? null : Number(d) })
   }
   return nameStatus
@@ -221,7 +251,12 @@ export async function changedFiles(cwd: string, from: string, to: string): Promi
 
 const MAX_PATCH = 512 * 1024
 
-export async function diffPatch(cwd: string, from: string, to: string, file?: string): Promise<{ patch: string; truncated: boolean }> {
+export async function diffPatch(
+  cwd: string,
+  from: string,
+  to: string,
+  file?: string,
+): Promise<{ patch: string; truncated: boolean }> {
   const args = ["diff", "-M", "--no-color", from, to]
   if (file) args.push("--", file)
   const patch = await out(args, cwd)
@@ -233,7 +268,10 @@ export async function predictMerge(cwd: string, a: string, b: string): Promise<{
   const r = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", a, b], { cwd, allowFail: true })
   if (r.code === 0) return { clean: true, files: [] }
   if (r.code === 1) {
-    const lines = r.stdout.split("\n").map((l) => l.trim()).filter(Boolean)
+    const lines = r.stdout
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
     return { clean: false, files: [...new Set(lines.slice(1))] }
   }
   throw new ArcoError("git_failed", `git merge-tree failed: ${r.stderr.trim()}`)
@@ -249,7 +287,10 @@ export async function resolveRef(cwd: string, ref: string): Promise<string | nul
  * when working on another branch, otherwise the branch's upstream; null means "uncommitted only".
  */
 export async function inferBaseRef(cwd: string, branch: string | null): Promise<string | null> {
-  const originHead = await git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], { cwd, allowFail: true })
+  const originHead = await git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], {
+    cwd,
+    allowFail: true,
+  })
   let def: string | null = originHead.code === 0 ? originHead.stdout.trim() : null
   if (!def) {
     for (const b of ["main", "master", "trunk", "develop"]) {

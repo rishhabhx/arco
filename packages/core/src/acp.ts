@@ -32,7 +32,11 @@ export class AcpConnection {
   readonly exited: Promise<number>
   stderr = ""
 
-  constructor(argv: string[], opts: { cwd: string; env?: Record<string, string> }, private handlers: AcpHandlers) {
+  constructor(
+    argv: string[],
+    opts: { cwd: string; env?: Record<string, string> },
+    private handlers: AcpHandlers,
+  ) {
     this.proc = Bun.spawn(resolveArgv(argv), {
       cwd: opts.cwd,
       env: opts.env,
@@ -42,7 +46,13 @@ export class AcpConnection {
       windowsHide: true,
     })
     this.exited = this.proc.exited.then((code) => {
-      for (const p of this.pending.values()) p.reject(new AcpError(`the agent exited (${code})${this.stderr ? `: ${this.stderr.trim().split("\n").slice(-2).join(" ")}` : ""}`, -32000))
+      for (const p of this.pending.values())
+        p.reject(
+          new AcpError(
+            `the agent exited (${code})${this.stderr ? `: ${this.stderr.trim().split("\n").slice(-2).join(" ")}` : ""}`,
+            -32000,
+          ),
+        )
       this.pending.clear()
       return code
     })
@@ -65,7 +75,8 @@ export class AcpConnection {
 
   private async readStderr() {
     const dec = new TextDecoder()
-    for await (const chunk of chunks(this.proc.stderr as ReadableStream<Uint8Array>)) this.stderr = (this.stderr + dec.decode(chunk)).slice(-8192)
+    for await (const chunk of chunks(this.proc.stderr as ReadableStream<Uint8Array>))
+      this.stderr = (this.stderr + dec.decode(chunk)).slice(-8192)
   }
 
   private dispatch(line: string) {
@@ -81,7 +92,11 @@ export class AcpConnection {
         .request(msg.method, msg.params)
         .then((result) => this.write({ jsonrpc: "2.0", id: msg.id, result: result ?? null }))
         .catch((e: Error) =>
-          this.write({ jsonrpc: "2.0", id: msg.id, error: { code: e instanceof AcpError ? e.code : -32603, message: e.message } }),
+          this.write({
+            jsonrpc: "2.0",
+            id: msg.id,
+            error: { code: e instanceof AcpError ? e.code : -32603, message: e.message },
+          }),
         )
       return
     }

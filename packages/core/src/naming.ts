@@ -18,7 +18,9 @@ export function namingPrompt(task: string, instructions: string | null): string 
   return [
     "Name this coding task. Reply with exactly one line of JSON and nothing else:",
     '{"title": "<at most 60 characters, sentence case, no period>", "branch": "<a git branch name: lowercase, words joined by -, at most 40 characters>"}',
-    instructions ? `The repository's naming conventions: ${instructions}` : "Start the branch with the kind of change (feat/, fix/, docs/, refactor/, test/, chore/).",
+    instructions
+      ? `The repository's naming conventions: ${instructions}`
+      : "Start the branch with the kind of change (feat/, fix/, docs/, refactor/, test/, chore/).",
     "The task:",
     task.slice(0, 4000),
   ].join("\n")
@@ -40,12 +42,22 @@ export function parseNaming(out: string): Naming | null {
 }
 
 /** Asks the model; null when it isn't there, fails, or answers something else. */
-export async function nameTask(task: string, opts: { agent: string; model: string; instructions: string | null; cwd: string; timeoutMs?: number }): Promise<Naming | null> {
+export async function nameTask(
+  task: string,
+  opts: { agent: string; model: string; instructions: string | null; cwd: string; timeoutMs?: number },
+): Promise<Naming | null> {
   if (opts.agent !== "claude") return null
   let argv: string[]
   try {
     // Not saved as a conversation: a saved one would show up as a Claude session of its own.
-    argv = resolveArgv(["claude", "-p", "--no-session-persistence", "--model", opts.model, namingPrompt(task, opts.instructions)])
+    argv = resolveArgv([
+      "claude",
+      "-p",
+      "--no-session-persistence",
+      "--model",
+      opts.model,
+      namingPrompt(task, opts.instructions),
+    ])
   } catch {
     return null
   }

@@ -7,7 +7,16 @@ import { nerdLead, type IconName } from "./icons.ts"
 export const CARD_CHROME = 4
 
 /** A card that grows takes the room left in its column, and gives it back to the cards after it when there's too little. */
-export function Card(p: { title: string; icon?: IconName; hint?: string; width: number | "100%"; grow?: boolean; accent?: boolean; pad?: number; children: any }) {
+export function Card(p: {
+  title: string
+  icon?: IconName
+  hint?: string
+  width: number | "100%"
+  grow?: boolean
+  accent?: boolean
+  pad?: number
+  children: any
+}) {
   return (
     <box
       border
@@ -60,7 +69,16 @@ export function clipSegs(segs: Seg[], max: number): Seg[] {
  *
  *   ╭─ title ──────────────── right ─╮
  */
-export function FramedCard(p: { width: number; title: Seg[]; right?: Seg[]; hint?: string; accent?: boolean; grow?: boolean; pad?: number; children: any }) {
+export function FramedCard(p: {
+  width: number
+  title: Seg[]
+  right?: Seg[]
+  hint?: string
+  accent?: boolean
+  grow?: boolean
+  pad?: number
+  children: any
+}) {
   const border = () => (p.accent ? C.accent : C.border)
   const rightW = () => (p.right?.length ? segsLen(p.right) + 2 : 0)
   // "╭─ " + title + " " + rule + [" " right " "] + "─╮"

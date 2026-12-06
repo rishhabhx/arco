@@ -42,7 +42,8 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
       const repo = await G.mainRepoRoot(path.resolve(String(p.cwd ?? ".")))
       if (!repo) throw new ArcoError("not_a_repo", "Schedules live in a repository's arco.toml.")
       const started = await runSchedules(d, { repo, name: String(p.name ?? "") })
-      if (!started.length) throw new ArcoError("not_found", `No schedule ${p.name} in ${repo}/arco.toml.`, "arco schedules")
+      if (!started.length)
+        throw new ArcoError("not_found", `No schedule ${p.name} in ${repo}/arco.toml.`, "arco schedules")
       return started[0]
     },
     // A project's scripts ([scripts] in arco.toml), for a folder or a session's worktree.
@@ -61,13 +62,30 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
       const cmd = scripts[name]
       if (typeof cmd !== "string" || !cmd.trim()) {
         const known = Object.keys(scripts)
-        throw new ArcoError("not_found", known.length ? `No script ${name}; arco.toml has ${known.join(", ")}.` : "This project's arco.toml has no [scripts].", known.length ? `arco script ${known[0]}` : undefined)
+        throw new ArcoError(
+          "not_found",
+          known.length
+            ? `No script ${name}; arco.toml has ${known.join(", ")}.`
+            : "This project's arco.toml has no [scripts].",
+          known.length ? `arco script ${known[0]}` : undefined,
+        )
       }
       // The user's own command, run as a terminal would: the shell reads it.
       const shell =
-        process.platform === "win32" ? [Bun.which("pwsh") ?? "powershell.exe", "-NoLogo", "-NoProfile", "-Command", cmd] : [process.env.SHELL || "/bin/sh", "-lc", cmd]
-      return createSession(d, 
-        { agent: "shell", cwd: where, worktree: false, title: `${name}: ${cmd}`.slice(0, 80), parentId: parent?.info.id, cols: p.cols, rows: p.rows } as CreateSessionParams,
+        process.platform === "win32"
+          ? [Bun.which("pwsh") ?? "powershell.exe", "-NoLogo", "-NoProfile", "-Command", cmd]
+          : [process.env.SHELL || "/bin/sh", "-lc", cmd]
+      return createSession(
+        d,
+        {
+          agent: "shell",
+          cwd: where,
+          worktree: false,
+          title: `${name}: ${cmd}`.slice(0, 80),
+          parentId: parent?.info.id,
+          cols: p.cols,
+          rows: p.rows,
+        } as CreateSessionParams,
         { argv: shell, meta: { script: name } },
       )
     },
@@ -87,7 +105,12 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
       while (all.some((x) => x.id === id)) id = shortId()
       const project: ProjectInfo = {
         id,
-        name: wanted ?? uniqueName(path.basename(dir) || dir, all.map((x) => x.name)),
+        name:
+          wanted ??
+          uniqueName(
+            path.basename(dir) || dir,
+            all.map((x) => x.name),
+          ),
         path: dir,
         createdAt: Date.now(),
         openedAt: null,
@@ -128,14 +151,21 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
       if (p?.write) {
         const prompt = [
           "Write this repository's AGENTS.md: the instructions coding agents need to work here.",
-          "Read the code, its manifests and scripts, then replace each part marked \"not written yet\" with what you find:",
+          'Read the code, its manifests and scripts, then replace each part marked "not written yet" with what you find:',
           "- what the project is and does, in a few lines",
           "- the exact commands to install, build, test, lint and run it",
           "- the layout: what each top-level folder holds",
           "- conventions: code style, patterns to follow, things to avoid, anything surprising",
           "Keep it concrete and short (well under 200 lines); keep the Skills section. Change only AGENTS.md.",
         ].join("\n")
-        session = await createSession(d, { agent: p.agent || undefined, model: p.model || undefined, cwd: root, worktree: false, title: "write AGENTS.md", prompt })
+        session = await createSession(d, {
+          agent: p.agent || undefined,
+          model: p.model || undefined,
+          cwd: root,
+          worktree: false,
+          title: "write AGENTS.md",
+          prompt,
+        })
       }
       return { ...r, session }
     },

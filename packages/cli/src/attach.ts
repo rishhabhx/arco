@@ -8,7 +8,16 @@
  * queries are not passed on (the agent would read a second answer as typing). The colours this
  * terminal reports are handed to the daemon, which answers colour queries with them.
  */
-import { ArcoClient, ArcoError, onDaemonGone, reconnectDaemon, ReplyFilter, type Attachment, type DaemonGone, type SessionInfo } from "@arco/core"
+import {
+  ArcoClient,
+  ArcoError,
+  onDaemonGone,
+  reconnectDaemon,
+  ReplyFilter,
+  type Attachment,
+  type DaemonGone,
+  type SessionInfo,
+} from "@arco/core"
 
 const RESET =
   "\x1b[0m" + // attributes
@@ -30,7 +39,9 @@ const RESET =
  */
 function detachKey(buf: Uint8Array): { at: number; keep: number } | null {
   const s = Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength).toString("latin1")
-  const found = [s.indexOf("\x1d"), s.search(/\x1b\[93;5(:1)?u/), s.search(/\x1b\[\d+;\d+;29;1;\d+;\d+_/)].filter((i) => i >= 0)
+  const found = [s.indexOf("\x1d"), s.search(/\x1b\[93;5(:1)?u/), s.search(/\x1b\[\d+;\d+;29;1;\d+;\d+_/)].filter(
+    (i) => i >= 0,
+  )
   if (!found.length) return null
   const at = Math.min(...found)
   const modifiers = /(?:\x1b\[(?:16|17|18);\d+;\d+;1;\d+;\d+_)+$/.exec(s.slice(0, at))
@@ -45,7 +56,11 @@ export async function attach(id: string, opts: { view?: boolean } = {}): Promise
   if (session.kind === "external") {
     client.close()
     const where = session.meta.where ? ` (running in ${session.meta.where})` : ""
-    throw new ArcoError("external_session", `arco didn't start ${session.id}${where}, so it can't attach to its terminal.`, `arco adopt ${session.id}`)
+    throw new ArcoError(
+      "external_session",
+      `arco didn't start ${session.id}${where}, so it can't attach to its terminal.`,
+      `arco adopt ${session.id}`,
+    )
   }
   if (!stdin.isTTY || !stdout.isTTY) {
     client.close()
@@ -101,13 +116,20 @@ export async function attach(id: string, opts: { view?: boolean } = {}): Promise
   const comeBack = async (why: DaemonGone) => {
     att = null
     if (cleaned) return
-    if (why === "stopped") return cleanup(`The arco daemon was stopped. ${session.id} continues when it starts again: arco attach ${session.id}`)
-    stdout.write(`\r\n\x1b[0m\x1b[2m[arco] ${why === "restart" ? "the arco daemon is restarting" : "lost the arco daemon"}; reconnecting…\x1b[0m\r\n`)
+    if (why === "stopped")
+      return cleanup(
+        `The arco daemon was stopped. ${session.id} continues when it starts again: arco attach ${session.id}`,
+      )
+    stdout.write(
+      `\r\n\x1b[0m\x1b[2m[arco] ${why === "restart" ? "the arco daemon is restarting" : "lost the arco daemon"}; reconnecting…\x1b[0m\r\n`,
+    )
     const c = await reconnectDaemon("attach", why === "restart" ? 30_000 : 10_000)
     if (cleaned) return c?.close()
     if (!c) {
       return cleanup(
-        why === "restart" ? "The arco daemon didn't come back after restarting." : `Lost connection to the arco daemon. Any arco command starts it again, and ${session.id} continues: arco attach ${session.id}`,
+        why === "restart"
+          ? "The arco daemon didn't come back after restarting."
+          : `Lost connection to the arco daemon. Any arco command starts it again, and ${session.id} continues: arco attach ${session.id}`,
         1,
       )
     }
@@ -138,7 +160,8 @@ export async function attach(id: string, opts: { view?: boolean } = {}): Promise
     if (!key) return forward(buf)
     // What was typed before it still goes to the agent.
     forward(buf.subarray(0, key.keep))
-    const leave = () => cleanup(`Detached from ${session.id} (${session.title}). It keeps running: arco attach ${session.id}`)
+    const leave = () =>
+      cleanup(`Detached from ${session.id} (${session.title}). It keeps running: arco attach ${session.id}`)
     if (att) void att.detach().finally(leave)
     else leave()
   })

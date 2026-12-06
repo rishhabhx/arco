@@ -39,10 +39,30 @@ mkdirSync(blog, { recursive: true })
 Bun.spawnSync(["git", "init", "-q", "-b", "main"], { cwd: blog, windowsHide: true })
 const tdir = path.join(tmp, "claude", "projects", "blog")
 mkdirSync(tdir, { recursive: true })
-const base = { sessionId: "33333333-3333-4333-8333-333333333333", cwd: blog, gitBranch: "main", entrypoint: "claude-vscode" }
+const base = {
+  sessionId: "33333333-3333-4333-8333-333333333333",
+  cwd: blog,
+  gitBranch: "main",
+  entrypoint: "claude-vscode",
+}
 const lines = [
-  { ...base, type: "user", timestamp: new Date().toISOString(), message: { role: "user", content: "write the launch post" } },
-  { ...base, type: "assistant", timestamp: new Date().toISOString(), message: { id: "m1", model: "claude-haiku-5-5", stop_reason: "tool_use", usage: { input_tokens: 10, output_tokens: 5 } } },
+  {
+    ...base,
+    type: "user",
+    timestamp: new Date().toISOString(),
+    message: { role: "user", content: "write the launch post" },
+  },
+  {
+    ...base,
+    type: "assistant",
+    timestamp: new Date().toISOString(),
+    message: {
+      id: "m1",
+      model: "claude-haiku-5-5",
+      stop_reason: "tool_use",
+      usage: { input_tokens: 10, output_tokens: 5 },
+    },
+  },
 ]
 writeFileSync(path.join(tdir, base.sessionId + ".jsonl"), lines.map((x) => JSON.stringify(x) + "\n").join(""))
 
@@ -58,9 +78,15 @@ let c = await ArcoClient.connect({ client: "driver" })
 delete process.env.NO_COLOR
 const a = await c.request("session.create", { agent: "shell", cwd: repo, worktree: true, title: "refactor hello" })
 const b = await c.request("session.create", { agent: "shell", cwd: repo, worktree: true, title: "bump answer" })
-// biome-ignore lint/suspicious/noTemplateCurlyInString: the file's own source holds a template string
-writeFileSync(path.join(a.worktreePath, "app.ts"), "export const answer = 1\nexport function hello(name: string) {\n  return `hi ${name}`\n}\n")
-writeFileSync(path.join(b.worktreePath, "app.ts"), "export const answer = 42\nexport function hello() {\n  return 'hello'\n}\n")
+writeFileSync(
+  path.join(a.worktreePath, "app.ts"),
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the file's own source holds a template string
+  "export const answer = 1\nexport function hello(name: string) {\n  return `hi ${name}`\n}\n",
+)
+writeFileSync(
+  path.join(b.worktreePath, "app.ts"),
+  "export const answer = 42\nexport function hello() {\n  return 'hello'\n}\n",
+)
 await c.request("conflicts.scan", {})
 
 const COLS = 150
@@ -68,10 +94,28 @@ const ROWS = 36
 const screen = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true })
 // The outer terminal's theme. xterm.js headless has no theme, so it doesn't answer colour queries;
 // they are answered here the way a terminal with this theme would.
-const OUTER_PALETTE = ["2e3436", "cc0000", "4e9a06", "c4a000", "3465a4", "75507b", "06989a", "d3d7cf", "555753", "ef2929", "8ae234", "fce94f", "729fcf", "ad7fa8", "34e2e2", "eeeeec"]
+const OUTER_PALETTE = [
+  "2e3436",
+  "cc0000",
+  "4e9a06",
+  "c4a000",
+  "3465a4",
+  "75507b",
+  "06989a",
+  "d3d7cf",
+  "555753",
+  "ef2929",
+  "8ae234",
+  "fce94f",
+  "729fcf",
+  "ad7fa8",
+  "34e2e2",
+  "eeeeec",
+]
 const OUTER_FG = "d0d0d0"
 const OUTER_BG = "101820"
-const xspec = (hex: string) => `rgb:${hex.slice(0, 2).repeat(2)}/${hex.slice(2, 4).repeat(2)}/${hex.slice(4, 6).repeat(2)}`
+const xspec = (hex: string) =>
+  `rgb:${hex.slice(0, 2).repeat(2)}/${hex.slice(2, 4).repeat(2)}/${hex.slice(4, 6).repeat(2)}`
 let pendingOut = ""
 const decoder = new TextDecoder()
 function answerColorQueries(chunk: Uint8Array | string, reply: (s: string) => void) {
@@ -176,13 +220,26 @@ try {
   await show("start screen")
   const splash = screenText()
   // The wordmark and pickaxe at rest, row by row, as the art module draws them.
-  const restRows = lockupRows({ deg: REST, sparks: 0 }).map((runs) => runs.map((r) => r.text).join("").trimEnd())
+  const restRows = lockupRows({ deg: REST, sparks: 0 }).map((runs) =>
+    runs
+      .map((r) => r.text)
+      .join("")
+      .trimEnd(),
+  )
   const artShown = (s: string) => restRows.every((row) => s.includes(row))
-  check("start screen shows the wordmark and pickaxe", artShown(splash) && splash.includes("parallel coding agents, one dashboard"))
+  check(
+    "start screen shows the wordmark and pickaxe",
+    artShown(splash) && splash.includes("parallel coding agents, one dashboard"),
+  )
   check(
     "start screen reports the real steps",
-    /✓ daemon (started|running)/.test(splash) && /✓ (\d+ sessions?|no sessions yet)/.test(splash) && !/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(splash),
-    splash.match(/✓ .*/g)?.map((l) => l.trim()).join(" | ") ?? "no steps",
+    /✓ daemon (started|running)/.test(splash) &&
+      /✓ (\d+ sessions?|no sessions yet)/.test(splash) &&
+      !/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(splash),
+    splash
+      .match(/✓ .*/g)
+      ?.map((l) => l.trim())
+      .join(" | ") ?? "no steps",
   )
   const entered = Date.now()
   await key("\r", 0)
@@ -200,18 +257,32 @@ try {
   }
   check("enter shows the loader and swings the pickaxe", loader && swung)
   const opened = Date.now() - entered
-  check("then the projects open", screenText().includes("─ Projects ─") && opened >= SWING_MS, `${opened} ms (swing ${SWING_MS} ms)`)
+  check(
+    "then the projects open",
+    screenText().includes("─ Projects ─") && opened >= SWING_MS,
+    `${opened} ms (swing ${SWING_MS} ms)`,
+  )
   await Bun.sleep(300)
   await show("projects")
   // Nothing is saved yet: the repo arco was started in is offered, and selected.
-  check("the repo arco started in is offered", Boolean(find("› + demo")) && screenText().includes("this folder · not saved yet"))
+  check(
+    "the repo arco started in is offered",
+    Boolean(find("› + demo")) && screenText().includes("this folder · not saved yet"),
+  )
   // The other tabs: the logins agents run with, graphs of what the agents did, and the profile for
   // each kind of work.
   await key("2", 0)
   const listing = Date.now()
-  while (!(screenText().includes("Claude Code") && screenText().includes("your normal login")) && Date.now() - listing < 20000) await Bun.sleep(100)
+  while (
+    !(screenText().includes("Claude Code") && screenText().includes("your normal login")) &&
+    Date.now() - listing < 20000
+  )
+    await Bun.sleep(100)
   await show("accounts tab")
-  check("2 shows each provider's logins, the default starred", ["Claude Code", "Codex", "★ default", "your normal login"].every((t) => screenText().includes(t)))
+  check(
+    "2 shows each provider's logins, the default starred",
+    ["Claude Code", "Codex", "★ default", "your normal login"].every((t) => screenText().includes(t)),
+  )
   // Once the agents answer, the keys offered fit the account: sign in, or sign in again / out.
   const asking = Date.now()
   while (screenText().includes("checking…") && Date.now() - asking < 30000) await Bun.sleep(200)
@@ -223,46 +294,102 @@ try {
   )
   await key("a", 500)
   await show("adding an account")
-  check("a offers a new account with its own profile folder", screenText().includes("Add an account") && screenText().includes("own profile folder"))
+  check(
+    "a offers a new account with its own profile folder",
+    screenText().includes("Add an account") && screenText().includes("own profile folder"),
+  )
   await key("\x1b[B", 400) // ↓: runs on Vercel AI Gateway instead of its own sign-in
   await show("adding a gateway account")
-  check("↓ offers a gateway, with a key to give next", screenText().includes("on Vercel AI Gateway with the key you give next") && screenText().includes("add, then its key"))
+  check(
+    "↓ offers a gateway, with a key to give next",
+    screenText().includes("on Vercel AI Gateway with the key you give next") &&
+      screenText().includes("add, then its key"),
+  )
   await key("\r", 1500) // named after the gateway: claude:vercel
   await show("its key")
-  check("a gateway account asks for its key straight away", screenText().includes("API key for claude:vercel") && screenText().includes("it won't show"))
+  check(
+    "a gateway account asks for its key straight away",
+    screenText().includes("API key for claude:vercel") && screenText().includes("it won't show"),
+  )
   for (const ch of "vck_typed") await key(ch, 60)
   await Bun.sleep(300)
   await show("the key, typed")
-  check("the key shows only as dots", screenText().includes("•••••••••") && screenText().includes("9 characters") && !screenText().includes("vck_typed"))
+  check(
+    "the key shows only as dots",
+    screenText().includes("•••••••••") && screenText().includes("9 characters") && !screenText().includes("vck_typed"),
+  )
   await key("\x1b", 400)
   check("esc puts it away unsaved", !screenText().includes("API key for"))
   await key("3", 0)
   const reading = Date.now()
   while (!screenText().includes("This machine") && Date.now() - reading < 20000) await Bun.sleep(100)
   await show("skills tab")
-  check("3 shows this project's skills and this machine's", ["Installed", "Discover", "Plugins", "This project", "This machine", "c check updates"].every((t) => screenText().includes(t)))
+  check(
+    "3 shows this project's skills and this machine's",
+    ["Installed", "Discover", "Plugins", "This project", "This machine", "c check updates"].every((t) =>
+      screenText().includes(t),
+    ),
+  )
   await key("4", 0)
   const graphing = Date.now()
-  const overview = ["Overview", "Activity · prompts per day", "Active days", "Longest streak", "Work over time", "Prompts", "Cost"]
+  const overview = [
+    "Overview",
+    "Activity · prompts per day",
+    "Active days",
+    "Longest streak",
+    "Work over time",
+    "Prompts",
+    "Cost",
+  ]
   while (!overview.every((t) => screenText().includes(t)) && Date.now() - graphing < 20000) await Bun.sleep(100)
   await show("activity tab")
-  check("4 shows the activity graphs", overview.every((t) => screenText().includes(t)))
+  check(
+    "4 shows the activity graphs",
+    overview.every((t) => screenText().includes(t)),
+  )
   await key("\x1b[C", 500)
   await show("activity: accounts and models")
-  check("→ shows accounts and models, by provider", ["provider", "Accounts · tokens", "Tokens per day by model", "Models · tokens by kind"].every((t) => screenText().includes(t)))
+  check(
+    "→ shows accounts and models, by provider",
+    ["provider", "Accounts · tokens", "Tokens per day by model", "Models · tokens by kind"].every((t) =>
+      screenText().includes(t),
+    ),
+  )
   await key("\x1b[C", 500)
   await show("activity: projects")
-  check("→ again shows the projects, reviews and merges", ["Projects · last 14 days", "Reviews and merges"].every((t) => screenText().includes(t)))
+  check(
+    "→ again shows the projects, reviews and merges",
+    ["Projects · last 14 days", "Reviews and merges"].every((t) => screenText().includes(t)),
+  )
   await key("5", 800)
   await show("settings tab")
-  check("5 shows a profile for every task type and review, account included", ["TASK TYPE", "ACCOUNT", "Frontend + backend", "Minor bug fix", "Review"].every((t) => screenText().includes(t)))
-  check("and what every session does after a restart or a usage limit", ["Sessions · what every session does", "continue after arco restarts", "resume when its limit resets", "tell you when it needs you"].every((t) => screenText().includes(t)))
-  check("and how arco tells you, and keeps the computer awake", ["Notifications and power", "desktop notification", "keep the computer awake"].every((t) => screenText().includes(t)))
+  check(
+    "5 shows a profile for every task type and review, account included",
+    ["TASK TYPE", "ACCOUNT", "Frontend + backend", "Minor bug fix", "Review"].every((t) => screenText().includes(t)),
+  )
+  check(
+    "and what every session does after a restart or a usage limit",
+    [
+      "Sessions · what every session does",
+      "continue after arco restarts",
+      "resume when its limit resets",
+      "tell you when it needs you",
+    ].every((t) => screenText().includes(t)),
+  )
+  check(
+    "and how arco tells you, and keeps the computer awake",
+    ["Notifications and power", "desktop notification", "keep the computer awake"].every((t) =>
+      screenText().includes(t),
+    ),
+  )
   await key("1", 600)
   check("1 goes back to the projects", Boolean(find("› + demo")))
   await key("\r", 600)
   await show("naming the new project")
-  check("a new project is named after its folder by default", screenText().includes("─ New project ─") && /name\s+demo\s+│/.test(screenText()))
+  check(
+    "a new project is named after its folder by default",
+    screenText().includes("─ New project ─") && /name\s+demo\s+│/.test(screenText()),
+  )
   await key("\r", 0)
   const saving = Date.now()
   while (!screenText().includes("─ Sessions · ") && Date.now() - saving < 10000) await Bun.sleep(100)
@@ -270,7 +397,10 @@ try {
   await Bun.sleep(1500) // let the embedded terminal attach and draw
   await show("dashboard")
   await key("\r", 1200) // focus the embedded terminal of the selected session
-  await key(process.platform === "win32" ? "Write-Output ('typed-from-' + 'dashboard')\r" : "echo typed-from-dashboard\r", 2000)
+  await key(
+    process.platform === "win32" ? "Write-Output ('typed-from-' + 'dashboard')\r" : "echo typed-from-dashboard\r",
+    2000,
+  )
   await show("typing into the selected session")
   // An agent that draws in truecolor, in palette colours and in its default colours. The words are
   // joined at run time so that only the output, not the typed command, contains them.
@@ -290,8 +420,12 @@ try {
     const cell = cellAt(needle)
     return cell ? (cell.isBgRGB() ? cell.getBgColor() : -1) : null
   }
-  const hexOf = (v: number | null) => (v === null ? "not on screen" : v < 0 ? "not RGB" : "#" + v.toString(16).padStart(6, "0"))
-  check("agents don't inherit NO_COLOR from whoever started the daemon", !find("NO_COLOR is set") && Boolean(find("truecolor-red")))
+  const hexOf = (v: number | null) =>
+    v === null ? "not on screen" : v < 0 ? "not RGB" : "#" + v.toString(16).padStart(6, "0")
+  check(
+    "agents don't inherit NO_COLOR from whoever started the daemon",
+    !find("NO_COLOR is set") && Boolean(find("truecolor-red")),
+  )
   check("truecolor reaches the dashboard exactly", fgAt("truecolor-red") === 0xff0000, hexOf(fgAt("truecolor-red")))
   // The dashboard learns the outer terminal's colours from its replies to OSC 4/10/11 queries.
   // Windows' built-in console host drops OSC on input (Windows Terminal passes it), so under it the
@@ -305,8 +439,11 @@ try {
   )
   check(
     "default text and background are the outer terminal's",
-    unanswerable ?? (fgAt("default-text") === parseInt(OUTER_FG, 16) && bgAt("default-text") === parseInt(OUTER_BG, 16)),
-    unanswerable ? why : `${hexOf(fgAt("default-text"))} on ${hexOf(bgAt("default-text"))}, terminal's #${OUTER_FG} on #${OUTER_BG}`,
+    unanswerable ??
+      (fgAt("default-text") === parseInt(OUTER_FG, 16) && bgAt("default-text") === parseInt(OUTER_BG, 16)),
+    unanswerable
+      ? why
+      : `${hexOf(fgAt("default-text"))} on ${hexOf(bgAt("default-text"))}, terminal's #${OUTER_FG} on #${OUTER_BG}`,
   )
   await key("\x1d") // Ctrl+] back to the dashboard
 
@@ -334,7 +471,11 @@ try {
   check("dragging the edge resizes it", tabX() === 71, `edge dragged to column 70, main card starts at ${tabX()}`)
   await show("sidebar dragged wider")
   const saved = path.join(tmp, "home", "ui.json")
-  check("the width is remembered", existsSync(saved) && JSON.parse(readFileSync(saved, "utf8")).sidebarWidth === 70, existsSync(saved) ? readFileSync(saved, "utf8").trim() : "no ui.json")
+  check(
+    "the width is remembered",
+    existsSync(saved) && JSON.parse(readFileSync(saved, "utf8")).sidebarWidth === 70,
+    existsSync(saved) ? readFileSync(saved, "utf8").trim() : "no ui.json",
+  )
   mouse("down", 70, 10)
   mouse("drag", 38, 10)
   mouse("up", 38, 10)
@@ -343,11 +484,17 @@ try {
   await show("diff view")
   // { } step through turns; a shell takes none.
   await key("{", 900)
-  check("{ in the diff view steps through turns (a shell has none)", screenText().includes("has no turns to step through yet"))
+  check(
+    "{ in the diff view steps through turns (a shell has none)",
+    screenText().includes("has no turns to step through yet"),
+  )
   await key("n", 900)
   await show("new session dialog")
   check("a new agent can choose the project's repo", /repo\s+◂ {1,2}demo/.test(screenText()))
-  check("a new agent has a task type, model and effort", /type\s+◂ {1,2}General/.test(screenText()) && /model\s+◂/.test(screenText()) && screenText().includes("effort"))
+  check(
+    "a new agent has a task type, model and effort",
+    /type\s+◂ {1,2}General/.test(screenText()) && /model\s+◂/.test(screenText()) && screenText().includes("effort"),
+  )
   await key("\x1b")
   await key("1", 600)
   // The outside agent works in another folder: f shows every project's sessions.
@@ -362,22 +509,34 @@ try {
   // Esc goes back to the projects, where the project is saved with what its agents are doing.
   await key("\x1b", 1200)
   await show("back to the projects")
-  check("esc goes back to the saved project", Boolean(find("› demo")) && /› demo\s+1 repo · \d+ (working|waiting)/.test(screenText()))
+  check(
+    "esc goes back to the saved project",
+    Boolean(find("› demo")) && /› demo\s+1 repo · \d+ (working|waiting)/.test(screenText()),
+  )
   // Another project from a folder: n browses from where arco started; ← goes up, typing filters.
   await key("n", 600)
   await key("\x1b[D", 600) // ←
   for (const ch of "blo") await key(ch, 150)
   await Bun.sleep(400)
   await show("choosing a folder, filtered")
-  check("the folder browser lists and filters folders", screenText().includes("─ Open a folder") && Boolean(find("› blog")) && !find("demo  git"))
+  check(
+    "the folder browser lists and filters folders",
+    screenText().includes("─ Open a folder") && Boolean(find("› blog")) && !find("demo  git"),
+  )
   await key("\r", 600) // into blog
   await key("\r", 600) // "use this folder" is all there is: choose it
-  check("a chosen folder is named after itself", screenText().includes("─ New project ─") && /name\s+blog\s+│/.test(screenText()))
+  check(
+    "a chosen folder is named after itself",
+    screenText().includes("─ New project ─") && /name\s+blog\s+│/.test(screenText()),
+  )
   await key("\r", 0)
   const blogAt = Date.now()
   while (!find("arco code  blog") && Date.now() - blogAt < 10000) await Bun.sleep(100)
   await Bun.sleep(600)
-  check("it opens with the agents working in that folder", Boolean(find("arco code  blog")) && Boolean(find("write the launch post")))
+  check(
+    "it opens with the agents working in that folder",
+    Boolean(find("arco code  blog")) && Boolean(find("write the launch post")),
+  )
   await key("\x1b", 1200)
   await show("two projects, most recent first")
   check("the list starts with the most recently opened", (find("› blog")?.y ?? 99) < (find("demo ")?.y ?? -1))
@@ -391,13 +550,22 @@ try {
   // A session's own settings: e opens them, → changes one at once.
   await key("e", 600)
   await show("a session's own settings")
-  check("e opens the session's own settings, each following its default", screenText().includes("Settings for") && /continue after arco restarts\s+default \(on\)/.test(screenText()))
+  check(
+    "e opens the session's own settings, each following its default",
+    screenText().includes("Settings for") && /continue after arco restarts\s+default \(on\)/.test(screenText()),
+  )
   await key("\x1b[C", 900)
   check("→ sets it for the session alone", screenText().includes("continue after arco restarts, on"))
   await key("\x1b[D", 900)
   await key("\x1b", 600)
   await show("before the daemon restarts")
-  const restart = Bun.spawn([process.execPath, MAIN, "daemon", "restart", "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe", windowsHide: true })
+  const restart = Bun.spawn([process.execPath, MAIN, "daemon", "restart", "--json"], {
+    env,
+    cwd: repo,
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  })
   let sawWait = false
   const restartAt = Date.now()
   while (Date.now() - restartAt < 30000) {
@@ -409,7 +577,11 @@ try {
   await Bun.sleep(1500)
   await show("after the daemon restarted")
   check("the dashboard waits while the daemon restarts", sawWait)
-  check("then comes back on the new daemon, its agents continued", Boolean(find("arco code  demo")) && restarted?.continued?.length === 2, `${restarted?.continued?.length ?? "?"} continued`)
+  check(
+    "then comes back on the new daemon, its agents continued",
+    Boolean(find("arco code  demo")) && restarted?.continued?.length === 2,
+    `${restarted?.continued?.length ?? "?"} continued`,
+  )
   check("with the same session selected", Boolean(find("╭─ refactor hello")))
   // The old screen is replayed, but the replies to its queries never reach the new shell as typing.
   await Bun.sleep(2500)
@@ -419,7 +591,10 @@ try {
   for (const ch of "bump") await key(ch, 120)
   await Bun.sleep(400)
   await show("ctrl+k, filtered")
-  check("ctrl+k finds sessions by what they're called", screenText().includes("Find a session") && Boolean(find("▸ bump answer")) && !find("refactor hello  shell"))
+  check(
+    "ctrl+k finds sessions by what they're called",
+    screenText().includes("Find a session") && Boolean(find("▸ bump answer")) && !find("refactor hello  shell"),
+  )
   await key("\r", 900)
   check("and enter selects the one found", Boolean(find("╭─ bump answer")))
   c = await ArcoClient.connect({ client: "driver", autostart: false })
@@ -428,7 +603,10 @@ try {
   const code = await Promise.race([tui.exited, Bun.sleep(4000).then(() => "still running")])
   console.log("\nTUI exit:", code)
   const sessions = await c.request("session.list")
-  console.log("sessions still running after quitting the dashboard:", sessions.map((s: any) => `${s.id}:${s.status}`).join(" "))
+  console.log(
+    "sessions still running after quitting the dashboard:",
+    sessions.map((s: any) => `${s.id}:${s.status}`).join(" "),
+  )
   const failed = checks.filter(([, ok]) => ok === false).length
   const skipped = checks.filter(([, ok]) => ok === "skip").length
   const skipNote = skipped ? ` (${skipped} skipped)` : ""

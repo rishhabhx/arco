@@ -20,7 +20,13 @@ export interface Step {
   detail?: string
 }
 
-export function Splash(props: { version: string; steps: Step[]; ready: boolean; onStart: () => void; onQuit: () => void }) {
+export function Splash(props: {
+  version: string
+  steps: Step[]
+  ready: boolean
+  onStart: () => void
+  onQuit: () => void
+}) {
   const dims = useTerminalDimensions()
   // The art with the tagline, steps and prompt below it needs about 16 rows.
   const big = () => dims().width >= LOCKUP.width + 4 && dims().height >= 20
@@ -119,7 +125,9 @@ export function Splash(props: { version: string; steps: Step[]; ready: boolean; 
             <>
               <text>
                 <span style={{ fg: glyph(s).color }}>{glyph(s).text}</span>
-                <span style={{ fg: s.state === "failed" ? C.red : s.state === "done" ? C.text : C.dim }}>{` ${s.label}${s.state === "running" ? "…" : ""}`}</span>
+                <span
+                  style={{ fg: s.state === "failed" ? C.red : s.state === "done" ? C.text : C.dim }}
+                >{` ${s.label}${s.state === "running" ? "…" : ""}`}</span>
               </text>
               <Show when={s.detail}>
                 <text fg={C.dim}>{`  ${s.detail}`}</text>

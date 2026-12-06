@@ -51,7 +51,9 @@ export interface Observed {
 export function isLimitError(type: string, message: string): boolean {
   return (
     /(free|usage|quota|plan)[-_. ]?limit/i.test(type) ||
-    /usage limit|free usage|today['’]s free messages|quota (exceeded|reached)|hit your ([\w-]+ )?limit|(weekly|5-hour|daily|monthly) limit/i.test(message)
+    /usage limit|free usage|today['’]s free messages|quota (exceeded|reached)|hit your ([\w-]+ )?limit|(weekly|5-hour|daily|monthly) limit/i.test(
+      message,
+    )
   )
 }
 
@@ -63,13 +65,18 @@ export function isTransientError(type: string, message: string): boolean {
   if (isLimitError(type, message)) return false
   return (
     /rate[-_ ]?limit|overloaded|server[-_ ]?error|timeout|unavailable/i.test(type) ||
-    /\b(429|500|502|503|504|529)\b|too many requests|rate limit|requests per minute|overloaded|temporarily unavailable|stopped arriving|timed out/i.test(message)
+    /\b(429|500|502|503|504|529)\b|too many requests|rate limit|requests per minute|overloaded|temporarily unavailable|stopped arriving|timed out/i.test(
+      message,
+    )
   )
 }
 
 /** How long to wait before trying such a turn again: what the error asks for, else a minute. */
 export function retryDelayMs(message: string): number {
-  const m = /(?:retry|try again)\s+(?:after|in)\s+(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?)?\b/i.exec(message)
+  const m =
+    /(?:retry|try again)\s+(?:after|in)\s+(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?)?\b/i.exec(
+      message,
+    )
   let ms = 60_000
   if (m) {
     const n = Number(m[1])
@@ -140,7 +147,13 @@ const SLICE_MS = 20
 const SLICE_BYTES = 4 * 1024 * 1024
 
 /** Reads what was appended since the cursor, a line at a time; a rewritten (shorter) file is read again. */
-async function readAppended(file: string, cur: FileCursor, size: number, onLine: (line: string) => void, pace: () => Promise<void>) {
+async function readAppended(
+  file: string,
+  cur: FileCursor,
+  size: number,
+  onLine: (line: string) => void,
+  pace: () => Promise<void>,
+) {
   if (size < cur.offset) cur.offset = 0
   for (;;) {
     const r = readLines(file, cur.offset, size, onLine, SLICE_BYTES)
@@ -290,9 +303,20 @@ export class AgentWatcher {
     let s = this.claude.get(file)
     if (!s) {
       s = {
-        size: 0, mtimeMs: 0, offset: 0,
-        nativeId: null, cwd: null, branch: null, entrypoint: null, title: null, turn: "waiting",
-        startedAt: null, model: null, perMessage: new Map(), costRuns: new Map(), cost: null,
+        size: 0,
+        mtimeMs: 0,
+        offset: 0,
+        nativeId: null,
+        cwd: null,
+        branch: null,
+        entrypoint: null,
+        title: null,
+        turn: "waiting",
+        startedAt: null,
+        model: null,
+        perMessage: new Map(),
+        costRuns: new Map(),
+        cost: null,
       }
       this.claude.set(file, s)
     }
@@ -376,7 +400,7 @@ export class AgentWatcher {
         if (!j.isSidechain && !j.isMeta) s.turn = "working"
         if (!s.title && !j.isSidechain && textOfUserMessage(j.message)) {
           const c = j.message.content
-          const text = typeof c === "string" ? c : c.find((b: any) => b?.type === "text")?.text ?? ""
+          const text = typeof c === "string" ? c : (c.find((b: any) => b?.type === "text")?.text ?? "")
           s.title = String(text).split("\n")[0]!.slice(0, 80) || null
         }
         return
@@ -434,7 +458,19 @@ export class AgentWatcher {
       if (!s) {
         // <home>/brain/<conversation>/.system_generated/logs/<transcript>
         const nativeId = path.basename(path.dirname(path.dirname(path.dirname(file))))
-        s = { size: 0, mtimeMs: 0, offset: 0, nativeId, cwd: null, title: null, turn: "waiting", startedAt: null, model: null, tokens: EMPTY_TOKENS(), counted: 0 }
+        s = {
+          size: 0,
+          mtimeMs: 0,
+          offset: 0,
+          nativeId,
+          cwd: null,
+          title: null,
+          turn: "waiting",
+          startedAt: null,
+          model: null,
+          tokens: EMPTY_TOKENS(),
+          counted: 0,
+        }
         this.agy.set(file, s)
       }
       if (st.size !== s.size || st.mtimeMs !== s.mtimeMs) {
@@ -506,9 +542,15 @@ export class AgentWatcher {
     const days = Math.ceil(this.opts.windowMs / 86_400_000) + 1
     for (let i = 0; i <= days; i++) {
       const d = new Date(now - i * 86_400_000)
-      const dir = path.join(base, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"))
+      const dir = path.join(
+        base,
+        String(d.getFullYear()),
+        String(d.getMonth() + 1).padStart(2, "0"),
+        String(d.getDate()).padStart(2, "0"),
+      )
       if (!existsSync(dir)) continue
-      for (const f of readdirSync(dir)) if (f.startsWith("rollout-") && f.endsWith(".jsonl")) files.push(path.join(dir, f))
+      for (const f of readdirSync(dir))
+        if (f.startsWith("rollout-") && f.endsWith(".jsonl")) files.push(path.join(dir, f))
     }
     return files
   }
@@ -538,9 +580,20 @@ export class AgentWatcher {
     let s = this.codex.get(file)
     if (!s) {
       s = {
-        size: 0, mtimeMs: 0, offset: 0,
-        nativeId: null, cwd: null, originator: null, source: null, turn: "waiting",
-        startedAt: null, model: null, tokens: null, limits: null, limitsAt: null, plan: null,
+        size: 0,
+        mtimeMs: 0,
+        offset: 0,
+        nativeId: null,
+        cwd: null,
+        originator: null,
+        source: null,
+        turn: "waiting",
+        startedAt: null,
+        model: null,
+        tokens: null,
+        limits: null,
+        limitsAt: null,
+        plan: null,
       }
       this.codex.set(file, s)
     }
@@ -674,7 +727,9 @@ export class AgentWatcher {
   /** Why an OpenCode session's last turn failed, from its last idle record. */
   private opencodeError(db: Database, id: string): { limit: boolean; message: string; type: string } | null {
     try {
-      const row = db.query("select data from session_message where session_id = ? and type = 'idle' order by seq desc limit 1").get(id) as { data: string } | null
+      const row = db
+        .query("select data from session_message where session_id = ? and type = 'idle' order by seq desc limit 1")
+        .get(id) as { data: string } | null
       const e = row ? JSON.parse(row.data)?.error : null
       if (!e) return null
       const type = String(e.type ?? "")
@@ -745,7 +800,10 @@ export class AgentWatcher {
         },
         source: file,
         turnEndedAt: ended,
-        turnError: ended && r.idle_outcome === "failed" ? (this.opencodeError(db, String(r.id)) ?? { limit: false, message: "failed" }) : null,
+        turnError:
+          ended && r.idle_outcome === "failed"
+            ? (this.opencodeError(db, String(r.id)) ?? { limit: false, message: "failed" })
+            : null,
       } satisfies Observed
     })
   }

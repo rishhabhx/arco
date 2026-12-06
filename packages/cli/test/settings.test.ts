@@ -27,7 +27,13 @@ const env = {
 }
 
 async function run(...args: string[]): Promise<{ code: number; json: any; err: any }> {
-  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: tmp, stdout: "pipe", stderr: "pipe", windowsHide: true })
+  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
+    env,
+    cwd: tmp,
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
   return { code, json: out.trim() ? JSON.parse(out) : null, err: err.trim() ? JSON.parse(err) : null }
 }
@@ -53,7 +59,10 @@ test("profiles start empty (each agent's own defaults) and need no daemon", asyn
 
 test("a profile is saved in config.toml and the rest of the file is kept", async () => {
   mkdirSync(home, { recursive: true })
-  writeFileSync(path.join(home, "config.toml"), '# my settings\n[watch]\nwindowHours = 6 # a day is too much\n\n[profiles.ui]\nagent = "codex"\n')
+  writeFileSync(
+    path.join(home, "config.toml"),
+    '# my settings\n[watch]\nwindowHours = 6 # a day is too much\n\n[profiles.ui]\nagent = "codex"\n',
+  )
   const { settings } = await arco("settings", "set", "ui", "--agent", "claude", "--model", "opus", "--effort", "high")
   expect(settings.profiles.ui).toEqual({ agent: "claude", account: null, model: "opus", effort: "high" })
   await arco("settings", "set", "review", "--agent", "codex", "--effort", "xhigh")
@@ -93,7 +102,8 @@ test("a new session takes its type's profile; explicit choices win", async () =>
   const plain = (await arco("new", "--no-worktree", "--title", "a typo")).session
   expect(plain.agent).toBe("shell")
   expect(plain.meta.taskType).toBe("bugfix")
-  const ui = (await arco("new", "--type", "ui", "--agent", "shell", "--no-worktree", "--title", "explicit agent")).session
+  const ui = (await arco("new", "--type", "ui", "--agent", "shell", "--no-worktree", "--title", "explicit agent"))
+    .session
   expect(ui.agent).toBe("shell")
   // The ui profile's model and effort were chosen for claude, so they don't follow another agent.
   expect(ui.meta.model).toBeUndefined()
@@ -118,16 +128,29 @@ test("effort reaches each agent's command line", () => {
     repoPath: null,
   }
   expect(adapterFor("codex").launch(ctx).argv.join(" ")).toContain('-m gpt-6-luna -c model_reasoning_effort="high"')
-  expect(adapterFor("claude").launch({ ...ctx, model: "opus" }).argv.join(" ")).toContain("--model opus --effort high")
-  expect(adapterFor("codex").launch({ ...ctx, effort: null }).argv.join(" ")).not.toContain("model_reasoning_effort")
+  expect(
+    adapterFor("claude")
+      .launch({ ...ctx, model: "opus" })
+      .argv.join(" "),
+  ).toContain("--model opus --effort high")
+  expect(
+    adapterFor("codex")
+      .launch({ ...ctx, effort: null })
+      .argv.join(" "),
+  ).not.toContain("model_reasoning_effort")
 })
 
 test("the display setting is written into its own table; the rest of config.toml stays as it was", () => {
   const file = path.join(tmp, "display", "config.toml")
   mkdirSync(path.dirname(file), { recursive: true })
-  writeFileSync(file, '# mine\n[terminal]\nwindowsTarget = "window"\n\n[display]\nicons = "plain"\n\n[agents]\ndefault = "codex"\n')
+  writeFileSync(
+    file,
+    '# mine\n[terminal]\nwindowsTarget = "window"\n\n[display]\nicons = "plain"\n\n[agents]\ndefault = "codex"\n',
+  )
   saveDisplay({ icons: "nerd" }, file)
-  expect(readFileSync(file, "utf8")).toBe('# mine\n[terminal]\nwindowsTarget = "window"\n\n[agents]\ndefault = "codex"\n\n[display]\nicons = "nerd"\n')
+  expect(readFileSync(file, "utf8")).toBe(
+    '# mine\n[terminal]\nwindowsTarget = "window"\n\n[agents]\ndefault = "codex"\n\n[display]\nicons = "nerd"\n',
+  )
   const fresh = path.join(tmp, "display", "new", "config.toml")
   saveDisplay({ icons: "plain" }, fresh)
   expect(readFileSync(fresh, "utf8")).toBe('[display]\nicons = "plain"\n')

@@ -16,15 +16,33 @@
  * so do the install scripts, so a CDN that serves npm files can serve them.
  */
 import path from "node:path"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { NPM_PACKAGE, TARGETS, exeName, isVersion, platformPackage, targetParts, type Target } from "../packages/core/src/release.ts"
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import {
+  NPM_PACKAGE,
+  TARGETS,
+  exeName,
+  isVersion,
+  platformPackage,
+  targetParts,
+  type Target,
+} from "../packages/core/src/release.ts"
 
 const root = path.resolve(import.meta.dir, "..")
 const out = path.join(root, "dist", "npm")
 const versionFile = path.join(root, "packages", "core", "src", "version.ts")
 const readVersion = () => /VERSION = "([^"]+)"/.exec(readFileSync(versionFile, "utf8"))![1]!
 
-const DESCRIPTION = "Run Claude Code, Codex, OpenCode and other coding agents in parallel, one git worktree each, from one terminal dashboard."
+const DESCRIPTION =
+  "Run Claude Code, Codex, OpenCode and other coding agents in parallel, one git worktree each, from one terminal dashboard."
 const KEYWORDS = ["coding-agents", "claude-code", "codex", "opencode", "git-worktree", "terminal", "tui", "cli"]
 const OS_NAME = { win32: "Windows", darwin: "macOS", linux: "Linux" } as const
 
@@ -54,7 +72,11 @@ function builtExecutable(t: Target): string | null {
   // `bun run build` without a target builds this machine's into dist/.
   const host = `${process.platform}-${process.arch}`
   const plain = path.join(root, "dist", exeName(t))
-  return existsSync(plain) && (t === host || t === `${host}-musl`) && Bun.spawnSync([plain, "--version"]).stdout.toString().trim().endsWith(readVersion()) ? plain : null
+  return existsSync(plain) &&
+    (t === host || t === `${host}-musl`) &&
+    Bun.spawnSync([plain, "--version"]).stdout.toString().trim().endsWith(readVersion())
+    ? plain
+    : null
 }
 
 function pack(allowMissing: boolean) {
@@ -85,7 +107,10 @@ function pack(allowMissing: boolean) {
       preferUnplugged: true,
     })
     copyLicense(dir)
-    writeFileSync(path.join(dir, "README.md"), `# ${platformPackage(t)}\n\nThe arco executable for ${label}. Install [${NPM_PACKAGE}](https://www.npmjs.com/package/${NPM_PACKAGE}) instead.\n`)
+    writeFileSync(
+      path.join(dir, "README.md"),
+      `# ${platformPackage(t)}\n\nThe arco executable for ${label}. Install [${NPM_PACKAGE}](https://www.npmjs.com/package/${NPM_PACKAGE}) instead.\n`,
+    )
     packed.push(t)
   }
 
@@ -112,7 +137,9 @@ function pack(allowMissing: boolean) {
   copyFileSync(path.join(root, "assets", "models.json"), path.join(main, "assets", "models.json"))
   writeFileSync(path.join(main, "README.md"), readme(version))
   copyLicense(main)
-  console.log(`packed ${NPM_PACKAGE} ${version} with ${packed.length} of ${TARGETS.length} platforms in ${path.relative(root, out)}`)
+  console.log(
+    `packed ${NPM_PACKAGE} ${version} with ${packed.length} of ${TARGETS.length} platforms in ${path.relative(root, out)}`,
+  )
   if (packed.length < TARGETS.length) console.log(`missing: ${TARGETS.filter((t) => !packed.includes(t)).join(", ")}`)
 }
 
@@ -149,15 +176,29 @@ function check() {
     .filter((d) => existsSync(path.join(out, d, "package.json")))
   if (!dirs.includes(NPM_PACKAGE)) throw new Error("nothing packed: bun scripts/npm.ts pack")
   for (const dir of dirs) {
-    const r = Bun.spawnSync(["npm", "pack", "--dry-run", "--json"], { cwd: path.join(out, dir), stdout: "pipe", stderr: "pipe" })
-    if (r.exitCode !== 0) throw new Error(`npm rejects ${dir}: ${r.stderr.toString().trim().split("\n").slice(-3).join(" ")}`)
+    const r = Bun.spawnSync(["npm", "pack", "--dry-run", "--json"], {
+      cwd: path.join(out, dir),
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    if (r.exitCode !== 0)
+      throw new Error(`npm rejects ${dir}: ${r.stderr.toString().trim().split("\n").slice(-3).join(" ")}`)
     const [info] = JSON.parse(r.stdout.toString())
-    console.log(`✓ ${info.name}@${info.version}: ${info.entryCount} files, ${(info.size / 1024 / 1024).toFixed(1)} MB packed`)
+    console.log(
+      `✓ ${info.name}@${info.version}: ${info.entryCount} files, ${(info.size / 1024 / 1024).toFixed(1)} MB packed`,
+    )
   }
   // NODE_PATH stands in for node_modules: the packages sit side by side in dist/npm.
-  const run = Bun.spawnSync(["node", path.join(out, NPM_PACKAGE, "bin", "arco.js"), "--version"], { env: { ...process.env, NODE_PATH: out }, stdout: "pipe", stderr: "pipe" })
+  const run = Bun.spawnSync(["node", path.join(out, NPM_PACKAGE, "bin", "arco.js"), "--version"], {
+    env: { ...process.env, NODE_PATH: out },
+    stdout: "pipe",
+    stderr: "pipe",
+  })
   const reported = run.stdout.toString().trim()
-  if (run.exitCode !== 0 || reported !== version) throw new Error(`arco through the npm launcher: exit ${run.exitCode}, "${reported || run.stderr.toString().trim()}" (expected ${version})`)
+  if (run.exitCode !== 0 || reported !== version)
+    throw new Error(
+      `arco through the npm launcher: exit ${run.exitCode}, "${reported || run.stderr.toString().trim()}" (expected ${version})`,
+    )
   console.log(`✓ arco --version through the npm launcher: ${reported}`)
 }
 
@@ -167,9 +208,11 @@ function check() {
  * that right in January 2027. --direct publishes at once, while the token still may.
  */
 function publish(tag: string, dryRun: boolean, direct: boolean) {
-  if (!existsSync(path.join(out, NPM_PACKAGE, "package.json"))) throw new Error("nothing packed: bun scripts/npm.ts pack")
+  if (!existsSync(path.join(out, NPM_PACKAGE, "package.json")))
+    throw new Error("nothing packed: bun scripts/npm.ts pack")
   const missing = TARGETS.filter((t) => !existsSync(path.join(out, platformPackage(t), "package.json")))
-  if (missing.length && !dryRun) throw new Error(`refusing to publish without every platform (missing ${missing.join(", ")})`)
+  if (missing.length && !dryRun)
+    throw new Error(`refusing to publish without every platform (missing ${missing.join(", ")})`)
   // Published directly, platforms go first: arcocode names them, and an install between the two would
   // miss them. Staged, nothing is public until it's approved, so arcocode goes first: a name the
   // registry refuses shows before eight platform packages are staged.
@@ -177,23 +220,40 @@ function publish(tag: string, dryRun: boolean, direct: boolean) {
   const platforms = TARGETS.filter((t) => !missing.includes(t)).map(platformPackage)
   for (const dir of direct ? [...platforms, NPM_PACKAGE] : [NPM_PACKAGE, ...platforms]) {
     // A run that stopped part way is run again: what it published stays (npm never takes a version twice).
-    const published = Bun.spawnSync(["npm", "view", `${dir}@${version}`, "version"], { stdout: "pipe", stderr: "ignore" })
+    const published = Bun.spawnSync(["npm", "view", `${dir}@${version}`, "version"], {
+      stdout: "pipe",
+      stderr: "ignore",
+    })
     if (published.exitCode === 0 && published.stdout.toString().trim() === version) {
       console.log(`${dir}@${version} is already published`)
       continue
     }
-    const args = ["npm", ...(direct ? ["publish"] : ["stage", "publish"]), "--access", "public", "--tag", tag, ...(dryRun ? ["--dry-run"] : [])]
+    const args = [
+      "npm",
+      ...(direct ? ["publish"] : ["stage", "publish"]),
+      "--access",
+      "public",
+      "--tag",
+      tag,
+      ...(dryRun ? ["--dry-run"] : []),
+    ]
     console.log(`$ ${args.join(" ")}   (${dir})`)
     const r = Bun.spawnSync(args, { cwd: path.join(out, dir), stdout: "inherit", stderr: "pipe" })
     const err = r.stderr.toString()
     process.stderr.write(err)
     if (r.exitCode !== 0) {
       // Staging answers a refused package name with this generic 400; publishing says what it is.
-      if (err.includes("Version uniqueness check failed")) console.error(`\nnpm usually means by this that it refused the name ${dir} (too similar to another package, or flagged as spam); a scoped name avoids that.`)
+      if (err.includes("Version uniqueness check failed"))
+        console.error(
+          `\nnpm usually means by this that it refused the name ${dir} (too similar to another package, or flagged as spam); a scoped name avoids that.`,
+        )
       process.exit(r.exitCode || 1)
     }
   }
-  if (!direct && !dryRun) console.log(`\nStaged. Approve each with 2FA: npmjs.com → your packages → Staged Packages, or npm stage list, then npm stage approve <id>.`)
+  if (!direct && !dryRun)
+    console.log(
+      `\nStaged. Approve each with 2FA: npmjs.com → your packages → Staged Packages, or npm stage list, then npm stage approve <id>.`,
+    )
 }
 
 const [cmd, ...rest] = process.argv.slice(2)
@@ -208,7 +268,9 @@ try {
   else if (cmd === "check") check()
   else if (cmd === "publish") publish(option("--tag") ?? "latest", flag("--dry-run"), flag("--direct"))
   else {
-    console.error("usage: bun scripts/npm.ts version <v> | pack [--allow-missing] | check | publish [--tag latest|next] [--direct] [--dry-run]")
+    console.error(
+      "usage: bun scripts/npm.ts version <v> | pack [--allow-missing] | check | publish [--tag latest|next] [--direct] [--dry-run]",
+    )
     process.exit(2)
   }
 } catch (e: any) {

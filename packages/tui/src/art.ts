@@ -120,7 +120,13 @@ export function pickaxePixels(deg = REST): Pixels {
 // Sparks thrown up and back from the point, across the letter it strikes: a burst, then what's left.
 const SPARKS: [number, number, string][][] = [
   [],
-  [[-5, -6, ART.spark], [-7, -3, ART.spark], [-9, -7, ART.steel], [-3, -8, ART.spark], [-8, -1, ART.spark]],
+  [
+    [-5, -6, ART.spark],
+    [-7, -3, ART.spark],
+    [-9, -7, ART.steel],
+    [-3, -8, ART.spark],
+    [-8, -1, ART.spark],
+  ],
   [
     [-2, -1, ART.sparkHot],
     [-3, -3, ART.spark],

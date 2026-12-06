@@ -11,7 +11,12 @@ import path from "node:path"
 
 const root = path.resolve(import.meta.dir, "..")
 const workers = Math.max(1, Math.min(8, os.availableParallelism()))
-const run = (args: string[], cwd: string) => Bun.spawnSync([process.execPath, "test", ...args], { cwd, stdio: ["inherit", "inherit", "inherit"], env: process.env }).exitCode
+const run = (args: string[], cwd: string) =>
+  Bun.spawnSync([process.execPath, "test", ...args], {
+    cwd,
+    stdio: ["inherit", "inherit", "inherit"],
+    env: process.env,
+  }).exitCode
 const cli = run([`--parallel=${workers}`, "--timeout=30000", "packages/cli/test"], root)
 const tui = run([], path.join(root, "packages/tui"))
 process.exit(cli || tui ? 1 : 0)

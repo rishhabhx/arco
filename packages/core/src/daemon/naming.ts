@@ -13,7 +13,12 @@ import type { SessionInfo } from "../types.ts"
 export async function autoName(d: Daemon, rt: Runtime) {
   const cfg = d.config().naming
   const asked = rt.info
-  const r = await nameTask(asked.prompt ?? "", { agent: cfg.agent, model: cfg.model, instructions: loadRepoConfig(asked.repoPath).naming?.instructions ?? null, cwd: asked.worktreePath })
+  const r = await nameTask(asked.prompt ?? "", {
+    agent: cfg.agent,
+    model: cfg.model,
+    instructions: loadRepoConfig(asked.repoPath).naming?.instructions ?? null,
+    cwd: asked.worktreePath,
+  })
   if (!r || !d.runtimes.has(asked.id)) return
   // Renamed by the user while the model was answering: theirs stays.
   const i = rt.info
@@ -21,7 +26,9 @@ export async function autoName(d: Daemon, rt: Runtime) {
   if (i.title === asked.title) p.title = r.title
   if (i.branch && i.branch === asked.branch && i.repoPath && typeof i.meta.startCommit === "string") {
     const head = (await G.git(["rev-parse", "HEAD"], { cwd: i.worktreePath, allowFail: true })).stdout.trim()
-    const taken = async (n: string) => (await G.git(["rev-parse", "--verify", "--quiet", `refs/heads/${n}`], { cwd: i.repoPath!, allowFail: true })).code === 0
+    const taken = async (n: string) =>
+      (await G.git(["rev-parse", "--verify", "--quiet", `refs/heads/${n}`], { cwd: i.repoPath!, allowFail: true }))
+        .code === 0
     let name = r.branch
     if (await taken(name)) name = `${name}-${i.id}`
     const valid = (await G.git(["check-ref-format", "--branch", name], { cwd: i.repoPath, allowFail: true })).code === 0

@@ -50,7 +50,8 @@ async function ptyProbe(): Promise<Check> {
   if (ptyBackend() === "windows-console" && typeof (Bun as any).Terminal !== "function") {
     return { id: "pty", label, status: "fail", detail: "this Bun has no PTY support", fix: "bun upgrade" }
   }
-  const argv = process.platform === "win32" ? ["cmd.exe", "/d", "/c", "echo arco-pty-ok"] : ["/bin/sh", "-c", "echo arco-pty-ok"]
+  const argv =
+    process.platform === "win32" ? ["cmd.exe", "/d", "/c", "echo arco-pty-ok"] : ["/bin/sh", "-c", "echo arco-pty-ok"]
   const mirror = new Mirror(80, 10)
   const decoder = new TextDecoder()
   let seen = ""
@@ -78,12 +79,20 @@ async function ptyProbe(): Promise<Check> {
   mirror.dispose()
   if (!seen.includes("arco-pty-ok")) {
     const why = /\[arco\] (could not start .*)/.exec(screen)?.[1]?.trim()
-    return { id: "pty", label, status: "fail", detail: why ?? "a test process produced no output through the PTY", fix: null }
+    return {
+      id: "pty",
+      label,
+      status: "fail",
+      detail: why ?? "a test process produced no output through the PTY",
+      fix: null,
+    }
   }
   const backend = ptyBackend()
-  if (backend === "posix") return { id: "pty", label, status: "ok", detail: "a test process ran and its output came back", fix: null }
+  if (backend === "posix")
+    return { id: "pty", label, status: "ok", detail: "a test process ran and its output came back", fix: null }
   const status = conptyStatus()
-  if (backend === "conpty") return { id: "pty", label, status: "ok", detail: `a test process ran on ${status.detail}`, fix: null }
+  if (backend === "conpty")
+    return { id: "pty", label, status: "ok", detail: `a test process ran on ${status.detail}`, fix: null }
   // Windows' built-in console answers and swallows terminal queries itself.
   const compiled = Bun.isStandaloneExecutable
   return {
@@ -111,7 +120,11 @@ function colorsCheck(known: boolean): Check | null {
   }
 }
 
-export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; colorsKnown?: boolean }): Promise<Check[]> {
+export async function runDoctor(opts: {
+  cwd: string
+  accounts: AccountInfo[]
+  colorsKnown?: boolean
+}): Promise<Check[]> {
   const checks: Check[] = []
   const add = (c: Check) => checks.push(c)
 
@@ -121,7 +134,13 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
   if (gv.code !== 0 || !m) add({ id: "git", label: "git", status: "fail", detail: "git was not found", fix: null })
   else {
     const ok = Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 38)
-    add({ id: "git", label: "git", status: ok ? "ok" : "fail", detail: ok ? gv.out : `${gv.out}: conflict prediction and merge need git 2.38 or newer`, fix: null })
+    add({
+      id: "git",
+      label: "git",
+      status: ok ? "ok" : "fail",
+      detail: ok ? gv.out : `${gv.out}: conflict prediction and merge need git 2.38 or newer`,
+      fix: null,
+    })
   }
 
   add(await ptyProbe())
@@ -152,11 +171,19 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
       id: `agent:${kind}`,
       label,
       status: v.code === 0 ? "ok" : "warn",
-      detail: v.code === 0 ? `${version} (${a.path})` : `found at ${a.path} but --version failed: ${version.slice(0, 120)}`,
+      detail:
+        v.code === 0 ? `${version} (${a.path})` : `found at ${a.path} but --version failed: ${version.slice(0, 120)}`,
       fix: null,
     })
   }
-  if (!anyAgent) add({ id: "agents", label: "agents", status: "fail", detail: "no coding agent found on PATH", fix: "npm install -g @anthropic-ai/claude-code" })
+  if (!anyAgent)
+    add({
+      id: "agents",
+      label: "agents",
+      status: "fail",
+      detail: "no coding agent found on PATH",
+      fix: "npm install -g @anthropic-ai/claude-code",
+    })
   // Agents with a newer release (from the npm registry; unknown offline, and then not said).
   for (const v of await agentVersions()) {
     if (!v.outdated) continue
@@ -179,14 +206,24 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
     if (!agents[g.kind].installed) continue
     const label = ADAPTERS[g.kind].label
     // grok's are there only while arco runs it: with a hook of the user's, grok asks for folder trust nearly everywhere.
-    const missing = g.kind === "grok" ? `none now; each ${label} session arco starts adds it, and the last one to end removes it` : `no arco entry yet; the first ${label} session adds it`
-    const words = { installed: "arco's entry is in place", stale: `arco's entry runs another arco; the next ${label} session updates it`, missing }
+    const missing =
+      g.kind === "grok"
+        ? `none now; each ${label} session arco starts adds it, and the last one to end removes it`
+        : `no arco entry yet; the first ${label} session adds it`
+    const words = {
+      installed: "arco's entry is in place",
+      stale: `arco's entry runs another arco; the next ${label} session updates it`,
+      missing,
+    }
     for (const f of g.status(selfCommand())) {
       add({
         id: `${g.kind}:${path.basename(f.file)}`,
         label: `${label} ${path.basename(f.file)}`,
         status: f.state === "invalid" ? "warn" : f.state === "installed" ? "ok" : "info",
-        detail: f.state === "invalid" ? `${f.error} Sessions run without ${path.basename(f.file) === g.hooksFile ? "status from hooks" : "the arco tools"}.` : `${words[f.state]} (${f.file})`,
+        detail:
+          f.state === "invalid"
+            ? `${f.error} Sessions run without ${path.basename(f.file) === g.hooksFile ? "status from hooks" : "the arco tools"}.`
+            : `${words[f.state]} (${f.file})`,
         fix: null,
       })
     }
@@ -203,7 +240,9 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
         id: `account:${a.id}`,
         label: `account ${a.id}`,
         status: key ? "ok" : "warn",
-        detail: key ? `runs through ${via}; its key is in ${key.store === "keychain" ? "the system's credential store" : "its profile folder"}` : `runs through ${via} but has no key yet`,
+        detail: key
+          ? `runs through ${via}; its key is in ${key.store === "keychain" ? "the system's credential store" : "its profile folder"}`
+          : `runs through ${via} but has no key yet`,
         fix: key ? null : `arco account key ${a.id}`,
       })
       continue
@@ -238,7 +277,13 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
       id: `hooks:${a.id}`,
       label: `hooks ${a.id}`,
       status: h.error ? "warn" : h.installed.length && !h.stale.length ? "ok" : "info",
-      detail: h.error ?? (h.installed.length ? (h.stale.length ? "installed, but they run a different arco" : "installed") : "not installed: outside sessions' status comes from their records only"),
+      detail:
+        h.error ??
+        (h.installed.length
+          ? h.stale.length
+            ? "installed, but they run a different arco"
+            : "installed"
+          : "not installed: outside sessions' status comes from their records only"),
       fix: h.error ? null : !h.installed.length || h.stale.length ? "arco hooks install" : null,
     })
   }
@@ -257,13 +302,23 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
       label: `hooks ${a.id}`,
       status: t.error ? "warn" : t.state === "trusted" ? "ok" : "info",
       detail: t.error ?? words[t.state],
-      fix: t.error || t.state === "trusted" || t.state === "disabled" ? null : `arco hooks install --agent codex${a.id === "codex:default" ? "" : ` --account ${a.id}`}`,
+      fix:
+        t.error || t.state === "trusted" || t.state === "disabled"
+          ? null
+          : `arco hooks install --agent codex${a.id === "codex:default" ? "" : ` --account ${a.id}`}`,
     })
   }
 
   // This repository.
   const repo = await G.mainRepoRoot(opts.cwd)
-  if (!repo) add({ id: "repo", label: "repository", status: "info", detail: `${opts.cwd} is not in a git repository; agents run in place there`, fix: null })
+  if (!repo)
+    add({
+      id: "repo",
+      label: "repository",
+      status: "info",
+      detail: `${opts.cwd} is not in a git repository; agents run in place there`,
+      fix: null,
+    })
   else {
     let cfgOk = true
     try {
@@ -273,7 +328,13 @@ export async function runDoctor(opts: { cwd: string; accounts: AccountInfo[]; co
           resolvePipeline(name, cfg.pipelines)
         } catch (e) {
           cfgOk = false
-          add({ id: `pipeline:${name}`, label: `pipeline ${name}`, status: "fail", detail: (e as Error).message, fix: null })
+          add({
+            id: `pipeline:${name}`,
+            label: `pipeline ${name}`,
+            status: "fail",
+            detail: (e as Error).message,
+            fix: null,
+          })
         }
       }
       const location = cfg.worktree.location ?? loadUserConfig().worktree.location

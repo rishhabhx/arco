@@ -1,5 +1,23 @@
 import { expect, test } from "bun:test"
-import { axisLabels, calendar, compact, dayLabels, fit, fitKeys, heatLevels, limitRows, lineChart, meter, modelName, right, runs, shortDate, sparkCells, untilText, wrapWords } from "./meters.ts"
+import {
+  axisLabels,
+  calendar,
+  compact,
+  dayLabels,
+  fit,
+  fitKeys,
+  heatLevels,
+  limitRows,
+  lineChart,
+  meter,
+  modelName,
+  right,
+  runs,
+  shortDate,
+  sparkCells,
+  untilText,
+  wrapWords,
+} from "./meters.ts"
 import { C } from "./theme.ts"
 
 test("a meter is always exactly its width, filled in eighths of a cell", () => {
@@ -128,7 +146,14 @@ test("chart labels: values at the top, bottom and every other row; dates fit und
 })
 
 test("numbers and model names read the way people say them", () => {
-  expect([compact(812), compact(1234), compact(45_600), compact(3_400_000), compact(9_900_000_000), compact(2.5)]).toEqual(["812", "1.2k", "46k", "3.4M", "9.9B", "2.5"])
+  expect([
+    compact(812),
+    compact(1234),
+    compact(45_600),
+    compact(3_400_000),
+    compact(9_900_000_000),
+    compact(2.5),
+  ]).toEqual(["812", "1.2k", "46k", "3.4M", "9.9B", "2.5"])
   expect(modelName("claude-opus-5-5")).toBe("Opus 5.5")
   expect(modelName("claude-sonnet-4-5-20250929")).toBe("Sonnet 4.5")
   expect(modelName("claude-haiku-4")).toBe("Haiku 4")

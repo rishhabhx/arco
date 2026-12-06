@@ -45,7 +45,8 @@ export function antigravityHookCommand(selfArgv: string[], event: string) {
 function hooksEntry(selfArgv: string[]) {
   const entry: Record<string, unknown> = {}
   // These events take a flat list of handlers (only the tool events group them under a matcher).
-  for (const e of ANTIGRAVITY_HOOK_EVENTS) entry[e] = [{ type: "command", command: antigravityHookCommand(selfArgv, e), timeout: 10 }]
+  for (const e of ANTIGRAVITY_HOOK_EVENTS)
+    entry[e] = [{ type: "command", command: antigravityHookCommand(selfArgv, e), timeout: 10 }]
   return entry
 }
 
@@ -66,13 +67,19 @@ export function ensureAntigravitySetup(selfArgv: string[]): { hooks: EntryResult
 
 export function removeAntigravitySetup(): { hooks: EntryResult; mcp: EntryResult } {
   const f = antigravityFiles()
-  return { hooks: tryEntry(f.hooks, () => setJsonKey(f.hooks, ["arco"], null)), mcp: tryEntry(f.mcp, () => setJsonKey(f.mcp, ["mcpServers", "arco"], null)) }
+  return {
+    hooks: tryEntry(f.hooks, () => setJsonKey(f.hooks, ["arco"], null)),
+    mcp: tryEntry(f.mcp, () => setJsonKey(f.mcp, ["mcpServers", "arco"], null)),
+  }
 }
 
 /** Whether arco's entries are present, and whether they run this arco. */
 export function antigravitySetupStatus(selfArgv: string[]): { file: string; state: EntryState; error?: string }[] {
   const f = antigravityFiles()
-  return [jsonKeyState(f.hooks, ["arco"], hooksEntry(selfArgv)), jsonKeyState(f.mcp, ["mcpServers", "arco"], mcpEntry(selfArgv))]
+  return [
+    jsonKeyState(f.hooks, ["arco"], hooksEntry(selfArgv)),
+    jsonKeyState(f.mcp, ["mcpServers", "arco"], mcpEntry(selfArgv)),
+  ]
 }
 
 /** agy's own settings file (the user's choices, which a session's --settings must keep). */
@@ -118,10 +125,17 @@ const samePath = (a: string, b: string) => realFolder(a).toLowerCase() === realF
  *  - sub-agents don't stop to wait for a review of their plan.
  * null when nothing differs from the user's settings.
  */
-export function antigravitySessionSettings(o: { cwd: string; repoPath: string | null; role: "research" | "build" | null; tools: boolean }): Record<string, unknown> | null {
+export function antigravitySessionSettings(o: {
+  cwd: string
+  repoPath: string | null
+  role: "research" | "build" | null
+  tools: boolean
+}): Record<string, unknown> | null {
   const user = userSettings()
   const out: Record<string, unknown> = {}
-  const trusted: string[] = Array.isArray(user.trustedWorkspaces) ? user.trustedWorkspaces.filter((t: unknown) => typeof t === "string") : []
+  const trusted: string[] = Array.isArray(user.trustedWorkspaces)
+    ? user.trustedWorkspaces.filter((t: unknown) => typeof t === "string")
+    : []
   const repoTrusted = o.repoPath ? trusted.some((t) => samePath(t, o.repoPath!)) : false
   if ((repoTrusted || o.role) && !trusted.some((t) => samePath(t, o.cwd))) out.trustedWorkspaces = [...trusted, o.cwd]
   const perms = user.permissions && typeof user.permissions === "object" ? user.permissions : {}
@@ -129,7 +143,8 @@ export function antigravitySessionSettings(o: { cwd: string; repoPath: string | 
   const deny: string[] = Array.isArray(perms.deny) ? [...perms.deny] : []
   if (o.tools && !allow.includes("mcp(arco/*)")) allow.push("mcp(arco/*)")
   if (o.role === "research" && !deny.includes("write_file(*)")) deny.push("write_file(*)")
-  if (allow.length !== (perms.allow?.length ?? 0) || deny.length !== (perms.deny?.length ?? 0)) out.permissions = { ...perms, allow, deny }
+  if (allow.length !== (perms.allow?.length ?? 0) || deny.length !== (perms.deny?.length ?? 0))
+    out.permissions = { ...perms, allow, deny }
   if (o.role) {
     out.artifactReviewPolicy = "always-proceed"
     out.showFeedbackSurvey = false
@@ -182,7 +197,9 @@ export function antigravityLastText(transcriptPath: string): string | null {
  * Tokens and model from an agy transcript: each model step reports its own input (cache reads
  * apart), output and cache-read counts. null when the transcript has none or can't be read.
  */
-export function antigravityTranscriptUsage(transcriptPath: string): { model: string | null; tokens: NonNullable<UsageInfo["tokens"]> } | null {
+export function antigravityTranscriptUsage(
+  transcriptPath: string,
+): { model: string | null; tokens: NonNullable<UsageInfo["tokens"]> } | null {
   if (!transcriptPath || !existsSync(transcriptPath)) return null
   let text: string
   try {
@@ -238,7 +255,9 @@ export function parseAgyStep(line: string): AgyStep | null {
     content: typeof o.content === "string" ? o.content : null,
     toolCalls: Array.isArray(o.tool_calls) ? o.tool_calls.length : 0,
     model: typeof o.model === "string" && o.model ? o.model : null,
-    tokens: counted ? { input: n(o.input_tokens), output: n(o.output_tokens), cacheRead: n(o.cache_read_tokens) } : null,
+    tokens: counted
+      ? { input: n(o.input_tokens), output: n(o.output_tokens), cacheRead: n(o.cache_read_tokens) }
+      : null,
   }
 }
 
@@ -310,9 +329,19 @@ export function parseAntigravityUsage(text: string): UsageInfo["limits"] {
     const m = /^(\d+(?:\.\d+)?)%$/.exec(pct ?? "")
     if (!group || !label || !m || !/remaining/i.test(label)) continue
     const windowMinutes = /week/i.test(label) ? 10080 : /daily|day/i.test(label) ? 1440 : null
-    const window = windowMinutes === 10080 ? "weekly" : windowMinutes === 1440 ? "daily" : label.replace(/\s*limit remaining$/i, "").toLowerCase()
+    const window =
+      windowMinutes === 10080
+        ? "weekly"
+        : windowMinutes === 1440
+          ? "daily"
+          : label.replace(/\s*limit remaining$/i, "").toLowerCase()
     const at = reset ? Date.parse(reset) : NaN
-    out.push({ name: `${group.replace(/\s*models?$/i, "")} ${window}`.trim(), usedPercent: Math.max(0, 100 - Number(m[1])), windowMinutes, resetsAt: Number.isFinite(at) ? at : null })
+    out.push({
+      name: `${group.replace(/\s*models?$/i, "")} ${window}`.trim(),
+      usedPercent: Math.max(0, 100 - Number(m[1])),
+      windowMinutes,
+      resetsAt: Number.isFinite(at) ? at : null,
+    })
   }
   return out.length ? out : null
 }

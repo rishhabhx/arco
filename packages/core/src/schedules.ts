@@ -23,7 +23,10 @@ export interface ScheduleDef {
   task?: string
 }
 
-export type Every = { kind: "interval"; ms: number } | { kind: "daily"; hour: number; minute: number } | { kind: "weekly"; weekday: number; hour: number; minute: number }
+export type Every =
+  | { kind: "interval"; ms: number }
+  | { kind: "daily"; hour: number; minute: number }
+  | { kind: "weekly"; weekday: number; hour: number; minute: number }
 
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
 
@@ -58,7 +61,8 @@ export function parseEvery(s: string): Every | null {
 /** What's wrong with a schedule, or null. */
 export function checkSchedule(s: Partial<ScheduleDef>, pipelines: string[]): string | null {
   if (!s.name || !/^[\w-]+$/.test(s.name)) return "a schedule needs a name of letters, digits, - and _"
-  if (!s.every || !parseEvery(s.every)) return `${s.name}: every is 30m, 6h, 2d, "day 03:00" or "week mon 09:00" (at least every 5 minutes)`
+  if (!s.every || !parseEvery(s.every))
+    return `${s.name}: every is 30m, 6h, 2d, "day 03:00" or "week mon 09:00" (at least every 5 minutes)`
   if (s.pipeline) {
     if (!s.task) return `${s.name}: a pipeline schedule needs a task`
     if (!pipelines.includes(s.pipeline)) return `${s.name}: no pipeline ${s.pipeline}`
@@ -70,7 +74,11 @@ export function checkSchedule(s: Partial<ScheduleDef>, pipelines: string[]): str
  * The time it's due after `since` (its last run, or when arco first saw it): the next interval
  * end, or the next daily or weekly time after it, local time.
  */
-export function dueAfter(every: Every, since: number, zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"): number {
+export function dueAfter(
+  every: Every,
+  since: number,
+  zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+): number {
   if (every.kind === "interval") return since + every.ms
   const d = new Date(since)
   const y = d.getFullYear()

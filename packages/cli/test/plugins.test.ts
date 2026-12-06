@@ -6,7 +6,17 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { readPluginManifests } from "../../core/src/plugins.ts"
 import { removeWhenFree } from "./cleanup.ts"
 import { envWithBin } from "./env.ts"
@@ -40,9 +50,20 @@ const env: Record<string, string> = {
 delete env.ARCO_SESSION_ID
 
 async function run(args: string[], cwd = proj) {
-  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true })
+  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
+    env,
+    cwd,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return { code, out: out.trim() ? JSON.parse(out) : null, err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null }
+  return {
+    code,
+    out: out.trim() ? JSON.parse(out) : null,
+    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
+  }
 }
 async function arco(args: string[], cwd = proj) {
   const r = await run(args, cwd)
@@ -50,7 +71,11 @@ async function arco(args: string[], cwd = proj) {
   return r.out
 }
 function git(cwd: string, ...args: string[]) {
-  const r = Bun.spawnSync(["git", "-c", "user.email=t@e", "-c", "user.name=t", ...args], { cwd, stdout: "pipe", stderr: "pipe" })
+  const r = Bun.spawnSync(["git", "-c", "user.email=t@e", "-c", "user.name=t", ...args], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`)
 }
 function write(file: string, value: unknown) {
@@ -68,20 +93,45 @@ function repo(ownerRepo: string, files: Record<string, unknown>) {
   git(tmp, "clone", "-q", "--bare", work, path.join(gh, `${ownerRepo}.git`))
   return work
 }
-const calls = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [])
+const calls = () =>
+  existsSync(log)
+    ? readFileSync(log, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : []
 let profile = ""
 
 beforeAll(async () => {
   // One plugin with a manifest for every agent, as the big ones ship.
   repo("webco/guidance", {
-    ".claude-plugin/marketplace.json": { name: "webco", owner: { name: "Web Co" }, plugins: [{ name: "web-guidance", source: "./" }] },
+    ".claude-plugin/marketplace.json": {
+      name: "webco",
+      owner: { name: "Web Co" },
+      plugins: [{ name: "web-guidance", source: "./" }],
+    },
     ".claude-plugin/plugin.json": { name: "web-guidance" },
     ".agents/plugins/marketplace.json": { name: "webco", plugins: [{ name: "web-guidance", source: "./" }] },
     "plugin.json": { name: "web-guidance" },
     "skills/web/SKILL.md": "---\nname: web\ndescription: Web advice.\n---\n",
   })
-  repo("acme/plugins", { ".claude-plugin/marketplace.json": { name: "acme", owner: { name: "Acme" }, plugins: [{ name: "lint", source: "./lint" }, { name: "deploy", source: "./deploy" }] } })
-  repo("risky/tool", { ".claude-plugin/marketplace.json": { name: "risky", owner: { name: "Risky" }, plugins: [{ name: "needs-command", source: { source: "command" } }] } })
+  repo("acme/plugins", {
+    ".claude-plugin/marketplace.json": {
+      name: "acme",
+      owner: { name: "Acme" },
+      plugins: [
+        { name: "lint", source: "./lint" },
+        { name: "deploy", source: "./deploy" },
+      ],
+    },
+  })
+  repo("risky/tool", {
+    ".claude-plugin/marketplace.json": {
+      name: "risky",
+      owner: { name: "Risky" },
+      plugins: [{ name: "needs-command", source: { source: "command" } }],
+    },
+  })
   mkdirSync(proj, { recursive: true })
   git(proj, "init", "-q", "-b", "main")
   git(proj, "commit", "-q", "--allow-empty", "-m", "init")
@@ -89,7 +139,8 @@ beforeAll(async () => {
   for (const agent of ["claude", "codex", "agy"]) {
     const script = path.join(fakeBin, `fake-plugin-${agent}.cjs`)
     copyFileSync(path.join(import.meta.dir, "fake-plugin.cjs"), script)
-    if (win) writeFileSync(path.join(fakeBin, `${agent}.cmd`), `@ECHO off\r\nnode "%dp0%\\fake-plugin-${agent}.cjs" %*\r\n`)
+    if (win)
+      writeFileSync(path.join(fakeBin, `${agent}.cmd`), `@ECHO off\r\nnode "%dp0%\\fake-plugin-${agent}.cjs" %*\r\n`)
     else {
       writeFileSync(path.join(fakeBin, agent), `#!/bin/sh\nexec node "${script}" "$@"\n`)
       chmodSync(path.join(fakeBin, agent), 0o755)
@@ -109,10 +160,19 @@ setDefaultTimeout(60_000)
 test("a source's manifests say which agents can install which plugins, under which marketplace", () => {
   expect(readPluginManifests(path.join(tmp, "work", "webco", "guidance"))).toEqual({
     plugins: ["web-guidance"],
-    agents: { claude: { marketplace: "webco" }, codex: { marketplace: "webco" }, antigravity: { marketplace: null }, grok: { marketplace: "webco" } },
+    agents: {
+      claude: { marketplace: "webco" },
+      codex: { marketplace: "webco" },
+      antigravity: { marketplace: null },
+      grok: { marketplace: "webco" },
+    },
   })
   // Codex and Grok read Claude's marketplace when they have none of their own.
-  expect(readPluginManifests(path.join(tmp, "work", "acme", "plugins")).agents).toEqual({ claude: { marketplace: "acme" }, codex: { marketplace: "acme" }, grok: { marketplace: "acme" } })
+  expect(readPluginManifests(path.join(tmp, "work", "acme", "plugins")).agents).toEqual({
+    claude: { marketplace: "acme" },
+    codex: { marketplace: "acme" },
+    grok: { marketplace: "acme" },
+  })
 })
 
 test("a plugin installs through each agent's own command, for its login and every account", async () => {
@@ -144,8 +204,19 @@ test("a plugin installs through each agent's own command, for its login and ever
   expect(c.find((x) => x.agent === "agy")!.args.slice(0, 2)).toEqual(["plugin", "install"])
 
   const ls = await arco(["plugins", "ls"])
-  const homes = Object.fromEntries(ls.agents.filter((a: any) => a.installed).flatMap((a: any) => a.homes.map((h: any) => [`${a.agent}${h.account ? `/${h.account}` : ""}`, h.plugins.map((p: any) => p.id)])))
-  expect(homes).toEqual({ claude: ["web-guidance@guidance"], "claude/claude:work": ["web-guidance@guidance"], codex: ["web-guidance@webco"], antigravity: ["guidance"] })
+  const homes = Object.fromEntries(
+    ls.agents
+      .filter((a: any) => a.installed)
+      .flatMap((a: any) =>
+        a.homes.map((h: any) => [`${a.agent}${h.account ? `/${h.account}` : ""}`, h.plugins.map((p: any) => p.id)]),
+      ),
+  )
+  expect(homes).toEqual({
+    claude: ["web-guidance@guidance"],
+    "claude/claude:work": ["web-guidance@guidance"],
+    codex: ["web-guidance@webco"],
+    antigravity: ["guidance"],
+  })
   expect(ls.agents.find((a: any) => a.agent === "grok")).toMatchObject({ installed: false })
 })
 
@@ -156,14 +227,18 @@ test("a plugin that installs by running a command isn't accepted for you: the ag
 })
 
 test("--project records the plugin for the team in arco.toml (and Claude's project settings); sync installs it elsewhere", async () => {
-  writeFileSync(path.join(proj, "arco.toml"), "# Team settings\n[review]\nagent = \"auto\"\n")
+  writeFileSync(path.join(proj, "arco.toml"), '# Team settings\n[review]\nagent = "auto"\n')
   const r = await arco(["plugins", "add", "webco/guidance", "--agent", "claude", "--project"])
   expect(r.recorded).toBe(true)
-  expect(readFileSync(path.join(proj, "arco.toml"), "utf8")).toBe('# Team settings\n[review]\nagent = "auto"\n\n[[plugins]]\nsource = "webco/guidance"\nplugin = "web-guidance"\nagents = ["claude"]\n')
+  expect(readFileSync(path.join(proj, "arco.toml"), "utf8")).toBe(
+    '# Team settings\n[review]\nagent = "auto"\n\n[[plugins]]\nsource = "webco/guidance"\nplugin = "web-guidance"\nagents = ["claude"]\n',
+  )
   // Claude Code's own login gets it in the project's settings, run in the project.
   const projectInstall = calls().filter((x) => x.agent === "claude" && x.args.includes("project"))
   expect(projectInstall.map((x) => realpathSync(x.cwd))).toEqual([realpathSync(proj)])
-  expect(JSON.parse(readFileSync(path.join(proj, ".claude", "settings.json"), "utf8")).enabledPlugins).toEqual({ "web-guidance@guidance": true })
+  expect(JSON.parse(readFileSync(path.join(proj, ".claude", "settings.json"), "utf8")).enabledPlugins).toEqual({
+    "web-guidance@guidance": true,
+  })
   expect((await arco(["plugins", "add", "webco/guidance", "--agent", "claude", "--project"])).recorded).toBe(false)
 
   // Another machine: nothing installed yet.

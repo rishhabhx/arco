@@ -94,7 +94,10 @@ export const LIMIT_RESUME_PROMPT = "Your usage limit has reset. Continue where y
  * How long after the reset arco waits: a provider's window can lag its own reset time a little.
  * ARCO_LIMIT_GRACE_MS shortens it for tests.
  */
-export const LIMIT_RESUME_GRACE_MS = Number(process.env.ARCO_LIMIT_GRACE_MS) >= 0 && process.env.ARCO_LIMIT_GRACE_MS ? Number(process.env.ARCO_LIMIT_GRACE_MS) : 60_000
+export const LIMIT_RESUME_GRACE_MS =
+  Number(process.env.ARCO_LIMIT_GRACE_MS) >= 0 && process.env.ARCO_LIMIT_GRACE_MS
+    ? Number(process.env.ARCO_LIMIT_GRACE_MS)
+    : 60_000
 
 /** Hit the limit again this soon after arco resumed it: the reset was wrong, or the plan is still out. */
 export const LIMIT_RESUME_RETRY_MS = 10 * 60_000
@@ -170,18 +173,38 @@ export interface Launch {
  * screen is the only evidence; without this a background session would look busy while it waits.
  */
 export const BLOCKERS: { agent: AgentKind | "*"; what: string; re: RegExp }[] = [
-  { agent: "claude", what: "folder trust", re: /Is this a project you created or one you trust|Do you trust the files in this folder/i },
+  {
+    agent: "claude",
+    what: "folder trust",
+    re: /Is this a project you created or one you trust|Do you trust the files in this folder/i,
+  },
   // A profile Claude Code hasn't run in yet (a new account) starts with its theme, then its security notes.
-  { agent: "claude", what: "first-run setup", re: /Choose the text style that looks best with your terminal|Security notes:[\s\S]*Press Enter to continue/i },
+  {
+    agent: "claude",
+    what: "first-run setup",
+    re: /Choose the text style that looks best with your terminal|Security notes:[\s\S]*Press Enter to continue/i,
+  },
   { agent: "codex", what: "folder trust", re: /Trust this folder\?|Do you trust the contents of this directory/i },
   // Hooks it hasn't been told to trust (arco gives its own only where they are, but for their review):
   // the question as it starts, or the list of hooks /hooks opens.
   { agent: "codex", what: "hooks review", re: /hooks? needs? review|\d+ hooks? (is|are) new or changed/i },
-  { agent: "antigravity", what: "folder trust", re: /Do you trust the contents of this project\?|Antigravity CLI requires permission to read, edit, and execute files here/i },
-  { agent: "grok", what: "folder trust", re: /Do you trust the contents of this directory\?|Grok Build may run or modify contents in this directory/i },
+  {
+    agent: "antigravity",
+    what: "folder trust",
+    re: /Do you trust the contents of this project\?|Antigravity CLI requires permission to read, edit, and execute files here/i,
+  },
+  {
+    agent: "grok",
+    what: "folder trust",
+    re: /Do you trust the contents of this directory\?|Grok Build may run or modify contents in this directory/i,
+  },
   { agent: "*", what: "update prompt", re: /Update available!|Update now \(|Skip until next version/i },
   // Only the agents' own limit notices, so an agent writing about rate limiting doesn't trip it.
-  { agent: "*", what: "usage limit", re: /You['’]ve hit your ([\w-]+ )?limit|usage limit (reached|exceeded)|Free limit reached|used today['’]s free messages/i },
+  {
+    agent: "*",
+    what: "usage limit",
+    re: /You['’]ve hit your ([\w-]+ )?limit|usage limit (reached|exceeded)|Free limit reached|used today['’]s free messages/i,
+  },
   { agent: "*", what: "sign in", re: /Select login method|Please (log|sign) in|run \/login|Not logged in/i },
 ]
 
@@ -203,9 +226,13 @@ export const TURN_PROMPTS: { agent: AgentKind; re: RegExp; reported?: true }[] =
 
 /** The agents whose hooks and MCP servers arco sets in their own config files. */
 export function globalSetup(agent: unknown) {
-  if (agent === "antigravity") return { ensure: ensureAntigravitySetup, remove: removeAntigravitySetup, status: antigravitySetupStatus }
+  if (agent === "antigravity")
+    return { ensure: ensureAntigravitySetup, remove: removeAntigravitySetup, status: antigravitySetupStatus }
   if (agent === "grok") return { ensure: ensureGrokSetup, remove: removeGrokSetup, status: grokSetupStatus }
-  throw new ArcoError("invalid_arguments", "--agent takes antigravity, grok or codex here; Claude Code's hooks are per account (no --agent).")
+  throw new ArcoError(
+    "invalid_arguments",
+    "--agent takes antigravity, grok or codex here; Claude Code's hooks are per account (no --agent).",
+  )
 }
 
 /** Claude's notifications: a permission prompt or a question needs the user; the idle reminder doesn't. */
@@ -224,7 +251,10 @@ export function externalId(key: string): string {
 export function usageChanged(a: UsageInfo | undefined | null, b: UsageInfo | null) {
   if (!b) return false
   if (!a) return true
-  return JSON.stringify([a.tokens, a.costUSD, a.limits, a.model]) !== JSON.stringify([b.tokens, b.costUSD, b.limits, b.model])
+  return (
+    JSON.stringify([a.tokens, a.costUSD, a.limits, a.model]) !==
+    JSON.stringify([b.tokens, b.costUSD, b.limits, b.model])
+  )
 }
 
 export type Handler = (conn: Conn, params: any) => Promise<unknown> | unknown
@@ -264,7 +294,9 @@ export function isInsidePath(p: string, dir: string): boolean {
 
 /** Messages queued for a session's next turns. */
 export function queueOf(info: SessionInfo): string[] {
-  return Array.isArray(info.meta.queue) ? (info.meta.queue as unknown[]).filter((x): x is string => typeof x === "string") : []
+  return Array.isArray(info.meta.queue)
+    ? (info.meta.queue as unknown[]).filter((x): x is string => typeof x === "string")
+    : []
 }
 
 /** Bytes in a folder, links not followed; null if it can't be read (or holds more than 500,000 entries). */
@@ -306,7 +338,16 @@ export function readTail(file: string, bytes: number): Uint8Array | null {
 export function summarizePayload(pl: any) {
   if (!pl || typeof pl !== "object") return {}
   const out: Record<string, unknown> = {}
-  for (const k of ["session_id", "hook_event_name", "message", "type", "thread-id", "notification_type", "stop_hook_active"]) if (k in pl) out[k] = pl[k]
+  for (const k of [
+    "session_id",
+    "hook_event_name",
+    "message",
+    "type",
+    "thread-id",
+    "notification_type",
+    "stop_hook_active",
+  ])
+    if (k in pl) out[k] = pl[k]
   return out
 }
 

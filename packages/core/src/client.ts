@@ -1,7 +1,15 @@
 import net from "node:net"
 import { existsSync, openSync } from "node:fs"
 import { cleanInheritedEnv, ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
-import { ArcoError, encodeData, encodeJson, FRAME_DATA, FrameDecoder, type EventMsg, type Response } from "./protocol.ts"
+import {
+  ArcoError,
+  encodeData,
+  encodeJson,
+  FRAME_DATA,
+  FrameDecoder,
+  type EventMsg,
+  type Response,
+} from "./protocol.ts"
 import type { SessionInfo } from "./types.ts"
 
 type Pending = { resolve: (v: any) => void; reject: (e: any) => void }
@@ -41,7 +49,8 @@ export class ArcoClient {
     const onEnd = () => {
       if (this.closed) return
       this.closed = true
-      for (const p of this.pending.values()) p.reject(new ArcoError("daemon_gone", "Lost connection to the arco daemon."))
+      for (const p of this.pending.values())
+        p.reject(new ArcoError("daemon_gone", "Lost connection to the arco daemon."))
       this.pending.clear()
       this.onClose?.()
     }
@@ -63,7 +72,9 @@ export class ArcoClient {
     if (!socket) {
       throw new ArcoError(
         "daemon_unavailable",
-        opts.autostart === false ? "The arco daemon is not running." : `Could not start the arco daemon. See ${paths.daemonLog}.`,
+        opts.autostart === false
+          ? "The arco daemon is not running."
+          : `Could not start the arco daemon. See ${paths.daemonLog}.`,
         "arco daemon run",
       )
     }
@@ -101,14 +112,20 @@ export class ArcoClient {
     return () => set.delete(fn)
   }
 
-  async attach(sessionId: string, opts: { cols: number; rows: number; interactive?: boolean; claim?: boolean; onData: (d: Uint8Array) => void }): Promise<Attachment> {
-    const res = await this.request<{ channel: number; session: SessionInfo; answersQueries?: boolean }>("session.attach", {
-      id: sessionId,
-      cols: opts.cols,
-      rows: opts.rows,
-      interactive: opts.interactive,
-      claim: opts.claim,
-    })
+  async attach(
+    sessionId: string,
+    opts: { cols: number; rows: number; interactive?: boolean; claim?: boolean; onData: (d: Uint8Array) => void },
+  ): Promise<Attachment> {
+    const res = await this.request<{ channel: number; session: SessionInfo; answersQueries?: boolean }>(
+      "session.attach",
+      {
+        id: sessionId,
+        cols: opts.cols,
+        rows: opts.rows,
+        interactive: opts.interactive,
+        claim: opts.claim,
+      },
+    )
     const channel = res.channel
     this.channelSinks.set(channel, opts.onData)
     for (const d of this.earlyData.get(channel) ?? []) opts.onData(d)
@@ -118,9 +135,11 @@ export class ArcoClient {
       session: res.session,
       answersQueries: Boolean(res.answersQueries),
       write: (data) => {
-        if (!this.closed) this.socket.write(encodeData(channel, typeof data === "string" ? new TextEncoder().encode(data) : data))
+        if (!this.closed)
+          this.socket.write(encodeData(channel, typeof data === "string" ? new TextEncoder().encode(data) : data))
       },
-      resize: (cols, rows, claim) => void this.request("session.resize", { channel, cols, rows, claim }).catch(() => {}),
+      resize: (cols, rows, claim) =>
+        void this.request("session.resize", { channel, cols, rows, claim }).catch(() => {}),
       claim: (cols, rows) => void this.request("session.claim", { channel, cols, rows }).catch(() => {}),
       detach: async () => {
         this.channelSinks.delete(channel)
@@ -187,7 +206,10 @@ const processAlive = (pid: number) => {
  * instead of reaching this one on its way out. `exited` is false if it is still running after
  * `ms`. `stopped` lists the agents that were running in it (and so were stopped with it).
  */
-export async function stopDaemon(ms = 10000, opts: { restart?: boolean } = {}): Promise<{ pid: number; exited: boolean; stopped: SessionInfo[] }> {
+export async function stopDaemon(
+  ms = 10000,
+  opts: { restart?: boolean } = {},
+): Promise<{ pid: number; exited: boolean; stopped: SessionInfo[] }> {
   const c = await ArcoClient.connect({ autostart: false })
   const { pid } = await c.request<{ pid: number }>("daemon.info")
   // A session's pid is set while its agent's process runs and cleared when it exits.
@@ -206,7 +228,9 @@ export async function stopDaemon(ms = 10000, opts: { restart?: boolean } = {}): 
 
 /** Agents arco started that are mid-turn (or starting one): a restart would cut that turn short. */
 export function atWork(sessions: SessionInfo[]): SessionInfo[] {
-  return sessions.filter((s) => s.kind !== "external" && s.pid !== null && (s.status === "working" || s.status === "starting"))
+  return sessions.filter(
+    (s) => s.kind !== "external" && s.pid !== null && (s.status === "working" || s.status === "starting"),
+  )
 }
 
 export interface DaemonRestart {
@@ -233,7 +257,11 @@ export async function restartDaemon(ms = 10000): Promise<DaemonRestart> {
       .catch(() => null)
     c.close()
     const { pid, exited, stopped } = await stopDaemon(ms, { restart: true })
-    if (!exited) throw new ArcoError("daemon_still_running", `The arco daemon (pid ${pid}) was asked to stop but is still running.`)
+    if (!exited)
+      throw new ArcoError(
+        "daemon_still_running",
+        `The arco daemon (pid ${pid}) was asked to stop but is still running.`,
+      )
     before = { pid, version, stopped }
   }
   const c = await ArcoClient.connect({ client: "cli" })

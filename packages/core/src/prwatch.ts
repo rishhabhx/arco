@@ -48,7 +48,8 @@ export const PR_FIELDS = "number,url,state,isDraft,mergeable,headRefOid,statusCh
 
 /** A check from `gh pr view`'s statusCheckRollup: a check run or a commit status. */
 export function checkState(c: { status?: string; conclusion?: string; state?: string }): CheckState {
-  if (c.state) return c.state === "SUCCESS" ? "passed" : c.state === "FAILURE" || c.state === "ERROR" ? "failed" : "pending"
+  if (c.state)
+    return c.state === "SUCCESS" ? "passed" : c.state === "FAILURE" || c.state === "ERROR" ? "failed" : "pending"
   if (c.status && c.status !== "COMPLETED") return "pending"
   if (c.conclusion && FAILED.has(c.conclusion)) return "failed"
   if (c.conclusion && PASSED.has(c.conclusion)) return "passed"
@@ -56,7 +57,11 @@ export function checkState(c: { status?: string; conclusion?: string; state?: st
 }
 
 /** One look: the snapshot, and the reviews and comments by others it holds. */
-export function readPr(view: any, lineComments: any[], me: string | null): { snap: Omit<PrSnapshot, "seen">; feedback: Feedback[] } {
+export function readPr(
+  view: any,
+  lineComments: any[],
+  me: string | null,
+): { snap: Omit<PrSnapshot, "seen">; feedback: Feedback[] } {
   const checks: Record<string, CheckState> = {}
   for (const c of view.statusCheckRollup ?? []) {
     const name = String(c.name ?? c.context ?? "check")
@@ -66,17 +71,37 @@ export function readPr(view: any, lineComments: any[], me: string | null): { sna
   const feedback: Feedback[] = []
   for (const r of view.reviews ?? []) {
     // An approval with nothing to say needs nothing; one with words, or changes asked, does.
-    if (!others(r.author?.login) || (r.state === "APPROVED" && !String(r.body ?? "").trim()) || r.state === "PENDING") continue
+    if (!others(r.author?.login) || (r.state === "APPROVED" && !String(r.body ?? "").trim()) || r.state === "PENDING")
+      continue
     if (r.state === "COMMENTED" && !String(r.body ?? "").trim()) continue
-    feedback.push({ id: `review:${r.id}`, author: r.author.login, kind: "review", state: r.state, body: String(r.body ?? "") })
+    feedback.push({
+      id: `review:${r.id}`,
+      author: r.author.login,
+      kind: "review",
+      state: r.state,
+      body: String(r.body ?? ""),
+    })
   }
   for (const c of view.comments ?? []) {
     if (!others(c.author?.login)) continue
-    feedback.push({ id: `comment:${c.id}`, author: c.author.login, kind: "comment", body: String(c.body ?? ""), url: c.url })
+    feedback.push({
+      id: `comment:${c.id}`,
+      author: c.author.login,
+      kind: "comment",
+      body: String(c.body ?? ""),
+      url: c.url,
+    })
   }
   for (const c of lineComments ?? []) {
     if (!others(c.user?.login)) continue
-    feedback.push({ id: `line:${c.id}`, author: c.user.login, kind: "line", body: String(c.body ?? ""), where: `${c.path}${c.line ? `:${c.line}` : ""}`, url: c.html_url })
+    feedback.push({
+      id: `line:${c.id}`,
+      author: c.user.login,
+      kind: "line",
+      body: String(c.body ?? ""),
+      where: `${c.path}${c.line ? `:${c.line}` : ""}`,
+      url: c.html_url,
+    })
   }
   return {
     snap: {
@@ -93,7 +118,11 @@ export function readPr(view: any, lineComments: any[], me: string | null): { sna
 }
 
 /** What changed between two looks; the first look (no `prev`) is no news. */
-export function prNews(prev: PrSnapshot | null, snap: Omit<PrSnapshot, "seen">, feedback: Feedback[]): { news: PrNews[]; seen: string[] } {
+export function prNews(
+  prev: PrSnapshot | null,
+  snap: Omit<PrSnapshot, "seen">,
+  feedback: Feedback[],
+): { news: PrNews[]; seen: string[] } {
   const seen = [...new Set([...(prev?.seen ?? []), ...feedback.map((f) => f.id)])]
   if (!prev) return { news: [], seen }
   const news: PrNews[] = []
@@ -104,7 +133,8 @@ export function prNews(prev: PrSnapshot | null, snap: Omit<PrSnapshot, "seen">, 
     .map(([name]) => name)
   if (failed.length) news.push({ type: "checks_failed", names: failed })
   const all = Object.values(snap.checks)
-  const allPassed = (c: Record<string, CheckState>) => Object.values(c).length > 0 && Object.values(c).every((s) => s === "passed")
+  const allPassed = (c: Record<string, CheckState>) =>
+    Object.values(c).length > 0 && Object.values(c).every((s) => s === "passed")
   if (all.length && allPassed(snap.checks) && !allPassed(prev.checks)) news.push({ type: "checks_passed" })
   if (snap.mergeable === "CONFLICTING" && prev.mergeable !== "CONFLICTING") news.push({ type: "conflict" })
   const fresh = feedback.filter((f) => !prev.seen.includes(f.id))
@@ -122,11 +152,14 @@ export function wakesAgent(n: PrNews): boolean {
  * dropped. The latest failed checks replace earlier ones, and checks that pass since clear them.
  */
 export function mergePrNews(pending: PrNews[], fresh: PrNews[]): PrNews[] {
-  const failed = fresh.find((n) => n.type === "checks_failed") ?? (fresh.some((n) => n.type === "checks_passed") ? undefined : pending.find((n) => n.type === "checks_failed"))
+  const failed =
+    fresh.find((n) => n.type === "checks_failed") ??
+    (fresh.some((n) => n.type === "checks_passed") ? undefined : pending.find((n) => n.type === "checks_failed"))
   const out: PrNews[] = failed ? [failed] : []
   if ([...pending, ...fresh].some((n) => n.type === "conflict")) out.push({ type: "conflict" })
   const items: Feedback[] = []
-  for (const n of [...pending, ...fresh]) if (n.type === "feedback") for (const f of n.items) if (!items.some((x) => x.id === f.id)) items.push(f)
+  for (const n of [...pending, ...fresh])
+    if (n.type === "feedback") for (const f of n.items) if (!items.some((x) => x.id === f.id)) items.push(f)
   if (items.length) out.push({ type: "feedback", items })
   return out
 }
@@ -135,11 +168,22 @@ export function mergePrNews(pending: PrNews[], fresh: PrNews[]): PrNews[] {
 export function prPrompt(pr: Pick<PrSnapshot, "number" | "url">, news: PrNews[]): string {
   const lines: string[] = [`Your pull request #${pr.number} (${pr.url}) has news:`]
   for (const n of news) {
-    if (n.type === "checks_failed") lines.push(`- ${n.names.length === 1 ? "a check failed" : `${n.names.length} checks failed`}: ${n.names.join(", ")}. Read why (gh pr checks ${pr.number}, then gh run view --log-failed for a workflow run).`)
-    if (n.type === "conflict") lines.push(`- it conflicts with its base branch: merge the base in, resolve the conflicts so both sides' intent is kept, and run the tests.`)
+    if (n.type === "checks_failed")
+      lines.push(
+        `- ${n.names.length === 1 ? "a check failed" : `${n.names.length} checks failed`}: ${n.names.join(", ")}. Read why (gh pr checks ${pr.number}, then gh run view --log-failed for a workflow run).`,
+      )
+    if (n.type === "conflict")
+      lines.push(
+        `- it conflicts with its base branch: merge the base in, resolve the conflicts so both sides' intent is kept, and run the tests.`,
+      )
     if (n.type === "feedback") {
       for (const f of n.items.slice(0, 8)) {
-        const head = f.kind === "review" ? `review from ${f.author} (${(f.state ?? "").toLowerCase().replace(/_/g, " ")})` : f.kind === "line" ? `comment from ${f.author} on ${f.where}` : `comment from ${f.author}`
+        const head =
+          f.kind === "review"
+            ? `review from ${f.author} (${(f.state ?? "").toLowerCase().replace(/_/g, " ")})`
+            : f.kind === "line"
+              ? `comment from ${f.author} on ${f.where}`
+              : `comment from ${f.author}`
         lines.push(`- ${head}: ${clip(f.body, 1200)}`)
       }
       if (n.items.length > 8) lines.push(`- and ${n.items.length - 8} more: gh pr view ${pr.number} --comments`)

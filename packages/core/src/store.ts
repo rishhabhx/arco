@@ -234,7 +234,9 @@ export class Store {
   // ---- events (an append-only log per session: status changes, hook payloads, reviews)
 
   addEvent(sessionId: string, type: string, data: unknown = {}) {
-    this.db.query("INSERT INTO events (session_id, ts, type, data) VALUES (?, ?, ?, ?)").run(sessionId, Date.now(), type, JSON.stringify(data))
+    this.db
+      .query("INSERT INTO events (session_id, ts, type, data) VALUES (?, ?, ?, ?)")
+      .run(sessionId, Date.now(), type, JSON.stringify(data))
   }
 
   listEvents(sessionId: string, limit = 200): { id: number; ts: number; type: string; data: unknown }[] {
@@ -248,7 +250,9 @@ export class Store {
   listEventsSince(since: number, types: string[]): { sessionId: string; ts: number; type: string; data: any }[] {
     if (!types.length) return []
     const rows = this.db
-      .query(`SELECT session_id, ts, type, data FROM events WHERE ts >= ? AND type IN (${types.map(() => "?").join(",")}) ORDER BY ts`)
+      .query(
+        `SELECT session_id, ts, type, data FROM events WHERE ts >= ? AND type IN (${types.map(() => "?").join(",")}) ORDER BY ts`,
+      )
       .all(since, ...types) as { session_id: string; ts: number; type: string; data: string }[]
     return rows.map((r) => ({ sessionId: r.session_id, ts: r.ts, type: r.type, data: JSON.parse(r.data) }))
   }
@@ -274,7 +278,9 @@ export class Store {
 
   insertAccount(a: AccountInfo) {
     this.db
-      .query("INSERT INTO accounts (id, provider, label, profile_dir, is_default, created_at, gateway) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .query(
+        "INSERT INTO accounts (id, provider, label, profile_dir, is_default, created_at, gateway) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
       .run(a.id, a.provider, a.label, a.profileDir, a.isDefault ? 1 : 0, a.createdAt, a.gateway ?? null)
   }
 
@@ -297,12 +303,15 @@ export class Store {
   }
 
   insertProject(p: ProjectInfo) {
-    this.db.query("INSERT INTO projects (id, name, path, created_at, opened_at) VALUES (?, ?, ?, ?, ?)").run(p.id, p.name, p.path, p.createdAt, p.openedAt)
+    this.db
+      .query("INSERT INTO projects (id, name, path, created_at, opened_at) VALUES (?, ?, ?, ?, ?)")
+      .run(p.id, p.name, p.path, p.createdAt, p.openedAt)
   }
 
   updateProject(id: string, patch: { name?: string; openedAt?: number }) {
     if (patch.name !== undefined) this.db.query("UPDATE projects SET name = ? WHERE id = ?").run(patch.name, id)
-    if (patch.openedAt !== undefined) this.db.query("UPDATE projects SET opened_at = ? WHERE id = ?").run(patch.openedAt, id)
+    if (patch.openedAt !== undefined)
+      this.db.query("UPDATE projects SET opened_at = ? WHERE id = ?").run(patch.openedAt, id)
   }
 
   deleteProject(id: string) {

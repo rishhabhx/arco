@@ -60,7 +60,9 @@ test("ignored build state is copied into a new worktree before the agent starts"
   }
   const byEntry = Object.fromEntries((s.meta.warmed ?? []).map((r: any) => [r.entry, r]))
   expect(byEntry.node_modules.status).toBe("copied")
-  expect(readFileSync(path.join(s.worktreePath, "node_modules", "left-pad", "index.js"), "utf8")).toBe("module.exports = 1\n")
+  expect(readFileSync(path.join(s.worktreePath, "node_modules", "left-pad", "index.js"), "utf8")).toBe(
+    "module.exports = 1\n",
+  )
   expect(byEntry.src).toMatchObject({ status: "skipped", note: "the worktree already has it" })
   expect(byEntry.missing).toMatchObject({ status: "skipped", note: "not in the main checkout" })
   expect(byEntry["../outside"]).toMatchObject({ status: "skipped", note: "must be a path inside the repository" })

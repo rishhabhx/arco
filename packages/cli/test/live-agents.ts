@@ -26,7 +26,13 @@ const reviewArg = args.find((a) => a === "--review" || a.startsWith("--review=")
 const acp = args.includes("--acp")
 const restartCheck = args.includes("--restart")
 // The reviewer runs on its own cheap model; by default a different provider than the first agent.
-const reviewer = reviewArg?.includes("=") ? reviewArg.split("=")[1]! : reviewArg ? (agents[0] === "claude" ? "codex" : "claude") : null
+const reviewer = reviewArg?.includes("=")
+  ? reviewArg.split("=")[1]!
+  : reviewArg
+    ? agents[0] === "claude"
+      ? "codex"
+      : "claude"
+    : null
 
 // LIVE_BASE: where the throwaway repo goes (default: system temp).
 const tmp = mkdtempSync(path.join(process.env.LIVE_BASE ?? os.tmpdir(), "arco-live-"))
@@ -53,19 +59,27 @@ const t0 = Date.now()
 const stamp = () => `${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s`
 const last = new Map<string, string>()
 const names = new Map<string, string>()
-const listen = (c: InstanceType<typeof ArcoClient>) => c.on("session.updated", (s: any) => {
-  // From the events, not the polls: a short turn can start and end between two polls.
-  if (s.status === "working") for (const t of tracks) if (t.id === s.id) t.sawWorking = true
-  const sig =`${s.status}${s.attention ? ":" + s.attention : ""} src=${s.meta.statusSource}${s.agentSessionId ? " native=" + String(s.agentSessionId).slice(0, 12) : ""}`
-  if (last.get(s.id) === sig) return
-  last.set(s.id, sig)
-  console.log(`${stamp()}  ${(names.get(s.id) ?? s.agent).padEnd(9)} ${s.id}  ${sig}`)
-  if (s.status === "failed") {
-    void c.request("session.screen", { id: s.id }).then((r: any) =>
-      console.log(r.text.split("\n").filter((l: string) => l.trim()).slice(-14).join("\n").replace(/^/gm, "            | ")),
-    )
-  }
-})
+const listen = (c: InstanceType<typeof ArcoClient>) =>
+  c.on("session.updated", (s: any) => {
+    // From the events, not the polls: a short turn can start and end between two polls.
+    if (s.status === "working") for (const t of tracks) if (t.id === s.id) t.sawWorking = true
+    const sig = `${s.status}${s.attention ? ":" + s.attention : ""} src=${s.meta.statusSource}${s.agentSessionId ? " native=" + String(s.agentSessionId).slice(0, 12) : ""}`
+    if (last.get(s.id) === sig) return
+    last.set(s.id, sig)
+    console.log(`${stamp()}  ${(names.get(s.id) ?? s.agent).padEnd(9)} ${s.id}  ${sig}`)
+    if (s.status === "failed") {
+      void c.request("session.screen", { id: s.id }).then((r: any) =>
+        console.log(
+          r.text
+            .split("\n")
+            .filter((l: string) => l.trim())
+            .slice(-14)
+            .join("\n")
+            .replace(/^/gm, "            | "),
+        ),
+      )
+    }
+  })
 listen(c)
 await c.request("subscribe")
 
@@ -96,18 +110,28 @@ for (const agent of agents) {
   })
   names.set(s.id, agent)
   tracks.push({ agent, id: s.id, sawWorking: false, turns: 0, trustAnswered: 0, approvals: 0, file, limited: false })
-  console.log(`${stamp()}  started ${agent} (${MODELS[agent]}${acp ? ", over ACP" : ""}) as ${s.id} in ${s.worktreePath}`)
+  console.log(
+    `${stamp()}  started ${agent} (${MODELS[agent]}${acp ? ", over ACP" : ""}) as ${s.id} in ${s.worktreePath}`,
+  )
 }
 
 const screen = async (id: string) => ((await c.request("session.screen", { id })) as { text: string }).text
-const tail = (t: string, n = 12) => t.split("\n").filter((l) => l.trim()).slice(-n).join("\n")
+const tail = (t: string, n = 12) =>
+  t
+    .split("\n")
+    .filter((l) => l.trim())
+    .slice(-n)
+    .join("\n")
 const send = (id: string, raw: string) => c.request("session.send", { id, raw })
 
 /** Answer the dialogs a first run in a new folder shows, and approve permission prompts. */
 async function babysit(t: Track, s: any) {
   const text = await screen(t.id)
   if (s.meta.blocker === "usage limit") {
-    if (!t.limited) console.log(`${stamp()}  ${t.agent.padEnd(9)} hit its usage limit; skipping its remaining checks:\n${tail(text, 4).replace(/^/gm, "            | ")}`)
+    if (!t.limited)
+      console.log(
+        `${stamp()}  ${t.agent.padEnd(9)} hit its usage limit; skipping its remaining checks:\n${tail(text, 4).replace(/^/gm, "            | ")}`,
+      )
     t.limited = true
     return
   }
@@ -127,16 +151,25 @@ async function babysit(t: Track, s: any) {
     await send(t.id, "\x1b[B".repeat(downs) + "\r")
     return
   }
-  const asks = s.attention === "permission" || (/(allow|approve|permission|proceed)\?/i.test(text) && /(yes|allow)/i.test(text) && s.status !== "working")
+  const asks =
+    s.attention === "permission" ||
+    (/(allow|approve|permission|proceed)\?/i.test(text) && /(yes|allow)/i.test(text) && s.status !== "working")
   if (asks && t.approvals < 6) {
     t.approvals++
-    console.log(`${stamp()}  ${t.agent.padEnd(9)} approving a prompt (Enter):\n${tail(text, 6).replace(/^/gm, "            | ")}`)
+    console.log(
+      `${stamp()}  ${t.agent.padEnd(9)} approving a prompt (Enter):\n${tail(text, 6).replace(/^/gm, "            | ")}`,
+    )
     await send(t.id, "\r")
   }
 }
 
 /** Wait until check passes for every agent; `limitedToo` for checks that don't need the model to answer. */
-async function until(label: string, ms: number, check: (t: Track, s: any) => Promise<boolean> | boolean, limitedToo = false) {
+async function until(
+  label: string,
+  ms: number,
+  check: (t: Track, s: any) => Promise<boolean> | boolean,
+  limitedToo = false,
+) {
   const end = Date.now() + ms
   const done = new Set<string>()
   const open = () => tracks.filter((t) => !done.has(t.id) && (limitedToo || !t.limited))
@@ -154,7 +187,9 @@ async function until(label: string, ms: number, check: (t: Track, s: any) => Pro
     await Bun.sleep(1500)
   }
   for (const t of open()) {
-    console.log(`${stamp()}  ${t.agent.padEnd(9)} ✗ ${label} (timed out). Screen:\n${tail(await screen(t.id), 18).replace(/^/gm, "            | ")}`)
+    console.log(
+      `${stamp()}  ${t.agent.padEnd(9)} ✗ ${label} (timed out). Screen:\n${tail(await screen(t.id), 18).replace(/^/gm, "            | ")}`,
+    )
   }
   return done
 }
@@ -162,7 +197,8 @@ async function until(label: string, ms: number, check: (t: Track, s: any) => Pro
 const results: Record<string, Record<string, string>> = {}
 for (const t of tracks) results[t.agent] = {}
 const mark = (done: Set<string>, key: string) => {
-  for (const t of tracks) results[t.agent]![key] = done.has(t.id) ? "ok" : t.limited ? "blocked (usage limit)" : "FAILED"
+  for (const t of tracks)
+    results[t.agent]![key] = done.has(t.id) ? "ok" : t.limited ? "blocked (usage limit)" : "FAILED"
 }
 
 try {
@@ -171,7 +207,13 @@ try {
   mark(
     await until("turn finished and file written", 300_000, async (t, s) => {
       const p = path.join(await wtOf(t.id), t.file)
-      return t.sawWorking && s.status === "waiting" && !s.attention && existsSync(p) && readFileSync(p, "utf8").includes("hello from")
+      return (
+        t.sawWorking &&
+        s.status === "waiting" &&
+        !s.attention &&
+        existsSync(p) &&
+        readFileSync(p, "utf8").includes("hello from")
+      )
     }),
     "first turn",
   )
@@ -191,10 +233,14 @@ try {
     const s: any = await c.request("session.get", { id: t.id })
     const u = s.meta.usage
     const ev: any[] = await c.request("session.events", { id: t.id })
-    const hooks = [...new Set(ev.filter((e) => e.type.startsWith("hook:")).map((e) => e.type.split(":").slice(1).join(":")))]
+    const hooks = [
+      ...new Set(ev.filter((e) => e.type.startsWith("hook:")).map((e) => e.type.split(":").slice(1).join(":"))),
+    ]
     results[t.agent]!.native = s.agentSessionId ? "ok" : "missing"
     results[t.agent]!.status = String(s.meta.statusSource)
-    results[t.agent]!.usage = u?.tokens ? `${u.tokens.input + u.tokens.cacheRead} in / ${u.tokens.output} out (${u.tokensSource})` : "unknown"
+    results[t.agent]!.usage = u?.tokens
+      ? `${u.tokens.input + u.tokens.cacheRead} in / ${u.tokens.output} out (${u.tokensSource})`
+      : "unknown"
     results[t.agent]!.model = String(u?.model ?? "?")
     results[t.agent]!.limits = u?.limits ? u.limits.map((l: any) => `${l.name} ${l.usedPercent}%`).join(", ") : "-"
     results[t.agent]!.hooks = hooks.join(" ") || "-"
@@ -209,16 +255,28 @@ try {
   mark(await until("stopped", 30_000, (_t, s) => ["stopped", "exited"].includes(s.status), true), "stop")
   for (const t of tracks) await c.request("session.resume", { id: t.id })
   mark(
-    await until("resumed and ready", 90_000, async (t, s) => s.status === "waiting" && !s.attention && (await screen(t.id)).length > 0, true),
+    await until(
+      "resumed and ready",
+      90_000,
+      async (t, s) => s.status === "waiting" && !s.attention && (await screen(t.id)).length > 0,
+      true,
+    ),
     "resume",
   )
   await Bun.sleep(3000)
   for (const t of tracks) {
     t.sawWorking = false
-    await c.request("session.send", { id: t.id, text: "What is the first word of the line you wrote into that file? Reply with only that word in uppercase." })
+    await c.request("session.send", {
+      id: t.id,
+      text: "What is the first word of the line you wrote into that file? Reply with only that word in uppercase.",
+    })
   }
   mark(
-    await until("answered the follow-up from memory", 180_000, async (t, s) => t.sawWorking && s.status === "waiting" && (await screen(t.id)).includes("HELLO")),
+    await until(
+      "answered the follow-up from memory",
+      180_000,
+      async (t, s) => t.sawWorking && s.status === "waiting" && (await screen(t.id)).includes("HELLO"),
+    ),
     "remembers after resume",
   )
 
@@ -226,8 +284,19 @@ try {
   if (reviewer && tracks[0]) {
     const rv: any = await c.request("session.review", { id: tracks[0].id, agent: reviewer, model: MODELS[reviewer] })
     names.set(rv.id, "reviewer")
-    console.log(`${stamp()}  ${reviewer} (${MODELS[reviewer]}) reviews ${tracks[0].agent} as ${rv.id} in ${rv.worktreePath}`)
-    const rt: Track = { agent: "reviewer", id: rv.id, sawWorking: false, turns: 0, trustAnswered: 0, approvals: 0, file: "", limited: false }
+    console.log(
+      `${stamp()}  ${reviewer} (${MODELS[reviewer]}) reviews ${tracks[0].agent} as ${rv.id} in ${rv.worktreePath}`,
+    )
+    const rt: Track = {
+      agent: "reviewer",
+      id: rv.id,
+      sawWorking: false,
+      turns: 0,
+      trustAnswered: 0,
+      approvals: 0,
+      file: "",
+      limited: false,
+    }
     const end = Date.now() + 300_000
     let r: any = rv
     while (Date.now() < end && !r.meta.reviewReady) {
@@ -249,15 +318,26 @@ try {
   if (restartCheck) {
     for (const t of tracks) {
       t.sawWorking = false
-      await c.request("session.send", { id: t.id, text: "Without using any tools, write a 3000-word story about a lighthouse keeper in your reply. Number the paragraphs." })
+      await c.request("session.send", {
+        id: t.id,
+        text: "Without using any tools, write a 3000-word story about a lighthouse keeper in your reply. Number the paragraphs.",
+      })
     }
     // Restarted as soon as every one is at it, so none has finished.
     mark(await until("working on a long answer", 120_000, (t) => t.sawWorking), "long turn")
     // env given outright: a child started without it gets this process's environment from before the
     // isolation above, and would restart the real daemon.
-    const p = Bun.spawnSync([process.execPath, MAIN, "daemon", "restart", "--json"], { env: { ...process.env }, stdout: "pipe", stderr: "pipe", windowsHide: true })
+    const p = Bun.spawnSync([process.execPath, MAIN, "daemon", "restart", "--json"], {
+      env: { ...process.env },
+      stdout: "pipe",
+      stderr: "pipe",
+      windowsHide: true,
+    })
     const r = JSON.parse(p.stdout.toString() || "null")
-    const ids = (l: any[] | undefined) => l?.map((x) => `${names.get(x.id) ?? x.id}${x.meta?.notContinued ? ` (${x.meta.notContinued})` : ""}`).join(", ") || "-"
+    const ids = (l: any[] | undefined) =>
+      l
+        ?.map((x) => `${names.get(x.id) ?? x.id}${x.meta?.notContinued ? ` (${x.meta.notContinued})` : ""}`)
+        .join(", ") || "-"
     console.log(`${stamp()}  daemon restarted mid-turn: continued ${ids(r?.continued)}; detached ${ids(r?.detached)}`)
     c = await ArcoClient.connect({ client: "live", autostart: false })
     listen(c)

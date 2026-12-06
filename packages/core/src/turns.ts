@@ -26,7 +26,10 @@ export async function recordTurn(worktree: string, id: string, n: number): Promi
 
 /** The session's checkpoints, in order. */
 export async function listTurns(cwd: string, id: string): Promise<Turn[]> {
-  const r = await git(["for-each-ref", "--format=%(refname) %(objectname) %(committerdate:unix)", `refs/arco/turns/${id}/`], { cwd, allowFail: true })
+  const r = await git(
+    ["for-each-ref", "--format=%(refname) %(objectname) %(committerdate:unix)", `refs/arco/turns/${id}/`],
+    { cwd, allowFail: true },
+  )
   return r.stdout
     .split("\n")
     .filter(Boolean)
@@ -39,7 +42,11 @@ export async function listTurns(cwd: string, id: string): Promise<Turn[]> {
 }
 
 /** What turn n changed: from the checkpoint before it to its own. */
-export async function turnChanges(cwd: string, turns: Turn[], n: number): Promise<{ from: string; to: string; files: ChangedFile[] } | null> {
+export async function turnChanges(
+  cwd: string,
+  turns: Turn[],
+  n: number,
+): Promise<{ from: string; to: string; files: ChangedFile[] } | null> {
   const i = turns.findIndex((t) => t.n === n)
   if (i <= 0) return null
   const from = turns[i - 1]!.commit
@@ -51,7 +58,10 @@ export async function turnChanges(cwd: string, turns: Turn[], n: number): Promis
  * Puts the worktree's files back as they were in `commit`: changed and removed files come back
  * from it, files made since are deleted. Only the files change: the index, HEAD and branch stay.
  */
-export async function restoreFiles(worktree: string, commit: string): Promise<{ restored: string[]; deleted: string[] }> {
+export async function restoreFiles(
+  worktree: string,
+  commit: string,
+): Promise<{ restored: string[]; deleted: string[] }> {
   const now = (await snapshot(worktree)).commit
   const d = await git(["diff", "--name-status", "--no-renames", "-z", commit, now], { cwd: worktree })
   const parts = d.stdout.split("\0").filter(Boolean)

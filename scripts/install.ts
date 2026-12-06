@@ -17,7 +17,10 @@ const built = path.join(root, "dist", exe)
 const dir = path.resolve(process.env.ARCO_INSTALL_DIR ?? path.join(os.homedir(), ".local", "bin"))
 const target = path.join(dir, exe)
 
-const build = Bun.spawnSync([process.execPath, path.join(root, "scripts", "build.ts")], { stdout: "inherit", stderr: "inherit" })
+const build = Bun.spawnSync([process.execPath, path.join(root, "scripts", "build.ts")], {
+  stdout: "inherit",
+  stderr: "inherit",
+})
 if (build.exitCode !== 0) process.exit(build.exitCode || 1)
 
 mkdirSync(dir, { recursive: true })
@@ -42,7 +45,10 @@ const norm = (p: string) => {
   const r = path.resolve(p).replace(/[\\/]+$/, "")
   return win ? r.toLowerCase() : r
 }
-const onPath = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean).some((p) => norm(p) === norm(dir))
+const onPath = (process.env.PATH ?? "")
+  .split(path.delimiter)
+  .filter(Boolean)
+  .some((p) => norm(p) === norm(dir))
 if (!onPath) {
   console.log(`\n${dir} is not on your PATH. To add it:`)
   console.log(
@@ -70,6 +76,8 @@ if (running) {
   } else {
     const n = busy?.length ?? 0
     const why = n ? `, and ${n === 1 ? "an agent is" : `${n} agents are`} mid-turn there` : ""
-    console.log(`\nThe arco daemon still runs the previous version${why}. Restart it when ${n ? (n === 1 ? "it finishes" : "they finish") : "you're ready"}, or now (agents continue where they were): arco daemon restart`)
+    console.log(
+      `\nThe arco daemon still runs the previous version${why}. Restart it when ${n ? (n === 1 ? "it finishes" : "they finish") : "you're ready"}, or now (agents continue where they were): arco daemon restart`,
+    )
   }
 }

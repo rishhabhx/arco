@@ -9,7 +9,12 @@ import type { AgentKind, SessionInfo } from "./types.ts"
 
 export const REVIEW_FILE = "ARCO_REVIEW.md"
 
-export function reviewPrompt(opts: { author: SessionInfo; mergeBase: string; snapshot: string; guidelines: string | null }) {
+export function reviewPrompt(opts: {
+  author: SessionInfo
+  mergeBase: string
+  snapshot: string
+  guidelines: string | null
+}) {
   const { author } = opts
   const task = author.prompt ? `\nThe author was asked to do this:\n"""\n${author.prompt}\n"""\n` : ""
   return [
@@ -55,5 +60,5 @@ export function feedbackPrompt(reviewer: AgentKind, review: ReviewResult) {
 export function pickReviewer(author: AgentKind, installed: AgentKind[]): AgentKind {
   const order: AgentKind[] = ["claude", "codex", "opencode", "antigravity", "grok", "fx"]
   const others = order.filter((k) => k !== author && installed.includes(k))
-  return others[0] ?? (installed.includes(author) ? author : order.find((k) => installed.includes(k)) ?? author)
+  return others[0] ?? (installed.includes(author) ? author : (order.find((k) => installed.includes(k)) ?? author))
 }

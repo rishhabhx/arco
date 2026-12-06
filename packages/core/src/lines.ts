@@ -14,7 +14,13 @@ let shared: Buffer | null = null
  * `end` is just past the last whole line: a line still being written is read again whole next
  * time. With `budget`, stops at the first line end after that many bytes (`more`: there's more).
  */
-export function readLines(file: string, from: number, size: number, onLine: (line: string, at: number) => void, budget = Number.POSITIVE_INFINITY): { end: number; more: boolean } {
+export function readLines(
+  file: string,
+  from: number,
+  size: number,
+  onLine: (line: string, at: number) => void,
+  budget = Number.POSITIVE_INFINITY,
+): { end: number; more: boolean } {
   if (size <= from) return { end: from, more: false }
   // Reused: a call reads synchronously from start to end, so no other read shares it meanwhile.
   const buf = (shared ??= Buffer.allocUnsafe(PIECE))

@@ -27,16 +27,27 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
       const statuses = await Promise.all(accounts.map((a) => statusOf(d, a, Boolean(p.refresh))))
       return accounts.map((a, i) => ({ ...row(a), status: statuses[i] }))
     },
-    "account.add": (_c, p) => addAccount(d.store, p.provider, p.label, { inherit: p.inherit, gateway: p.gateway ?? null }),
+    "account.add": (_c, p) =>
+      addAccount(d.store, p.provider, p.label, { inherit: p.inherit, gateway: p.gateway ?? null }),
     // A gateway account's API key: kept where gateways.ts says, never sent back.
     "account.setKey": async (_c, p) => {
       const a = d.store.getAccount(p.id)
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
-      if (!a.gateway) throw new ArcoError("invalid_arguments", `${a.id} signs in with ${adapterFor(a.provider).label}'s own login, not a key.`, `arco account login ${a.id}`)
+      if (!a.gateway)
+        throw new ArcoError(
+          "invalid_arguments",
+          `${a.id} signs in with ${adapterFor(a.provider).label}'s own login, not a key.`,
+          `arco account login ${a.id}`,
+        )
       const key = cleanKey(p.key)
       // Asked of the gateway first: a key it refuses isn't kept. One it can't be asked about is.
       const check = await gatewayStatus(a, { key, store: "file" })
-      if (check.signedIn === false) throw new ArcoError("key_refused", `${GATEWAYS[a.gateway].label} refused that key; nothing was saved.`, `arco account key ${a.id}`)
+      if (check.signedIn === false)
+        throw new ArcoError(
+          "key_refused",
+          `${GATEWAYS[a.gateway].label} refused that key; nothing was saved.`,
+          `arco account key ${a.id}`,
+        )
       const store = await saveGatewayKey(a, key)
       d.gatewayKeys.set(a.id, key)
       d.accountStatuses.delete(a.id)
@@ -45,7 +56,8 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
     "account.remove": async (_c, p) => {
       const a = d.store.getAccount(p.id)
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
-      if (a.profileDir === null) throw new ArcoError("invalid_arguments", "The default account is your normal login; arco can't remove it.")
+      if (a.profileDir === null)
+        throw new ArcoError("invalid_arguments", "The default account is your normal login; arco can't remove it.")
       if (a.gateway) {
         await forgetGatewayKey(a)
         d.gatewayKeys.delete(a.id)
@@ -63,7 +75,12 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
     "account.login": async (_c, p) => {
       const a = d.store.getAccount(p.id) ?? d.store.getAccount(defaultAccountId(p.id as AccountProvider))
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
-      if (a.gateway) throw new ArcoError("uses_key", `${a.id} runs through ${GATEWAYS[a.gateway].label}: it takes an API key, not a sign-in.`, `arco account key ${a.id}`)
+      if (a.gateway)
+        throw new ArcoError(
+          "uses_key",
+          `${a.id} runs through ${GATEWAYS[a.gateway].label}: it takes an API key, not a sign-in.`,
+          `arco account key ${a.id}`,
+        )
       // One sign-in at a time per account: asking again opens the one in progress.
       const pending = signingIn(d).get(a.id)
       if (pending) return d.view(d.rt(pending))
@@ -77,8 +94,16 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
           )
         }
       }
-      return createSession(d, 
-        { agent: a.provider, cwd: p.cwd ?? paths.home, worktree: false, title: `login ${a.id}`, accountId: a.id, kind: "login" },
+      return createSession(
+        d,
+        {
+          agent: a.provider,
+          cwd: p.cwd ?? paths.home,
+          worktree: false,
+          title: `login ${a.id}`,
+          accountId: a.id,
+          kind: "login",
+        },
         { argv: loginArgv(a.provider) },
       )
     },
@@ -93,12 +118,29 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
         return { session: null, status: await statusOf(d, a, true) }
       }
       const cmd = logoutArgv(a.provider)
-      if (!cmd) throw new ArcoError("unsupported", `${adapterFor(a.provider).label} signs in and out on its own; arco can't sign it out.`)
-      if (signingIn(d).get(a.id)) throw new ArcoError("busy", `A sign-in for ${a.id} is still running; finish or stop it first.`, `arco stop ${signingIn(d).get(a.id)}`)
+      if (!cmd)
+        throw new ArcoError(
+          "unsupported",
+          `${adapterFor(a.provider).label} signs in and out on its own; arco can't sign it out.`,
+        )
+      if (signingIn(d).get(a.id))
+        throw new ArcoError(
+          "busy",
+          `A sign-in for ${a.id} is still running; finish or stop it first.`,
+          `arco stop ${signingIn(d).get(a.id)}`,
+        )
       if (cmd.interactive) {
         // It asks which sign-in to remove: a session, like a sign-in.
-        const session = await createSession(d, 
-          { agent: a.provider, cwd: p.cwd ?? paths.home, worktree: false, title: `logout ${a.id}`, accountId: a.id, kind: "login" },
+        const session = await createSession(
+          d,
+          {
+            agent: a.provider,
+            cwd: p.cwd ?? paths.home,
+            worktree: false,
+            title: `logout ${a.id}`,
+            accountId: a.id,
+            kind: "login",
+          },
           { argv: cmd.argv },
         )
         return { session, status: null }
@@ -107,12 +149,24 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
       d.accountStatuses.delete(a.id)
       if (!r) throw new ArcoError("not_found", `${cmd.argv.join(" ")} didn't run (is ${a.provider} installed?).`)
       const status = await statusOf(d, a, true)
-      if (status.signedIn) throw new ArcoError("failed", `${cmd.argv.join(" ")} ran, but ${a.id} is still signed in${who(status)}: ${r.out.trim().split(/\r?\n/).pop() ?? ""}`)
+      if (status.signedIn)
+        throw new ArcoError(
+          "failed",
+          `${cmd.argv.join(" ")} ran, but ${a.id} is still signed in${who(status)}: ${r.out.trim().split(/\r?\n/).pop() ?? ""}`,
+        )
       return { session: null, status }
     },
     "agents.detect": () => detectAgents(),
-    doctor: (_c, p) => runDoctor({ cwd: path.resolve(String(p?.cwd ?? ".")), accounts: d.store.listAccounts(), colorsKnown: Boolean(d.colors) }),
+    doctor: (_c, p) =>
+      runDoctor({
+        cwd: path.resolve(String(p?.cwd ?? ".")),
+        accounts: d.store.listAccounts(),
+        colorsKnown: Boolean(d.colors),
+      }),
     "usage.summary": (_c, p) =>
-      summarizeUsage(d.allSessions(), { repoPath: p?.repoPath ? path.resolve(String(p.repoPath)) : null, windowHours: loadUserConfig().watch.windowHours }),
+      summarizeUsage(d.allSessions(), {
+        repoPath: p?.repoPath ? path.resolve(String(p.repoPath)) : null,
+        windowHours: loadUserConfig().watch.windowHours,
+      }),
   }
 }

@@ -25,7 +25,10 @@ export function normalizeColor(spec: unknown): string | null {
   if (/^#[0-9a-f]{3}$/.test(s)) return "#" + [...s.slice(1)].map((c) => c + c).join("")
   const m = /^rgb:([0-9a-f]{1,4})\/([0-9a-f]{1,4})\/([0-9a-f]{1,4})$/.exec(s)
   if (!m) return null
-  const scale = (c: string) => Math.round((parseInt(c, 16) / (16 ** c.length - 1)) * 255).toString(16).padStart(2, "0")
+  const scale = (c: string) =>
+    Math.round((parseInt(c, 16) / (16 ** c.length - 1)) * 255)
+      .toString(16)
+      .padStart(2, "0")
   return "#" + scale(m[1]!) + scale(m[2]!) + scale(m[3]!)
 }
 
@@ -42,17 +45,23 @@ export function mergeColors(prev: TerminalColors | null, next: TerminalColors): 
   next.palette.forEach((c, i) => {
     if (c) palette[i] = c
   })
-  return { palette, foreground: next.foreground ?? prev?.foreground ?? null, background: next.background ?? prev?.background ?? null }
+  return {
+    palette,
+    foreground: next.foreground ?? prev?.foreground ?? null,
+    background: next.background ?? prev?.background ?? null,
+  }
 }
 
 /** Whether a chunk has an OSC start (ESC ]) or ends in an ESC that may begin one. */
 function mayHoldOsc(b: Uint8Array): boolean {
-  for (let i = b.indexOf(0x1b); i >= 0; i = b.indexOf(0x1b, i + 1)) if (i === b.length - 1 || b[i + 1] === 0x5d) return true
+  for (let i = b.indexOf(0x1b); i >= 0; i = b.indexOf(0x1b, i + 1))
+    if (i === b.length - 1 || b[i + 1] === 0x5d) return true
   return false
 }
 
 /** "#rrggbb" as xterm reports it: rgb:rrrr/gggg/bbbb. */
-const xtermSpec = (hex: string) => `rgb:${hex.slice(1, 3).repeat(2)}/${hex.slice(3, 5).repeat(2)}/${hex.slice(5, 7).repeat(2)}`
+const xtermSpec = (hex: string) =>
+  `rgb:${hex.slice(1, 3).repeat(2)}/${hex.slice(3, 5).repeat(2)}/${hex.slice(5, 7).repeat(2)}`
 
 /**
  * Colour queries in a session's output (OSC 4 palette entries, OSC 10/11 default text and

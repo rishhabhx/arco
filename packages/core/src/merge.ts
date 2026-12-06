@@ -27,8 +27,10 @@ async function identityEnv(cwd: string): Promise<Record<string, string>> {
   const name = await git(["config", "user.name"], { cwd, allowFail: true })
   const email = await git(["config", "user.email"], { cwd, allowFail: true })
   const env: Record<string, string> = {}
-  if (name.code !== 0 || !name.stdout.trim()) Object.assign(env, { GIT_AUTHOR_NAME: "arco", GIT_COMMITTER_NAME: "arco" })
-  if (email.code !== 0 || !email.stdout.trim()) Object.assign(env, { GIT_AUTHOR_EMAIL: "arco@localhost", GIT_COMMITTER_EMAIL: "arco@localhost" })
+  if (name.code !== 0 || !name.stdout.trim())
+    Object.assign(env, { GIT_AUTHOR_NAME: "arco", GIT_COMMITTER_NAME: "arco" })
+  if (email.code !== 0 || !email.stdout.trim())
+    Object.assign(env, { GIT_AUTHOR_EMAIL: "arco@localhost", GIT_COMMITTER_EMAIL: "arco@localhost" })
   return env
 }
 
@@ -79,7 +81,13 @@ export async function localBranch(repoRoot: string, ref: string | null): Promise
  * Merge `source` (a commit) into local branch `target`. Conflicts are found before anything moves;
  * on conflict nothing changes and the conflicting files are returned.
  */
-export async function mergeInto(opts: { repoRoot: string; source: string; target: string; strategy: MergeStrategy; message: string }): Promise<MergeResult> {
+export async function mergeInto(opts: {
+  repoRoot: string
+  source: string
+  target: string
+  strategy: MergeStrategy
+  message: string
+}): Promise<MergeResult> {
   const { repoRoot, source, target, strategy, message } = opts
   const targetSha = await resolveRef(repoRoot, `refs/heads/${target}`)
   if (!targetSha) throw new ArcoError("no_target", `There is no local branch ${target} to merge into.`)
@@ -91,19 +99,35 @@ export async function mergeInto(opts: { repoRoot: string; source: string; target
   let result: string
   if (strategy === "ff" || (strategy === "merge" && canFastForward)) {
     if (!canFastForward) {
-      throw new ArcoError("not_fast_forward", `${target} has moved on since this work started, so it can't be fast-forwarded.`)
+      throw new ArcoError(
+        "not_fast_forward",
+        `${target} has moved on since this work started, so it can't be fast-forwarded.`,
+      )
     }
     result = sourceSha
   } else {
-    const mt = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", targetSha, sourceSha], { cwd: repoRoot, allowFail: true })
+    const mt = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", targetSha, sourceSha], {
+      cwd: repoRoot,
+      allowFail: true,
+    })
     if (mt.code === 1) {
-      const files = [...new Set(mt.stdout.split("\n").map((l) => l.trim()).filter(Boolean).slice(1))]
+      const files = [
+        ...new Set(
+          mt.stdout
+            .split("\n")
+            .map((l) => l.trim())
+            .filter(Boolean)
+            .slice(1),
+        ),
+      ]
       return { status: "conflict", target, files }
     }
     if (mt.code !== 0) throw new ArcoError("git_failed", `git merge-tree failed: ${mt.stderr.trim()}`)
     const tree = mt.stdout.split("\n")[0]!.trim()
     const parents = strategy === "squash" ? ["-p", targetSha] : ["-p", targetSha, "-p", sourceSha]
-    result = (await git(["commit-tree", tree, ...parents, "-m", message], { cwd: repoRoot, env: await identityEnv(repoRoot) })).stdout.trim()
+    result = (
+      await git(["commit-tree", tree, ...parents, "-m", message], { cwd: repoRoot, env: await identityEnv(repoRoot) })
+    ).stdout.trim()
   }
 
   const checkout = await checkoutOf(repoRoot, target)
@@ -117,7 +141,9 @@ export async function mergeInto(opts: { repoRoot: string; source: string; target
       )
     }
   } else {
-    await git(["update-ref", "-m", `arco: merge into ${target}`, `refs/heads/${target}`, result, targetSha], { cwd: repoRoot })
+    await git(["update-ref", "-m", `arco: merge into ${target}`, `refs/heads/${target}`, result, targetSha], {
+      cwd: repoRoot,
+    })
   }
   return { status: "merged", commit: result, target, fastForward: result === sourceSha, checkout }
 }
@@ -131,10 +157,17 @@ export async function syncFromBase(worktree: string, baseRef: string, message: s
   if (!base) throw new ArcoError("no_target", `Cannot resolve ${baseRef}.`)
   const head = await headCommit(worktree)
   if (head && (await isAncestor(worktree, base, head))) return { status: "up_to_date", commit: head }
-  const r = await git(["merge", "--no-ff", "-m", message, base], { cwd: worktree, allowFail: true, env: await identityEnv(worktree) })
+  const r = await git(["merge", "--no-ff", "-m", message, base], {
+    cwd: worktree,
+    allowFail: true,
+    env: await identityEnv(worktree),
+  })
   if (r.code === 0) return { status: "merged", commit: (await headCommit(worktree))! }
   const unmerged = (await git(["diff", "--name-only", "--diff-filter=U"], { cwd: worktree, allowFail: true })).stdout
-  const files = unmerged.split("\n").map((l) => l.trim()).filter(Boolean)
+  const files = unmerged
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
   if (!files.length) throw new ArcoError("git_failed", `git merge failed: ${(r.stderr || r.stdout).trim()}`)
   return { status: "conflict", files }
 }
@@ -175,26 +208,60 @@ export async function openPullRequest(opts: {
   dryRun?: boolean
 }): Promise<PrResult> {
   const { worktree, branch, base } = opts
-  const remotes = (await git(["remote"], { cwd: worktree })).stdout.split("\n").map((l) => l.trim()).filter(Boolean)
+  const remotes = (await git(["remote"], { cwd: worktree })).stdout
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
   const configured = (await git(["config", `branch.${base}.remote`], { cwd: worktree, allowFail: true })).stdout.trim()
   const remote = remotes.includes(configured) ? configured : remotes.includes("origin") ? "origin" : remotes[0]
-  if (!remote) throw new ArcoError("no_remote", "This repository has no remote to push to.", "git remote add origin <url>")
+  if (!remote)
+    throw new ArcoError("no_remote", "This repository has no remote to push to.", "git remote add origin <url>")
   const url = (await git(["remote", "get-url", remote], { cwd: worktree })).stdout.trim()
   const push = ["git", "push", "-u", remote, `${branch}:${branch}`]
   const gh = Bun.which("gh")
-  const ghCmd = ["gh", "pr", "create", "--head", branch, "--base", base.replace(new RegExp(`^${remote}/`), ""), "--title", opts.title, "--body", opts.body]
+  const ghCmd = [
+    "gh",
+    "pr",
+    "create",
+    "--head",
+    branch,
+    "--base",
+    base.replace(new RegExp(`^${remote}/`), ""),
+    "--title",
+    opts.title,
+    "--body",
+    opts.body,
+  ]
   if (opts.draft) ghCmd.push("--draft")
   const useGh = Boolean(gh) && /github\.com[:/]/i.test(url)
   const commands = useGh ? [push, ghCmd] : [push]
   if (opts.dryRun) return { remote, branch, base, pushed: false, url: null, via: "dry-run", commands }
 
   const p = await git(push.slice(1), { cwd: worktree, allowFail: true })
-  if (p.code !== 0) throw new ArcoError("push_failed", `git push failed: ${(p.stderr || p.stdout).trim().split("\n").slice(-3).join(" ")}`)
+  if (p.code !== 0)
+    throw new ArcoError(
+      "push_failed",
+      `git push failed: ${(p.stderr || p.stdout).trim().split("\n").slice(-3).join(" ")}`,
+    )
   if (!useGh) return { remote, branch, base, pushed: true, url: null, via: "manual", commands }
 
-  const proc = Bun.spawn([gh!, ...ghCmd.slice(1)], { cwd: worktree, stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true })
-  const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
-  if (code !== 0) throw new ArcoError("pr_failed", `The branch was pushed, but gh pr create failed: ${stderr.trim().split("\n").slice(-2).join(" ")}`)
+  const proc = Bun.spawn([gh!, ...ghCmd.slice(1)], {
+    cwd: worktree,
+    stdout: "pipe",
+    stderr: "pipe",
+    stdin: "ignore",
+    windowsHide: true,
+  })
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ])
+  if (code !== 0)
+    throw new ArcoError(
+      "pr_failed",
+      `The branch was pushed, but gh pr create failed: ${stderr.trim().split("\n").slice(-2).join(" ")}`,
+    )
   const link = stdout.match(/https?:\/\/\S+/)?.[0] ?? null
   return { remote, branch, base, pushed: true, url: link, via: "gh", commands }
 }
@@ -210,17 +277,30 @@ export async function checkNewBranch(repoRoot: string, name: string): Promise<vo
   for (let i = 1; i < parts.length; i++) {
     const parent = parts.slice(0, i).join("/")
     if (await resolveRef(repoRoot, `refs/heads/${parent}`)) {
-      throw new ArcoError("invalid_arguments", `Git can't create ${name} because a branch named ${parent} exists; pick another name.`)
+      throw new ArcoError(
+        "invalid_arguments",
+        `Git can't create ${name} because a branch named ${parent} exists; pick another name.`,
+      )
     }
   }
-  const below = await git(["for-each-ref", "--count=1", "--format=%(refname:short)", `refs/heads/${name}/`], { cwd: repoRoot, allowFail: true })
-  if (below.stdout.trim()) throw new ArcoError("invalid_arguments", `Git can't create ${name} because ${below.stdout.trim()} exists; pick another name.`)
+  const below = await git(["for-each-ref", "--count=1", "--format=%(refname:short)", `refs/heads/${name}/`], {
+    cwd: repoRoot,
+    allowFail: true,
+  })
+  if (below.stdout.trim())
+    throw new ArcoError(
+      "invalid_arguments",
+      `Git can't create ${name} because ${below.stdout.trim()} exists; pick another name.`,
+    )
 }
 
 /** Create a local branch at `at` (it must not exist yet). */
 export async function createBranch(repoRoot: string, name: string, at: string): Promise<void> {
   await checkNewBranch(repoRoot, name)
-  const r = await git(["update-ref", "-m", "arco: integration branch", `refs/heads/${name}`, at, ""], { cwd: repoRoot, allowFail: true })
+  const r = await git(["update-ref", "-m", "arco: integration branch", `refs/heads/${name}`, at, ""], {
+    cwd: repoRoot,
+    allowFail: true,
+  })
   if (r.code !== 0) throw new ArcoError("git_failed", `Couldn't create ${name}: ${r.stderr.trim()}`)
 }
 
@@ -237,7 +317,11 @@ export interface StackPlan {
  * same lines. Only object-database writes happen (trees and unreferenced commits); no ref, index or
  * file changes.
  */
-export async function planStack(repoRoot: string, tip: string, items: { id: string; commit: string }[]): Promise<StackPlan> {
+export async function planStack(
+  repoRoot: string,
+  tip: string,
+  items: { id: string; commit: string }[],
+): Promise<StackPlan> {
   const env = await identityEnv(repoRoot)
   const order: string[] = []
   let pending = [...items]
@@ -248,11 +332,19 @@ export async function planStack(repoRoot: string, tip: string, items: { id: stri
       if (!(await isAncestor(repoRoot, it.commit, tip))) {
         if (await isAncestor(repoRoot, tip, it.commit)) tip = it.commit
         else {
-          const mt = await git(["merge-tree", "--write-tree", "--no-messages", tip, it.commit], { cwd: repoRoot, allowFail: true })
+          const mt = await git(["merge-tree", "--write-tree", "--no-messages", tip, it.commit], {
+            cwd: repoRoot,
+            allowFail: true,
+          })
           if (mt.code === 1) continue
           if (mt.code !== 0) throw new ArcoError("git_failed", `git merge-tree failed: ${mt.stderr.trim()}`)
           const tree = mt.stdout.split("\n")[0]!.trim()
-          tip = (await git(["commit-tree", tree, "-p", tip, "-p", it.commit, "-m", "arco: planned merge"], { cwd: repoRoot, env })).stdout.trim()
+          tip = (
+            await git(["commit-tree", tree, "-p", tip, "-p", it.commit, "-m", "arco: planned merge"], {
+              cwd: repoRoot,
+              env,
+            })
+          ).stdout.trim()
         }
       }
       order.push(it.id)
@@ -262,8 +354,22 @@ export async function planStack(repoRoot: string, tip: string, items: { id: stri
   }
   const conflicts: StackPlan["conflicts"] = []
   for (const it of pending) {
-    const mt = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", tip, it.commit], { cwd: repoRoot, allowFail: true })
-    conflicts.push({ id: it.id, files: [...new Set(mt.stdout.split("\n").map((l) => l.trim()).filter(Boolean).slice(1))] })
+    const mt = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", tip, it.commit], {
+      cwd: repoRoot,
+      allowFail: true,
+    })
+    conflicts.push({
+      id: it.id,
+      files: [
+        ...new Set(
+          mt.stdout
+            .split("\n")
+            .map((l) => l.trim())
+            .filter(Boolean)
+            .slice(1),
+        ),
+      ],
+    })
   }
   return { order, conflicts }
 }

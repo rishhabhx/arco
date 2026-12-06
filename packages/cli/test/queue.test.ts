@@ -77,43 +77,51 @@ afterAll(async () => {
   await removeWhenFree(tmp)
 }, 30000)
 
-test.skipIf(win && !hasNode)("a second agent on the same account waits for a free slot", async () => {
-  const a = (await arco("new", "first task", "--title", "first")).session
-  expect(a.status).toBe("starting")
-  const b = (await arco("new", "second task", "--title", "second")).session
-  expect(b.status).toBe("queued")
-  // Another account is not affected by claude:default's limit.
-  const other = (await arco("account", "add", "claude", "work")).account
-  const c = (await arco("new", "third task", "--title", "third", "--account", other.id)).session
-  expect(c.status).toBe("starting")
+test.skipIf(win && !hasNode)(
+  "a second agent on the same account waits for a free slot",
+  async () => {
+    const a = (await arco("new", "first task", "--title", "first")).session
+    expect(a.status).toBe("starting")
+    const b = (await arco("new", "second task", "--title", "second")).session
+    expect(b.status).toBe("queued")
+    // Another account is not affected by claude:default's limit.
+    const other = (await arco("account", "add", "claude", "work")).account
+    const c = (await arco("new", "third task", "--title", "third", "--account", other.id)).session
+    expect(c.status).toBe("starting")
 
-  // Still queued while the first holds the slot.
-  await Bun.sleep(800)
-  expect(await statusOf(b.id)).toBe("queued")
+    // Still queued while the first holds the slot.
+    await Bun.sleep(800)
+    expect(await statusOf(b.id)).toBe("queued")
 
-  await arco("stop", a.id)
-  await waitFor(async () => (await statusOf(b.id)) === "starting")
-  const events: any[] = await arco("ls").then(async () => {
-    const { ArcoClient } = await import("@arco/core")
-    Object.assign(process.env, { ARCO_HOME: env.ARCO_HOME, ARCO_SOCKET: env.ARCO_SOCKET })
-    const cl = await ArcoClient.connect({ autostart: false })
-    const ev = await cl.request("session.events", { id: b.id })
-    cl.close()
-    return ev
-  })
-  expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(["queued", "started"]))
-}, 45000)
+    await arco("stop", a.id)
+    await waitFor(async () => (await statusOf(b.id)) === "starting")
+    const events: any[] = await arco("ls").then(async () => {
+      const { ArcoClient } = await import("@arco/core")
+      Object.assign(process.env, { ARCO_HOME: env.ARCO_HOME, ARCO_SOCKET: env.ARCO_SOCKET })
+      const cl = await ArcoClient.connect({ autostart: false })
+      const ev = await cl.request("session.events", { id: b.id })
+      cl.close()
+      return ev
+    })
+    expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(["queued", "started"]))
+  },
+  45000,
+)
 
-test.skipIf(win && !hasNode)("a queued session can be stopped and started later", async () => {
-  const d = (await arco("new", "fourth task", "--title", "fourth")).session
-  expect(d.status).toBe("queued")
-  await arco("stop", d.id)
-  expect(await statusOf(d.id)).toBe("stopped")
-  // Resuming re-queues it while the slot is still taken...
-  await arco("resume", d.id)
-  expect(await statusOf(d.id)).toBe("queued")
-  // ...and it starts once the slot frees.
-  const running = ((await arco("ls")).sessions as any[]).find((s) => s.title === "second")
-  await arco("stop", running.id)
-  await waitFor(async () => (await statusOf(d.id)) === "starting")
-}, 45000)
+test.skipIf(win && !hasNode)(
+  "a queued session can be stopped and started later",
+  async () => {
+    const d = (await arco("new", "fourth task", "--title", "fourth")).session
+    expect(d.status).toBe("queued")
+    await arco("stop", d.id)
+    expect(await statusOf(d.id)).toBe("stopped")
+    // Resuming re-queues it while the slot is still taken...
+    await arco("resume", d.id)
+    expect(await statusOf(d.id)).toBe("queued")
+    // ...and it starts once the slot frees.
+    const running = ((await arco("ls")).sessions as any[]).find((s) => s.title === "second")
+    await arco("stop", running.id)
+    await waitFor(async () => (await statusOf(d.id)) === "starting")
+  },
+  45000,
+)

@@ -27,17 +27,23 @@ test("in so long, from when it was said", () => {
 })
 
 test("an epoch after the message, as older Claude Code gave it", () => {
-  expect(resetFromText("Claude AI usage limit reached|1796500000", at("2026-12-05T10:00:00Z"))?.at).toBe(1796500000 * 1000)
+  expect(resetFromText("Claude AI usage limit reached|1796500000", at("2026-12-05T10:00:00Z"))?.at).toBe(
+    1796500000 * 1000,
+  )
   // One already past says nothing about the next reset.
   expect(resetFromText("Claude AI usage limit reached|1700000000", at("2026-12-05T10:00:00Z"))).toBeNull()
 })
 
 test("local clock times, with or without a date", () => {
   const ref = new Date(2026, 11, 5, 10, 0).getTime()
-  expect(resetFromText("You've hit your usage limit. Try again at 5:40 PM.", ref)?.at).toBe(new Date(2026, 11, 5, 17, 40).getTime())
+  expect(resetFromText("You've hit your usage limit. Try again at 5:40 PM.", ref)?.at).toBe(
+    new Date(2026, 11, 5, 17, 40).getTime(),
+  )
   expect(resetFromText("try again at 9:15 AM", ref)?.at).toBe(new Date(2026, 11, 6, 9, 15).getTime())
   expect(resetFromText("try again at Sep 15th, 2027 8:00 PM", ref)?.at).toBe(new Date(2027, 8, 15, 20, 0).getTime())
-  expect(resetFromText("You've hit your weekly limit · resets Dec 9, 5am", ref)?.at).toBe(new Date(2026, 11, 9, 5, 0).getTime())
+  expect(resetFromText("You've hit your weekly limit · resets Dec 9, 5am", ref)?.at).toBe(
+    new Date(2026, 11, 9, 5, 0).getTime(),
+  )
   expect(resetFromText("resets at 17:00", ref)?.at).toBe(new Date(2026, 11, 5, 17, 0).getTime())
 })
 
@@ -48,19 +54,34 @@ test("a weekday: the next one", () => {
 
 test("messages as the agents word them", () => {
   // Claude Code, through its StopFailure hook.
-  const claude = "You've hit your 5-hour limit · resets 11:10pm (Asia/Kolkata) (error type rate_limit, HTTP 429, request req_x)"
+  const claude =
+    "You've hit your 5-hour limit · resets 11:10pm (Asia/Kolkata) (error type rate_limit, HTTP 429, request req_x)"
   expect(resetFromText(claude, at("2026-12-05T12:00:00Z"))?.at).toBe(at("2026-12-05T17:40:00Z"))
   // Codex, a link before the time.
-  const codex = "You've hit your usage limit. Upgrade to Pro (https://openai.com/chatgpt/pricing), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at Oct 6th, 2026 5:36 PM."
+  const codex =
+    "You've hit your usage limit. Upgrade to Pro (https://openai.com/chatgpt/pricing), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at Oct 6th, 2026 5:36 PM."
   expect(resetFromText(codex, new Date(2026, 9, 5, 12, 0).getTime())?.at).toBe(new Date(2026, 9, 6, 17, 36).getTime())
   // OpenCode's free tier names no reset, and neither does a weekly limit without one.
-  expect(resetFromText("usage limit reached. Connect a provider or subscribe to keep going, or switch models.", at("2026-12-05T12:00:00Z"))).toBeNull()
+  expect(
+    resetFromText(
+      "usage limit reached. Connect a provider or subscribe to keep going, or switch models.",
+      at("2026-12-05T12:00:00Z"),
+    ),
+  ).toBeNull()
   expect(resetFromText("You've hit your weekly limit", at("2026-12-05T12:00:00Z"))).toBeNull()
 })
 
 test("no reset time is made up", () => {
   const ref = at("2026-12-05T10:00:00Z")
-  for (const msg of ["You've hit your limit.", "Free limit reached", "used today's free messages", "resets 5", "limit 20 of 50", "resets 13pm", ""]) {
+  for (const msg of [
+    "You've hit your limit.",
+    "Free limit reached",
+    "used today's free messages",
+    "resets 5",
+    "limit 20 of 50",
+    "resets 13pm",
+    "",
+  ]) {
     expect(resetFromText(msg, ref)).toBeNull()
   }
 })
@@ -68,11 +89,27 @@ test("no reset time is made up", () => {
 test("from the records: when every used-up window has reset", () => {
   const now = at("2026-12-05T10:00:00Z")
   const hour = 3_600_000
-  expect(resetFromLimits([{ name: "5h", usedPercent: 100, windowMinutes: 300, resetsAt: now + hour }, { name: "weekly", usedPercent: 40, windowMinutes: 10080, resetsAt: now + 90 * hour }], now)).toEqual({
+  expect(
+    resetFromLimits(
+      [
+        { name: "5h", usedPercent: 100, windowMinutes: 300, resetsAt: now + hour },
+        { name: "weekly", usedPercent: 40, windowMinutes: 10080, resetsAt: now + 90 * hour },
+      ],
+      now,
+    ),
+  ).toEqual({
     at: now + hour,
     source: "reported",
   })
-  expect(resetFromLimits([{ name: "5h", usedPercent: 100, windowMinutes: 300, resetsAt: now + hour }, { name: "weekly", usedPercent: 100, windowMinutes: 10080, resetsAt: now + 90 * hour }], now)?.at).toBe(now + 90 * hour)
+  expect(
+    resetFromLimits(
+      [
+        { name: "5h", usedPercent: 100, windowMinutes: 300, resetsAt: now + hour },
+        { name: "weekly", usedPercent: 100, windowMinutes: 10080, resetsAt: now + 90 * hour },
+      ],
+      now,
+    )?.at,
+  ).toBe(now + 90 * hour)
   expect(resetFromLimits([{ name: "5h", usedPercent: 80, windowMinutes: 300, resetsAt: now + hour }], now)).toBeNull()
   expect(resetFromLimits([{ name: "5h", usedPercent: 100, windowMinutes: 300, resetsAt: now - hour }], now)).toBeNull()
   expect(resetFromLimits(null, now)).toBeNull()

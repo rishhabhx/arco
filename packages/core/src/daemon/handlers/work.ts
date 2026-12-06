@@ -7,7 +7,15 @@ import * as G from "../../git.ts"
 import { loadRepoConfig } from "../../config.ts"
 import { BUILTIN_PIPELINES, resolvePipeline } from "../../pipeline.ts"
 import { childView } from "../../subagents.ts"
-import { childOf, children, messageSubagent, pullSubagent, startSubagents, subagentReport, waitSubagents } from "../subagents.ts"
+import {
+  childOf,
+  children,
+  messageSubagent,
+  pullSubagent,
+  startSubagents,
+  subagentReport,
+  waitSubagents,
+} from "../subagents.ts"
 
 export function workHandlers(d: Daemon): Record<string, Handler> {
   return {
@@ -27,22 +35,41 @@ export function workHandlers(d: Daemon): Record<string, Handler> {
     "pipeline.list": async (_c, p) => {
       const repoPath = await G.mainRepoRoot(path.resolve(String(p?.cwd ?? ".")))
       const configured = loadRepoConfig(repoPath).pipelines ?? {}
-      const out: { name: string; description: string | null; source: string; steps: unknown[]; error: string | null }[] = []
+      const out: {
+        name: string
+        description: string | null
+        source: string
+        steps: unknown[]
+        error: string | null
+      }[] = []
       for (const name of Object.keys(configured)) {
         try {
           const def = resolvePipeline(name, configured)
           out.push({ name, description: def.description, source: "arco.toml", steps: def.steps, error: null })
         } catch (e) {
-          out.push({ name, description: configured[name]?.description ?? null, source: "arco.toml", steps: configured[name]?.steps ?? [], error: (e as Error).message })
+          out.push({
+            name,
+            description: configured[name]?.description ?? null,
+            source: "arco.toml",
+            steps: configured[name]?.steps ?? [],
+            error: (e as Error).message,
+          })
         }
       }
-      for (const b of BUILTIN_PIPELINES) if (!configured[b.name]) out.push({ name: b.name, description: b.description, source: "built in", steps: b.steps, error: null })
+      for (const b of BUILTIN_PIPELINES)
+        if (!configured[b.name])
+          out.push({ name: b.name, description: b.description, source: "built in", steps: b.steps, error: null })
       return out
     },
     "run.start": async (_c, p) => {
       const cwd = path.resolve(String(p.cwd ?? "."))
       const repoPath = await G.mainRepoRoot(cwd)
-      if (!repoPath) throw new ArcoError("not_a_repo", `${cwd} is not inside a git repository; pipeline steps run in worktrees.`, "git init")
+      if (!repoPath)
+        throw new ArcoError(
+          "not_a_repo",
+          `${cwd} is not inside a git repository; pipeline steps run in worktrees.`,
+          "git init",
+        )
       const task = String(p.task ?? "").trim()
       if (!task) throw new ArcoError("missing_argument", "What should the pipeline do? Pass a task.")
       const def = resolvePipeline(String(p.pipeline), loadRepoConfig(repoPath).pipelines ?? {})

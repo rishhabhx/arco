@@ -11,14 +11,74 @@
  */
 import path from "node:path"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { createCliRenderer, EmbeddedTerminalRenderable, RGBA, SyntaxStyle, type BoxRenderable, type KeyEvent, type TerminalColors } from "@opentui/core"
+import {
+  createCliRenderer,
+  EmbeddedTerminalRenderable,
+  RGBA,
+  SyntaxStyle,
+  type BoxRenderable,
+  type KeyEvent,
+  type TerminalColors,
+} from "@opentui/core"
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
-import { batch, createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
+import {
+  batch,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  Switch,
+} from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { ADAPTERS, ArcoClient, isDaemonRunning, isInside, loadUserConfig, resetFromText, noticeKind, onDaemonGone, reconnectDaemon, roleOf, sessionPref, type DaemonGone, openInTerminal, samePath, sessionHome, VERSION, type AgentKind, type Attachment, type ConflictReport, type ProjectView, type SessionInfo } from "@arco/core"
+import {
+  ADAPTERS,
+  ArcoClient,
+  isDaemonRunning,
+  isInside,
+  loadUserConfig,
+  resetFromText,
+  noticeKind,
+  onDaemonGone,
+  reconnectDaemon,
+  roleOf,
+  sessionPref,
+  type DaemonGone,
+  openInTerminal,
+  samePath,
+  sessionHome,
+  VERSION,
+  type AgentKind,
+  type Attachment,
+  type ConflictReport,
+  type ProjectView,
+  type SessionInfo,
+} from "@arco/core"
 import { formatCount, paths, ReplyFilter, summarizeUsage } from "@arco/core"
-import { EFFORT_AGENTS, listModels, loadSettings, resolveTask, TASK_TYPES, type AgentModels, type TaskType } from "@arco/core"
-import { AGENT_COLOR, ago, C, filetypeOf, isSnoozed, sessionCounts, shortPath, splitPatch, statusLook } from "./theme.ts"
+import {
+  EFFORT_AGENTS,
+  listModels,
+  loadSettings,
+  resolveTask,
+  TASK_TYPES,
+  type AgentModels,
+  type TaskType,
+} from "@arco/core"
+import {
+  AGENT_COLOR,
+  ago,
+  C,
+  filetypeOf,
+  isSnoozed,
+  sessionCounts,
+  shortPath,
+  splitPatch,
+  statusLook,
+} from "./theme.ts"
 import { paletteSequences } from "./palette.ts"
 import { sessionsLine, Splash, type Step } from "./splash.tsx"
 import { Projects } from "./projects.tsx"
@@ -85,7 +145,11 @@ function App(props: {
   // As it is now: selecting the first session as they load reports that selection back up.
   const reselect = props.select
   const dims = useTerminalDimensions()
-  const [state, setState] = createStore<{ sessions: SessionInfo[]; conflicts: ConflictReport[]; accounts: AccountRow[] }>({
+  const [state, setState] = createStore<{
+    sessions: SessionInfo[]
+    conflicts: ConflictReport[]
+    accounts: AccountRow[]
+  }>({
     sessions: [],
     conflicts: [],
     accounts: [],
@@ -102,7 +166,12 @@ function App(props: {
   /** The session whose own settings are open (e). */
   const [prefsFor, setPrefsFor] = createSignal<string | null>(null)
   /** A list over the dashboard: Ctrl+K's sessions, or ! a project's scripts. */
-  const [picking, setPicking] = createSignal<{ title: string; items: PickItem[]; empty: string; pick: (i: number) => void } | null>(null)
+  const [picking, setPicking] = createSignal<{
+    title: string
+    items: PickItem[]
+    empty: string
+    pick: (i: number) => void
+  } | null>(null)
   const [diff, setDiff] = createSignal<DiffState | null>(null)
   const [diffIndex, setDiffIndex] = createSignal(0)
   /** The diff view shows every change (null), or what one turn changed; with the session's turns. */
@@ -125,7 +194,9 @@ function App(props: {
       : inProject(p)
         ? path.relative(props.project.path, p).replaceAll("\\", "/") || props.project.name
         : p.split(/[\\/]/).filter(Boolean).pop()!
-  const visibleSessions = createMemo(() => (scope() === "project" ? state.sessions.filter((s) => inProject(sessionHome(s))) : state.sessions))
+  const visibleSessions = createMemo(() =>
+    scope() === "project" ? state.sessions.filter((s) => inProject(sessionHome(s))) : state.sessions,
+  )
 
   /** Sessions grouped by repository (the project's first), reviews nested under their author. */
   const grouped = createMemo(() => {
@@ -138,10 +209,14 @@ function App(props: {
       g.last = Math.max(g.last, s.lastActivityAt ?? s.updatedAt)
       repos.set(k, g)
     }
-    const groups = [...repos.entries()].sort(([, a], [, b]) => Number(inProject(b.path)) - Number(inProject(a.path)) || b.last - a.last)
+    const groups = [...repos.entries()].sort(
+      ([, a], [, b]) => Number(inProject(b.path)) - Number(inProject(a.path)) || b.last - a.last,
+    )
     return groups.map(([, g]) => {
       // Snoozed ones last.
-      const top = g.sessions.filter((s) => !s.parentId || !g.sessions.some((p) => p.id === s.parentId)).sort((x, y) => Number(isSnoozed(x)) - Number(isSnoozed(y)))
+      const top = g.sessions
+        .filter((s) => !s.parentId || !g.sessions.some((p) => p.id === s.parentId))
+        .sort((x, y) => Number(isSnoozed(x)) - Number(isSnoozed(y)))
       const rows: { s: SessionInfo; depth: number }[] = []
       const seen = new Set<string>()
       // Hand-offs and reviews nest under the session they came from, at any depth (indent capped).
@@ -171,7 +246,9 @@ function App(props: {
   const clockAt = (at: number) => {
     const d = new Date(at)
     const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-    return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`
+    return d.toDateString() === new Date().toDateString()
+      ? time
+      : `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`
   }
   // The sidebar is resized by dragging its edge or with < and >; it always leaves the pane PANE_MIN
   // columns, and the width is remembered. One column between them is the drag handle.
@@ -223,7 +300,8 @@ function App(props: {
       // Opened to sign in: straight into the login's terminal, once it is attached.
       setSelectedId(props.focus)
       setView("terminal")
-      const tryEnter = (n: number) => (term && selected()?.id === props.focus ? enterTerminal() : n > 0 && setTimeout(() => tryEnter(n - 1), 200))
+      const tryEnter = (n: number) =>
+        term && selected()?.id === props.focus ? enterTerminal() : n > 0 && setTimeout(() => tryEnter(n - 1), 200)
       setTimeout(() => tryEnter(20), 200)
     } else if (reselect && ordered().some((r) => r.s.id === reselect)) setSelectedId(reselect)
     else if (!selectedId() && ordered()[0]) setSelectedId(ordered()[0]!.s.id)
@@ -265,7 +343,9 @@ function App(props: {
   }
   createEffect(() => {
     const n = state.sessions.filter((s) => s.kind !== "external" && s.status === "waiting" && s.attention).length
-    renderer.setTerminalTitle(n ? `arco code · ${n} need${n === 1 ? "s" : ""} you` : `arco code · ${props.project.name}`)
+    renderer.setTerminalTitle(
+      n ? `arco code · ${n} need${n === 1 ? "s" : ""} you` : `arco code · ${props.project.name}`,
+    )
   })
   onCleanup(() => renderer.setTerminalTitle("arco code"))
 
@@ -283,7 +363,8 @@ function App(props: {
   })
 
   // With who each is signed in as (the daemon asks the agents at most every two minutes).
-  const refreshAccounts = async () => setState("accounts", reconcile(await client.request("account.list", { status: true })))
+  const refreshAccounts = async () =>
+    setState("accounts", reconcile(await client.request("account.list", { status: true })))
 
   // ---- embedded terminal: one EmbeddedTerminalRenderable attached to the daemon's PTY for the selected session
 
@@ -300,8 +381,13 @@ function App(props: {
   const applyOuterColors = (colors: TerminalColors) => {
     outerColors = colors
     term?.write(paletteSequences(colors))
-    const known = { palette: colors.palette, foreground: colors.defaultForeground, background: colors.defaultBackground }
-    if (known.foreground || known.background || known.palette.some(Boolean)) void client.request("colors.set", known).catch(() => {})
+    const known = {
+      palette: colors.palette,
+      foreground: colors.defaultForeground,
+      background: colors.defaultBackground,
+    }
+    if (known.foreground || known.background || known.palette.some(Boolean))
+      void client.request("colors.set", known).catch(() => {})
   }
   void renderer.getPalette({ size: 16, timeout: 1500 }).then(applyOuterColors, () => {})
   renderer.on("palette", applyOuterColors)
@@ -389,7 +475,9 @@ function App(props: {
   const enterTerminal = () => {
     const s = selected()
     if (s?.kind === "external") {
-      flash(`${s.id} runs ${s.meta.where ? `in ${s.meta.where}` : "outside arco"}; arco can't type into it. A adopts it into arco.`)
+      flash(
+        `${s.id} runs ${s.meta.where ? `in ${s.meta.where}` : "outside arco"}; arco can't type into it. A adopts it into arco.`,
+      )
       return
     }
     if (!s || !term) return
@@ -410,17 +498,38 @@ function App(props: {
 
   const loadDiff = async (id: string, turn: number | null = diffTurn()) => {
     setDiff({ sessionId: id, files: [], patches: [], truncated: false, loading: true, error: null })
-    void client.request("session.turns", { id }).then((t: any[]) => selectedId() === id && setTurns(t), () => setTurns([]))
+    void client.request("session.turns", { id }).then(
+      (t: any[]) => selectedId() === id && setTurns(t),
+      () => setTurns([]),
+    )
     try {
-      const d = turn === null ? await client.request("session.diff", { id }) : await client.request("session.turnDiff", { id, n: turn })
+      const d =
+        turn === null
+          ? await client.request("session.diff", { id })
+          : await client.request("session.turnDiff", { id, n: turn })
       if (selectedId() !== id) return
       setDiffIndex(0)
-      setDiff({ sessionId: id, files: d.files, patches: splitPatch(d.patch), truncated: d.truncated, loading: false, error: null })
+      setDiff({
+        sessionId: id,
+        files: d.files,
+        patches: splitPatch(d.patch),
+        truncated: d.truncated,
+        loading: false,
+        error: null,
+      })
     } catch (e: any) {
-      setDiff({ sessionId: id, files: [], patches: [], truncated: false, loading: false, error: e?.message ?? String(e) })
+      setDiff({
+        sessionId: id,
+        files: [],
+        patches: [],
+        truncated: false,
+        loading: false,
+        error: e?.message ?? String(e),
+      })
     }
   }
-  const loadEvents = async (id: string) => setEvents(await client.request("session.events", { id, limit: 60 }).catch(() => []))
+  const loadEvents = async (id: string) =>
+    setEvents(await client.request("session.events", { id, limit: 60 }).catch(() => []))
 
   const syntax = SyntaxStyle.fromStyles(
     {
@@ -440,7 +549,10 @@ function App(props: {
   const move = (delta: number) => {
     const list = ordered()
     if (!list.length) return
-    const i = Math.max(0, list.findIndex((x) => x.s.id === selectedId()))
+    const i = Math.max(
+      0,
+      list.findIndex((x) => x.s.id === selectedId()),
+    )
     setSelectedId(list[Math.min(list.length - 1, Math.max(0, i + delta))]!.s.id)
   }
 
@@ -452,9 +564,12 @@ function App(props: {
       flash(`Opened ${cur.id} in ${r.terminal}${cur.attached > 1 ? ` · ${cur.attached} views attached` : ""}`)
     })
 
-  const conflictCount = createMemo(() => state.conflicts.reduce((n, r) => n + r.conflicts.length + r.baseConflicts.length, 0))
+  const conflictCount = createMemo(() =>
+    state.conflicts.reduce((n, r) => n + r.conflicts.length + r.baseConflicts.length, 0),
+  )
   const overlapsFor = (id: string) => state.conflicts.flatMap((r) => r.overlaps.filter((o) => o.sessions.includes(id)))
-  const conflictsFor = (id: string) => state.conflicts.flatMap((r) => r.conflicts.filter((c) => c.a === id || c.b === id))
+  const conflictsFor = (id: string) =>
+    state.conflicts.flatMap((r) => r.conflicts.filter((c) => c.a === id || c.b === id))
 
   // ---- new session dialog
 
@@ -486,7 +601,9 @@ function App(props: {
     return ["default", ...listed, ...(form.model !== "default" && !listed.includes(form.model) ? [form.model] : [])]
   })
   /** A model whose name carries its effort (Antigravity's gemini-…-low) takes none on top. */
-  const modelSetsEffort = createMemo(() => models[form.agent]?.models.find((x) => x.id === form.model)?.efforts?.length === 0)
+  const modelSetsEffort = createMemo(
+    () => models[form.agent]?.models.find((x) => x.id === form.model)?.efforts?.length === 0,
+  )
   const effortChoices = createMemo(() => {
     if (!EFFORT_AGENTS.includes(form.agent) || modelSetsEffort()) return []
     const m = models[form.agent]
@@ -494,7 +611,11 @@ function App(props: {
     return ["default", ...levels, ...(form.effort !== "default" && !levels.includes(form.effort) ? [form.effort] : [])]
   })
   /** "2 of 5" after the model, or that the list is still loading. */
-  const modelCount = createMemo(() => (models[form.agent] ? `  ${modelChoices().indexOf(form.model) + 1} of ${modelChoices().length}` : "  finding models…"))
+  const modelCount = createMemo(() =>
+    models[form.agent]
+      ? `  ${modelChoices().indexOf(form.model) + 1} of ${modelChoices().length}`
+      : "  finding models…",
+  )
   /** The model's own name when the agent lists one that differs from its id, and only if it fits the row. */
   const modelLabel = createMemo(() => {
     const m = models[form.agent]?.models.find((x) => x.id === form.model)
@@ -505,10 +626,17 @@ function App(props: {
   /** The type's profile picks agent, model and effort; each stays changeable. */
   const applyType = (type: TaskType, agent?: AgentKind) => {
     const r = resolveTask(type, { agent })
-    setForm({ type, agent: r.agent, model: r.model ?? "default", effort: r.effort ?? "default", account: r.account ?? defaultLabel(r.agent) })
+    setForm({
+      type,
+      agent: r.agent,
+      model: r.model ?? "default",
+      effort: r.effort ?? "default",
+      account: r.account ?? defaultLabel(r.agent),
+    })
     loadModels(r.agent)
   }
-  const accountsFor = (agent: AgentKind) => (agent === "shell" ? [] : state.accounts.filter((a) => a.provider === agent))
+  const accountsFor = (agent: AgentKind) =>
+    agent === "shell" ? [] : state.accounts.filter((a) => a.provider === agent)
   const defaultLabel = (agent: AgentKind) => accountsFor(agent).find((a) => a.isDefault)?.label ?? "default"
   /** The provider's accounts by label, its default first; auto (the least busy) when there are several. */
   const accountChoices = createMemo(() => {
@@ -526,7 +654,11 @@ function App(props: {
    * so that one runs in the folder itself.
    */
   const targets = createMemo(() => {
-    const list = props.project.repos.map((r) => ({ label: r.rel === "." ? props.project.name : r.rel.replaceAll("\\", "/"), path: r.path, repo: true }))
+    const list = props.project.repos.map((r) => ({
+      label: r.rel === "." ? props.project.name : r.rel.replaceAll("\\", "/"),
+      path: r.path,
+      repo: true,
+    }))
     if (!list.some((t) => samePath(t.path, props.project.path)) || list.length > 1) {
       list.push({ label: "whole project", path: props.project.path, repo: false })
     }
@@ -581,7 +713,11 @@ function App(props: {
       upsert(s)
       setSelectedId(s.id)
       setView("terminal")
-      flash(more.length ? `Started ${started.join(", ")}: the same task, each in its own worktree` : `Started ${s.id} in ${s.branch ?? s.worktreePath}`)
+      flash(
+        more.length
+          ? `Started ${started.join(", ")}: the same task, each in its own worktree`
+          : `Started ${s.id} in ${s.branch ?? s.worktreePath}`,
+      )
     })
 
   // ---- keyboard
@@ -598,14 +734,19 @@ function App(props: {
     if (switching() || prefsFor() || picking()) return // the switch, settings and pick dialogs read the keys
     // Ctrl+K: any session, in any project, by what it's called, its branch, agent, project or PR.
     if (key.ctrl && key.name === "k" && !dialog()) {
-      const all = [...state.sessions].sort((x, y) => (y.lastActivityAt ?? y.updatedAt) - (x.lastActivityAt ?? x.updatedAt))
-      const pr = (s: SessionInfo) => (s.meta.pr as { snapshot?: { number: number } | null } | undefined)?.snapshot?.number
+      const all = [...state.sessions].sort(
+        (x, y) => (y.lastActivityAt ?? y.updatedAt) - (x.lastActivityAt ?? x.updatedAt),
+      )
+      const pr = (s: SessionInfo) =>
+        (s.meta.pr as { snapshot?: { number: number } | null } | undefined)?.snapshot?.number
       return setPicking({
         title: "Find a session",
         empty: "No session matches.",
         items: all.map((s) => ({
           label: s.title,
-          hint: [s.agent, path.basename(sessionHome(s) ?? ""), s.branch, pr(s) ? `#${pr(s)}` : null, s.id].filter(Boolean).join(" · "),
+          hint: [s.agent, path.basename(sessionHome(s) ?? ""), s.branch, pr(s) ? `#${pr(s)}` : null, s.id]
+            .filter(Boolean)
+            .join(" · "),
           words: `${s.worktreePath} ${s.status}`,
           fg: AGENT_COLOR[s.agent],
         })),
@@ -623,7 +764,13 @@ function App(props: {
       else if (key.name === "tab") setForm("field", (form.field + (key.shift ? FIELDS.length - 1 : 1)) % FIELDS.length)
       else if (key.name === "return") submitDialog()
       else if (f === "type" && (key.name === "left" || key.name === "right")) {
-        applyType(cycle(TASK_TYPES.map((t) => t.id), form.type, key.name === "left" ? -1 : 1))
+        applyType(
+          cycle(
+            TASK_TYPES.map((t) => t.id),
+            form.type,
+            key.name === "left" ? -1 : 1,
+          ),
+        )
       } else if (f === "agent" && key.name === "space" && form.agent !== "shell") {
         setForm("also", (l) => (l.includes(form.agent) ? l.filter((x) => x !== form.agent) : [...l, form.agent]))
       } else if (f === "agent" && (key.name === "left" || key.name === "right")) {
@@ -638,7 +785,8 @@ function App(props: {
         setForm("target", (form.target + (key.name === "left" ? targets().length - 1 : 1)) % targets().length)
       } else if (f === "account" && (key.name === "left" || key.name === "right")) {
         setForm("account", cycle(accountChoices(), form.account, key.name === "left" ? -1 : 1))
-      } else if (f === "worktree" && (key.name === "space" || key.name === "left" || key.name === "right")) setForm("worktree", (w) => !w)
+      } else if (f === "worktree" && (key.name === "space" || key.name === "left" || key.name === "right"))
+        setForm("worktree", (w) => !w)
       else return
       key.stopPropagation()
       return
@@ -649,37 +797,58 @@ function App(props: {
     key.stopPropagation()
     key.preventDefault()
     const s = selected()
-    if (key.name !== "x" && key.name !== "h" && !(key.name === "m" && !key.shift) && !(key.name === "a" && key.shift) && !(key.name === "c" && key.shift)) setConfirm(null)
+    if (
+      key.name !== "x" &&
+      key.name !== "h" &&
+      !(key.name === "m" && !key.shift) &&
+      !(key.name === "a" && key.shift) &&
+      !(key.name === "c" && key.shift)
+    )
+      setConfirm(null)
     if (key.sequence === "<" || key.sequence === ">") return resizeSidebar(side() + (key.sequence === ">" ? 4 : -4))
     // !: one of the project's scripts, run in this session's worktree.
     if (key.sequence === "!" && s) {
-        return void run("scripts", async () => {
-          const r = await client.request("script.list", { id: s.id })
-          const names = Object.keys(r.scripts)
-          if (!names.length) return flash('No [scripts] in arco.toml. Add some: [scripts] dev = "bun run dev"', true)
-          setPicking({
-            title: `Run in ${s.id}'s worktree`,
-            empty: "No script matches.",
-            items: names.map((n) => ({ label: n, hint: r.scripts[n] })),
-            pick: (i) => {
-              setPicking(null)
-              void run("script", async () => {
-                const o: SessionInfo = await client.request("script.run", { id: s.id, name: names[i], cols: pane().cols, rows: pane().rows })
-                upsert(o)
-                setSelectedId(o.id)
-                setView("terminal")
-                flash(`${names[i]} runs in ${o.id}`)
+      return void run("scripts", async () => {
+        const r = await client.request("script.list", { id: s.id })
+        const names = Object.keys(r.scripts)
+        if (!names.length) return flash('No [scripts] in arco.toml. Add some: [scripts] dev = "bun run dev"', true)
+        setPicking({
+          title: `Run in ${s.id}'s worktree`,
+          empty: "No script matches.",
+          items: names.map((n) => ({ label: n, hint: r.scripts[n] })),
+          pick: (i) => {
+            setPicking(null)
+            void run("script", async () => {
+              const o: SessionInfo = await client.request("script.run", {
+                id: s.id,
+                name: names[i],
+                cols: pane().cols,
+                rows: pane().rows,
               })
-            },
-          })
+              upsert(o)
+              setSelectedId(o.id)
+              setView("terminal")
+              flash(`${names[i]} runs in ${o.id}`)
+            })
+          },
         })
+      })
     }
     // { }: one turn's changes, stepping back and forward; past either end, every change again.
     if (view() === "diff" && s && (key.sequence === "{" || key.sequence === "}")) {
-      const ns = turns().filter((t) => t.files !== null).map((t) => t.n)
+      const ns = turns()
+        .filter((t) => t.files !== null)
+        .map((t) => t.n)
       if (!ns.length) return flash(`${s.id} has no turns to step through yet.`)
       const cur = diffTurn()
-      const next = key.sequence === "}" ? (cur === null ? ns[0]! : (ns.find((n) => n > cur) ?? null)) : cur === null ? ns.at(-1)! : (ns.filter((n) => n < cur).at(-1) ?? null)
+      const next =
+        key.sequence === "}"
+          ? cur === null
+            ? ns[0]!
+            : (ns.find((n) => n > cur) ?? null)
+          : cur === null
+            ? ns.at(-1)!
+            : (ns.filter((n) => n < cur).at(-1) ?? null)
       setDiffTurn(next)
       return void loadDiff(s.id, next)
     }
@@ -694,16 +863,23 @@ function App(props: {
           if (confirm() !== "\u0000clean") {
             return void run("clean up", async () => {
               const r = await client.request("clean", { dryRun: true })
-              if (!r.go.length) return flash(`Nothing finished to clean up${r.keep.length ? `; ${r.keep.length} finished with uncommitted changes stay` : ""}.`)
+              if (!r.go.length)
+                return flash(
+                  `Nothing finished to clean up${r.keep.length ? `; ${r.keep.length} finished with uncommitted changes stay` : ""}.`,
+                )
               setConfirm("\u0000clean")
               const mb = Math.round(r.bytes / 1e6)
-              flash(`C again removes ${r.go.length} finished ${r.go.length === 1 ? "worktree" : "worktrees"} (${mb} MB): ${r.go.map((g: any) => g.id).join(", ")}${r.keep.length ? `; ${r.keep.length} with uncommitted changes stay` : ""}`)
+              flash(
+                `C again removes ${r.go.length} finished ${r.go.length === 1 ? "worktree" : "worktrees"} (${mb} MB): ${r.go.map((g: any) => g.id).join(", ")}${r.keep.length ? `; ${r.keep.length} with uncommitted changes stay` : ""}`,
+              )
             })
           }
           setConfirm(null)
           return void run("clean up", async () => {
             const r = await client.request("clean", {})
-            flash(`Removed ${r.go.length} finished ${r.go.length === 1 ? "worktree" : "worktrees"} (${Math.round(r.bytes / 1e6)} MB)`)
+            flash(
+              `Removed ${r.go.length} finished ${r.go.length === 1 ? "worktree" : "worktrees"} (${Math.round(r.bytes / 1e6)} MB)`,
+            )
           })
         }
         void run("conflicts", () => client.request("conflicts.scan", {})).then(() => flash("Conflict scan finished"))
@@ -747,10 +923,15 @@ function App(props: {
             const v: SessionInfo = await client.request("session.resumeAtReset", { id: s.id, on })
             upsert(v)
             const r = v.meta.limitReset as { at: number } | null
-            flash(on && r ? `${s.id} goes on at ${clockAt(r.at + 60_000)}, a minute after its limit resets · R cancels` : `${s.id} won't go on by itself · R schedules it again`)
+            flash(
+              on && r
+                ? `${s.id} goes on at ${clockAt(r.at + 60_000)}, a minute after its limit resets · R cancels`
+                : `${s.id} won't go on by itself · R schedules it again`,
+            )
           })
         }
-        if (key.shift) return void run("resume", async () => upsert(await client.request("session.resume", { id: s.id })))
+        if (key.shift)
+          return void run("resume", async () => upsert(await client.request("session.resume", { id: s.id })))
         return void run("review", async () => {
           const rv: SessionInfo = await client.request("session.review", { id: s.id, agent: "auto" })
           upsert(rv)
@@ -771,7 +952,10 @@ function App(props: {
             (e: any) => {
               if (e?.reason !== "still_active") return flash(`adopt: ${e?.message ?? e}`, true)
               setConfirm(`adopt:${s.id}`)
-              flash(`${s.id} still looks active ${s.meta.where ? `in ${s.meta.where}` : "elsewhere"}. Close it there, or press A again to adopt anyway.`, true)
+              flash(
+                `${s.id} still looks active ${s.meta.where ? `in ${s.meta.where}` : "elsewhere"}. Close it there, or press A again to adopt anyway.`,
+                true,
+              )
             },
           )
         }
@@ -786,19 +970,39 @@ function App(props: {
         if (key.shift) {
           return void run("sync", async () => {
             const r: any = await client.request("session.sync", { id: s.id })
-            if (r.status === "conflict") flash(`Conflicts in ${r.files.join(", ")}: ${r.sentToAgent ? "sent to the agent to resolve" : `resolve them in ${s.id} (R resumes it)`}`, true)
-            else flash(r.status === "merged" ? `Brought ${s.baseRef} into ${s.id}` : `${s.id} already has everything from ${s.baseRef}`)
+            if (r.status === "conflict")
+              flash(
+                `Conflicts in ${r.files.join(", ")}: ${r.sentToAgent ? "sent to the agent to resolve" : `resolve them in ${s.id} (R resumes it)`}`,
+                true,
+              )
+            else
+              flash(
+                r.status === "merged"
+                  ? `Brought ${s.baseRef} into ${s.id}`
+                  : `${s.id} already has everything from ${s.baseRef}`,
+              )
           })
         }
         if (confirm() !== `merge:${s.id}`) {
           setConfirm(`merge:${s.id}`)
-          return flash(`Press m again to merge ${s.branch} into ${s.baseRef ?? "its base"} (uncommitted work is committed first).`)
+          return flash(
+            `Press m again to merge ${s.branch} into ${s.baseRef ?? "its base"} (uncommitted work is committed first).`,
+          )
         }
         setConfirm(null)
         return void run("merge", async () => {
           const r: any = await client.request("session.merge", { id: s.id })
-          if (r.status === "conflict") flash(`${s.id} conflicts with ${r.target} in ${r.files.join(", ")}; nothing changed. M brings ${r.target} in for the agent to resolve.`, true)
-          else flash(r.status === "merged" ? `Merged ${s.id} into ${r.target}${r.fastForward ? " (fast-forward)" : ""}` : `${s.id} is already in ${r.target}`)
+          if (r.status === "conflict")
+            flash(
+              `${s.id} conflicts with ${r.target} in ${r.files.join(", ")}; nothing changed. M brings ${r.target} in for the agent to resolve.`,
+              true,
+            )
+          else
+            flash(
+              r.status === "merged"
+                ? `Merged ${s.id} into ${r.target}${r.fastForward ? " (fast-forward)" : ""}`
+                : `${s.id} is already in ${r.target}`,
+            )
         })
       case "h":
         if (s.kind !== "task") return flash(`Only task sessions can be handed off; ${s.id} is a ${s.kind} session.`)
@@ -819,7 +1023,8 @@ function App(props: {
         void refreshAccounts()
         return setSwitching(s.id)
       case "e":
-        if (s.kind === "external") return flash(`arco didn't start ${s.id}; A adopts it, then e sets what it does.`, true)
+        if (s.kind === "external")
+          return flash(`arco didn't start ${s.id}; A adopts it, then e sets what it does.`, true)
         if (s.kind === "login") return flash(`${s.id} is a sign-in; it has no settings.`, true)
         return setPrefsFor(s.id)
       case "d":
@@ -835,12 +1040,19 @@ function App(props: {
       case "[":
         return setDiffIndex((i) => Math.max(0, i - 1))
       case "z": {
-        if (isSnoozed(s)) return void run("snooze", async () => upsert(await client.request("session.snooze", { id: s.id, until: null })))
+        if (isSnoozed(s))
+          return void run("snooze", async () =>
+            upsert(await client.request("session.snooze", { id: s.id, until: null })),
+          )
         // z: an hour; Z: until the next 9 in the morning.
-        const until = key.shift ? (resetFromText("resets 9am")?.at ?? Date.now() + 12 * 3_600_000) : Date.now() + 3_600_000
+        const until = key.shift
+          ? (resetFromText("resets 9am")?.at ?? Date.now() + 12 * 3_600_000)
+          : Date.now() + 3_600_000
         return void run("snooze", async () => {
           upsert(await client.request("session.snooze", { id: s.id, until }))
-          flash(`${s.id} is snoozed until ${new Date(until).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}; it wakes early if it needs you · z brings it back`)
+          flash(
+            `${s.id} is snoozed until ${new Date(until).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}; it wakes early if it needs you · z brings it back`,
+          )
         })
       }
       case "x":
@@ -865,7 +1077,11 @@ function App(props: {
 
   /** Its pull request at a glance: #12 ✓ passing, ✗ a check failed, ! conflicts, … running. */
   const prBadge = (s: SessionInfo): { text: string; fg: string } | null => {
-    const snap = (s.meta.pr as { snapshot?: { number: number; state: string; mergeable: string; checks: Record<string, string> } | null } | undefined)?.snapshot
+    const snap = (
+      s.meta.pr as
+        | { snapshot?: { number: number; state: string; mergeable: string; checks: Record<string, string> } | null }
+        | undefined
+    )?.snapshot
     if (!snap) return null
     if (snap.state === "MERGED") return { text: `#${snap.number} merged`, fg: C.purple }
     if (snap.state === "CLOSED") return { text: `#${snap.number} closed`, fg: C.faint }
@@ -880,13 +1096,22 @@ function App(props: {
     const isSel = () => p.s.id === selectedId()
     const changed = () => p.s.meta.changed as { files: number; plus: number; minus: number } | undefined
     const acct = () => (p.s.accountId && !p.s.accountId.endsWith(":default") ? `@${p.s.accountId.split(":")[1]}` : "")
-    const flag = (): IconName | null => (conflictsFor(p.s.id).length ? "cross" : overlapsFor(p.s.id).length ? "alert" : null)
+    const flag = (): IconName | null =>
+      conflictsFor(p.s.id).length ? "cross" : overlapsFor(p.s.id).length ? "alert" : null
     return (
-      <box flexDirection="column" flexShrink={0} backgroundColor={isSel() ? C.selection : undefined} paddingLeft={1 + p.depth * 2} paddingRight={1}>
+      <box
+        flexDirection="column"
+        flexShrink={0}
+        backgroundColor={isSel() ? C.selection : undefined}
+        paddingLeft={1 + p.depth * 2}
+        paddingRight={1}
+      >
         {/* One line each: what doesn't fit is cut at the edge, never wrapped under the row. */}
         <text wrapMode="none">
           <span style={{ fg: look().color }}>{look().glyph + " "}</span>
-          <span style={{ fg: C.text }}>{((p.depth ? "↳ " : "") + p.s.title).slice(0, Math.max(1, rowW() - p.depth * 2 - 2))}</span>
+          <span style={{ fg: C.text }}>
+            {((p.depth ? "↳ " : "") + p.s.title).slice(0, Math.max(1, rowW() - p.depth * 2 - 2))}
+          </span>
         </text>
         <text wrapMode="none">
           <span style={{ fg: AGENT_COLOR[p.s.agent] }}>{"  " + p.s.agent + acct()}</span>
@@ -914,7 +1139,9 @@ function App(props: {
             <span style={{ fg: prBadge(p.s)!.fg }}>{` ${prBadge(p.s)!.text}`}</span>
           </Show>
           <Show when={p.s.meta.reviewReadyId || p.s.meta.reviewReady}>
-            <span style={{ fg: C.accent }}>{` ${lead("review")}review:${(p.s.meta.reviewVerdict ?? p.s.meta.verdict ?? "ready") as string}`}</span>
+            <span
+              style={{ fg: C.accent }}
+            >{` ${lead("review")}review:${(p.s.meta.reviewVerdict ?? p.s.meta.verdict ?? "ready") as string}`}</span>
           </Show>
         </text>
       </box>
@@ -949,7 +1176,13 @@ function App(props: {
         </b>
         <span style={{ fg: C.text }}>{`  ${props.project.name}`}</span>
         <span>{"   "}</span>
-        <For each={VIEWS}>{(v, i) => <span style={{ fg: view() === v.id ? C.bg : C.dim, bg: view() === v.id ? C.accent : undefined }}>{viewTab(v, i())}</span>}</For>
+        <For each={VIEWS}>
+          {(v, i) => (
+            <span style={{ fg: view() === v.id ? C.bg : C.dim, bg: view() === v.id ? C.accent : undefined }}>
+              {viewTab(v, i())}
+            </span>
+          )}
+        </For>
       </text>
       <box flexGrow={1} />
       <text wrapMode="none">
@@ -965,22 +1198,44 @@ function App(props: {
     const w = side() - 4
     const items: { glyph: string; color: string; text: string; note: string }[] = []
     for (const sh of state.conflicts.flatMap((r) => r.shared ?? []).slice(0, 3)) {
-      items.push({ glyph: icon("alert"), color: C.red, text: `${sh.sessions.length} agents, one checkout`, note: ` ${repoLabel(sh.path)}` })
+      items.push({
+        glyph: icon("alert"),
+        color: C.red,
+        text: `${sh.sessions.length} agents, one checkout`,
+        note: ` ${repoLabel(sh.path)}`,
+      })
     }
     for (const o of state.conflicts.flatMap((r) => r.overlaps).slice(0, 6)) {
       const hard = state.conflicts.some((r) => r.conflicts.some((c) => c.files.includes(o.path)))
       const note = ` ${o.sessions.join(",")}`
       const room = Math.max(4, w - 2 - note.length)
-      items.push({ glyph: icon(hard ? "cross" : "alert"), color: hard ? C.red : C.yellow, text: o.path.length > room ? "…" + o.path.slice(-(room - 1)) : o.path, note })
+      items.push({
+        glyph: icon(hard ? "cross" : "alert"),
+        color: hard ? C.red : C.yellow,
+        text: o.path.length > room ? "…" + o.path.slice(-(room - 1)) : o.path,
+        note,
+      })
     }
     for (const b of state.conflicts.flatMap((r) => r.baseConflicts).slice(0, 3)) {
-      items.push({ glyph: icon("cross"), color: C.red, text: `${b.session} vs ${b.baseRef}`, note: `: ${b.files.length} file(s)` })
+      items.push({
+        glyph: icon("cross"),
+        color: C.red,
+        text: `${b.session} vs ${b.baseRef}`,
+        note: `: ${b.files.length} file(s)`,
+      })
     }
     return items
   })
   const Sidebar = () => (
     <box width={side()} flexShrink={0} flexDirection="column">
-      <Card title={`Sessions · ${ordered().length}${scope() === "all" ? " · every project" : ""}`} icon="sessions" hint="n new" width={side()} grow pad={0}>
+      <Card
+        title={`Sessions · ${ordered().length}${scope() === "all" ? " · every project" : ""}`}
+        icon="sessions"
+        hint="n new"
+        width={side()}
+        grow
+        pad={0}
+      >
         <scrollbox flexGrow={1}>
           <Show when={ordered().length === 0}>
             <box paddingLeft={1} paddingRight={1} flexDirection="column" flexShrink={0}>
@@ -993,7 +1248,9 @@ function App(props: {
             {(g) => (
               <box flexDirection="column" flexShrink={0}>
                 <text wrapMode="none">
-                  <span style={{ fg: inProject(g.path) ? C.accent : C.purple }}>{" " + fit(lead("group") + repoLabel(g.path), rowW() - 3)}</span>
+                  <span style={{ fg: inProject(g.path) ? C.accent : C.purple }}>
+                    {" " + fit(lead("group") + repoLabel(g.path), rowW() - 3)}
+                  </span>
                   <span style={{ fg: C.faint }}>{right(String(g.rows.length), 3) + " "}</span>
                 </text>
                 <For each={g.rows}>{(row) => <SessionRow s={row.s} depth={row.depth} />}</For>
@@ -1022,8 +1279,16 @@ function App(props: {
 
   const identity = (): Seg[] => {
     const s = selected()
-    if (!s) return [{ text: ordered().length ? "no session selected" : `no agents in ${props.project.name} yet`, fg: C.dim }]
-    const extra = [s.meta.role && `${s.meta.role} sub-agent of ${s.parentId}`, s.meta.taskType, s.meta.model, s.meta.effort].filter(Boolean).join(" · ")
+    if (!s)
+      return [{ text: ordered().length ? "no session selected" : `no agents in ${props.project.name} yet`, fg: C.dim }]
+    const extra = [
+      s.meta.role && `${s.meta.role} sub-agent of ${s.parentId}`,
+      s.meta.taskType,
+      s.meta.model,
+      s.meta.effort,
+    ]
+      .filter(Boolean)
+      .join(" · ")
     const where = s.branch ? `${lead("branch")}${s.branch}` : s.kind === "review" ? "review snapshot" : ""
     return [
       { text: s.title, fg: C.text },
@@ -1036,7 +1301,8 @@ function App(props: {
   const badge = (): Seg[] => (mode() === "terminal" ? [{ text: " TYPING ", fg: C.bg, bg: C.green }] : [])
   const mainHint = () => {
     const s = selected()
-    if (view() === "diff") return `[ ] file  { } turn${diffTurn() === null ? "" : ` (${diffTurn()} of ${turns().at(-1)?.n ?? "?"})`}  g refresh`
+    if (view() === "diff")
+      return `[ ] file  { } turn${diffTurn() === null ? "" : ` (${diffTurn()} of ${turns().at(-1)?.n ?? "?"})`}  g refresh`
     if (view() === "activity") return "g refresh"
     if (mode() === "terminal") return "Ctrl+] back to the dashboard"
     if (!s) return "n new"
@@ -1058,31 +1324,61 @@ function App(props: {
   }
 
   const Main = () => (
-    <FramedCard width={mainW()} title={identity()} right={badge()} hint={mainHint()} accent={mode() === "terminal"} grow pad={0}>
+    <FramedCard
+      width={mainW()}
+      title={identity()}
+      right={badge()}
+      hint={mainHint()}
+      accent={mode() === "terminal"}
+      grow
+      pad={0}
+    >
       <Show when={view() === "terminal"}>
         <Show when={selected()?.kind === "external"}>
           <box flexDirection="column" paddingLeft={1} paddingRight={1} flexShrink={0}>
-            <text fg={C.text}>{`${ADAPTERS[selected()!.agent].label} is running ${selected()!.meta.where ? `in ${selected()!.meta.where}` : "outside arco"}.`}</text>
+            <text
+              fg={C.text}
+            >{`${ADAPTERS[selected()!.agent].label} is running ${selected()!.meta.where ? `in ${selected()!.meta.where}` : "outside arco"}.`}</text>
             <text fg={C.dim}>{`folder   ${String(selected()!.meta.cwd ?? selected()!.worktreePath)}`}</text>
-            <text fg={C.dim}>{`status   ${statusLook(selected()!, 0).label}, last activity ${ago(selected()!.lastActivityAt)} ago (from its session records)`}</text>
-            <text fg={C.dim}>{" "}</text>
+            <text
+              fg={C.dim}
+            >{`status   ${statusLook(selected()!, 0).label}, last activity ${ago(selected()!.lastActivityAt)} ago (from its session records)`}</text>
+            <text fg={C.dim}> </text>
             <text fg={C.dim}>arco didn't start this agent, so its terminal stays in that window.</text>
             <text fg={C.dim}>Its changes (2 diff) and conflicts with other agents are tracked here.</text>
-            <text fg={C.dim}>{" "}</text>
-            <text fg={C.accent}>{"A  adopt: continue this conversation in an arco terminal (close it there first)"}</text>
+            <text fg={C.dim}> </text>
+            <text fg={C.accent}>
+              {"A  adopt: continue this conversation in an arco terminal (close it there first)"}
+            </text>
           </box>
         </Show>
         <Show when={!selected()}>
           <box flexDirection="column" paddingLeft={1} flexShrink={0}>
-            <text fg={C.dim}>{ordered().length ? "Choose a session on the left (↑↓)." : "Press n to start an agent."}</text>
+            <text fg={C.dim}>
+              {ordered().length ? "Choose a session on the left (↑↓)." : "Press n to start an agent."}
+            </text>
           </box>
         </Show>
-        <box ref={(r: BoxRenderable) => (host = r)} flexGrow={1} overflow="hidden" backgroundColor={C.bg} paddingLeft={1} paddingRight={1} />
+        <box
+          ref={(r: BoxRenderable) => (host = r)}
+          flexGrow={1}
+          overflow="hidden"
+          backgroundColor={C.bg}
+          paddingLeft={1}
+          paddingRight={1}
+        />
       </Show>
 
       <Show when={view() === "diff"}>
         <box flexDirection="row" flexGrow={1}>
-          <box width={FILES_W} flexShrink={0} flexDirection="column" border={["right"]} borderColor={C.border} paddingLeft={1}>
+          <box
+            width={FILES_W}
+            flexShrink={0}
+            flexDirection="column"
+            border={["right"]}
+            borderColor={C.border}
+            paddingLeft={1}
+          >
             <Show when={diff()?.loading}>
               <text fg={C.dim}>Loading diff…</text>
             </Show>
@@ -1102,8 +1398,12 @@ function App(props: {
                 }
                 return (
                   <text wrapMode="none">
-                    <span style={{ fg: idx() === diffIndex() ? C.accent : C.dim }}>{idx() === diffIndex() ? "▸ " : "  "}</span>
-                    <span style={{ fg: f.status === "A" ? C.green : f.status === "D" ? C.red : C.yellow }}>{f.status + " "}</span>
+                    <span style={{ fg: idx() === diffIndex() ? C.accent : C.dim }}>
+                      {idx() === diffIndex() ? "▸ " : "  "}
+                    </span>
+                    <span style={{ fg: f.status === "A" ? C.green : f.status === "D" ? C.red : C.yellow }}>
+                      {f.status + " "}
+                    </span>
                     <span style={{ fg: C.dim }}>{fileLead(f.path)}</span>
                     <span style={{ fg: C.text }}>{name()}</span>
                     <span style={{ fg: C.green }}>{` +${f.additions ?? "?"}`}</span>
@@ -1158,18 +1458,32 @@ function App(props: {
                 // meter per plan-limit window.
                 const NUM = 9
                 const tokenRows: [string, number][] = u?.tokens
-                  ? ([
-                      ["input", u.tokens.input],
-                      ["output", u.tokens.output],
-                      ["cache read", u.tokens.cacheRead],
-                      ["cache write", u.tokens.cacheWrite],
-                      ["reasoning", u.tokens.reasoning],
-                    ] as [string, number][]).filter(([k, n]) => n > 0 || k === "input" || k === "output")
+                  ? (
+                      [
+                        ["input", u.tokens.input],
+                        ["output", u.tokens.output],
+                        ["cache read", u.tokens.cacheRead],
+                        ["cache write", u.tokens.cacheWrite],
+                        ["reasoning", u.tokens.reasoning],
+                      ] as [string, number][]
+                    ).filter(([k, n]) => n > 0 || k === "input" || k === "output")
                   : []
                 const lower = u && u.withTokens < u.sessions ? "≥" : ""
-                const cost = u?.costUSD === null || !u ? "unknown" : `${u.costSource === "estimated" ? "~" : ""}$${u.costUSD.toFixed(2)}`
-                const costNote = !u || u.costUSD === null ? `${ADAPTERS[s.agent].label} doesn't record it` : u.costSource === "estimated" ? "estimated at API prices" : u.costSource
-                const limitsHead = u?.limits ? [u.limitsSource, u.limitsAt ? `${ago(u.limitsAt)} ago` : "", u.plan ? `${u.plan} plan` : ""].filter(Boolean).join(" · ") : ""
+                const cost =
+                  u?.costUSD === null || !u
+                    ? "unknown"
+                    : `${u.costSource === "estimated" ? "~" : ""}$${u.costUSD.toFixed(2)}`
+                const costNote =
+                  !u || u.costUSD === null
+                    ? `${ADAPTERS[s.agent].label} doesn't record it`
+                    : u.costSource === "estimated"
+                      ? "estimated at API prices"
+                      : u.costSource
+                const limitsHead = u?.limits
+                  ? [u.limitsSource, u.limitsAt ? `${ago(u.limitsAt)} ago` : "", u.plan ? `${u.plan} plan` : ""]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : ""
                 const meterW = Math.max(10, Math.min(24, pane().cols - 16 - NUM - 24))
                 return (
                   // Never squeezed by the events below (shrunk one-line rows round to zero height).
@@ -1184,7 +1498,10 @@ function App(props: {
                       )}
                     </For>
                     <Show when={s.prompt}>
-                      <text fg={C.dim} wrapMode="none">{`prompt          ${s.prompt!.split("\n")[0]!.slice(0, pane().cols - 20)}`}</text>
+                      <text
+                        fg={C.dim}
+                        wrapMode="none"
+                      >{`prompt          ${s.prompt!.split("\n")[0]!.slice(0, pane().cols - 20)}`}</text>
                     </Show>
                     <Show when={u}>
                       <text flexShrink={0}> </text>
@@ -1220,7 +1537,13 @@ function App(props: {
                       <Section icon="limits" title="Plan limits" note={limitsHead} />
                       <Show
                         when={u!.limits?.length}
-                        fallback={<text flexShrink={0} fg={C.faint} wrapMode="none">{`not reported by ${ADAPTERS[s.agent].label}`}</text>}
+                        fallback={
+                          <text
+                            flexShrink={0}
+                            fg={C.faint}
+                            wrapMode="none"
+                          >{`not reported by ${ADAPTERS[s.agent].label}`}</text>
+                        }
                       >
                         <For each={limitRows(u!.limits, meterW)}>
                           {(l) => (
@@ -1248,7 +1571,9 @@ function App(props: {
                 <text flexShrink={0} wrapMode="none">
                   <span style={{ fg: C.faint }}>{new Date(e.ts).toLocaleTimeString() + "  "}</span>
                   <span style={{ fg: C.text }}>{e.type}</span>
-                  <span style={{ fg: C.dim }}>{"  " + JSON.stringify(e.data).slice(0, Math.max(0, pane().cols - 30))}</span>
+                  <span style={{ fg: C.dim }}>
+                    {"  " + JSON.stringify(e.data).slice(0, Math.max(0, pane().cols - 30))}
+                  </span>
                 </text>
               )}
             </For>
@@ -1266,10 +1591,39 @@ function App(props: {
     if (switching()) return ["↑↓ field", "←/→ change", "⏎ switch", "esc cancel"]
     if (prefsFor()) return ["↑↓ setting", "←/→ change", "esc close"]
     if (picking()) return ["type to filter", "↑↓ choose", "⏎ pick", "esc close"]
-    if (selected()?.kind === "external") return ["A adopt into arco", "↑↓ choose", "2 diff", "r review", "n new", scopeKey, "esc projects", "q quit"]
-    return ["↑↓ choose", "⏎ type", "n new", "1 2 3 views", "w switch account/model", "e settings", "ctrl+k find", "! scripts", "r review", "a apply", "m merge", "M sync", "h hand off", "o open", "d done", "z snooze", "s stop", resumeKey(), "x remove", "C clean up", scopeKey, "< > sidebar", "esc projects", "q quit"]
+    if (selected()?.kind === "external")
+      return ["A adopt into arco", "↑↓ choose", "2 diff", "r review", "n new", scopeKey, "esc projects", "q quit"]
+    return [
+      "↑↓ choose",
+      "⏎ type",
+      "n new",
+      "1 2 3 views",
+      "w switch account/model",
+      "e settings",
+      "ctrl+k find",
+      "! scripts",
+      "r review",
+      "a apply",
+      "m merge",
+      "M sync",
+      "h hand off",
+      "o open",
+      "d done",
+      "z snooze",
+      "s stop",
+      resumeKey(),
+      "x remove",
+      "C clean up",
+      scopeKey,
+      "< > sidebar",
+      "esc projects",
+      "q quit",
+    ]
   }
-  const footer = () => (mode() === "terminal" ? "typing into the agent · Ctrl+] back to the dashboard" : fitKeys(keys(), dims().width - 2, dialog() ? 1 : 2))
+  const footer = () =>
+    mode() === "terminal"
+      ? "typing into the agent · Ctrl+] back to the dashboard"
+      : fitKeys(keys(), dims().width - 2, dialog() ? 1 : 2)
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
@@ -1290,8 +1644,17 @@ function App(props: {
       </box>
 
       <box height={1} flexShrink={0} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
-        <Show when={toast()} fallback={<text fg={C.dim} wrapMode="none">{footer()}</text>}>
-          <text fg={toast()!.error ? C.red : C.green} wrapMode="none">{toast()!.text}</text>
+        <Show
+          when={toast()}
+          fallback={
+            <text fg={C.dim} wrapMode="none">
+              {footer()}
+            </text>
+          }
+        >
+          <text fg={toast()!.error ? C.red : C.green} wrapMode="none">
+            {toast()!.text}
+          </text>
         </Show>
       </box>
 
@@ -1364,21 +1727,34 @@ function App(props: {
         >
           {(() => {
             const label = (i: number, text: string) => (
-              <span style={{ fg: form.field === i ? C.accent : C.dim }}>{(form.field === i ? "▸ " : "  ") + text.padEnd(10)}</span>
+              <span style={{ fg: form.field === i ? C.accent : C.dim }}>
+                {(form.field === i ? "▸ " : "  ") + text.padEnd(10)}
+              </span>
             )
             return (
               <>
                 <text>
                   {label(field("type"), "type")}
                   <span style={{ fg: form.field === field("type") ? C.accent : C.faint }}>◂ </span>
-                  <span style={{ fg: C.bg, bg: C.accent }}>{` ${TASK_TYPES.find((t) => t.id === form.type)?.label ?? form.type} `}</span>
+                  <span
+                    style={{ fg: C.bg, bg: C.accent }}
+                  >{` ${TASK_TYPES.find((t) => t.id === form.type)?.label ?? form.type} `}</span>
                   <span style={{ fg: form.field === field("type") ? C.accent : C.faint }}> ▸</span>
-                  <span style={{ fg: C.faint }}>{`  ${TASK_TYPES.find((t) => t.id === form.type)?.hint ?? ""}`.slice(0, 44)}</span>
+                  <span style={{ fg: C.faint }}>
+                    {`  ${TASK_TYPES.find((t) => t.id === form.type)?.hint ?? ""}`.slice(0, 44)}
+                  </span>
                 </text>
                 <text>
                   {label(field("agent"), "agent")}
                   <For each={AGENTS}>
-                    {(a) => <span style={{ fg: form.agent === a ? C.bg : AGENT_COLOR[a], bg: form.agent === a ? AGENT_COLOR[a] : undefined }}>{`${form.also.includes(a) ? "+" : " "}${a} `}</span>}
+                    {(a) => (
+                      <span
+                        style={{
+                          fg: form.agent === a ? C.bg : AGENT_COLOR[a],
+                          bg: form.agent === a ? AGENT_COLOR[a] : undefined,
+                        }}
+                      >{`${form.also.includes(a) ? "+" : " "}${a} `}</span>
+                    )}
                   </For>
                 </text>
                 <text fg={C.faint}>
@@ -1390,7 +1766,9 @@ function App(props: {
                   {label(field("model"), "model")}
                   <Show when={form.agent !== "shell"} fallback={<span style={{ fg: C.faint }}>n/a</span>}>
                     <span style={{ fg: form.field === field("model") ? C.accent : C.faint }}>◂ </span>
-                    <span style={{ fg: form.model === "default" ? C.dim : C.text }}>{form.model === "default" ? `${form.agent}'s default` : form.model}</span>
+                    <span style={{ fg: form.model === "default" ? C.dim : C.text }}>
+                      {form.model === "default" ? `${form.agent}'s default` : form.model}
+                    </span>
                     <span style={{ fg: form.field === field("model") ? C.accent : C.faint }}> ▸</span>
                     <span style={{ fg: C.faint }}>{modelCount()}</span>
                     <span style={{ fg: C.dim }}>{modelLabel()}</span>
@@ -1402,12 +1780,23 @@ function App(props: {
                     when={effortChoices().length}
                     fallback={
                       <span style={{ fg: C.faint }}>
-                        {form.agent === "opencode" ? "n/a: OpenCode takes it in the model (provider/model#variant)" : modelSetsEffort() ? "n/a: this model sets its own effort" : "n/a"}
+                        {form.agent === "opencode"
+                          ? "n/a: OpenCode takes it in the model (provider/model#variant)"
+                          : modelSetsEffort()
+                            ? "n/a: this model sets its own effort"
+                            : "n/a"}
                       </span>
                     }
                   >
                     <For each={effortChoices()}>
-                      {(e) => <span style={{ fg: form.effort === e ? C.bg : C.text, bg: form.effort === e ? C.accent : undefined }}>{` ${e} `}</span>}
+                      {(e) => (
+                        <span
+                          style={{
+                            fg: form.effort === e ? C.bg : C.text,
+                            bg: form.effort === e ? C.accent : undefined,
+                          }}
+                        >{` ${e} `}</span>
+                      )}
                     </For>
                   </Show>
                 </text>
@@ -1416,23 +1805,43 @@ function App(props: {
                   <span style={{ fg: form.field === field("repo") ? C.accent : C.faint }}>◂ </span>
                   <span style={{ fg: C.bg, bg: target().repo ? C.purple : C.yellow }}>{` ${target().label} `}</span>
                   <span style={{ fg: form.field === field("repo") ? C.accent : C.faint }}> ▸</span>
-                  <span style={{ fg: C.faint }}>{targets().length > 1 ? `  ${Math.min(form.target, targets().length - 1) + 1} of ${targets().length}` : ""}</span>
+                  <span style={{ fg: C.faint }}>
+                    {targets().length > 1
+                      ? `  ${Math.min(form.target, targets().length - 1) + 1} of ${targets().length}`
+                      : ""}
+                  </span>
                 </text>
                 <text>
                   {label(field("account"), "account")}
                   <Show when={form.agent !== "shell"} fallback={<span style={{ fg: C.faint }}>n/a</span>}>
                     <For each={accountChoices()}>
-                      {(a) => <span style={{ fg: form.account === a ? C.bg : C.text, bg: form.account === a ? C.accent : undefined }}>{` ${a} `}</span>}
+                      {(a) => (
+                        <span
+                          style={{
+                            fg: form.account === a ? C.bg : C.text,
+                            bg: form.account === a ? C.accent : undefined,
+                          }}
+                        >{` ${a} `}</span>
+                      )}
                     </For>
                     <span style={{ fg: whoIs(formAccount()?.status).known ? C.dim : C.faint }}>
-                      {form.account === "auto" ? "  the least busy" : formAccount() ? `  ${whoIs(formAccount()!.status).text}` : ""}
+                      {form.account === "auto"
+                        ? "  the least busy"
+                        : formAccount()
+                          ? `  ${whoIs(formAccount()!.status).text}`
+                          : ""}
                     </span>
                   </Show>
                 </text>
                 <text>
                   {label(field("worktree"), "worktree")}
-                  <Show when={target().repo} fallback={<span style={{ fg: C.faint }}>n/a: several repos can't share one worktree</span>}>
-                    <span style={{ fg: C.text }}>{form.worktree ? "[x] new branch + worktree" : "[ ] run in the current checkout"}</span>
+                  <Show
+                    when={target().repo}
+                    fallback={<span style={{ fg: C.faint }}>n/a: several repos can't share one worktree</span>}
+                  >
+                    <span style={{ fg: C.text }}>
+                      {form.worktree ? "[x] new branch + worktree" : "[ ] run in the current checkout"}
+                    </span>
                   </Show>
                 </text>
                 {/* Inputs sit on their label's row, in the column every other value uses. */}
@@ -1526,14 +1935,19 @@ function Root(props: {
   }
   /** The daemon went away: after a restart, wait for the new one and carry on there. */
   const comeBack = async (why: DaemonGone) => {
-    if (why === "stopped") return props.lost("The arco daemon was stopped. Its agents continue when it starts again: arco")
+    if (why === "stopped")
+      return props.lost("The arco daemon was stopped. Its agents continue when it starts again: arco")
     batch(() => {
       setReconnecting(why === "restart" ? "the arco daemon is restarting" : "lost the arco daemon; waiting for it")
       setClient(null)
     })
     const c = await reconnectDaemon("tui", why === "restart" ? 30_000 : 10_000)
     if (!c) {
-      return props.lost(why === "restart" ? "The arco daemon didn't come back after restarting." : "Lost connection to the arco daemon. `arco` starts it again, and its agents continue.")
+      return props.lost(
+        why === "restart"
+          ? "The arco daemon didn't come back after restarting."
+          : "Lost connection to the arco daemon. `arco` starts it again, and its agents continue.",
+      )
     }
     if (!keep(c)) return
     batch(() => {
@@ -1550,7 +1964,11 @@ function Root(props: {
       c = await ArcoClient.connect({ client: "tui" })
     } catch (e) {
       failure = e
-      setSteps(0, { state: "failed", label: running ? "couldn't reach the daemon" : "couldn't start the daemon", detail: (e as Error).message })
+      setSteps(0, {
+        state: "failed",
+        label: running ? "couldn't reach the daemon" : "couldn't start the daemon",
+        detail: (e as Error).message,
+      })
       return
     }
     if (!keep(c)) return
@@ -1572,7 +1990,15 @@ function Root(props: {
       fallback={
         <Show
           when={reconnecting()}
-          fallback={<Splash version={VERSION} steps={steps} ready={client() !== null} onStart={() => setScreen("projects")} onQuit={() => props.quit(failure)} />}
+          fallback={
+            <Splash
+              version={VERSION}
+              steps={steps}
+              ready={client() !== null}
+              onStart={() => setScreen("projects")}
+              onQuit={() => props.quit(failure)}
+            />
+          }
         >
           <Reconnecting text={reconnecting()!} onQuit={() => props.quit()} />
         </Show>
@@ -1614,7 +2040,15 @@ function Root(props: {
           onTab={setTab}
           onSignIn={(s) => {
             // Sign-ins run in arco's own folder: a dashboard of that folder shows them.
-            setProject({ id: "", name: "sign in", path: paths.home, createdAt: 0, openedAt: null, exists: true, repos: [] })
+            setProject({
+              id: "",
+              name: "sign in",
+              path: paths.home,
+              createdAt: 0,
+              openedAt: null,
+              exists: true,
+              repos: [],
+            })
             setFocus(s.id)
             setScreen("dashboard")
           }}
@@ -1623,13 +2057,32 @@ function Root(props: {
         />
       </Match>
       <Match when={screen() === "projects" && client() && tab() === "skills"}>
-        <Skills client={client()!} cwd={props.cwd} tab={tab()} onTab={setTab} onBack={() => setScreen("start")} onQuit={() => props.quit()} />
+        <Skills
+          client={client()!}
+          cwd={props.cwd}
+          tab={tab()}
+          onTab={setTab}
+          onBack={() => setScreen("start")}
+          onQuit={() => props.quit()}
+        />
       </Match>
       <Match when={screen() === "projects" && client() && tab() === "activity"}>
-        <Activity client={client()!} tab={tab()} onTab={setTab} onBack={() => setScreen("start")} onQuit={() => props.quit()} />
+        <Activity
+          client={client()!}
+          tab={tab()}
+          onTab={setTab}
+          onBack={() => setScreen("start")}
+          onQuit={() => props.quit()}
+        />
       </Match>
       <Match when={screen() === "projects" && client() && tab() === "settings"}>
-        <Settings client={client()!} tab={tab()} onTab={setTab} onBack={() => setScreen("start")} onQuit={() => props.quit()} />
+        <Settings
+          client={client()!}
+          tab={tab()}
+          onTab={setTab}
+          onBack={() => setScreen("start")}
+          onQuit={() => props.quit()}
+        />
       </Match>
     </Switch>
   )
@@ -1674,5 +2127,8 @@ export async function startApp(opts: { cwd: string }): Promise<void> {
   // A daemon that couldn't be reached is reported like any other failed command.
   if (error) throw error
   if (lostMessage) process.stderr.write(lostMessage + "\n")
-  else if (client) process.stdout.write("arco: agents keep running in the background. `arco` reopens the dashboard, `arco ls` lists them.\n")
+  else if (client)
+    process.stdout.write(
+      "arco: agents keep running in the background. `arco` reopens the dashboard, `arco ls` lists them.\n",
+    )
 }

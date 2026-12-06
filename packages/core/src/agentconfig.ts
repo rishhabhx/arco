@@ -63,11 +63,18 @@ export function setJsonKey(file: string, at: string[], value: unknown | null): b
   return true
 }
 
-export function jsonKeyState(file: string, at: string[], want: unknown): { file: string; state: EntryState; error?: string } {
+export function jsonKeyState(
+  file: string,
+  at: string[],
+  want: unknown,
+): { file: string; state: EntryState; error?: string } {
   try {
     let v: any = readJson(file).data
     for (const k of at) v = v && typeof v === "object" ? v[k] : undefined
-    return { file, state: v === undefined ? "missing" : JSON.stringify(v) === JSON.stringify(want) ? "installed" : "stale" }
+    return {
+      file,
+      state: v === undefined ? "missing" : JSON.stringify(v) === JSON.stringify(want) ? "installed" : "stale",
+    }
   } catch (e) {
     return { file, state: "invalid", error: (e as Error).message }
   }
@@ -120,7 +127,8 @@ export function setTomlTable(file: string, name: string, lines: string[] | null)
   let next: string[]
   if (start >= 0) {
     next = [...rows.slice(0, start), ...block, ...rows.slice(end)]
-    while (lines === null && next.length >= 2 && !next[next.length - 1]!.trim() && !next[next.length - 2]!.trim()) next.pop()
+    while (lines === null && next.length >= 2 && !next[next.length - 1]!.trim() && !next[next.length - 2]!.trim())
+      next.pop()
   } else if (lines === null) return false
   else {
     const body = rows.slice()
@@ -135,7 +143,11 @@ export function setTomlTable(file: string, name: string, lines: string[] | null)
   return true
 }
 
-export function tomlTableState(file: string, at: string[], want: Record<string, unknown>): { file: string; state: EntryState; error?: string } {
+export function tomlTableState(
+  file: string,
+  at: string[],
+  want: Record<string, unknown>,
+): { file: string; state: EntryState; error?: string } {
   try {
     let v: any = existsSync(file) ? parseToml(readFileSync(file, "utf8")) : {}
     for (const k of at) v = v && typeof v === "object" ? v[k] : undefined

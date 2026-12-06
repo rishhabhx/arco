@@ -6,7 +6,19 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { removeWhenFree } from "./cleanup.ts"
 import { envWithBin } from "./env.ts"
 
@@ -36,9 +48,20 @@ const env: Record<string, string> = {
 delete env.ARCO_SESSION_ID
 
 async function run(args: string[], cwd = app) {
-  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true })
+  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
+    env,
+    cwd,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return { code, out: out.trim() ? JSON.parse(out) : null, err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null }
+  return {
+    code,
+    out: out.trim() ? JSON.parse(out) : null,
+    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
+  }
 }
 async function arco(args: string[], cwd = app) {
   const r = await run(args, cwd)
@@ -46,14 +69,22 @@ async function arco(args: string[], cwd = app) {
   return r.out
 }
 function git(cwd: string, ...args: string[]) {
-  const r = Bun.spawnSync(["git", "-c", "user.email=t@e", "-c", "user.name=t", ...args], { cwd, stdout: "pipe", stderr: "pipe" })
+  const r = Bun.spawnSync(["git", "-c", "user.email=t@e", "-c", "user.name=t", ...args], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`)
   return r.stdout.toString().trim()
 }
 async function launched(session: string) {
   for (let i = 0; i < 150; i++) {
     if (existsSync(launches)) {
-      const l = readFileSync(launches, "utf8").split("\n").filter(Boolean).map((x) => JSON.parse(x)).find((x) => x.session === session)
+      const l = readFileSync(launches, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((x) => JSON.parse(x))
+        .find((x) => x.session === session)
       if (l) return l
     }
     await Bun.sleep(200)
@@ -65,7 +96,15 @@ const read = (f: string) => readFileSync(path.join(app, f), "utf8")
 beforeAll(() => {
   mkdirSync(path.join(app, "src"), { recursive: true })
   mkdirSync(path.join(app, "docs"), { recursive: true })
-  writeFileSync(path.join(app, "package.json"), JSON.stringify({ name: "app", description: "An app that does things.", scripts: { dev: "vite", test: "vitest", build: "vite build" }, dependencies: { react: "19" } }))
+  writeFileSync(
+    path.join(app, "package.json"),
+    JSON.stringify({
+      name: "app",
+      description: "An app that does things.",
+      scripts: { dev: "vite", test: "vitest", build: "vite build" },
+      dependencies: { react: "19" },
+    }),
+  )
   writeFileSync(path.join(app, "bun.lock"), "{}")
   writeFileSync(path.join(app, ".gitignore"), "node_modules\n")
   git(app, "init", "-q", "-b", "main")
@@ -82,7 +121,8 @@ beforeAll(() => {
   for (const agent of ["claude", "codex", "opencode"]) {
     const script = path.join(fakeBin, `fake-launch-${agent}.cjs`)
     copyFileSync(path.join(import.meta.dir, "fake-launch.cjs"), script)
-    if (win) writeFileSync(path.join(fakeBin, `${agent}.cmd`), `@ECHO off\r\nnode "%dp0%\\fake-launch-${agent}.cjs" %*\r\n`)
+    if (win)
+      writeFileSync(path.join(fakeBin, `${agent}.cmd`), `@ECHO off\r\nnode "%dp0%\\fake-launch-${agent}.cjs" %*\r\n`)
     else {
       writeFileSync(path.join(fakeBin, agent), `#!/bin/sh\nexec node "${script}" "$@"\n`)
       chmodSync(path.join(fakeBin, agent), 0o755)
@@ -100,7 +140,13 @@ setDefaultTimeout(60_000)
 
 test("arco init lays the repository out for agents, from what it can tell, and replaces nothing", async () => {
   const r = await arco(["init"])
-  expect(r.created).toEqual(["AGENTS.md", "CLAUDE.md", ".agents/skills/", "arco.toml", ".gitignore (.claude/settings.local.json, CLAUDE.local.md)"])
+  expect(r.created).toEqual([
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".agents/skills/",
+    "arco.toml",
+    ".gitignore (.claude/settings.local.json, CLAUDE.local.md)",
+  ])
   const agents = read("AGENTS.md")
   expect(agents).toContain("# app")
   expect(agents).toContain("An app that does things.")
@@ -109,7 +155,9 @@ test("arco init lays the repository out for agents, from what it can tell, and r
   expect(agents).toContain("- `src/`")
   expect(read("CLAUDE.md")).toBe("@AGENTS.md\n")
   expect(read("arco.toml")).toContain('setup = "bun install"')
-  expect(read(".gitignore")).toBe("node_modules\n\n# Personal agent settings\n.claude/settings.local.json\nCLAUDE.local.md\n")
+  expect(read(".gitignore")).toBe(
+    "node_modules\n\n# Personal agent settings\n.claude/settings.local.json\nCLAUDE.local.md\n",
+  )
 
   writeFileSync(path.join(app, "AGENTS.md"), "# app\nMy own words.\n")
   const again = await arco(["init"])
@@ -133,7 +181,10 @@ test("a repository with only CLAUDE.md keeps it, and hears why AGENTS.md would h
 
 test("doctor says what agents find here: instructions, uncommitted skills, a broken .mcp.json", async () => {
   mkdirSync(path.join(app, ".agents", "skills", "house-style"), { recursive: true })
-  writeFileSync(path.join(app, ".agents", "skills", "house-style", "SKILL.md"), "---\nname: house-style\ndescription: How code is written here.\n---\nUse tabs.\n")
+  writeFileSync(
+    path.join(app, ".agents", "skills", "house-style", "SKILL.md"),
+    "---\nname: house-style\ndescription: How code is written here.\n---\nUse tabs.\n",
+  )
   writeFileSync(path.join(app, ".mcp.json"), "{ not json")
   const d = (await run(["doctor"])).out
   const by = (id: string) => d.checks.find((c: any) => c.id === id)
@@ -147,13 +198,20 @@ test("doctor says what agents find here: instructions, uncommitted skills, a bro
   // says so, and restore makes it the link again.
   const claudeLink = path.join(app, ".claude", "skills", "house-style")
   cpSync(path.join(app, ".agents", "skills", "house-style"), claudeLink, { recursive: true })
-  expect((await run(["doctor"])).out.checks.find((c: any) => c.id === "skill-links")).toMatchObject({ status: "warn", fix: "arco skills restore" })
+  expect((await run(["doctor"])).out.checks.find((c: any) => c.id === "skill-links")).toMatchObject({
+    status: "warn",
+    fix: "arco skills restore",
+  })
   const restored = await arco(["skills", "restore"])
   expect(restored.links.changes).toEqual([{ name: "house-style", what: "copy", detail: null }])
   expect(lstatSync(claudeLink).isSymbolicLink()).toBe(true)
   expect((await run(["doctor"])).out.checks.find((c: any) => c.id === "skill-links").status).not.toBe("warn")
   const links = await arco(["skills", "links"])
-  expect(links).toMatchObject({ kind: win ? expect.any(String) : "symlink", opened: false, project: { root: realpathSync(app), changes: [] } })
+  expect(links).toMatchObject({
+    kind: win ? expect.any(String) : "symlink",
+    opened: false,
+    project: { root: realpathSync(app), changes: [] },
+  })
   // The next test needs a checkout without a working link.
   unlinkSync(claudeLink)
 
@@ -191,7 +249,16 @@ test("in arco's sessions Claude gets the project's skills, Codex and OpenCode it
 
   const cx = (await arco(["new", "--agent", "codex", "--title", "codex here", "look around"])).session
   const ca = (await launched(cx.id)).args as string[]
-  expect(ca).toEqual(expect.arrayContaining(["-c", 'mcp_servers.playwright.command="npx"', "-c", 'mcp_servers.playwright.args=["-y","@playwright/mcp@latest"]', "-c", 'mcp_servers.docs.url="https://docs.example.com/mcp"']))
+  expect(ca).toEqual(
+    expect.arrayContaining([
+      "-c",
+      'mcp_servers.playwright.command="npx"',
+      "-c",
+      'mcp_servers.playwright.args=["-y","@playwright/mcp@latest"]',
+      "-c",
+      'mcp_servers.docs.url="https://docs.example.com/mcp"',
+    ]),
+  )
   // A server whose settings carry a ${...} secret isn't put on a command line.
   expect(ca.some((a) => a.includes("mcp_servers.secret"))).toBe(false)
   await arco(["stop", cx.id])

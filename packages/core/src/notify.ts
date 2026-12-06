@@ -29,7 +29,10 @@ export interface Notice {
  * What a session's change of state tells the user, or null. Only a change counts: a session that
  * still needs approval is not news again.
  */
-export function noticeKind(prev: Pick<SessionInfo, "status" | "attention" | "meta">, next: Pick<SessionInfo, "status" | "attention" | "meta" | "kind">): NotifyKind | null {
+export function noticeKind(
+  prev: Pick<SessionInfo, "status" | "attention" | "meta">,
+  next: Pick<SessionInfo, "status" | "attention" | "meta" | "kind">,
+): NotifyKind | null {
   if (next.kind === "external" || next.kind === "login") return null
   const limited = (s: typeof prev) => s.meta.blocker === "usage limit"
   if (limited(next) && !limited(prev)) return "limit"
@@ -46,7 +49,11 @@ export function noticeKind(prev: Pick<SessionInfo, "status" | "attention" | "met
 }
 
 /** The words for a notice: "claude needs approval · fix the login test". */
-export function noticeText(s: Pick<SessionInfo, "agent" | "title" | "meta">, kind: NotifyKind, clock: (at: number) => string = defaultClock): string {
+export function noticeText(
+  s: Pick<SessionInfo, "agent" | "title" | "meta">,
+  kind: NotifyKind,
+  clock: (at: number) => string = defaultClock,
+): string {
   const r = s.meta.limitReset as { at: number } | null | undefined
   const what =
     kind === "approval"
@@ -78,10 +85,15 @@ export function summarize(notices: Notice[]): { title: string; body: string } {
   if (sessions.length === 1) {
     // One session: its most pressing news leads, the rest follows.
     const [n, ...rest] = [...notices].sort((a, b) => URGENCY.indexOf(a.kind) - URGENCY.indexOf(b.kind))
-    return { title: `arco · ${n!.text}`, body: [`${n!.title}${n!.project ? ` (${n!.project})` : ""}`, ...rest.map((r) => r.text)].join("\n") }
+    return {
+      title: `arco · ${n!.text}`,
+      body: [`${n!.title}${n!.project ? ` (${n!.project})` : ""}`, ...rest.map((r) => r.text)].join("\n"),
+    }
   }
   const needs = new Set(notices.filter((n) => n.kind !== "finished").map((n) => n.id)).size
-  const title = needs ? `arco · ${needs === sessions.length ? sessions.length : `${needs} of ${sessions.length}`} agents need you` : `arco · ${sessions.length} agents finished their turns`
+  const title = needs
+    ? `arco · ${needs === sessions.length ? sessions.length : `${needs} of ${sessions.length}`} agents need you`
+    : `arco · ${sessions.length} agents finished their turns`
   return { title, body: notices.map((n) => `${n.text}: ${n.title}`).join("\n") }
 }
 
@@ -122,15 +134,26 @@ export function desktopCommand(
       "$x.LoadXml(\"<toast><visual><binding template='ToastGeneric'><text>$t</text><text>$b</text></binding></visual></toast>\")",
       "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($x))",
     ].join("; ")
-    return { argv: ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script], env }
+    return {
+      argv: ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+      env,
+    }
   }
   if (platform === "darwin") {
     // macOS names a notification after the app that posts it, and osascript has none of its own:
     // it shows as Script Editor's, so the title says arco.
-    return { argv: ["osascript", "-e", "display notification (system attribute \"ARCO_NOTIFY_BODY\") with title (system attribute \"ARCO_NOTIFY_TITLE\")"], env }
+    return {
+      argv: [
+        "osascript",
+        "-e",
+        'display notification (system attribute "ARCO_NOTIFY_BODY") with title (system attribute "ARCO_NOTIFY_TITLE")',
+      ],
+      env,
+    }
   }
   // notify-send takes the words as arguments: no shell reads them.
-  if (has("notify-send")) return { argv: ["notify-send", `--app-name=${APP_NAME}`, ...(icon ? [`--icon=${icon}`] : []), named, body], env }
+  if (has("notify-send"))
+    return { argv: ["notify-send", `--app-name=${APP_NAME}`, ...(icon ? [`--icon=${icon}`] : []), named, body], env }
   return null
 }
 
@@ -153,13 +176,21 @@ export function notifyIcon(file = path.join(paths.home, "icon.png")): string | n
 }
 
 /** An ntfy message: the body is the text, the rest goes in headers. */
-export function ntfyRequest(url: string, n: { title: string; body: string }, urgent: boolean): { url: string; init: RequestInit } {
+export function ntfyRequest(
+  url: string,
+  n: { title: string; body: string },
+  urgent: boolean,
+): { url: string; init: RequestInit } {
   return {
     url,
     init: {
       method: "POST",
       body: n.body,
-      headers: { Title: asciiHeader(n.title), Tags: urgent ? "warning" : "white_check_mark", Priority: urgent ? "high" : "default" },
+      headers: {
+        Title: asciiHeader(n.title),
+        Tags: urgent ? "warning" : "white_check_mark",
+        Priority: urgent ? "high" : "default",
+      },
     },
   }
 }

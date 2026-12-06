@@ -7,7 +7,16 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { parseSkillSource } from "../../core/src/skillsource.ts"
 import { skillHash, discoverSkills, parseFrontmatter, copySkill, listSkills } from "../../core/src/skills.ts"
 import { removeWhenFree } from "./cleanup.ts"
@@ -30,7 +39,17 @@ const audit = Bun.serve({
     const m = /\/api\/v1\/skills\/audit\/acme\/skills\/([^/]+)$/.exec(new URL(req.url).pathname)
     const verdicts: Record<string, string> = { "pdf-tools": "pass", evil: "fail" }
     if (!m || !verdicts[m[1]!]) return Response.json({ error: "not_found" }, { status: 404 })
-    return Response.json({ id: m[1], audits: [{ provider: "Socket", status: verdicts[m[1]!], summary: "checked", riskLevel: verdicts[m[1]!] === "fail" ? "high" : "low" }] })
+    return Response.json({
+      id: m[1],
+      audits: [
+        {
+          provider: "Socket",
+          status: verdicts[m[1]!],
+          summary: "checked",
+          riskLevel: verdicts[m[1]!] === "fail" ? "high" : "low",
+        },
+      ],
+    })
   },
 })
 
@@ -51,9 +70,20 @@ const env: Record<string, string> = {
 delete env.ARCO_SESSION_ID
 
 async function run(args: string[], cwd = proj) {
-  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true })
+  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
+    env,
+    cwd,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return { code, out: out.trim() ? JSON.parse(out) : null, err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null }
+  return {
+    code,
+    out: out.trim() ? JSON.parse(out) : null,
+    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
+  }
 }
 async function arco(args: string[], cwd = proj) {
   const r = await run(args, cwd)
@@ -61,16 +91,24 @@ async function arco(args: string[], cwd = proj) {
   return r.out
 }
 function git(cwd: string, ...args: string[]) {
-  const r = Bun.spawnSync(["git", "-c", "user.email=t@e", "-c", "user.name=t", ...args], { cwd, stdout: "pipe", stderr: "pipe" })
+  const r = Bun.spawnSync(["git", "-c", "user.email=t@e", "-c", "user.name=t", ...args], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`)
   return r.stdout.toString().trim()
 }
 function skill(dir: string, name: string, description: string, extra = "") {
   mkdirSync(dir, { recursive: true })
-  writeFileSync(path.join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n${extra}---\n\n# ${name}\n\nDo the thing.\n`)
+  writeFileSync(
+    path.join(dir, "SKILL.md"),
+    `---\nname: ${name}\ndescription: ${description}\n${extra}---\n\n# ${name}\n\nDo the thing.\n`,
+  )
 }
 const lock = (file: string) => JSON.parse(readFileSync(file, "utf8"))
-const isLinkTo = (link: string, target: string) => lstatSync(link).isSymbolicLink() && realpathSync(link) === realpathSync(target)
+const isLinkTo = (link: string, target: string) =>
+  lstatSync(link).isSymbolicLink() && realpathSync(link) === realpathSync(target)
 
 beforeAll(() => {
   // acme/skills: a collection under skills/, one with references, one internal.
@@ -104,16 +142,39 @@ afterAll(async () => {
 setDefaultTimeout(60_000)
 
 test("sources read the way skills.sh and GitHub name them; hashes ignore line endings", () => {
-  expect(parseSkillSource("acme/skills", tmp)).toMatchObject({ type: "github", source: "acme/skills", ownerRepo: "acme/skills", skills: [] })
-  expect(parseSkillSource("acme/skills/pdf-tools#v2", tmp)).toMatchObject({ source: "acme/skills", ref: "v2", skills: ["pdf-tools"] })
-  expect(parseSkillSource("https://skills.sh/acme/skills/web-guide", tmp)).toMatchObject({ source: "acme/skills", skills: ["web-guide"] })
-  expect(parseSkillSource("https://github.com/acme/skills/tree/main/skills/web-guide", tmp)).toMatchObject({ source: "acme/skills", ref: "main", subpath: "skills/web-guide" })
-  expect(parseSkillSource("git@example.com:team/skills.git", tmp)).toMatchObject({ type: "git", source: "git@example.com:team/skills.git" })
+  expect(parseSkillSource("acme/skills", tmp)).toMatchObject({
+    type: "github",
+    source: "acme/skills",
+    ownerRepo: "acme/skills",
+    skills: [],
+  })
+  expect(parseSkillSource("acme/skills/pdf-tools#v2", tmp)).toMatchObject({
+    source: "acme/skills",
+    ref: "v2",
+    skills: ["pdf-tools"],
+  })
+  expect(parseSkillSource("https://skills.sh/acme/skills/web-guide", tmp)).toMatchObject({
+    source: "acme/skills",
+    skills: ["web-guide"],
+  })
+  expect(parseSkillSource("https://github.com/acme/skills/tree/main/skills/web-guide", tmp)).toMatchObject({
+    source: "acme/skills",
+    ref: "main",
+    subpath: "skills/web-guide",
+  })
+  expect(parseSkillSource("git@example.com:team/skills.git", tmp)).toMatchObject({
+    type: "git",
+    source: "git@example.com:team/skills.git",
+  })
   expect(parseSkillSource(work, tmp)).toMatchObject({ type: "local", source: work })
 
   // Frontmatter strict YAML rejects (": " in an unquoted description) still reads.
-  expect(parseFrontmatter("---\nname: db\ndescription: Use for Supabase: auth, storage.\nlicense: 'MIT'\n---\nbody")).toEqual({ name: "db", description: "Use for Supabase: auth, storage.", license: "MIT" })
-  expect(String(parseFrontmatter("---\nname: db\ndescription: >\n  Two lines\n  folded.\n---\n").description).trim()).toBe("Two lines folded.")
+  expect(
+    parseFrontmatter("---\nname: db\ndescription: Use for Supabase: auth, storage.\nlicense: 'MIT'\n---\nbody"),
+  ).toEqual({ name: "db", description: "Use for Supabase: auth, storage.", license: "MIT" })
+  expect(
+    String(parseFrontmatter("---\nname: db\ndescription: >\n  Two lines\n  folded.\n---\n").description).trim(),
+  ).toBe("Two lines folded.")
 
   const found = discoverSkills(work)
   expect(found.map((s) => s.name).sort()).toEqual(["evil", "helper", "pdf-tools", "web-guide"])
@@ -152,7 +213,13 @@ test("a project's skills go in .agents/skills with a lock to commit, a link for 
   const l = lock(path.join(proj, "skills-lock.json"))
   expect(l.version).toBe(2)
   const head = git(work, "rev-parse", "HEAD")
-  expect(l.skills["pdf-tools"]).toEqual({ source: "acme/skills", sourceType: "github", commit: head, skillPath: "skills/pdf-tools/SKILL.md", computedHash: skillHash(path.join(dir, "pdf-tools")) })
+  expect(l.skills["pdf-tools"]).toEqual({
+    source: "acme/skills",
+    sourceType: "github",
+    commit: head,
+    skillPath: "skills/pdf-tools/SKILL.md",
+    computedHash: skillHash(path.join(dir, "pdf-tools")),
+  })
   // Keys sorted, as the skills tool writes them.
   expect(Object.keys(l.skills)).toEqual(["pdf-tools", "web-guide"])
   expect(isLinkTo(path.join(proj, ".claude", "skills", "pdf-tools"), path.join(dir, "pdf-tools"))).toBe(true)
@@ -169,7 +236,10 @@ test("a project's skills go in .agents/skills with a lock to commit, a link for 
     ["pdf-tools", "tracked"],
     ["web-guide", "tracked"],
   ])
-  writeFileSync(path.join(dir, "pdf-tools", "SKILL.md"), readFileSync(path.join(dir, "pdf-tools", "SKILL.md"), "utf8") + "\nmy edit\n")
+  writeFileSync(
+    path.join(dir, "pdf-tools", "SKILL.md"),
+    readFileSync(path.join(dir, "pdf-tools", "SKILL.md"), "utf8") + "\nmy edit\n",
+  )
   expect((await arco(["skills", "ls"])).project.skills.find((s: any) => s.name === "pdf-tools").state).toBe("modified")
 })
 
@@ -183,7 +253,12 @@ test("the machine's skills go in ~/.agents/skills, linked for Claude, each Claud
   expect(isLinkTo(path.join(gemini, "config", "skills", "pdf-tools"), dir)).toBe(true)
   const l = lock(path.join(agents, ".skill-lock.json"))
   expect(l.version).toBe(3)
-  expect(l.skills["pdf-tools"]).toMatchObject({ source: "acme/skills", sourceType: "github", sourceUrl: expect.stringContaining("acme/skills.git"), skillPath: "skills/pdf-tools/SKILL.md" })
+  expect(l.skills["pdf-tools"]).toMatchObject({
+    source: "acme/skills",
+    sourceType: "github",
+    sourceUrl: expect.stringContaining("acme/skills.git"),
+    skillPath: "skills/pdf-tools/SKILL.md",
+  })
   // The folder's git tree id, as the skills tool records it.
   expect(l.skills["pdf-tools"].skillFolderHash).toBe(git(work, "rev-parse", "HEAD:skills/pdf-tools"))
 
@@ -198,13 +273,22 @@ test("the machine's skills go in ~/.agents/skills, linked for Claude, each Claud
   const later = (await arco(["account", "add", "claude", "later"])).account
   expect(isLinkTo(path.join(later.profileDir, "skills", "pdf-tools"), dir)).toBe(true)
   expect(lstatSync(path.join(later.profileDir, "skills", "web-guide")).isSymbolicLink()).toBe(false)
-  expect(readFileSync(path.join(later.profileDir, "skills", "web-guide", "SKILL.md"), "utf8")).toContain("description: mine")
+  expect(readFileSync(path.join(later.profileDir, "skills", "web-guide", "SKILL.md"), "utf8")).toContain(
+    "description: mine",
+  )
 
   await arco(["skills", "rm", "web-guide", "-g"])
   expect(existsSync(path.join(claude, "skills", "web-guide"))).toBe(true)
   const gone = await arco(["skills", "rm", "pdf-tools", "-g"])
   expect(gone.removed).toEqual(["pdf-tools"])
-  for (const p of [dir, path.join(claude, "skills", "pdf-tools"), path.join(acc.profileDir, "skills", "pdf-tools"), path.join(later.profileDir, "skills", "pdf-tools"), path.join(gemini, "config", "skills", "pdf-tools")]) expect(existsSync(p)).toBe(false)
+  for (const p of [
+    dir,
+    path.join(claude, "skills", "pdf-tools"),
+    path.join(acc.profileDir, "skills", "pdf-tools"),
+    path.join(later.profileDir, "skills", "pdf-tools"),
+    path.join(gemini, "config", "skills", "pdf-tools"),
+  ])
+    expect(existsSync(p)).toBe(false)
   expect(lock(path.join(agents, ".skill-lock.json")).skills["pdf-tools"]).toBeUndefined()
 })
 
@@ -214,7 +298,10 @@ test("check and update follow the source; restore brings a clone's skills back a
     ["pdf-tools", "modified"],
     ["web-guide", "current"],
   ])
-  writeFileSync(path.join(work, "skills", "web-guide", "SKILL.md"), readFileSync(path.join(work, "skills", "web-guide", "SKILL.md"), "utf8") + "\nNew advice.\n")
+  writeFileSync(
+    path.join(work, "skills", "web-guide", "SKILL.md"),
+    readFileSync(path.join(work, "skills", "web-guide", "SKILL.md"), "utf8") + "\nNew advice.\n",
+  )
   git(work, "commit", "-q", "-am", "better guide")
   git(work, "push", "-q", "origin", "main")
   const after = await arco(["skills", "check", "--project"])
@@ -239,7 +326,9 @@ test("check and update follow the source; restore brings a clone's skills back a
   const forced = await arco(["skills", "restore", "--force"])
   expect(forced.restored).toEqual(["pdf-tools"])
   expect(readFileSync(path.join(proj, ".agents", "skills", "pdf-tools", "SKILL.md"), "utf8")).not.toContain("my edit")
-  expect(isLinkTo(path.join(proj, ".claude", "skills", "web-guide"), path.join(proj, ".agents", "skills", "web-guide"))).toBe(true)
+  expect(
+    isLinkTo(path.join(proj, ".claude", "skills", "web-guide"), path.join(proj, ".agents", "skills", "web-guide")),
+  ).toBe(true)
   expect((await arco(["skills", "ls", "--project"])).project.skills.every((s: any) => s.state === "tracked")).toBe(true)
 })
 
@@ -261,7 +350,13 @@ test("a skill folder something holds open for a moment is still replaced; a half
   mkdirSync(path.join(dest, "sub"), { recursive: true })
   writeFileSync(path.join(dest, "SKILL.md"), "---\nname: held\ndescription: Old.\n---\nold\n")
   // A process working in the folder: Windows refuses to remove or rename it until that one exits.
-  const holder = Bun.spawn([process.execPath, "-e", "console.log('ready'); setTimeout(() => {}, 700)"], { cwd: path.join(dest, "sub"), stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true })
+  const holder = Bun.spawn([process.execPath, "-e", "console.log('ready'); setTimeout(() => {}, 700)"], {
+    cwd: path.join(dest, "sub"),
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "ignore",
+    windowsHide: true,
+  })
   const reader = holder.stdout.getReader()
   await reader.read()
   const started = Date.now()
@@ -272,6 +367,9 @@ test("a skill folder something holds open for a moment is still replaced; a half
   await holder.exited
 
   mkdirSync(path.join(root, ".agents", "skills", "held.arco-0a1b2c3d"), { recursive: true })
-  writeFileSync(path.join(root, ".agents", "skills", "held.arco-0a1b2c3d", "SKILL.md"), "---\nname: held\ndescription: Partial.\n---\n")
+  writeFileSync(
+    path.join(root, ".agents", "skills", "held.arco-0a1b2c3d", "SKILL.md"),
+    "---\nname: held\ndescription: Partial.\n---\n",
+  )
   expect(listSkills({ scope: "project", root, claudeProfiles: [] }).map((s) => s.name)).toEqual(["held"])
 })

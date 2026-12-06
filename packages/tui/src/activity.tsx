@@ -34,7 +34,25 @@ import {
 } from "@arco/core"
 import { AGENT_COLOR, C, sessionCounts } from "./theme.ts"
 import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./home.tsx"
-import { axisLabels, calendar, compact, dayLabels, fit, HEAT, heatLevels, limitRows, lineChart, modelName, right, runs, shortDate, sparkCells, wrapWords, fitHints, type Cell } from "./meters.ts"
+import {
+  axisLabels,
+  calendar,
+  compact,
+  dayLabels,
+  fit,
+  HEAT,
+  heatLevels,
+  limitRows,
+  lineChart,
+  modelName,
+  right,
+  runs,
+  shortDate,
+  sparkCells,
+  wrapWords,
+  fitHints,
+  type Cell,
+} from "./meters.ts"
 import { Card } from "./card.tsx"
 import type { IconName } from "./icons.ts"
 
@@ -84,7 +102,18 @@ const inner = (w: number) => w - 4
 function Tile(p: { label: string; value: string; color: string; sub: string; width: number }) {
   const w = () => Math.max(1, p.width - 4)
   return (
-    <box border borderStyle="rounded" borderColor={C.border} title={` ${p.label} `} titleColor={C.dim} width={p.width} height={4} flexDirection="column" paddingLeft={1} paddingRight={1}>
+    <box
+      border
+      borderStyle="rounded"
+      borderColor={C.border}
+      title={` ${p.label} `}
+      titleColor={C.dim}
+      width={p.width}
+      height={4}
+      flexDirection="column"
+      paddingLeft={1}
+      paddingRight={1}
+    >
       <text wrapMode="none">
         <b>
           <span style={{ fg: p.color }}>{fit(p.value, w())}</span>
@@ -112,10 +141,13 @@ function Tiles(p: { width: number; tiles: { label: string; value: string; color:
     return base + (i % perRow() < free - base * perRow() ? 1 : 0)
   }
   /** The first wording, longest first, that fits its tile. */
-  const sub = (s: string | string[], i: number) => (typeof s === "string" ? s : (s.find((x) => x.length <= tileW(i) - 4) ?? s[s.length - 1]!))
+  const sub = (s: string | string[], i: number) =>
+    typeof s === "string" ? s : (s.find((x) => x.length <= tileW(i) - 4) ?? s[s.length - 1]!)
   return (
     <box flexDirection="row" flexWrap="wrap" columnGap={1} width={p.width}>
-      <For each={p.tiles}>{(x, i) => <Tile label={x.label} value={x.value} color={x.color} sub={sub(x.sub, i())} width={tileW(i())} />}</For>
+      <For each={p.tiles}>
+        {(x, i) => <Tile label={x.label} value={x.value} color={x.color} sub={sub(x.sub, i())} width={tileW(i())} />}
+      </For>
     </box>
   )
 }
@@ -146,7 +178,16 @@ function legendLayout(series: LineSeries[], plotW: number) {
 const lineCardChrome = (cardW: number, series: LineSeries[]) => 3 + legendLayout(series, plotWidth(cardW)).lines.length
 
 /** A line chart in a card: values up the left, dates under it, a legend of every series. */
-function LineCard(p: { title: string; icon?: IconName; hint?: string; width: number; height: number; days: string[]; series: LineSeries[]; empty: string }) {
+function LineCard(p: {
+  title: string
+  icon?: IconName
+  hint?: string
+  width: number
+  height: number
+  days: string[]
+  series: LineSeries[]
+  empty: string
+}) {
   const drawn = () => p.series.filter((s) => known(s.values))
   const plotW = () => plotWidth(p.width)
   const step = () => Math.max(1, Math.floor(plotW() / Math.max(1, p.days.length)))
@@ -177,7 +218,9 @@ function LineCard(p: { title: string; icon?: IconName; hint?: string; width: num
                 <>
                   <span style={{ fg: known(s.values) ? s.color : C.faint }}>{"● "}</span>
                   <span style={{ fg: C.dim }}>{fit(s.label, legend().nameW) + " "}</span>
-                  <span style={{ fg: s.note === "unknown" ? C.faint : C.text }}>{right(s.note, legend().noteW) + "   "}</span>
+                  <span style={{ fg: s.note === "unknown" ? C.faint : C.text }}>
+                    {right(s.note, legend().noteW) + "   "}
+                  </span>
                 </>
               )}
             </For>
@@ -188,7 +231,13 @@ function LineCard(p: { title: string; icon?: IconName; hint?: string; width: num
   )
 }
 
-export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: HomeTab) => void; onBack: () => void; onQuit: () => void }) {
+export function Activity(props: {
+  client: ArcoClient
+  tab: HomeTab
+  onTab: (t: HomeTab) => void
+  onBack: () => void
+  onQuit: () => void
+}) {
   const dims = useTerminalDimensions()
   const width = () => Math.max(60, Math.min(160, dims().width - 4))
   const [report, setReport] = createSignal<ActivityReport | null>(null)
@@ -215,7 +264,12 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       ])) as [SessionInfo[], ProjectView[], AccountInfo[], ActivityEvent[]]
       // A year of records for the calendar; the range's graphs take their days from the same read.
       // Turns carried to another account by a switch count once, for the account that did them.
-      const records = await scanner.scan(watchRoots({ listAccounts: () => accounts }), Math.max(n, HISTORY_DAYS), Date.now(), loadCarried())
+      const records = await scanner.scan(
+        watchRoots({ listAccounts: () => accounts }),
+        Math.max(n, HISTORY_DAYS),
+        Date.now(),
+        loadCarried(),
+      )
       // A newer load (the range changed meanwhile) wins.
       if (mine !== loads) return
       setReport(buildActivity({ days: n, records, sessions, events, projects, accounts }))
@@ -235,7 +289,11 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   /** Providers with anything in the window, in a fixed order, after "all". */
   const providers = createMemo(() => {
     const r = report()
-    const seen = new Set<string>([...(r?.byAgent ?? []).map((s) => s.agent ?? ""), ...(r?.byAccount ?? []).map((a) => a.agent ?? ""), ...(r?.byModel ?? []).map((m) => m.agent)])
+    const seen = new Set<string>([
+      ...(r?.byAgent ?? []).map((s) => s.agent ?? ""),
+      ...(r?.byAccount ?? []).map((a) => a.agent ?? ""),
+      ...(r?.byModel ?? []).map((m) => m.agent),
+    ])
     return ["all", ...PROVIDERS.filter((p) => seen.has(p))]
   })
   const step = <T,>(list: T[], at: T, by: number) => list[(list.indexOf(at) + by + list.length) % list.length]!
@@ -249,7 +307,8 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     const views = VIEWS.map((v) => v.id)
     if (key.name === "right") return setView((v) => step(views, v, 1))
     if (key.name === "left") return setView((v) => step(views, v, -1))
-    if (view() === "accounts" && (key.name === "down" || key.name === "up")) return setProvider((p) => step(providers(), providers().includes(p) ? p : "all", key.name === "down" ? 1 : -1))
+    if (view() === "accounts" && (key.name === "down" || key.name === "up"))
+      return setProvider((p) => step(providers(), providers().includes(p) ? p : "all", key.name === "down" ? 1 : -1))
     if (key.name === "m") return setMetric((m) => step(METRICS, m, 1))
     if (key.name === "r") {
       setDays((d) => step(RANGES, d, 1))
@@ -271,7 +330,9 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     const last = r.days.length - 1
     const of = (m: Metric) => {
       const xs = r.byAgent.map((s) => s[m]).filter(known)
-      return xs.length ? { total: xs.reduce((n, s) => n + sum(s), 0), today: xs.reduce((n, s) => n + (s[last] ?? 0), 0) } : null
+      return xs.length
+        ? { total: xs.reduce((n, s) => n + sum(s), 0), today: xs.reduce((n, s) => n + (s[last] ?? 0), 0) }
+        : null
     }
     const priced = r.byAccount.filter((a) => a.costUSD !== null)
     const unpriced = r.byAccount.length - priced.length
@@ -283,10 +344,18 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       tokens: of("tokens"),
       // A total missing some accounts is a lower bound, and says so ("+").
       cost: cost === null ? null : `${estimated ? "~" : ""}${money(cost)}${unpriced ? "+" : ""}`,
-      costSub: cost === null ? ["no agent reports it", "not reported"] : unpriced ? [`${unpriced} account${unpriced > 1 ? "s" : ""} unknown`, `${unpriced} unknown`] : [estimated ? "at API prices" : "as reported"],
+      costSub:
+        cost === null
+          ? ["no agent reports it", "not reported"]
+          : unpriced
+            ? [`${unpriced} account${unpriced > 1 ? "s" : ""} unknown`, `${unpriced} unknown`]
+            : [estimated ? "at API prices" : "as reported"],
     }
   })
-  const count = (x: { total: number; today: number } | null, f = (n: number) => String(n)) => ({ value: x ? f(x.total) : "unknown", sub: x ? `${f(x.today)} today` : "not recorded" })
+  const count = (x: { total: number; today: number } | null, f = (n: number) => String(n)) => ({
+    value: x ? f(x.total) : "unknown",
+    sub: x ? `${f(x.today)} today` : "not recorded",
+  })
 
   const OverviewTiles = () => {
     const t = () => totals()!
@@ -329,7 +398,8 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   /** Rows above the cards: the header, the views and the space around them. */
   const TOP_ROWS = 4
   /** The notes under the cards, wrapped to the width, each line after a note's first indented under it. */
-  const noteLines = () => (report()?.notes ?? []).flatMap((n) => wrapWords(n, width() - 3).map((l, i) => (i ? "   " : " · ") + l))
+  const noteLines = () =>
+    (report()?.notes ?? []).flatMap((n) => wrapWords(n, width() - 3).map((l, i) => (i ? "   " : " · ") + l))
   // The busiest agent first: its line lies on top and it leads the legend; unknown ones last.
   const agentSeries = (): LineSeries[] =>
     [...report()!.byAgent]
@@ -344,7 +414,8 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   const overviewChartH = () => {
     const r = report()
     if (!r) return 6
-    const fixed = TOP_ROWS + 4 * tileRows(6) + calendarRows() + lineCardChrome(width(), agentSeries()) + noteLines().length + 1
+    const fixed =
+      TOP_ROWS + 4 * tileRows(6) + calendarRows() + lineCardChrome(width(), agentSeries()) + noteLines().length + 1
     return Math.max(6, Math.min(16, dims().height - fixed))
   }
 
@@ -367,7 +438,15 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     const weeks = Math.max(1, Math.min(room, Math.floor(HISTORY_DAYS / 7), Math.max(MIN_WEEKS, need)))
     const cellW = weeks * 2 <= room ? 2 : 1
     const values = h[metric()].map((v, i) => (i < firstAt ? null : v))
-    return { beside, weeks, cellW, firstAt, clipped: need > weeks, cal: calendar(h.days, weeks, cellW), levels: heatLevels(values) }
+    return {
+      beside,
+      weeks,
+      cellW,
+      firstAt,
+      clipped: need > weeks,
+      cal: calendar(h.days, weeks, cellW),
+      levels: heatLevels(values),
+    }
   })
   /** The stats over every day in the records, label and value. */
   const calendarStats = (): [string, string][] => {
@@ -391,7 +470,12 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       ["Longest streak", dayCount(h.longestStreak)],
       ["Current streak", dayCount(h.currentStreak)],
       ["Busiest day", best < 0 ? "none" : `${shortDate(h.days[best]!)} · ${compact(values[best]!)} ${metric()}`],
-      ["Most used model", top ? `${modelName(top.model)} · ${modelTokens ? Math.round((sum(top.tokens) / modelTokens) * 100) : 0}% of tokens` : "none recorded"],
+      [
+        "Most used model",
+        top
+          ? `${modelName(top.model)} · ${modelTokens ? Math.round((sum(top.tokens) / modelTokens) * 100) : 0}% of tokens`
+          : "none recorded",
+      ],
       ["Conversations", String(h.conversations)],
       ["Tokens", `${compact(sum(h.tokens))} · in ${kind("input")} · out ${kind("output")}`],
       ["Cache", `${kind("cacheRead")} read · ${kind("cacheWrite")} write`],
@@ -484,9 +568,13 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
           {(row) => (
             <text wrapMode="none">
               <span style={{ fg: C.dim }}>{`${fit(row.label, REVIEW_LABEL_W)} `}</span>
-              <For each={runs(sparkCells(row.values, row.color))}>{(c) => <span style={{ fg: c.fg }}>{c.ch}</span>}</For>
+              <For each={runs(sparkCells(row.values, row.color))}>
+                {(c) => <span style={{ fg: c.fg }}>{c.ch}</span>}
+              </For>
               <span>{gap()}</span>
-              <span style={{ fg: sum(row.values) ? C.text : C.faint }}>{` ${right(String(sum(row.values)), TOK_W)}`}</span>
+              <span
+                style={{ fg: sum(row.values) ? C.text : C.faint }}
+              >{` ${right(String(sum(row.values)), TOK_W)}`}</span>
             </text>
           )}
         </For>
@@ -496,7 +584,8 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
 
   // ---- accounts and models
   const chosen = () => (providers().includes(provider()) ? provider() : "all")
-  const mine = <T extends { agent: string | null }>(xs: T[]) => (chosen() === "all" ? xs : xs.filter((x) => x.agent === chosen()))
+  const mine = <T extends { agent: string | null }>(xs: T[]) =>
+    chosen() === "all" ? xs : xs.filter((x) => x.agent === chosen())
   const accounts = () => mine(report()!.byAccount)
   type ShownModel = ModelUsage & { color: string; share: number }
   /** The provider's models, most tokens first, each with its colour and share of the tokens. */
@@ -505,7 +594,11 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     if (!r) return []
     const list = mine(r.byModel)
     const total = list.reduce((n, m) => n + sum(m.tokens), 0)
-    return list.map((m, i) => ({ ...m, color: MODEL_COLORS[i % MODEL_COLORS.length]!, share: total ? Math.round((sum(m.tokens) / total) * 100) : 0 }))
+    return list.map((m, i) => ({
+      ...m,
+      color: MODEL_COLORS[i % MODEL_COLORS.length]!,
+      share: total ? Math.round((sum(m.tokens) / total) * 100) : 0,
+    }))
   })
 
   const Chooser = () => (
@@ -519,7 +612,7 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
             return (
               <>
                 <span style={{ fg: on() ? C.bg : color(), bg: on() ? color() : undefined }}>{` ${p} `}</span>
-                <span>{" "}</span>
+                <span> </span>
               </>
             )
           }}
@@ -532,8 +625,12 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   const ProviderTiles = () => {
     const agents = () => mine(report()!.byAgent)
     const of = (m: Metric) => {
-      const xs = agents().map((s) => s[m]).filter(known)
-      return xs.length ? { total: xs.reduce((n, s) => n + sum(s), 0), today: xs.reduce((n, s) => n + (s[s.length - 1] ?? 0), 0) } : null
+      const xs = agents()
+        .map((s) => s[m])
+        .filter(known)
+      return xs.length
+        ? { total: xs.reduce((n, s) => n + sum(s), 0), today: xs.reduce((n, s) => n + (s[s.length - 1] ?? 0), 0) }
+        : null
     }
     const cost = () => {
       const priced = accounts().filter((a) => a.costUSD !== null)
@@ -548,12 +645,22 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
         tiles={[
           { label: "Prompts", color: of("prompts") ? C.accent : C.faint, ...count(of("prompts")) },
           { label: "Tokens", color: of("tokens") ? C.cyan : C.faint, ...count(of("tokens"), compact) },
-          { label: "Cost", color: cost() ? C.yellow : C.faint, value: cost() ?? "unknown", sub: cost() ? "as the agents report it" : ["no agent reports it", "not reported"] },
+          {
+            label: "Cost",
+            color: cost() ? C.yellow : C.faint,
+            value: cost() ?? "unknown",
+            sub: cost() ? "as the agents report it" : ["no agent reports it", "not reported"],
+          },
           {
             label: "Most used model",
             color: top() ? top()!.color : C.faint,
             value: top() ? modelName(top()!.model) : "none recorded",
-            sub: top() ? [`${top()!.share}% of tokens · ${models().length} model${models().length === 1 ? "" : "s"}`, `${top()!.share}% of tokens`] : `in the last ${days()} days`,
+            sub: top()
+              ? [
+                  `${top()!.share}% of tokens · ${models().length} model${models().length === 1 ? "" : "s"}`,
+                  `${top()!.share}% of tokens`,
+                ]
+              : `in the last ${days()} days`,
           },
         ]}
       />
@@ -564,10 +671,18 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     const nameW = () => Math.max(10, Math.min(24, Math.max(0, ...accounts().map((a) => a.label.length))))
     // Spare room goes between the trend and the numbers, so the numbers end at the card's edge.
     const gap = () => " ".repeat(Math.max(0, inner(width()) - nameW() - days() - TOK_W - COST_W - 3))
-    const costText = (a: { costUSD: number | null; costSource: string }) => (a.costUSD === null ? "unknown" : `${a.costSource === "estimated" ? "~" : ""}${money(a.costUSD)}`)
+    const costText = (a: { costUSD: number | null; costSource: string }) =>
+      a.costUSD === null ? "unknown" : `${a.costSource === "estimated" ? "~" : ""}${money(a.costUSD)}`
     return (
       <Card title="Accounts · tokens, cost and plan limits" icon="accounts" width={width()}>
-        <Show when={accounts().length} fallback={<text fg={C.dim}>{`No ${chosen() === "all" ? "agent" : chosen()} records in the last ${days()} days.`}</text>}>
+        <Show
+          when={accounts().length}
+          fallback={
+            <text
+              fg={C.dim}
+            >{`No ${chosen() === "all" ? "agent" : chosen()} records in the last ${days()} days.`}</text>
+          }
+        >
           <text wrapMode="none" fg={C.faint}>
             {`${fit("account", nameW())} ${fit("per day", days())}${gap()} ${right("tokens", TOK_W)} ${right("cost", COST_W)}`}
           </text>
@@ -576,9 +691,13 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
               <>
                 <text wrapMode="none">
                   <span style={{ fg: agentColor(a.agent) }}>{`${fit(a.label, nameW())} `}</span>
-                  <For each={runs(sparkCells(a.tokens, agentColor(a.agent)))}>{(c) => <span style={{ fg: c.fg }}>{c.ch}</span>}</For>
+                  <For each={runs(sparkCells(a.tokens, agentColor(a.agent)))}>
+                    {(c) => <span style={{ fg: c.fg }}>{c.ch}</span>}
+                  </For>
                   <span>{gap()}</span>
-                  <span style={{ fg: known(a.tokens) ? C.text : C.faint }}>{` ${right(known(a.tokens) ? compact(sum(a.tokens)) : "unknown", TOK_W)}`}</span>
+                  <span
+                    style={{ fg: known(a.tokens) ? C.text : C.faint }}
+                  >{` ${right(known(a.tokens) ? compact(sum(a.tokens)) : "unknown", TOK_W)}`}</span>
                   <span style={{ fg: a.costUSD === null ? C.faint : C.text }}>{` ${right(costText(a), COST_W)}`}</span>
                 </text>
                 {/* Plan limits under their account, in the same columns: meter, share used, reset. */}
@@ -608,11 +727,16 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   /** The five busiest models get a line each; the rest share one. */
   const modelSeries = (): LineSeries[] => {
     const list = models()
-    const top = list.slice(0, 5).map((m) => ({ label: modelLabel(m), values: m.tokens, color: m.color, note: `${m.share}%` }))
+    const top = list
+      .slice(0, 5)
+      .map((m) => ({ label: modelLabel(m), values: m.tokens, color: m.color, note: `${m.share}%` }))
     const rest = list.slice(5)
     if (!rest.length) return top
     const values = report()!.days.map((_, i) => rest.reduce((n, m) => n + (m.tokens[i] ?? 0), 0))
-    return [...top, { label: `${rest.length} more`, values, color: C.dim, note: `${rest.reduce((n, m) => n + m.share, 0)}%` }]
+    return [
+      ...top,
+      { label: `${rest.length} more`, values, color: C.dim, note: `${rest.reduce((n, m) => n + m.share, 0)}%` },
+    ]
   }
   const modelsPerRow = () => Math.max(1, Math.floor((inner(width()) + 2) / (MODEL_MIN_W + 2)))
   /** The model chart's rows: what the terminal leaves once the rest of the view has its rows; 6 to 12. */
@@ -623,7 +747,15 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     const grid = 2 + Math.ceil(shown / modelsPerRow()) * 4 - 1
     const accountRows = Math.max(1, 1 + accounts().reduce((n, a) => n + 1 + limitRows(a.limits as any, 1).length, 0))
     const chooser = 2
-    const fixed = TOP_ROWS + chooser + 4 * tileRows(4) + (2 + accountRows) + lineCardChrome(width(), modelSeries()) + grid + noteLines().length + 1
+    const fixed =
+      TOP_ROWS +
+      chooser +
+      4 * tileRows(4) +
+      (2 + accountRows) +
+      lineCardChrome(width(), modelSeries()) +
+      grid +
+      noteLines().length +
+      1
     return Math.max(6, Math.min(12, dims().height - fixed))
   }
 
@@ -645,7 +777,10 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     }
     return (
       <Card title="Models · tokens by kind" icon="models" width={width()}>
-        <Show when={models().length} fallback={<text fg={C.dim}>{`No model recorded in the last ${days()} days.`}</text>}>
+        <Show
+          when={models().length}
+          fallback={<text fg={C.dim}>{`No model recorded in the last ${days()} days.`}</text>}
+        >
           <For each={grid()}>
             {(row, r) => (
               <>
@@ -664,7 +799,10 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
                           <span style={{ fg: C.dim }}>{right(`${m.share}%`, 5)}</span>
                         </text>
                         <text wrapMode="none" fg={C.dim}>
-                          {fit(`  ${chosen() === "all" ? `${m.agent} · ` : ""}in ${compact(m.input)} · out ${compact(m.output)}`, blockW())}
+                          {fit(
+                            `  ${chosen() === "all" ? `${m.agent} · ` : ""}in ${compact(m.input)} · out ${compact(m.output)}`,
+                            blockW(),
+                          )}
                         </text>
                         <text wrapMode="none" fg={C.faint}>
                           {fit(`  ${cache(m)}`, blockW())}
@@ -688,10 +826,14 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     const nameW = () => Math.min(20, Math.max(8, ...list().map((p) => p.label.length)))
     const NUM_W = 7
     const LIVE_W = 22
-    const barW = () => Math.max(6, Math.min(40, inner(width()) - nameW() - 1 - days() - 2 - (NUM_W + 1) * 2 - 2 - LIVE_W))
+    const barW = () =>
+      Math.max(6, Math.min(40, inner(width()) - nameW() - 1 - days() - 2 - (NUM_W + 1) * 2 - 2 - LIVE_W))
     return (
       <Card title={`Projects · last ${days()} days`} icon="repo" width={width()}>
-        <Show when={list().length} fallback={<text fg={C.dim}>No saved projects yet: add one on the Projects tab (n).</text>}>
+        <Show
+          when={list().length}
+          fallback={<text fg={C.dim}>No saved projects yet: add one on the Projects tab (n).</text>}
+        >
           <text wrapMode="none" fg={C.faint}>
             {`${fit("project", nameW())} ${fit("per day", days())}  ${fit("share of prompts", barW())} ${right("prompts", NUM_W)} ${right("tokens", NUM_W)}  now`}
           </text>
@@ -707,7 +849,9 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
               return (
                 <text wrapMode="none">
                   <span style={{ fg: C.text }}>{`${fit(p.label, nameW())} `}</span>
-                  <For each={runs(sparkCells(p.prompts, C.accent))}>{(c) => <span style={{ fg: c.fg }}>{c.ch}</span>}</For>
+                  <For each={runs(sparkCells(p.prompts, C.accent))}>
+                    {(c) => <span style={{ fg: c.fg }}>{c.ch}</span>}
+                  </For>
                   <span>{"  "}</span>
                   <span style={{ fg: C.accent }}>{"█".repeat(fill)}</span>
                   <span style={{ fg: C.border }}>{"░".repeat(barW() - fill)}</span>
@@ -766,13 +910,24 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   )
 
   const keys = () =>
-    ["← → views", view() === "accounts" ? "↑↓ provider" : view() === "overview" ? "m metric" : "", "r 7/14/30 days", "g refresh", TAB_KEYS, "esc back", "q quit"]
+    [
+      "← → views",
+      view() === "accounts" ? "↑↓ provider" : view() === "overview" ? "m metric" : "",
+      "r 7/14/30 days",
+      "g refresh",
+      TAB_KEYS,
+      "esc back",
+      "q quit",
+    ]
       .filter(Boolean)
       .join("  ")
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
-      <HomeHeader tab="activity" right={loading() ? "reading the agents' records…" : report() ? `last ${days()} days` : ""} />
+      <HomeHeader
+        tab="activity"
+        right={loading() ? "reading the agents' records…" : report() ? `last ${days()} days` : ""}
+      />
       {/* The views, in line with the cards. */}
       <box flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="row" width={width()}>
@@ -813,7 +968,9 @@ export function Activity(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
         </box>
       </scrollbox>
       <box height={1} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
-        <text fg={C.dim} wrapMode="none">{fitHints(keys(), dims().width - 2)}</text>
+        <text fg={C.dim} wrapMode="none">
+          {fitHints(keys(), dims().width - 2)}
+        </text>
       </box>
     </box>
   )

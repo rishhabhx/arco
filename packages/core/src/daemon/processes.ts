@@ -25,19 +25,36 @@ import { checkReview } from "./review.ts"
 import { autoName } from "./naming.ts"
 import { untilReady } from "./restore.ts"
 
-export async function createSession(d: Daemon, p: CreateSessionParams, opts: { argv?: string[]; meta?: Record<string, unknown> } = {}): Promise<SessionInfo> {
+export async function createSession(
+  d: Daemon,
+  p: CreateSessionParams,
+  opts: { argv?: string[]; meta?: Record<string, unknown> } = {},
+): Promise<SessionInfo> {
   if (p.taskType !== undefined && !isTaskType(p.taskType)) {
-    throw new ArcoError("invalid_arguments", `Unknown task type ${p.taskType}; one of ${TASK_TYPES.map((t) => t.id).join(", ")}.`)
+    throw new ArcoError(
+      "invalid_arguments",
+      `Unknown task type ${p.taskType}; one of ${TASK_TYPES.map((t) => t.id).join(", ")}.`,
+    )
   }
   // The task type's profile fills in what wasn't chosen explicitly.
-  const task = resolveTask(p.taskType ?? null, { agent: p.agent, account: p.accountId, model: p.model, effort: p.effort })
+  const task = resolveTask(p.taskType ?? null, {
+    agent: p.agent,
+    account: p.accountId,
+    model: p.model,
+    effort: p.effort,
+  })
   const agent = task.agent
   const adapter = adapterFor(agent)
   const cwd = path.resolve(p.cwd)
   if (!existsSync(cwd)) throw new ArcoError("not_found", `Directory ${cwd} does not exist.`)
   const repoRoot = await G.mainRepoRoot(cwd)
   const wantWorktree = p.worktree ?? (repoRoot !== null && agent !== "shell")
-  if (wantWorktree && !repoRoot) throw new ArcoError("not_a_repo", `${cwd} is not inside a git repository, so arco can't create a worktree.`, "git init")
+  if (wantWorktree && !repoRoot)
+    throw new ArcoError(
+      "not_a_repo",
+      `${cwd} is not inside a git repository, so arco can't create a worktree.`,
+      "git init",
+    )
 
   const account = resolveAccount(d.store, agent, task.account ?? null, busyByAccount(d))
   if (p.kind !== "login") needKey(d, account)
@@ -115,7 +132,15 @@ export async function createSession(d: Daemon, p: CreateSessionParams, opts: { a
     warm: wantWorktree ? (repoCfg.worktree.warm ?? []) : [],
   })
   // Named by a cheap model, when the user asked for that, and it was given a task but no title.
-  if (d.config().naming.auto && info.kind === "task" && p.prompt && !p.title && info.meta.ownsWorktree && agent !== "shell") void autoName(d, rt)
+  if (
+    d.config().naming.auto &&
+    info.kind === "task" &&
+    p.prompt &&
+    !p.title &&
+    info.meta.ownsWorktree &&
+    agent !== "shell"
+  )
+    void autoName(d, rt)
   return d.view(rt)
 }
 
@@ -142,7 +167,14 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
   else if (acp) {
     const command = loadUserConfig().acp?.commands?.[info.agent] ?? DEFAULT_ACP_COMMANDS[info.agent]
     if (!command?.length) {
-      d.patch(rt, { status: "failed", meta: { ...info.meta, error: `No ACP command for ${info.agent}; set [acp.commands] in config.toml.` } }, "spawn_failed")
+      d.patch(
+        rt,
+        {
+          status: "failed",
+          meta: { ...info.meta, error: `No ACP command for ${info.agent}; set [acp.commands] in config.toml.` },
+        },
+        "spawn_failed",
+      )
       return
     }
     const model = typeof info.meta.model === "string" ? info.meta.model : null
@@ -199,7 +231,14 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
       return
     }
     if (acp && account.provider === "codex") {
-      d.patch(rt, { status: "failed", meta: { ...info.meta, error: "A Codex gateway account runs in Codex's terminal UI, not over ACP." } }, "spawn_failed")
+      d.patch(
+        rt,
+        {
+          status: "failed",
+          meta: { ...info.meta, error: "A Codex gateway account runs in Codex's terminal UI, not over ACP." },
+        },
+        "spawn_failed",
+      )
       return
     }
     viaGateway = gatewayEnv(account, key)
@@ -215,7 +254,12 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
     })
   }
   if (ok) {
-    const p: Partial<SessionInfo> = { status: "starting", attention: null, exitCode: null, meta: { ...info.meta, phase: null, notContinued: null } }
+    const p: Partial<SessionInfo> = {
+      status: "starting",
+      attention: null,
+      exitCode: null,
+      meta: { ...info.meta, phase: null, notContinued: null },
+    }
     if (assignId) p.agentSessionId = assignId
     d.patch(rt, p, resume ? "resumed" : "started")
   }
@@ -280,7 +324,8 @@ export function onOutput(d: Daemon, rt: Runtime, data: Uint8Array) {
     else if (source === "hooks" && !rt.idleTimer) {
       rt.idleTimer = setTimeout(() => {
         rt.idleTimer = null
-        if (rt.info.status === "starting" && !rt.heardFromAgent && rt.pty) d.patch(rt, { status: rt.info.prompt ? "working" : "waiting" })
+        if (rt.info.status === "starting" && !rt.heardFromAgent && rt.pty)
+          d.patch(rt, { status: rt.info.prompt ? "working" : "waiting" })
       }, 30_000)
     }
   }
@@ -295,7 +340,9 @@ export function onOutput(d: Daemon, rt: Runtime, data: Uint8Array) {
 
 export function scheduleProbe(d: Daemon, rt: Runtime) {
   if (rt.probeTimer || rt.phase !== "agent") return
-  const turn = rt.turnPrompt || (rt.info.status === "working" && TURN_PROMPTS.some((p) => p.agent === rt.info.agent && !p.reported))
+  const turn =
+    rt.turnPrompt ||
+    (rt.info.status === "working" && TURN_PROMPTS.some((p) => p.agent === rt.info.agent && !p.reported))
   if (rt.heardFromAgent && !rt.info.meta.blocker && !turn) return
   if (Date.now() - rt.spawnedAt > 180_000 && !rt.info.meta.blocker && !turn) return
   const wait = Math.max(400, 900 - (Date.now() - rt.lastProbeAt))
@@ -367,7 +414,12 @@ export function onExit(d: Daemon, rt: Runtime, code: number) {
   const status = d.stopping ? "detached" : rt.stopRequested ? "stopped" : code === 0 ? "exited" : "failed"
   rt.mirror.write(`\r\n\x1b[0m\x1b[2m[arco] process exited (${code})\x1b[0m\r\n`)
   d.patch(rt, { status, exitCode: code, pid: null, attention: null }, "exited")
-  for (const ch of rt.channels) d.send(ch.conn, { t: "evt", event: "session.exit", data: { id: rt.info.id, channel: ch.id, code, daemonStopping: d.stopping } })
+  for (const ch of rt.channels)
+    d.send(ch.conn, {
+      t: "evt",
+      event: "session.exit",
+      data: { id: rt.info.id, channel: ch.id, code, daemonStopping: d.stopping },
+    })
   log(`session ${rt.info.id}: exited ${code}`)
   if (rt.info.kind === "review") checkReview(d, rt)
   if (!d.stopping) d.pipelines.onExit(rt.info.id, status)

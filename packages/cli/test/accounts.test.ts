@@ -10,7 +10,18 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { removeWhenFree } from "./cleanup.ts"
 import { envWithBin } from "./env.ts"
 
@@ -38,9 +49,19 @@ const env = {
 }
 
 async function run(...args: string[]) {
-  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: proj, stdout: "pipe", stderr: "pipe", windowsHide: true })
+  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
+    env,
+    cwd: proj,
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return { code, out: out.trim() ? JSON.parse(out) : null, err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null }
+  return {
+    code,
+    out: out.trim() ? JSON.parse(out) : null,
+    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
+  }
 }
 async function arco(...args: string[]) {
   const r = await run(...args)
@@ -57,7 +78,8 @@ async function waitFor<T>(what: string, fn: () => Promise<T | undefined | null |
   throw new Error(`timed out waiting for ${what}`)
 }
 const session = async (id: string) => (await arco("ls")).sessions.find((s: any) => s.id === id)
-const status = (id: string, want: string) => waitFor(`${id} ${want}`, async () => ((await session(id))?.status === want ? session(id) : null))
+const status = (id: string, want: string) =>
+  waitFor(`${id} ${want}`, async () => ((await session(id))?.status === want ? session(id) : null))
 const carried = () =>
   readFileSync(path.join(home, "carried.jsonl"), "utf8")
     .split("\n")
@@ -68,7 +90,8 @@ const account = async (id: string) => (await arco("account", "ls")).accounts.fin
 function recordIn(dir: string, id: string) {
   const projects = path.join(dir, "projects")
   if (!existsSync(projects)) return null
-  for (const d of readdirSync(projects)) if (existsSync(path.join(projects, d, `${id}.jsonl`))) return path.join(projects, d, `${id}.jsonl`)
+  for (const d of readdirSync(projects))
+    if (existsSync(path.join(projects, d, `${id}.jsonl`))) return path.join(projects, d, `${id}.jsonl`)
   return null
 }
 
@@ -78,7 +101,10 @@ beforeAll(() => {
   copyFileSync(path.join(import.meta.dir, "fake-claude.cjs"), path.join(fakeBin, "fake-claude.cjs"))
   if (win) writeFileSync(path.join(fakeBin, "claude.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-claude.cjs" %*\r\n`)
   else {
-    writeFileSync(path.join(fakeBin, "claude"), `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`)
+    writeFileSync(
+      path.join(fakeBin, "claude"),
+      `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`,
+    )
     chmodSync(path.join(fakeBin, "claude"), 0o755)
   }
 })
@@ -120,7 +146,12 @@ test.skipIf(!canRun)("an account is added, signed in, and named by the agent's o
     const a = await account("claude:work")
     return a.status.signedIn ? a : null
   })
-  expect(after.status).toMatchObject({ signedIn: true, method: "Claude subscription", email: "work@example.com", plan: "max" })
+  expect(after.status).toMatchObject({
+    signedIn: true,
+    method: "Claude subscription",
+    email: "work@example.com",
+    plan: "max",
+  })
   expect(existsSync(path.join(work.profileDir, "fake-login.json"))).toBe(true)
 
   // A sign-in arco didn't see is picked up when asked again.
@@ -158,7 +189,14 @@ test.skipIf(!canRun)("a conversation moves to another account and goes on there"
   expect(path.relative(work.profileDir, copy)).toBe(path.relative(claudeDir, original))
   expect(readFileSync(copy, "utf8")).toBe(readFileSync(original, "utf8"))
   expect(carried()).toEqual([
-    expect.objectContaining({ file: copy, from: 0, to: statSync(original).size, sessionId: s.id, fromAccount: "claude:default", toAccount: "claude:work" }),
+    expect.objectContaining({
+      file: copy,
+      from: 0,
+      to: statSync(original).size,
+      sessionId: s.id,
+      fromAccount: "claude:default",
+      toAccount: "claude:work",
+    }),
   ])
 
   // The agent resumed the conversation with the other account's folder (a missing record fails
@@ -170,7 +208,9 @@ test.skipIf(!canRun)("a conversation moves to another account and goes on there"
   expect(readFileSync(copy, "utf8")).toContain("write two.txt")
   expect(readFileSync(original, "utf8")).not.toContain("write two.txt")
   const after = await session(s.id)
-  expect(after.meta.switches).toEqual([expect.objectContaining({ from: "claude:default", to: "claude:work", model: null })])
+  expect(after.meta.switches).toEqual([
+    expect.objectContaining({ from: "claude:default", to: "claude:work", model: null }),
+  ])
   // The switch noted the conversation's totals so far: what the first account took (one turn).
   expect(after.meta.switches[0].usage.tokens).toMatchObject({ input: 10, output: 5 })
   expect((await account("claude:work")).running).toBe(1)
@@ -229,7 +269,9 @@ test.skipIf(!canRun)("mid-turn, a switch waits to be forced; the model changes t
   ])
   const { accounts } = await arco("usage")
   const row = (k: string) => accounts.find((r: any) => r.key === k)
-  expect([row("claude:work").tokens.input, row("claude:work").withTokens, row("claude:work").sessions]).toEqual([20, 1, 1])
+  expect([row("claude:work").tokens.input, row("claude:work").withTokens, row("claude:work").sessions]).toEqual([
+    20, 1, 1,
+  ])
   expect([row("claude:default").tokens.input, row("claude:default").withTokens]).toEqual([10, 0])
 })
 
@@ -239,7 +281,9 @@ test.skipIf(!canRun)("a profile's account applies to new agents unless one is na
 
   const fromProfile = (await arco("new", "--type", "ui", "--no-worktree", "--title", "ui work")).session
   expect(fromProfile.accountId).toBe("claude:work")
-  const named = (await arco("new", "--type", "ui", "--account", "claude:default", "--no-worktree", "--title", "ui mine")).session
+  const named = (
+    await arco("new", "--type", "ui", "--account", "claude:default", "--no-worktree", "--title", "ui mine")
+  ).session
   expect(named.accountId).toBe("claude:default")
 
   const wrong = await run("settings", "set", "ui", "--account", "codex:default")
@@ -251,27 +295,32 @@ test.skipIf(!canRun)("a profile's account applies to new agents unless one is na
   await arco("stop", named.id)
 })
 
-test.skipIf(!canRun)("a new profile's first-run setup shows as waiting on you, and the task goes on after it", async () => {
-  const fresh = (await arco("account", "add", "claude", "fresh")).account
-  writeFileSync(path.join(fresh.profileDir, "fake-first-run"), "")
-  const s = (await arco("new", "--agent", "claude", "--account", "claude:fresh", "--title", "fresh", "write fresh.txt")).session
-  const blocked = await waitFor("the first-run setup", async () => {
-    const x = await session(s.id)
-    return x?.meta.blocker === "first-run setup" ? x : null
-  })
-  expect(blocked).toMatchObject({ status: "waiting", attention: "input" })
-  // The theme, then the security notes: Enter on each.
-  await arco("send", s.id, "--keys", "\\r")
-  await Bun.sleep(1200)
-  await arco("send", s.id, "--keys", "\\r")
-  const done = await waitFor("the task after the setup", async () => {
-    const x = await session(s.id)
-    return x?.meta.turnEndedAt ? x : null
-  })
-  expect(done.meta.blocker ?? null).toBeNull()
-  expect(existsSync(path.join(done.worktreePath, "fresh.txt"))).toBe(true)
-  await arco("stop", s.id)
-})
+test.skipIf(!canRun)(
+  "a new profile's first-run setup shows as waiting on you, and the task goes on after it",
+  async () => {
+    const fresh = (await arco("account", "add", "claude", "fresh")).account
+    writeFileSync(path.join(fresh.profileDir, "fake-first-run"), "")
+    const s = (
+      await arco("new", "--agent", "claude", "--account", "claude:fresh", "--title", "fresh", "write fresh.txt")
+    ).session
+    const blocked = await waitFor("the first-run setup", async () => {
+      const x = await session(s.id)
+      return x?.meta.blocker === "first-run setup" ? x : null
+    })
+    expect(blocked).toMatchObject({ status: "waiting", attention: "input" })
+    // The theme, then the security notes: Enter on each.
+    await arco("send", s.id, "--keys", "\\r")
+    await Bun.sleep(1200)
+    await arco("send", s.id, "--keys", "\\r")
+    const done = await waitFor("the task after the setup", async () => {
+      const x = await session(s.id)
+      return x?.meta.turnEndedAt ? x : null
+    })
+    expect(done.meta.blocker ?? null).toBeNull()
+    expect(existsSync(path.join(done.worktreePath, "fresh.txt"))).toBe(true)
+    await arco("stop", s.id)
+  },
+)
 
 test.skipIf(!canRun)("signing out asks the agent to, and says so after", async () => {
   const { status } = await arco("account", "logout", "claude:work")

@@ -28,7 +28,11 @@ const env = {
 async function run(...args: string[]) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe" })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return { code, out: out.trim() ? JSON.parse(out) : null, err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null }
+  return {
+    code,
+    out: out.trim() ? JSON.parse(out) : null,
+    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
+  }
 }
 
 async function arco(...args: string[]) {
@@ -175,7 +179,12 @@ test("stack builds an integration branch in an order that merges cleanly and lis
 
   // A dry run plans on snapshots: no branch, no commits in the worktrees.
   const dry = await arco("stack", ...ids, "--into", "stack/demo", "--dry-run")
-  expect(dry).toMatchObject({ dryRun: true, created: "main", order: [first.id, extra.id], conflicts: [{ id: clash.id, files: ["app.txt"] }] })
+  expect(dry).toMatchObject({
+    dryRun: true,
+    created: "main",
+    order: [first.id, extra.id],
+    conflicts: [{ id: clash.id, files: ["app.txt"] }],
+  })
   expect(git(repo, "branch", "--list", "stack/demo")).toBe("")
   expect(git(first.worktreePath, "status", "--porcelain")).not.toBe("")
 

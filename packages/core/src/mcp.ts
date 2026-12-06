@@ -10,7 +10,17 @@
 import { ArcoError } from "./protocol.ts"
 import { VERSION } from "./version.ts"
 import { TASK_TYPES } from "./profiles.ts"
-import { formatPull, formatReport, formatStarted, formatWait, SUBAGENT_LIMITS, type ChildReport, type ChildView, type PullResult, type WaitResult } from "./subagents.ts"
+import {
+  formatPull,
+  formatReport,
+  formatStarted,
+  formatWait,
+  SUBAGENT_LIMITS,
+  type ChildReport,
+  type ChildView,
+  type PullResult,
+  type WaitResult,
+} from "./subagents.ts"
 import type { SessionInfo } from "./types.ts"
 
 export type Requester = (method: string, params: Record<string, unknown>) => Promise<any>
@@ -38,13 +48,33 @@ export const MCP_TOOLS = [
           items: {
             type: "object",
             properties: {
-              task: { type: "string", description: "What to do: the goal, the context it needs, and what to report back." },
-              role: { type: "string", enum: ["research", "build"], description: "research (default): read-only in your checkout, reports findings. build: changes files in its own worktree." },
+              task: {
+                type: "string",
+                description: "What to do: the goal, the context it needs, and what to report back.",
+              },
+              role: {
+                type: "string",
+                enum: ["research", "build"],
+                description:
+                  "research (default): read-only in your checkout, reports findings. build: changes files in its own worktree.",
+              },
               title: { type: "string", description: "Short label shown in arco." },
-              type: { type: "string", enum: TASK_TYPES.map((t) => t.id), description: "Kind of work; the user's profile for it picks agent, model and effort when those aren't given." },
+              type: {
+                type: "string",
+                enum: TASK_TYPES.map((t) => t.id),
+                description:
+                  "Kind of work; the user's profile for it picks agent, model and effort when those aren't given.",
+              },
               agent: { type: "string", enum: AGENTS, description: "Which agent runs it." },
-              model: { type: "string", description: "Model for that agent, e.g. sonnet, haiku, gpt-6-luna, provider/model for OpenCode, or a name from `agy models` (Antigravity) or `grok models` (Grok Build)." },
-              effort: { type: "string", description: "Reasoning effort (Claude, Codex, Antigravity, Grok Build), e.g. low, medium, high." },
+              model: {
+                type: "string",
+                description:
+                  "Model for that agent, e.g. sonnet, haiku, gpt-6-luna, provider/model for OpenCode, or a name from `agy models` (Antigravity) or `grok models` (Grok Build).",
+              },
+              effort: {
+                type: "string",
+                description: "Reasoning effort (Claude, Codex, Antigravity, Grok Build), e.g. low, medium, high.",
+              },
             },
             required: ["task"],
           },
@@ -55,13 +85,17 @@ export const MCP_TOOLS = [
   },
   {
     name: "wait",
-    description: "Wait until your sub-agents are done (finished their turn, failed on an error, or ended), then return each one's state, final message and, for build sub-agents, the files they changed. One that shows a permission or trust prompt keeps the wait going until the user answers it in arco, or until the timeout. Without ids: all of yours that are working or have news.",
+    description:
+      "Wait until your sub-agents are done (finished their turn, failed on an error, or ended), then return each one's state, final message and, for build sub-agents, the files they changed. One that shows a permission or trust prompt keeps the wait going until the user answers it in arco, or until the timeout. Without ids: all of yours that are working or have news.",
     inputSchema: {
       type: "object",
       properties: {
         ids: { type: "array", items: { type: "string" }, description: "Sub-agents to wait for." },
         any: { type: "boolean", description: "Return as soon as one of them is done." },
-        timeout_seconds: { type: "number", description: "Give up after this long (default 600, at most 3600); call wait again to keep waiting." },
+        timeout_seconds: {
+          type: "number",
+          description: "Give up after this long (default 600, at most 3600); call wait again to keep waiting.",
+        },
       },
     },
   },
@@ -72,12 +106,18 @@ export const MCP_TOOLS = [
   },
   {
     name: "send_message",
-    description: "Send a sub-agent a follow-up (more work, an answer, a correction). It counts as working until it ends that turn; then call wait again.",
-    inputSchema: { type: "object", properties: { id: { type: "string" }, message: { type: "string" } }, required: ["id", "message"] },
+    description:
+      "Send a sub-agent a follow-up (more work, an answer, a correction). It counts as working until it ends that turn; then call wait again.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, message: { type: "string" } },
+      required: ["id", "message"],
+    },
   },
   {
     name: "pull_changes",
-    description: "Bring a build sub-agent's changes into your checkout, as uncommitted changes, merged three ways with your own edits. Files that conflict keep both sides between conflict markers for you to resolve. Pulling again brings only what changed since.",
+    description:
+      "Bring a build sub-agent's changes into your checkout, as uncommitted changes, merged three ways with your own edits. Files that conflict keep both sides between conflict markers for you to resolve. Pulling again brings only what changed since.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
   {
@@ -87,7 +127,8 @@ export const MCP_TOOLS = [
   },
   {
     name: "stop_agent",
-    description: "Stop a sub-agent you no longer need. Its session stays in arco; a build sub-agent's worktree is kept.",
+    description:
+      "Stop a sub-agent you no longer need. Its session stays in arco; a build sub-agent's worktree is kept.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
 ]
@@ -128,7 +169,8 @@ export async function callTool(request: Requester, parentId: string, name: strin
       return formatReport(r)
     }
     case "send_message": {
-      if (typeof a.message !== "string" || !a.message.trim()) throw new ArcoError("missing_argument", "Give the message to send.")
+      if (typeof a.message !== "string" || !a.message.trim())
+        throw new ArcoError("missing_argument", "Give the message to send.")
       const v: ChildView = await request("subagent.message", { parentId, id: id(), text: a.message })
       return `Sent to ${v.id}. Call wait to get its answer.`
     }
@@ -140,7 +182,12 @@ export async function callTool(request: Requester, parentId: string, name: strin
     case "list_agents": {
       const list: ChildView[] = await request("subagent.list", { parentId })
       if (!list.length) return "You have no sub-agents."
-      return list.map((v) => `${v.id} · ${v.role} · ${v.agent}${v.model ? ` ${v.model}` : ""} · ${v.state}${v.needs ? ` (${v.needs})` : ""} · ${v.title}`).join("\n")
+      return list
+        .map(
+          (v) =>
+            `${v.id} · ${v.role} · ${v.agent}${v.model ? ` ${v.model}` : ""} · ${v.state}${v.needs ? ` (${v.needs})` : ""} · ${v.title}`,
+        )
+        .join("\n")
     }
     case "stop_agent": {
       const v: ChildView = await request("subagent.stop", { parentId, id: id() })
@@ -161,10 +208,16 @@ interface RpcMessage {
  * Serve MCP on the given streams until input ends. Requests are answered concurrently, so a long
  * wait doesn't hold up a list call.
  */
-export async function serveMcp(opts: { parentId: string | null; request: Requester; input: ReadableStream<Uint8Array>; write: (line: string) => void }) {
+export async function serveMcp(opts: {
+  parentId: string | null
+  request: Requester
+  input: ReadableStream<Uint8Array>
+  write: (line: string) => void
+}) {
   const send = (msg: unknown) => opts.write(JSON.stringify(msg) + "\n")
   const reply = (id: RpcMessage["id"], result: unknown) => send({ jsonrpc: "2.0", id, result })
-  const fail = (id: RpcMessage["id"], code: number, message: string) => send({ jsonrpc: "2.0", id, error: { code, message } })
+  const fail = (id: RpcMessage["id"], code: number, message: string) =>
+    send({ jsonrpc: "2.0", id, error: { code, message } })
 
   const handle = async (m: RpcMessage) => {
     if (!m || typeof m !== "object" || typeof m.method !== "string") return
@@ -186,14 +239,23 @@ export async function serveMcp(opts: { parentId: string | null; request: Request
       case "tools/call": {
         const name = String(m.params?.name ?? "")
         try {
-          if (!opts.parentId) throw new ArcoError("not_in_session", "arco's sub-agent tools work in agents that arco started (arco new, or the dashboard); this one wasn't.")
+          if (!opts.parentId)
+            throw new ArcoError(
+              "not_in_session",
+              "arco's sub-agent tools work in agents that arco started (arco new, or the dashboard); this one wasn't.",
+            )
           const text = await callTool(opts.request, opts.parentId, name, m.params?.arguments)
           return reply(m.id, { content: [{ type: "text", text }], isError: false })
         } catch (e) {
           const err = e as ArcoError
           let text = err?.message ?? String(e)
-          if (err?.reason === "unknown_method") text = "The running arco daemon is older than these tools; the user needs to run `arco daemon stop` (that stops running agents) so the next arco command starts the new one."
-          return reply(m.id, { content: [{ type: "text", text: `${text}${err?.next ? `\n(next: ${err.next})` : ""}` }], isError: true })
+          if (err?.reason === "unknown_method")
+            text =
+              "The running arco daemon is older than these tools; the user needs to run `arco daemon stop` (that stops running agents) so the next arco command starts the new one."
+          return reply(m.id, {
+            content: [{ type: "text", text: `${text}${err?.next ? `\n(next: ${err.next})` : ""}` }],
+            isError: true,
+          })
         }
       }
       case "resources/list":
@@ -218,7 +280,9 @@ export async function serveMcp(opts: { parentId: string | null; request: Request
       return fail(null, -32700, "Parse error")
     }
     for (const m of Array.isArray(msg) ? msg : [msg]) {
-      const p = handle(m as RpcMessage).catch((e) => fail((m as RpcMessage)?.id ?? null, -32603, String(e?.message ?? e)))
+      const p = handle(m as RpcMessage).catch((e) =>
+        fail((m as RpcMessage)?.id ?? null, -32603, String(e?.message ?? e)),
+      )
       pending.add(p)
       void p.finally(() => pending.delete(p))
     }

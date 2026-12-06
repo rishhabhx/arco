@@ -34,7 +34,13 @@ const SNAKE: Record<CodexHookEvent, string> = {
   Interrupt: "interrupt",
 }
 // Seconds. Codex caps Interrupt's at 3, and the hash is of the capped value.
-const TIMEOUT: Record<CodexHookEvent, number> = { SessionStart: 30, UserPromptSubmit: 30, PermissionRequest: 30, Stop: 30, Interrupt: 3 }
+const TIMEOUT: Record<CodexHookEvent, number> = {
+  SessionStart: 30,
+  UserPromptSubmit: 30,
+  PermissionRequest: 30,
+  Stop: 30,
+  Interrupt: 3,
+}
 
 interface Handler {
   type: "command"
@@ -44,7 +50,11 @@ interface Handler {
 }
 
 /** The shell command Codex runs for one event: `arco hook codex <event>`, quoted for its shell. */
-export function codexHookCommand(selfArgv: string[], event: CodexHookEvent, platform: NodeJS.Platform = process.platform): string {
+export function codexHookCommand(
+  selfArgv: string[],
+  event: CodexHookEvent,
+  platform: NodeJS.Platform = process.platform,
+): string {
   const argv = [...selfArgv, "hook", "codex", event]
   if (platform === "win32") return `& ${argv.map((a) => `'${a.replace(/'/g, "''")}'`).join(" ")}`
   return argv.map(shellQuote).join(" ")
@@ -60,7 +70,10 @@ export function codexHookArgs(selfArgv: string[]): string[] {
   for (const e of CODEX_HOOK_EVENTS) {
     const h = handler(selfArgv, e)
     // TOML basic strings take JSON's escapes.
-    out.push("-c", `hooks.${e}=[{ hooks = [{ type = "command", command = ${JSON.stringify(h.command)}, timeout = ${h.timeout}, async = ${h.async} }] }]`)
+    out.push(
+      "-c",
+      `hooks.${e}=[{ hooks = [{ type = "command", command = ${JSON.stringify(h.command)}, timeout = ${h.timeout}, async = ${h.async} }] }]`,
+    )
   }
   return out
 }
@@ -85,13 +98,23 @@ export function codexReviewArgv(selfArgv: string[], cwd: string, gateway: Gatewa
 
 function canonical(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(canonical)
-  if (v && typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical((v as Record<string, unknown>)[k])]))
+  if (v && typeof v === "object")
+    return Object.fromEntries(
+      Object.keys(v)
+        .sort()
+        .map((k) => [k, canonical((v as Record<string, unknown>)[k])]),
+    )
   return v
 }
 
 /** The hash Codex keeps for a trusted hook: sha256 of its definition as compact JSON, keys sorted. */
 export function codexHookHash(event: CodexHookEvent, h: Handler): string {
-  return "sha256:" + createHash("sha256").update(JSON.stringify(canonical({ event_name: SNAKE[event], hooks: [h] }))).digest("hex")
+  return (
+    "sha256:" +
+    createHash("sha256")
+      .update(JSON.stringify(canonical({ event_name: SNAKE[event], hooks: [h] })))
+      .digest("hex")
+  )
 }
 
 /** The Codex home an account uses: its own profile, else the user's. */
@@ -125,7 +148,13 @@ export function codexHooksTrust(home: string, selfArgv: string[]): CodexHooksTru
     try {
       table = ((parseToml(readFileSync(file, "utf8")) as any)?.hooks?.state ?? {}) as typeof table
     } catch (e) {
-      return { file, state: "untrusted", trusted: 0, total, error: `config.toml doesn't parse: ${(e as Error).message}` }
+      return {
+        file,
+        state: "untrusted",
+        trusted: 0,
+        total,
+        error: `config.toml doesn't parse: ${(e as Error).message}`,
+      }
     }
   }
   let trusted = 0
@@ -134,12 +163,15 @@ export function codexHooksTrust(home: string, selfArgv: string[]): CodexHooksTru
   for (const e of CODEX_HOOK_EVENTS) {
     const want = codexHookHash(e, handler(selfArgv, e))
     // Hooks given as -c flags have "<root><session-flags>/config.toml" as their source.
-    const mine = Object.entries(table).filter(([k]) => k.endsWith(`config.toml:${SNAKE[e]}:0:0`) && /[\\/]<session-flags>[\\/]config\.toml:/.test(k))
+    const mine = Object.entries(table).filter(
+      ([k]) => k.endsWith(`config.toml:${SNAKE[e]}:0:0`) && /[\\/]<session-flags>[\\/]config\.toml:/.test(k),
+    )
     const same = mine.find(([, v]) => v?.trusted_hash === want)
     if (same && same[1].enabled === false) disabled = true
     else if (same) trusted++
     else if (mine.length) changed = true
   }
-  const state: CodexHooksState = trusted === total ? "trusted" : disabled ? "disabled" : changed ? "changed" : "untrusted"
+  const state: CodexHooksState =
+    trusted === total ? "trusted" : disabled ? "disabled" : changed ? "changed" : "untrusted"
   return { file, state, trusted, total, error: null }
 }

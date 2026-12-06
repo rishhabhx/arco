@@ -23,7 +23,9 @@ export function scheduleState(): Record<string, { seen: number; last: number | n
 
 /** The schedules in the repositories of the user's saved projects (or one repository), checked. */
 export function schedulesIn(d: Daemon, repos?: string[]) {
-  const roots = repos ?? [...new Set(d.store.listProjects().flatMap((p) => (existsSync(p.path) ? findRepos(p.path).map((r) => r.path) : [])))]
+  const roots = repos ?? [
+    ...new Set(d.store.listProjects().flatMap((p) => (existsSync(p.path) ? findRepos(p.path).map((r) => r.path) : []))),
+  ]
   const out: { repo: string; key: string; def: ScheduleDef; error: string | null }[] = []
   for (const repo of roots) {
     let cfg: ReturnType<typeof loadRepoConfig>

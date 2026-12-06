@@ -1,7 +1,14 @@
 /** Usage limits: a session that hits one waits, and continues by itself once the limit resets. */
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
-import { type Runtime, LIMIT_RESUME_PROMPT, LIMIT_RESUME_GRACE_MS, LIMIT_RESUME_RETRY_MS, LIMIT_RESUME_OVERDUE_MS, log } from "./shared.ts"
+import {
+  type Runtime,
+  LIMIT_RESUME_PROMPT,
+  LIMIT_RESUME_GRACE_MS,
+  LIMIT_RESUME_RETRY_MS,
+  LIMIT_RESUME_OVERDUE_MS,
+  log,
+} from "./shared.ts"
 import { ArcoError } from "../protocol.ts"
 import { adapterFor } from "../adapters.ts"
 import { sessionPref } from "../config.ts"
@@ -67,7 +74,10 @@ export function resumeLimited(d: Daemon) {
               ? "the reset was more than a day ago"
               : null
     if (why) d.store.addEvent(rt.info.id, "limit_resume_skipped", { reason: why })
-    else void resumeAfterLimit(d, rt).catch((e) => log(`session ${rt.info.id}: resuming after its limit failed: ${(e as Error).message}`))
+    else
+      void resumeAfterLimit(d, rt).catch((e) =>
+        log(`session ${rt.info.id}: resuming after its limit failed: ${(e as Error).message}`),
+      )
   }
   scheduleLimitResume(d)
 }
@@ -79,7 +89,10 @@ export async function resumeAfterLimit(d: Daemon, rt: Runtime) {
   if (!rt.pty || rt.pty.exited) {
     const adapter = adapterFor(rt.info.agent)
     if (!existsSync(rt.info.worktreePath) || !adapter.canResume(rt.info)) {
-      throw new ArcoError("not_resumable", `${rt.info.id} can't be resumed: ${existsSync(rt.info.worktreePath) ? `arco never learned ${adapter.label}'s conversation id` : `${rt.info.worktreePath} no longer exists`}.`)
+      throw new ArcoError(
+        "not_resumable",
+        `${rt.info.id} can't be resumed: ${existsSync(rt.info.worktreePath) ? `arco never learned ${adapter.label}'s conversation id` : `${rt.info.worktreePath} no longer exists`}.`,
+      )
     }
     rt.mirror.write(`\x1b[2m[arco] its usage limit has reset: resuming its conversation\x1b[0m\r\n`)
     launch(d, rt, { resume: true, setup: null, warm: [] })

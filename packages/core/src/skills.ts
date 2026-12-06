@@ -110,7 +110,11 @@ export function claudeHome(): string {
 }
 
 /** Folders that get a link to each skill, for agents that don't read the shared folder there. */
-export function linkTargets(scope: SkillScope, root: string | null, claudeProfiles: { account: string; dir: string }[]): { agent: SkillLink["agent"]; account: string | null; dir: string }[] {
+export function linkTargets(
+  scope: SkillScope,
+  root: string | null,
+  claudeProfiles: { account: string; dir: string }[],
+): { agent: SkillLink["agent"]; account: string | null; dir: string }[] {
   const out: { agent: SkillLink["agent"]; account: string | null; dir: string }[] = []
   // Only for an agent that's set up here: a folder arco would otherwise create for nothing.
   const claudeHere = existsSync(claudeHome())
@@ -120,7 +124,8 @@ export function linkTargets(scope: SkillScope, root: string | null, claudeProfil
   }
   if (claudeHere) out.push({ agent: "claude", account: null, dir: path.join(claudeHome(), "skills") })
   for (const p of claudeProfiles) out.push({ agent: "claude", account: p.account, dir: path.join(p.dir, "skills") })
-  if (existsSync(geminiHome())) out.push({ agent: "antigravity", account: null, dir: path.join(geminiHome(), "config", "skills") })
+  if (existsSync(geminiHome()))
+    out.push({ agent: "antigravity", account: null, dir: path.join(geminiHome(), "config", "skills") })
   return out
 }
 
@@ -135,10 +140,14 @@ export function sanitizeName(name: string): string {
   return s.slice(0, 255) || "unnamed-skill"
 }
 
-const ESCAPES = /\x1b\][\s\S]*?(?:\x07|\x1b\\)|\x1b[P^_][\s\S]*?\x1b\\|\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\x1b[\x20-\x7e]|[\x80-\x9f]|[\x00-\x08\x0b-\x1f\x7f]/g
+const ESCAPES =
+  /\x1b\][\s\S]*?(?:\x07|\x1b\\)|\x1b[P^_][\s\S]*?\x1b\\|\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]|\x1b[\x20-\x7e]|[\x80-\x9f]|[\x00-\x08\x0b-\x1f\x7f]/g
 /** Text from a skill shown in a terminal: no escape sequences, one line. */
 export function cleanText(s: string): string {
-  return s.replace(ESCAPES, "").replace(/[\r\n]+/g, " ").trim()
+  return s
+    .replace(ESCAPES, "")
+    .replace(/[\r\n]+/g, " ")
+    .trim()
 }
 
 export function parseFrontmatter(raw: string): Record<string, unknown> {
@@ -165,7 +174,8 @@ function looseFrontmatter(text: string): Record<string, unknown> {
     let value = kv[2]!.trim()
     if (/^[>|][-+]?$/.test(value)) {
       const block: string[] = []
-      while (i + 1 < lines.length && (/^\s+\S/.test(lines[i + 1]!) || !lines[i + 1]!.trim())) block.push(lines[++i]!.trim())
+      while (i + 1 < lines.length && (/^\s+\S/.test(lines[i + 1]!) || !lines[i + 1]!.trim()))
+        block.push(lines[++i]!.trim())
       value = block.join(value.startsWith(">") ? " " : "\n").trim()
     } else if (!value) continue
     else if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1)
@@ -264,7 +274,8 @@ function skillFiles(dir: string): { rel: string; abs: string }[] {
 export function skillHash(dir: string): string {
   const entries = skillFiles(dir).map((f) => {
     let content: Buffer = readFileSync(f.abs)
-    if (!content.includes(0) && content.includes("\r\n")) content = Buffer.from(content.toString("latin1").replaceAll("\r\n", "\n"), "latin1")
+    if (!content.includes(0) && content.includes("\r\n"))
+      content = Buffer.from(content.toString("latin1").replaceAll("\r\n", "\n"), "latin1")
     return { path: Buffer.from(f.rel, "utf8"), content }
   })
   entries.sort((a, b) => Buffer.compare(a.path, b.path))
@@ -297,7 +308,11 @@ function copyFiles(src: string, dest: string) {
  */
 export async function copySkill(src: string, dest: string) {
   const tmp = `${dest}.arco-${randomBytes(4).toString("hex")}`
-  const busy = () => new ArcoError("folder_busy", `Windows kept ${dest} busy (an editor, git or an antivirus scan had it open), so the skill wasn't copied. Try again in a moment.`)
+  const busy = () =>
+    new ArcoError(
+      "folder_busy",
+      `Windows kept ${dest} busy (an editor, git or an antivirus scan had it open), so the skill wasn't copied. Try again in a moment.`,
+    )
   mkdirSync(tmp, { recursive: true })
   try {
     copyFiles(src, tmp)
@@ -376,7 +391,14 @@ export function readLock<E>(file: string, version: number): LockShape<E> {
 
 /** Keys sorted at every level, as the skills tool writes them, so diffs stay small. */
 function stringifyLock(lock: unknown): string {
-  return JSON.stringify(lock, (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v), 2)
+  return JSON.stringify(
+    lock,
+    (_, v) =>
+      v && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+        : v,
+    2,
+  )
 }
 
 /**
@@ -392,7 +414,8 @@ export async function updateLock<E, T>(file: string, version: number, change: (l
       closeSync(openSync(mutex, "wx"))
       break
     } catch (e: any) {
-      if (e?.code !== "EEXIST" && !(process.platform === "win32" && (e?.code === "EPERM" || e?.code === "EBUSY"))) throw e
+      if (e?.code !== "EEXIST" && !(process.platform === "win32" && (e?.code === "EPERM" || e?.code === "EBUSY")))
+        throw e
       const st = (() => {
         try {
           return statSync(mutex)
@@ -422,7 +445,11 @@ export async function updateLock<E, T>(file: string, version: number, change: (l
       await renameRetrying(tmp, target)
     } catch (e) {
       rmSync(tmp, { force: true })
-      if (isBusy(e)) throw new ArcoError("lock_busy", `Windows kept ${file} busy (another program had it open), so it wasn't changed. Try again in a moment.`)
+      if (isBusy(e))
+        throw new ArcoError(
+          "lock_busy",
+          `Windows kept ${file} busy (another program had it open), so it wasn't changed. Try again in a moment.`,
+        )
       throw e
     }
     return result
@@ -489,7 +516,16 @@ export function linkKind(): LinkKind {
 export function developerMode(): boolean | null {
   if (process.platform !== "win32") return null
   try {
-    const r = Bun.spawnSync(["reg", "query", "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock", "/v", "AllowDevelopmentWithoutDevLicense"], { stdout: "pipe", stderr: "ignore", windowsHide: true })
+    const r = Bun.spawnSync(
+      [
+        "reg",
+        "query",
+        "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AppModelUnlock",
+        "/v",
+        "AllowDevelopmentWithoutDevLicense",
+      ],
+      { stdout: "pipe", stderr: "ignore", windowsHide: true },
+    )
     if (r.exitCode !== 0) return false
     return /REG_DWORD\s+0x0*1\b/i.test(r.stdout.toString())
   } catch {
@@ -501,7 +537,12 @@ export function developerMode(): boolean | null {
 export function openDeveloperSettings(): boolean {
   if (process.platform !== "win32") return false
   try {
-    Bun.spawn(["explorer.exe", "ms-settings:developers"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true })
+    Bun.spawn(["explorer.exe", "ms-settings:developers"], {
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+      windowsHide: true,
+    })
     return true
   } catch {
     return false
@@ -522,13 +563,19 @@ function isShareableLink(p: string): boolean {
  * own folders, which aren't shared; for a project's, when symlinks can't be made). A link already
  * there is replaced; a real folder or file (one of the user's own) is left alone and reported.
  */
-export function makeLink(target: string, link: string, opts: { shared?: boolean } = {}): { ok: boolean; error: string | null } {
+export function makeLink(
+  target: string,
+  link: string,
+  opts: { shared?: boolean } = {},
+): { ok: boolean; error: string | null } {
   const st = lstatOrNull(link)
-  if (st && !st.isSymbolicLink()) return { ok: false, error: `${link} is ${st.isDirectory() ? "a folder" : "a file"} of its own; arco left it alone` }
+  if (st && !st.isSymbolicLink())
+    return { ok: false, error: `${link} is ${st.isDirectory() ? "a folder" : "a file"} of its own; arco left it alone` }
   try {
     mkdirSync(path.dirname(link), { recursive: true })
     if (st) unlinkSync(link)
-    if (process.platform === "win32" && !(opts.shared && linkKind() === "symlink")) symlinkSync(path.resolve(target), link, "junction")
+    if (process.platform === "win32" && !(opts.shared && linkKind() === "symlink"))
+      symlinkSync(path.resolve(target), link, "junction")
     else {
       let dir = path.dirname(link)
       let to = target
@@ -547,7 +594,13 @@ export function makeLink(target: string, link: string, opts: { shared?: boolean 
 
 function gitIn(root: string, args: string[]): { ok: boolean; out: string } {
   try {
-    const r = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "ignore", stdin: "ignore", windowsHide: true })
+    const r = Bun.spawnSync(["git", ...args], {
+      cwd: root,
+      stdout: "pipe",
+      stderr: "ignore",
+      stdin: "ignore",
+      windowsHide: true,
+    })
     return { ok: r.exitCode === 0, out: r.stdout.toString().trim() }
   } catch {
     return { ok: false, out: "" }
@@ -616,19 +669,28 @@ export interface ScopeRef {
 
 export function skillsDirOf(ref: ScopeRef): string {
   if (ref.scope === "global") return globalSkillsDir()
-  if (!ref.root) throw new ArcoError("not_in_project", "Not in a project: project skills go in a repository's .agents/skills.", "arco skills ls --global")
+  if (!ref.root)
+    throw new ArcoError(
+      "not_in_project",
+      "Not in a project: project skills go in a repository's .agents/skills.",
+      "arco skills ls --global",
+    )
   return projectSkillsDir(ref.root)
 }
 
 function lockOf(ref: ScopeRef) {
-  return ref.scope === "global" ? readLock<GlobalLockEntry>(globalLockPath(), 3) : readLock<ProjectLockEntry>(projectLockPath(ref.root!), 2)
+  return ref.scope === "global"
+    ? readLock<GlobalLockEntry>(globalLockPath(), 3)
+    : readLock<ProjectLockEntry>(projectLockPath(ref.root!), 2)
 }
 
 export function listSkills(ref: ScopeRef): InstalledSkill[] {
   const dir = skillsDirOf(ref)
   const lock = lockOf(ref)
   const names = new Set<string>(Object.keys(lock.skills))
-  if (existsSync(dir)) for (const e of readdirSync(dir, { withFileTypes: true })) if ((e.isDirectory() || e.isSymbolicLink()) && !isPartialCopy(e.name)) names.add(e.name)
+  if (existsSync(dir))
+    for (const e of readdirSync(dir, { withFileTypes: true }))
+      if ((e.isDirectory() || e.isSymbolicLink()) && !isPartialCopy(e.name)) names.add(e.name)
   const targets = linkTargets(ref.scope, ref.root, ref.claudeProfiles)
   const out: InstalledSkill[] = []
   for (const name of [...names].sort()) {
@@ -652,7 +714,12 @@ export function listSkills(ref: ScopeRef): InstalledSkill[] {
       ref: entry?.ref ?? null,
       commit: entry?.commit ?? null,
       state,
-      links: targets.map((t) => ({ agent: t.agent, account: t.account, path: path.join(t.dir, name), ok: linkState(path.join(t.dir, name), sdir) })),
+      links: targets.map((t) => ({
+        agent: t.agent,
+        account: t.account,
+        path: path.join(t.dir, name),
+        ok: linkState(path.join(t.dir, name), sdir),
+      })),
     })
   }
   return out
@@ -692,7 +759,11 @@ export interface LinkRepair {
  * instead of a link, or a symlink git checked out as a small file (core.symlinks off). On Windows
  * with symlinks, git is set to check symlinks out as symlinks in this repository.
  */
-export function repairProjectLinks(ref: ScopeRef): { kind: LinkKind; changes: LinkRepair[]; gitSymlinks: "on" | "turned on" | null } {
+export function repairProjectLinks(ref: ScopeRef): {
+  kind: LinkKind
+  changes: LinkRepair[]
+  gitSymlinks: "on" | "turned on" | null
+} {
   const kind = linkKind()
   const changes: LinkRepair[] = []
   let gitSymlinks: "on" | "turned on" | null = null
@@ -705,16 +776,32 @@ export function repairProjectLinks(ref: ScopeRef): { kind: LinkKind; changes: Li
   const dir = skillsDirOf(ref)
   const claude = linkTargets("project", root, []).find((t) => t.agent === "claude")
   if (!claude || !existsSync(dir)) return { kind, changes, gitSymlinks }
-  for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+  for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  )) {
     const sdir = path.join(dir, e.name)
     if (isPartialCopy(e.name) || !existsSync(path.join(sdir, "SKILL.md"))) continue
     const link = path.join(claude.dir, e.name)
     const rel = path.relative(root, link).split(path.sep).join("/")
     const st = lstatOrNull(link)
-    const before = st?.isSymbolicLink() ? (linkState(link, sdir) ? (isShareableLink(link) ? "shareable" : "junction") : "broken") : st?.isDirectory() ? "folder" : st ? "file" : "none"
+    const before = st?.isSymbolicLink()
+      ? linkState(link, sdir)
+        ? isShareableLink(link)
+          ? "shareable"
+          : "junction"
+        : "broken"
+      : st?.isDirectory()
+        ? "folder"
+        : st
+          ? "file"
+          : "none"
     if (before === "folder") {
       if (!existsSync(path.join(link, "SKILL.md")) || skillHash(link) !== skillHash(sdir)) {
-        changes.push({ name: e.name, what: "left", detail: `${rel} is a folder that differs from .agents/skills/${e.name}; arco left it alone` })
+        changes.push({
+          name: e.name,
+          what: "left",
+          detail: `${rel} is a folder that differs from .agents/skills/${e.name}; arco left it alone`,
+        })
         continue
       }
       rmSync(link, { recursive: true, force: true })
@@ -728,20 +815,31 @@ export function repairProjectLinks(ref: ScopeRef): { kind: LinkKind; changes: Li
         continue
       }
       if (kind === "junction") {
-        changes.push({ name: e.name, what: "left", detail: `${rel} came from git as a symlink, which needs Windows Developer Mode here (arco's sessions still give Claude the skill)`, needsSymlinks: true })
+        changes.push({
+          name: e.name,
+          what: "left",
+          detail: `${rel} came from git as a symlink, which needs Windows Developer Mode here (arco's sessions still give Claude the skill)`,
+          needsSymlinks: true,
+        })
         continue
       }
       // Git checks the link out again, now as one, when the file is as git left it.
-      if (gitIn(root, ["diff", "--quiet", "--", rel]).ok && gitIn(root, ["checkout", "--", rel]).ok && isShareableLink(link)) {
+      if (
+        gitIn(root, ["diff", "--quiet", "--", rel]).ok &&
+        gitIn(root, ["checkout", "--", rel]).ok &&
+        isShareableLink(link)
+      ) {
         changes.push({ name: e.name, what: "from-git", detail: null })
         continue
       }
       rmSync(link, { force: true })
     }
     const linked = linkSkill(ref, e.name).find((l) => l.agent === "claude")
-    const what: LinkRepair["what"] = before === "folder" ? "copy" : before === "file" ? "from-git" : before === "junction" ? "symlink" : "linked"
+    const what: LinkRepair["what"] =
+      before === "folder" ? "copy" : before === "file" ? "from-git" : before === "junction" ? "symlink" : "linked"
     if (!linked?.ok) changes.push({ name: e.name, what: "left", detail: `couldn't link ${rel}` })
-    else if (before !== "shareable" && !(before === "junction" && kind === "junction")) changes.push({ name: e.name, what, detail: null })
+    else if (before !== "shareable" && !(before === "junction" && kind === "junction"))
+      changes.push({ name: e.name, what, detail: null })
   }
   return { kind, changes, gitSymlinks }
 }
@@ -750,7 +848,14 @@ export function repairProjectLinks(ref: ScopeRef): { kind: LinkKind; changes: Li
 export async function installSkill(
   ref: ScopeRef,
   skill: SkillMeta,
-  from: { source: string; sourceType: string; sourceUrl: string; ref: string | null; commit: string | null; treeId: string | null },
+  from: {
+    source: string
+    sourceType: string
+    sourceUrl: string
+    ref: string | null
+    commit: string | null
+    treeId: string | null
+  },
 ): Promise<InstalledSkill> {
   const dir = skillsDirOf(ref)
   const dest = path.join(dir, skill.name)
@@ -766,7 +871,13 @@ export async function installSkill(
   if (ref.scope === "global") {
     await updateLock<GlobalLockEntry, void>(globalLockPath(), 3, (lock) => {
       const now = new Date().toISOString()
-      lock.skills[skill.name] = { ...common, sourceUrl: from.sourceUrl, skillFolderHash: from.treeId ?? "", installedAt: lock.skills[skill.name]?.installedAt ?? now, updatedAt: now }
+      lock.skills[skill.name] = {
+        ...common,
+        sourceUrl: from.sourceUrl,
+        skillFolderHash: from.treeId ?? "",
+        installedAt: lock.skills[skill.name]?.installedAt ?? now,
+        updatedAt: now,
+      }
     })
   } else {
     // A github source is its owner/repo; the URL is kept only for other git hosts.
@@ -796,7 +907,8 @@ export async function removeSkill(ref: ScopeRef, name: string): Promise<{ remove
   for (const t of linkTargets(ref.scope, ref.root, ref.claudeProfiles)) {
     const link = path.join(t.dir, name)
     if (removeLink(link, sdir)) links++
-    if (ref.scope === "project" && process.platform === "win32" && !lstatOrNull(link)) keepOutOfGit(ref.root!, path.relative(ref.root!, link), false)
+    if (ref.scope === "project" && process.platform === "win32" && !lstatOrNull(link))
+      keepOutOfGit(ref.root!, path.relative(ref.root!, link), false)
   }
   const st = lstatOrNull(sdir)
   if (st?.isSymbolicLink()) unlinkSync(sdir)

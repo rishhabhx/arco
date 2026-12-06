@@ -9,7 +9,18 @@ import path from "node:path"
 import type { ProjectRepo, SessionInfo } from "./types.ts"
 
 // Folders that hold dependencies or build output, never a project's own repositories.
-const SKIP = new Set(["node_modules", "vendor", "target", "dist", "build", "out", "__pycache__", "bower_components", "Pods", "DerivedData"])
+const SKIP = new Set([
+  "node_modules",
+  "vendor",
+  "target",
+  "dist",
+  "build",
+  "out",
+  "__pycache__",
+  "bower_components",
+  "Pods",
+  "DerivedData",
+])
 
 // Paths compare case-insensitively on Windows and macOS default volumes.
 const norm = (p: string) => {
@@ -58,7 +69,8 @@ export function findRepos(root: string, maxDepth = 3, maxDirs = 3000): ProjectRe
   const repos: ProjectRepo[] = []
   let read = 0
   const walk = (dir: string, depth: number) => {
-    if (existsSync(path.join(dir, ".git"))) repos.push({ path: dir, rel: path.relative(root, dir) || ".", branch: headBranch(dir) })
+    if (existsSync(path.join(dir, ".git")))
+      repos.push({ path: dir, rel: path.relative(root, dir) || ".", branch: headBranch(dir) })
     if (depth >= maxDepth || read++ >= maxDirs) return
     let entries: Dirent[]
     try {
@@ -72,7 +84,9 @@ export function findRepos(root: string, maxDepth = 3, maxDirs = 3000): ProjectRe
     }
   }
   walk(path.resolve(root), 0)
-  return repos.sort((a, b) => (a.rel === "." ? -1 : b.rel === "." ? 1 : a.rel.localeCompare(b.rel, undefined, { sensitivity: "base" })))
+  return repos.sort((a, b) =>
+    a.rel === "." ? -1 : b.rel === "." ? 1 : a.rel.localeCompare(b.rel, undefined, { sensitivity: "base" }),
+  )
 }
 
 /** The top folder of the git repository `dir` is in, or null when it isn't in one. */
@@ -109,7 +123,10 @@ export function listFolders(dir: string): FolderList {
     entries = readdirSync(p, { withFileTypes: true })
   } catch {}
   const folders = entries
-    .filter((e) => e.isDirectory() && !e.name.startsWith(".") && !e.name.startsWith("$") && e.name !== "System Volume Information")
+    .filter(
+      (e) =>
+        e.isDirectory() && !e.name.startsWith(".") && !e.name.startsWith("$") && e.name !== "System Volume Information",
+    )
     .map((e) => ({ name: e.name, path: path.join(p, e.name), repo: existsSync(path.join(p, e.name, ".git")) }))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
   return { path: p, parent, folders }

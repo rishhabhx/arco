@@ -35,15 +35,33 @@ import { cancelRetry } from "./hooks.ts"
  * account, the conversation's record is copied into that account's profile first. Another provider
  * can't take over a conversation; that is a hand-off.
  */
-export async function switchSession(d: Daemon, p: { id: string; accountId?: string | null; model?: string | null; effort?: string | null; force?: boolean }): Promise<SessionInfo> {
+export async function switchSession(
+  d: Daemon,
+  p: { id: string; accountId?: string | null; model?: string | null; effort?: string | null; force?: boolean },
+): Promise<SessionInfo> {
   const rt = d.rt(p.id)
   const a = rt.info
   const label = adapterFor(a.agent).label
-  if (a.kind === "external") throw new ArcoError("invalid_state", `arco didn't start ${a.id}; adopt it to continue it in arco, then switch it.`, `arco adopt ${a.id}`)
-  if (a.kind === "login" || a.agent === "shell") throw new ArcoError("invalid_state", `${a.id} is a ${a.kind === "login" ? "sign-in" : "shell"} session; it has no account or model to switch.`)
-  if (a.meta.handedOffTo) throw new ArcoError("invalid_state", `${a.id} was handed off to ${String(a.meta.handedOffTo)}; switch that one.`, `arco switch ${String(a.meta.handedOffTo)}`)
+  if (a.kind === "external")
+    throw new ArcoError(
+      "invalid_state",
+      `arco didn't start ${a.id}; adopt it to continue it in arco, then switch it.`,
+      `arco adopt ${a.id}`,
+    )
+  if (a.kind === "login" || a.agent === "shell")
+    throw new ArcoError(
+      "invalid_state",
+      `${a.id} is a ${a.kind === "login" ? "sign-in" : "shell"} session; it has no account or model to switch.`,
+    )
+  if (a.meta.handedOffTo)
+    throw new ArcoError(
+      "invalid_state",
+      `${a.id} was handed off to ${String(a.meta.handedOffTo)}; switch that one.`,
+      `arco switch ${String(a.meta.handedOffTo)}`,
+    )
   const provider = providerForAgent(a.agent)!
-  const current = (a.accountId ? d.store.getAccount(a.accountId) : null) ?? d.store.getAccount(defaultAccountId(provider)) ?? null
+  const current =
+    (a.accountId ? d.store.getAccount(a.accountId) : null) ?? d.store.getAccount(defaultAccountId(provider)) ?? null
   let target = current
   const asked = typeof p.accountId === "string" && p.accountId.trim() ? p.accountId.trim() : null
   if (asked) {
@@ -59,15 +77,32 @@ export async function switchSession(d: Daemon, p: { id: string; accountId?: stri
     target = resolveAccount(d.store, a.agent, asked)
     needKey(d, target)
   }
-  const pick = (v: string | null | undefined, cur: unknown) => (v === undefined ? (typeof cur === "string" ? cur : null) : v === null || v.trim() === "" || v.trim() === "default" ? null : v.trim())
+  const pick = (v: string | null | undefined, cur: unknown) =>
+    v === undefined
+      ? typeof cur === "string"
+        ? cur
+        : null
+      : v === null || v.trim() === "" || v.trim() === "default"
+        ? null
+        : v.trim()
   const model = pick(p.model, a.meta.model)
   const effort = pick(p.effort, a.meta.effort)
   const accountChanged = Boolean(target && current && target.id !== current.id)
-  if (!accountChanged && model === ((a.meta.model as string | undefined) ?? null) && effort === ((a.meta.effort as string | undefined) ?? null)) {
-    throw new ArcoError("invalid_arguments", `${a.id} already runs ${[current?.id, model ?? "its default model", effort ? `effort ${effort}` : null].filter(Boolean).join(", ")}; pass --account, --model or --effort.`)
+  if (
+    !accountChanged &&
+    model === ((a.meta.model as string | undefined) ?? null) &&
+    effort === ((a.meta.effort as string | undefined) ?? null)
+  ) {
+    throw new ArcoError(
+      "invalid_arguments",
+      `${a.id} already runs ${[current?.id, model ?? "its default model", effort ? `effort ${effort}` : null].filter(Boolean).join(", ")}; pass --account, --model or --effort.`,
+    )
   }
   if (effort && p.effort !== undefined && !EFFORT_AGENTS.includes(a.agent)) {
-    throw new ArcoError("invalid_arguments", `arco can't set effort for ${a.agent}${a.agent === "opencode" ? "; put it in the model as provider/model#variant" : ""}.`)
+    throw new ArcoError(
+      "invalid_arguments",
+      `arco can't set effort for ${a.agent}${a.agent === "opencode" ? "; put it in the model as provider/model#variant" : ""}.`,
+    )
   }
   const again = [
     `arco switch ${a.id}`,
@@ -83,7 +118,10 @@ export async function switchSession(d: Daemon, p: { id: string; accountId?: stri
     )
   }
   if (!a.agentSessionId || !adapterFor(a.agent).canResume(a)) {
-    throw new ArcoError("not_resumable", `arco never learned ${label}'s conversation id for ${a.id}, so it can't continue the conversation.`)
+    throw new ArcoError(
+      "not_resumable",
+      `arco never learned ${label}'s conversation id for ${a.id}, so it can't continue the conversation.`,
+    )
   }
   if (!existsSync(a.worktreePath)) throw new ArcoError("not_found", `Worktree ${a.worktreePath} no longer exists.`)
   const step = a.meta.pipeline as { run: string } | undefined
@@ -92,11 +130,20 @@ export async function switchSession(d: Daemon, p: { id: string; accountId?: stri
     try {
       running = d.pipelines.get(step.run).status === "running"
     } catch {}
-    if (running) throw new ArcoError("invalid_state", `${a.id} is a step of pipeline run ${step.run}; stop the run first.`, `arco runs stop ${step.run}`)
+    if (running)
+      throw new ArcoError(
+        "invalid_state",
+        `${a.id} is a step of pipeline run ${step.run}; stop the run first.`,
+        `arco runs stop ${step.run}`,
+      )
   }
   const alive = () => Boolean(rt.pty && !rt.pty.exited)
   if (alive() && a.status === "working" && !p.force) {
-    throw new ArcoError("busy", `${a.id} is in the middle of a turn; switching now stops that turn where it is.`, `${again} --force`)
+    throw new ArcoError(
+      "busy",
+      `${a.id} is in the middle of a turn; switching now stops that turn where it is.`,
+      `${again} --force`,
+    )
   }
   // Find the record before anything stops, so a conversation that can't move keeps running.
   let fromHome: string | null = null
@@ -104,10 +151,18 @@ export async function switchSession(d: Daemon, p: { id: string; accountId?: stri
   if (accountChanged) {
     fromHome = agentHome(current!)
     toHome = agentHome(target!)
-    if (!fromHome || !toHome) throw new ArcoError("unsupported", `arco doesn't know where ${label} keeps its conversations.`)
-    if (samePath(fromHome, toHome)) throw new ArcoError("invalid_state", `${current!.id} and ${target!.id} use the same folder (${fromHome}); there is nothing to switch.`)
+    if (!fromHome || !toHome)
+      throw new ArcoError("unsupported", `arco doesn't know where ${label} keeps its conversations.`)
+    if (samePath(fromHome, toHome))
+      throw new ArcoError(
+        "invalid_state",
+        `${current!.id} and ${target!.id} use the same folder (${fromHome}); there is nothing to switch.`,
+      )
     if (!findConversation(provider, fromHome, a.agentSessionId)) {
-      throw new ArcoError("not_found", `${label}'s record of conversation ${a.agentSessionId} isn't under ${fromHome}, so arco can't carry it to ${target!.id}.`)
+      throw new ArcoError(
+        "not_found",
+        `${label}'s record of conversation ${a.agentSessionId} isn't under ${fromHome}, so arco can't carry it to ${target!.id}.`,
+      )
     }
   }
 
@@ -125,7 +180,13 @@ export async function switchSession(d: Daemon, p: { id: string; accountId?: stri
         setTimeout(() => {
           if (rt.restart !== done) return
           rt.restart = null
-          reject(new ArcoError("still_running", `${a.id} didn't stop, so arco left it running on ${current?.id ?? "its account"}.`, `arco stop ${a.id} --force`))
+          reject(
+            new ArcoError(
+              "still_running",
+              `${a.id} didn't stop, so arco left it running on ${current?.id ?? "its account"}.`,
+              `arco stop ${a.id} --force`,
+            ),
+          )
         }, 9000),
       )
     })
@@ -141,16 +202,36 @@ export async function switchSession(d: Daemon, p: { id: string; accountId?: stri
   if (accountChanged) {
     // Copied after the agent stopped, so the copy has every last line.
     const source = findConversation(provider, fromHome!, a.agentSessionId)!
-    before = (await AgentWatcher.readRecord({ provider, accountId: current!.id, dir: fromHome! }, source))?.usage ?? null
-    const carried = carryConversation({ provider, source, fromHome: fromHome!, toHome: toHome!, codexProvider: provider === "codex" ? codexProviderOf(target!) : null })
+    before =
+      (await AgentWatcher.readRecord({ provider, accountId: current!.id, dir: fromHome! }, source))?.usage ?? null
+    const carried = carryConversation({
+      provider,
+      source,
+      fromHome: fromHome!,
+      toHome: toHome!,
+      codexProvider: provider === "codex" ? codexProviderOf(target!) : null,
+    })
     recordCarried(carried, { sessionId: a.id, fromAccount: current!.id, toAccount: target!.id })
     meta.transcriptPath = carried.file
   }
-  const switched = { at: Date.now(), from: current?.id ?? null, to: target?.id ?? null, model, effort, ...(accountChanged ? { usage: before } : {}) }
+  const switched = {
+    at: Date.now(),
+    from: current?.id ?? null,
+    to: target?.id ?? null,
+    model,
+    effort,
+    ...(accountChanged ? { usage: before } : {}),
+  }
   meta.switches = [...((rt.info.meta.switches as unknown[]) ?? []), switched]
   d.store.addEvent(a.id, "switched", switched)
   d.patch(rt, { accountId: target?.id ?? a.accountId, attention: null, meta })
-  const what = [accountChanged ? target!.id : null, p.model !== undefined ? (model ?? "default model") : null, p.effort !== undefined ? `effort ${effort ?? "default"}` : null].filter(Boolean).join(", ")
+  const what = [
+    accountChanged ? target!.id : null,
+    p.model !== undefined ? (model ?? "default model") : null,
+    p.effort !== undefined ? `effort ${effort ?? "default"}` : null,
+  ]
+    .filter(Boolean)
+    .join(", ")
   rt.mirror.write(`\r\n\x1b[2m[arco] switched to ${what}; resuming the conversation…\x1b[0m\r\n`)
   spawnAgent(d, rt, true)
   return d.view(rt)
@@ -161,16 +242,19 @@ export async function switchSession(d: Daemon, p: { id: string; accountId?: stri
  * hits its usage limit. The old agent is stopped first so two agents never edit the files at once,
  * and the worktree moves to the new session, so removing the old one keeps it.
  */
-export async function handoff(d: Daemon, p: {
-  id: string
-  /** "auto": another installed provider if there is one, else the same provider on another account. */
-  agent: AgentKind | "auto"
-  model?: string
-  accountId?: string | null
-  transport?: "tui" | "acp"
-  approve?: "ask" | "auto"
-  message?: string
-}): Promise<SessionInfo> {
+export async function handoff(
+  d: Daemon,
+  p: {
+    id: string
+    /** "auto": another installed provider if there is one, else the same provider on another account. */
+    agent: AgentKind | "auto"
+    model?: string
+    accountId?: string | null
+    transport?: "tui" | "acp"
+    approve?: "ask" | "auto"
+    message?: string
+  },
+): Promise<SessionInfo> {
   const from = d.rt(p.id)
   const a = from.info
   let agent = p.agent
@@ -184,17 +268,34 @@ export async function handoff(d: Daemon, p: {
     throw new ArcoError("invalid_arguments", "Hand off to an agent with --agent claude|codex|opencode|auto.")
   }
   // Staying with the same provider only helps on another login: limits are per account.
-  const account = resolveAccount(d.store, agent, p.accountId ?? "auto", busyByAccount(d), agent === a.agent && a.accountId ? [a.accountId] : [])
+  const account = resolveAccount(
+    d.store,
+    agent,
+    p.accountId ?? "auto",
+    busyByAccount(d),
+    agent === a.agent && a.accountId ? [a.accountId] : [],
+  )
   needKey(d, account)
-  if (a.kind !== "task") throw new ArcoError("invalid_state", `Only task sessions can be handed off; ${a.id} is a ${a.kind} session.`)
-  if (a.meta.handedOffTo) throw new ArcoError("invalid_state", `${a.id} was already handed off to ${String(a.meta.handedOffTo)}.`, `arco handoff ${String(a.meta.handedOffTo)}`)
+  if (a.kind !== "task")
+    throw new ArcoError("invalid_state", `Only task sessions can be handed off; ${a.id} is a ${a.kind} session.`)
+  if (a.meta.handedOffTo)
+    throw new ArcoError(
+      "invalid_state",
+      `${a.id} was already handed off to ${String(a.meta.handedOffTo)}.`,
+      `arco handoff ${String(a.meta.handedOffTo)}`,
+    )
   const step = a.meta.pipeline as { run: string } | undefined
   if (step) {
     let running = false
     try {
       running = d.pipelines.get(step.run).status === "running"
     } catch {}
-    if (running) throw new ArcoError("invalid_state", `${a.id} is a step of pipeline run ${step.run}; stop the run first.`, `arco runs stop ${step.run}`)
+    if (running)
+      throw new ArcoError(
+        "invalid_state",
+        `${a.id} is a step of pipeline run ${step.run}; stop the run first.`,
+        `arco runs stop ${step.run}`,
+      )
   }
   if (!existsSync(a.worktreePath)) throw new ArcoError("not_found", `Worktree ${a.worktreePath} no longer exists.`)
 
@@ -221,7 +322,12 @@ export async function handoff(d: Daemon, p: {
     for (let i = 0; i < 50 && alive(); i++) await Bun.sleep(100)
     if (alive()) from.pty!.kill(true)
     for (let i = 0; i < 30 && alive(); i++) await Bun.sleep(100)
-    if (alive()) throw new ArcoError("still_running", `${a.id} didn't stop, so arco won't start a second agent in its worktree.`, `arco stop ${a.id} --force`)
+    if (alive())
+      throw new ArcoError(
+        "still_running",
+        `${a.id} didn't stop, so arco won't start a second agent in its worktree.`,
+        `arco stop ${a.id} --force`,
+      )
   } else if (a.status !== "stopped" && a.status !== "exited" && a.status !== "failed") {
     d.patch(from, { status: "stopped" })
   }
@@ -256,7 +362,10 @@ export async function handoff(d: Daemon, p: {
   return d.view(to)
 }
 
-export async function startReview(d: Daemon, p: { id: string; agent?: AgentKind | "auto"; accountId?: string | null; autoApply?: boolean; model?: string }) {
+export async function startReview(
+  d: Daemon,
+  p: { id: string; agent?: AgentKind | "auto"; accountId?: string | null; autoApply?: boolean; model?: string },
+) {
   const author = d.rt(p.id)
   const a = author.info
   if (!a.repoPath) throw new ArcoError("not_a_repo", "Only sessions inside a git repository can be reviewed.")
@@ -274,13 +383,25 @@ export async function startReview(d: Daemon, p: { id: string; agent?: AgentKind 
   // The profile's model and effort were chosen for its agent.
   const model = p.model ?? (profAgent === agent ? prof.model : null)
   const effort = profAgent === agent ? prof.effort : null
-  const account = resolveAccount(d.store, agent, p.accountId ?? (profAgent === agent && prof.account ? prof.account : "auto"), busyByAccount(d), a.accountId ? [a.accountId] : [])
+  const account = resolveAccount(
+    d.store,
+    agent,
+    p.accountId ?? (profAgent === agent && prof.account ? prof.account : "auto"),
+    busyByAccount(d),
+    a.accountId ? [a.accountId] : [],
+  )
   needKey(d, account)
   const round = ((a.meta.reviewRounds as number) ?? 0) + 1
 
   const id = shortId()
   const location = cfg.worktree.location ?? loadUserConfig().worktree.location
-  const wt = await G.createWorktree({ repoRoot: a.repoPath, slug: `review-${a.id}-${round}`, sessionId: id, detachAt: snap.commit, location })
+  const wt = await G.createWorktree({
+    repoRoot: a.repoPath,
+    slug: `review-${a.id}-${round}`,
+    sessionId: id,
+    detachAt: snap.commit,
+    location,
+  })
   const prompt = reviewPrompt({ author: a, mergeBase: base, snapshot: snap.commit, guidelines: cfg.review.guidelines })
   const now = Date.now()
   const info: SessionInfo = {
@@ -307,13 +428,25 @@ export async function startReview(d: Daemon, p: { id: string; agent?: AgentKind 
     attached: 0,
     cols: a.cols,
     rows: a.rows,
-    meta: { statusSource: adapterFor(agent).statusSource, ownsWorktree: true, reviewOf: a.id, snapshot: snap.commit, round, ...(model ? { model } : {}), ...(effort ? { effort } : {}) },
+    meta: {
+      statusSource: adapterFor(agent).statusSource,
+      ownsWorktree: true,
+      reviewOf: a.id,
+      snapshot: snap.commit,
+      round,
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
+    },
   }
   d.store.insertSession(info)
   d.store.addEvent(a.id, "review_requested", { reviewer: id, agent, round })
   const rt = d.newRuntime(info)
   d.runtimes.set(id, rt)
-  d.setMeta(author, { reviewRounds: round, latestReview: id, autoApply: p.autoApply ?? author.info.meta.autoApply ?? false })
+  d.setMeta(author, {
+    reviewRounds: round,
+    latestReview: id,
+    autoApply: p.autoApply ?? author.info.meta.autoApply ?? false,
+  })
   launch(d, rt, { resume: false, setup: null })
   return d.view(rt)
 }
@@ -330,7 +463,8 @@ export function checkReview(d: Daemon, rt: Runtime) {
   d.setMeta(author, { reviewVerdict: review.verdict, reviewReadyId: rt.info.id })
   if (author.info.meta.autoApply && review.verdict === "changes_requested") {
     const rounds = (author.info.meta.reviewRounds as number) ?? 1
-    if (rounds <= ((author.info.meta.maxReviewRounds as number) ?? 2)) void applyReview(d, rt.info.id).catch((e) => log("auto apply failed", String(e)))
+    if (rounds <= ((author.info.meta.maxReviewRounds as number) ?? 2))
+      void applyReview(d, rt.info.id).catch((e) => log("auto apply failed", String(e)))
   }
 }
 
@@ -342,7 +476,8 @@ export async function applyReview(d: Daemon, reviewId: string) {
   if (!author) throw new ArcoError("not_found", "The reviewed session no longer exists.")
   const text = feedbackPrompt(rv.info.agent, review)
   if (!author.pty || author.pty.exited) {
-    if (!adapterFor(author.info.agent).canResume(author.info)) throw new ArcoError("not_running", "The author session is not running and cannot be resumed.")
+    if (!adapterFor(author.info.agent).canResume(author.info))
+      throw new ArcoError("not_running", "The author session is not running and cannot be resumed.")
     spawnAgent(d, author, true)
     await Bun.sleep(4000)
   }
@@ -353,13 +488,18 @@ export async function applyReview(d: Daemon, reviewId: string) {
 
 /** Type text into a session as if pasted, then optionally press Enter. */
 export async function inject(d: Daemon, rt: Runtime, text: string, submit: boolean) {
-  if (!rt.pty || rt.pty.exited) throw new ArcoError("not_running", `Session ${rt.info.id} is not running.`, `arco resume ${rt.info.id}`)
+  if (!rt.pty || rt.pty.exited)
+    throw new ArcoError("not_running", `Session ${rt.info.id} is not running.`, `arco resume ${rt.info.id}`)
   // Given something to do: a retry arco was about to send isn't needed.
   cancelRetry(rt)
   // Typing into a dialog answers it (Enter picks its default), so wait until the user has.
   await probeScreen(d, rt).catch(() => {})
   if (rt.info.meta.blocker && rt.info.meta.blocker !== "usage limit") {
-    throw new ArcoError("blocked", `${rt.info.id} is showing a ${String(rt.info.meta.blocker)} dialog; answer it first so arco doesn't type into it.`, `arco attach ${rt.info.id}`)
+    throw new ArcoError(
+      "blocked",
+      `${rt.info.id} is showing a ${String(rt.info.meta.blocker)} dialog; answer it first so arco doesn't type into it.`,
+      `arco attach ${rt.info.id}`,
+    )
   }
   const body = text.replace(/\r?\n/g, "\r")
   if (rt.mirror.bracketedPaste) rt.pty.write(`\x1b[200~${text}\x1b[201~`)

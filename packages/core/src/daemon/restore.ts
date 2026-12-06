@@ -2,7 +2,15 @@
 import path from "node:path"
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
-import { type Runtime, type Continuation, CONTINUE_PROMPT, CONTINUE_LIMIT, CONTINUE_WINDOW_MS, log, readTail } from "./shared.ts"
+import {
+  type Runtime,
+  type Continuation,
+  CONTINUE_PROMPT,
+  CONTINUE_LIMIT,
+  CONTINUE_WINDOW_MS,
+  log,
+  readTail,
+} from "./shared.ts"
 import { paths } from "../paths.ts"
 import { Mirror } from "../pty.ts"
 import { adapterFor } from "../adapters.ts"
@@ -23,7 +31,13 @@ export function restoreSessions(d: Daemon) {
     if (tail) mirror.replay(tail)
     if (LIVE_STATUSES.includes(info.status)) {
       // Still live in the records: that daemon ended without stopping its sessions.
-      const continuation: Continuation = { from: info.status, attention: info.attention, inSetup: info.meta.phase === "setup", at: Date.now(), cause: "lost" }
+      const continuation: Continuation = {
+        from: info.status,
+        attention: info.attention,
+        inSetup: info.meta.phase === "setup",
+        at: Date.now(),
+        cause: "lost",
+      }
       info.status = "detached"
       info.pid = null
       info.attention = null
@@ -32,12 +46,21 @@ export function restoreSessions(d: Daemon) {
       d.store.addEvent(info.id, "detached", { reason: "daemon ended without stopping it" })
     }
     // What happens to one marked to continue is said once that's decided.
-    const note = info.status !== "detached" ? `session ${info.status}` : info.meta.continuation ? "process ended when arco restarted" : "process ended when arco restarted; resume to continue"
+    const note =
+      info.status !== "detached"
+        ? `session ${info.status}`
+        : info.meta.continuation
+          ? "process ended when arco restarted"
+          : "process ended when arco restarted; resume to continue"
     mirror.write(`\r\n\x1b[0m\x1b[2m[arco] ${note}\x1b[0m\r\n`)
     const rt = d.newRuntime(info, mirror)
     if (info.status === "queued") {
       const cfg = loadRepoConfig(info.repoPath)
-      rt.pendingLaunch = { resume: false, setup: info.meta.ownsWorktree ? cfg.worktree.setup : null, warm: info.meta.ownsWorktree ? cfg.worktree.warm : [] }
+      rt.pendingLaunch = {
+        resume: false,
+        setup: info.meta.ownsWorktree ? cfg.worktree.setup : null,
+        warm: info.meta.ownsWorktree ? cfg.worktree.warm : [],
+      }
     }
     d.runtimes.set(info.id, rt)
   }
@@ -61,7 +84,9 @@ export function continueSessions(d: Daemon) {
     const prev = info.meta.recoveries as { count: number; at: number } | null | undefined
     // Unexpected ends in a row: a clean stop, or a few quiet minutes, start the count again.
     const recoveries = c.cause === "lost" ? (prev && now - prev.at < CONTINUE_WINDOW_MS ? prev.count : 0) + 1 : 0
-    d.patch(rt, { meta: { ...info.meta, continuation: null, recoveries: recoveries ? { count: recoveries, at: now } : null } })
+    d.patch(rt, {
+      meta: { ...info.meta, continuation: null, recoveries: recoveries ? { count: recoveries, at: now } : null },
+    })
     // A sign-in starts again from arco account login.
     if (info.kind === "login") continue
     const adapter = adapterFor(info.agent)
@@ -71,16 +96,16 @@ export function continueSessions(d: Daemon) {
     const why = info.meta.script
       ? "a script runs once"
       : !sessionPref(info.meta, "continueAfterRestart", cfg)
-      ? `continuing after a restart is turned off${own ? " for it" : ""}`
-      : info.done
-        ? "it was marked done"
-        : !existsSync(info.worktreePath)
-          ? `${info.worktreePath} no longer exists`
-          : !fresh && !adapter.canResume(info)
-            ? `arco never learned ${adapter.label}'s conversation id`
-            : recoveries > CONTINUE_LIMIT
-              ? `arco ended unexpectedly ${CONTINUE_LIMIT} times in a row while it ran`
-              : null
+        ? `continuing after a restart is turned off${own ? " for it" : ""}`
+        : info.done
+          ? "it was marked done"
+          : !existsSync(info.worktreePath)
+            ? `${info.worktreePath} no longer exists`
+            : !fresh && !adapter.canResume(info)
+              ? `arco never learned ${adapter.label}'s conversation id`
+              : recoveries > CONTINUE_LIMIT
+                ? `arco ended unexpectedly ${CONTINUE_LIMIT} times in a row while it ran`
+                : null
     if (why) {
       rt.mirror.write(`\x1b[2m[arco] not continued: ${why}; resume to continue\x1b[0m\r\n`)
       d.setMeta(rt, { notContinued: why })
@@ -103,7 +128,11 @@ export function continueSessions(d: Daemon) {
     if (fresh) {
       const cfg = loadRepoConfig(info.repoPath)
       const own = Boolean(info.meta.ownsWorktree)
-      launch(d, rt, { resume: false, setup: own ? cfg.worktree.setup : null, warm: own && !info.meta.warmed ? cfg.worktree.warm : [] })
+      launch(d, rt, {
+        resume: false,
+        setup: own ? cfg.worktree.setup : null,
+        warm: own && !info.meta.warmed ? cfg.worktree.warm : [],
+      })
     } else launch(d, rt, { resume: info.agent !== "shell", setup: null, warm: [] })
     if (turn) void continueTurn(d, rt)
   }
@@ -135,7 +164,12 @@ export async function untilReady(d: Daemon, rt: Runtime, ms = 60_000): Promise<b
     const up = now - rt.spawnedAt
     if (rt.info.status === "queued" && !rt.pty) end = now + ms
     else if (!rt.pty || rt.pty.exited) return false
-    else if (rt.phase === "agent" && rt.info.status !== "starting" && ((up > 3000 && now - (rt.info.lastActivityAt ?? 0) > 1500) || up > 12_000)) return true
+    else if (
+      rt.phase === "agent" &&
+      rt.info.status !== "starting" &&
+      ((up > 3000 && now - (rt.info.lastActivityAt ?? 0) > 1500) || up > 12_000)
+    )
+      return true
     if (now > end) return false
     await Bun.sleep(250)
   }

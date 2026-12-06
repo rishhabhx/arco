@@ -76,7 +76,12 @@ export class PtyProcess {
       })
     }
     if (backend === "conpty") {
-      const p = new ConptyProcess({ ...opts, env, onData: (d) => this.handleData(d), onExit: (code) => this.handleExit(code) })
+      const p = new ConptyProcess({
+        ...opts,
+        env,
+        onData: (d) => this.handleData(d),
+        onExit: (code) => this.handleExit(code),
+      })
       this.started = p.start().then(
         (pid) => this.ready(pid, { write: (d) => p.write(d), resize: (c, r) => p.resize(c, r), kill: () => p.kill() }),
         (e) => {

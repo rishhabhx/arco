@@ -20,7 +20,14 @@ import path from "node:path"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { setOwnFile, setTomlTable, tomlTableState, tryEntry, type EntryResult, type EntryState } from "./agentconfig.ts"
 import type { UsageInfo } from "./types.ts"
-export const GROK_HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "StopCancelled", "Notification"] as const
+export const GROK_HOOK_EVENTS = [
+  "SessionStart",
+  "UserPromptSubmit",
+  "Stop",
+  "StopFailure",
+  "StopCancelled",
+  "Notification",
+] as const
 
 export function grokHome(): string {
   return process.env.GROK_HOME || path.join(os.homedir(), ".grok")
@@ -55,7 +62,13 @@ export function grokSessionUsage(sessionId: string, cwd: string | null): UsageIn
     const updated = Date.parse(String(j.updatedAt ?? ""))
     return {
       model: typeof s.primaryModelId === "string" ? s.primaryModelId : null,
-      tokens: { input: n(s.inputTokens), output: n(s.outputTokens), cacheRead: n(s.cachedReadTokens), cacheWrite: n(s.cacheCreationTokens), reasoning: n(s.reasoningTokens) },
+      tokens: {
+        input: n(s.inputTokens),
+        output: n(s.outputTokens),
+        cacheRead: n(s.cachedReadTokens),
+        cacheWrite: n(s.cacheCreationTokens),
+        reasoning: n(s.reasoningTokens),
+      },
       tokensSource: "reported",
       costUSD: typeof s.costUsdTicks === "number" ? s.costUsdTicks / 1e10 : null,
       costSource: typeof s.costUsdTicks === "number" ? "reported" : "unknown",
@@ -105,7 +118,9 @@ function tomlLines(t: ReturnType<typeof mcpTable>): string[] {
   return [
     `command = ${s(t.command)}`,
     `args = [${t.args.map(s).join(", ")}]`,
-    `env = { ${Object.entries(t.env).map(([k, v]) => `${k} = ${s(v)}`).join(", ")} }`,
+    `env = { ${Object.entries(t.env)
+      .map(([k, v]) => `${k} = ${s(v)}`)
+      .join(", ")} }`,
     `startup_timeout_sec = ${t.startup_timeout_sec}`,
     `tool_timeout_sec = ${t.tool_timeout_sec}`,
   ]
@@ -121,12 +136,18 @@ export function ensureGrokSetup(selfArgv: string[]): { hooks: EntryResult; mcp: 
 
 export function removeGrokSetup(): { hooks: EntryResult; mcp: EntryResult } {
   const f = grokFiles()
-  return { hooks: tryEntry(f.hooks, () => setOwnFile(f.hooks, null)), mcp: tryEntry(f.config, () => setTomlTable(f.config, "mcp_servers.arco", null)) }
+  return {
+    hooks: tryEntry(f.hooks, () => setOwnFile(f.hooks, null)),
+    mcp: tryEntry(f.config, () => setTomlTable(f.config, "mcp_servers.arco", null)),
+  }
 }
 
 export function grokSetupStatus(selfArgv: string[]): { file: string; state: EntryState; error?: string }[] {
   const f = grokFiles()
   const text = existsSync(f.hooks) ? readFileSync(f.hooks, "utf8") : null
-  const hooks = { file: f.hooks, state: (text === null ? "missing" : text === hooksFile(selfArgv) ? "installed" : "stale") as EntryState }
+  const hooks = {
+    file: f.hooks,
+    state: (text === null ? "missing" : text === hooksFile(selfArgv) ? "installed" : "stale") as EntryState,
+  }
   return [hooks, tomlTableState(f.config, ["mcp_servers", "arco"], mcpTable(selfArgv))]
 }

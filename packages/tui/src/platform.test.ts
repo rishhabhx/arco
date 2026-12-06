@@ -25,11 +25,24 @@ test("a view rebuilt from the daemon's snapshot reports the mouse the way the pr
     // A move with no button over the view, as the dashboard forwards it while you type in a session.
     const moveOver = async (snapshot: string) => {
       const sent: string[] = []
-      const t = new EmbeddedTerminalRenderable(setup.renderer, { width: 30, height: 4, onData: (d) => sent.push(new TextDecoder().decode(d)) })
+      const t = new EmbeddedTerminalRenderable(setup.renderer, {
+        width: 30,
+        height: 4,
+        onData: (d) => sent.push(new TextDecoder().decode(d)),
+      })
       setup.renderer.root.add(t)
       t.write(snapshot)
       await setup.renderOnce()
-      const move = { type: "move", x: 5, y: 2, button: 0, modifiers: { shift: false, alt: false, ctrl: false }, isDragging: false, preventDefault() {}, stopPropagation() {} }
+      const move = {
+        type: "move",
+        x: 5,
+        y: 2,
+        button: 0,
+        modifiers: { shift: false, alt: false, ctrl: false },
+        isDragging: false,
+        preventDefault() {},
+        stopPropagation() {},
+      }
       ;(t as any).forwardMouse(move, "motion")
       setup.renderer.root.remove(t)
       t.destroy()
@@ -67,7 +80,15 @@ test("an embedded terminal draws with the outer terminal's palette and default c
     t.write("\x1b[36mcyan\x1b[0m plain \x1b[38;2;255;0;0mred\x1b[0m")
     await setup.renderOnce()
     const spans = setup.captureSpans().lines[0]!.spans
-    const hex = (c: { r: number; g: number; b: number }) => "#" + [c.r, c.g, c.b].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")
+    const hex = (c: { r: number; g: number; b: number }) =>
+      "#" +
+      [c.r, c.g, c.b]
+        .map((v) =>
+          Math.round(v * 255)
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("")
     const span = (text: string) => spans.find((s) => s.text.includes(text))!
     expect(hex(span("cyan").fg)).toBe("#123456") // palette colour: the outer terminal's
     expect(hex(span("plain").fg)).toBe("#abcdef") // default text colour

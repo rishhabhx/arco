@@ -42,7 +42,12 @@ export async function acpBridge(argv: string[]): Promise<number> {
   if (mcpArg) {
     try {
       const m = JSON.parse(mcpArg)
-      mcpServers.push({ name: "arco", command: String(m.command), args: (m.args ?? []).map(String), env: Object.entries(m.env ?? {}).map(([name, value]) => ({ name, value: String(value) })) })
+      mcpServers.push({
+        name: "arco",
+        command: String(m.command),
+        args: (m.args ?? []).map(String),
+        env: Object.entries(m.env ?? {}).map(([name, value]) => ({ name, value: String(value) })),
+      })
     } catch {
       out(red("acp-bridge: --mcp takes JSON: {command, args, env}\n"))
       return 2
@@ -52,7 +57,8 @@ export async function acpBridge(argv: string[]): Promise<number> {
   // Status goes to the daemon as hook events; without a daemon the bridge still works.
   const sessionId = process.env.ARCO_SESSION_ID ?? null
   let client: ArcoClient | null = null
-  if (sessionId) client = await ArcoClient.connect({ autostart: false, client: "acp-bridge", timeoutMs: 3000 }).catch(() => null)
+  if (sessionId)
+    client = await ArcoClient.connect({ autostart: false, client: "acp-bridge", timeoutMs: 3000 }).catch(() => null)
   const hook = (event: string, payload: Record<string, unknown> = {}) =>
     client?.request("hook", { sessionId, agent: "acp", event, payload }).catch(() => {})
 
@@ -78,7 +84,8 @@ export async function acpBridge(argv: string[]): Promise<number> {
       else queued.push(text)
     }, 120)
   })
-  const nextInput = () => new Promise<string>((resolve) => (queued.length ? resolve(queued.shift()!) : waiters.push(resolve)))
+  const nextInput = () =>
+    new Promise<string>((resolve) => (queued.length ? resolve(queued.shift()!) : waiters.push(resolve)))
 
   // The transcript: chunks of one kind (the user's words, the reply, the agent's thinking) continue
   // a line; a change of kind, and every whole line (tool calls, status), starts a fresh one.
@@ -104,64 +111,76 @@ export async function acpBridge(argv: string[]): Promise<number> {
   let reply = ""
   let agentSession: string | null = null
   let lastTool = ""
-  const conn = new AcpConnection(agentArgv, { cwd: process.cwd(), env: process.env as Record<string, string> }, {
-    notify(method, params) {
-      if (method !== "session/update") return
-      const u = params?.update ?? {}
-      const text = u.content?.type === "text" ? String(u.content.text ?? "") : ""
-      switch (u.sessionUpdate) {
-        case "agent_message_chunk":
-          chunk("reply", text)
-          if (inTurn) reply += text
-          break
-        case "agent_thought_chunk":
-          chunk("thought", text)
-          break
-        case "user_message_chunk":
-          chunk("user", text)
-          break
-        case "tool_call":
-          lastTool = u.title ?? u.kind ?? "tool"
-          line(`${cyan("▸")} ${lastTool}${u.kind ? dim(` (${u.kind})`) : ""}`)
-          break
-        case "tool_call_update":
-          if (u.status === "completed") line(dim(`  ✓ ${u.title ?? lastTool}`))
-          else if (u.status === "failed") line(red(`  ✗ ${u.title ?? lastTool}`))
-          break
-        case "plan":
-          line(dim(`plan:\n${(u.entries ?? []).map((e: any) => `  ${e.status === "completed" ? "✓" : e.status === "in_progress" ? "●" : "·"} ${e.content}`).join("\n")}`))
-          break
-      }
-    },
-    async request(method, params) {
-      if (method !== "session/request_permission") throw new AcpError(`arco doesn't provide ${method}`, -32601)
-      const options: { optionId: string; name: string; kind: string }[] = params?.options ?? []
-      const title = params?.toolCall?.title ?? params?.toolCall?.kind ?? "an action"
-      if (denyEdits && ["edit", "delete", "move"].includes(String(params?.toolCall?.kind ?? ""))) {
-        const no = options.find((o) => o.kind === "reject_once") ?? options.find((o) => o.kind?.startsWith("reject"))
-        line(dim(`  refused: ${title} (this agent only investigates)`))
-        return no ? { outcome: { outcome: "selected", optionId: no.optionId } } : { outcome: { outcome: "cancelled" } }
-      }
-      if (approve === "auto") {
-        const pick = options.find((o) => o.kind === "allow_once") ?? options.find((o) => o.kind?.startsWith("allow"))
-        if (pick) {
-          line(dim(`  approved automatically: ${title} (${pick.name})`))
-          return { outcome: { outcome: "selected", optionId: pick.optionId } }
+  const conn = new AcpConnection(
+    agentArgv,
+    { cwd: process.cwd(), env: process.env as Record<string, string> },
+    {
+      notify(method, params) {
+        if (method !== "session/update") return
+        const u = params?.update ?? {}
+        const text = u.content?.type === "text" ? String(u.content.text ?? "") : ""
+        switch (u.sessionUpdate) {
+          case "agent_message_chunk":
+            chunk("reply", text)
+            if (inTurn) reply += text
+            break
+          case "agent_thought_chunk":
+            chunk("thought", text)
+            break
+          case "user_message_chunk":
+            chunk("user", text)
+            break
+          case "tool_call":
+            lastTool = u.title ?? u.kind ?? "tool"
+            line(`${cyan("▸")} ${lastTool}${u.kind ? dim(` (${u.kind})`) : ""}`)
+            break
+          case "tool_call_update":
+            if (u.status === "completed") line(dim(`  ✓ ${u.title ?? lastTool}`))
+            else if (u.status === "failed") line(red(`  ✗ ${u.title ?? lastTool}`))
+            break
+          case "plan":
+            line(
+              dim(
+                `plan:\n${(u.entries ?? []).map((e: any) => `  ${e.status === "completed" ? "✓" : e.status === "in_progress" ? "●" : "·"} ${e.content}`).join("\n")}`,
+              ),
+            )
+            break
         }
-      }
-      line(`${cyan("?")} permission: ${title}\n${options.map((o, i) => `  ${i + 1}. ${o.name}`).join("\n")}\n${dim("type a number and Enter")}`)
-      void hook("Notification", { notification_type: "permission_prompt", message: `Permission needed: ${title}` })
-      for (;;) {
-        const answer = (await nextInput()).trim()
-        const n = Number(answer)
-        if (Number.isInteger(n) && n >= 1 && n <= options.length) {
-          void hook("UserPromptSubmit", { permission_answer: options[n - 1]!.name })
-          return { outcome: { outcome: "selected", optionId: options[n - 1]!.optionId } }
+      },
+      async request(method, params) {
+        if (method !== "session/request_permission") throw new AcpError(`arco doesn't provide ${method}`, -32601)
+        const options: { optionId: string; name: string; kind: string }[] = params?.options ?? []
+        const title = params?.toolCall?.title ?? params?.toolCall?.kind ?? "an action"
+        if (denyEdits && ["edit", "delete", "move"].includes(String(params?.toolCall?.kind ?? ""))) {
+          const no = options.find((o) => o.kind === "reject_once") ?? options.find((o) => o.kind?.startsWith("reject"))
+          line(dim(`  refused: ${title} (this agent only investigates)`))
+          return no
+            ? { outcome: { outcome: "selected", optionId: no.optionId } }
+            : { outcome: { outcome: "cancelled" } }
         }
-        line(dim(`type 1-${options.length}`))
-      }
+        if (approve === "auto") {
+          const pick = options.find((o) => o.kind === "allow_once") ?? options.find((o) => o.kind?.startsWith("allow"))
+          if (pick) {
+            line(dim(`  approved automatically: ${title} (${pick.name})`))
+            return { outcome: { outcome: "selected", optionId: pick.optionId } }
+          }
+        }
+        line(
+          `${cyan("?")} permission: ${title}\n${options.map((o, i) => `  ${i + 1}. ${o.name}`).join("\n")}\n${dim("type a number and Enter")}`,
+        )
+        void hook("Notification", { notification_type: "permission_prompt", message: `Permission needed: ${title}` })
+        for (;;) {
+          const answer = (await nextInput()).trim()
+          const n = Number(answer)
+          if (Number.isInteger(n) && n >= 1 && n <= options.length) {
+            void hook("UserPromptSubmit", { permission_answer: options[n - 1]!.name })
+            return { outcome: { outcome: "selected", optionId: options[n - 1]!.optionId } }
+          }
+          line(dim(`type 1-${options.length}`))
+        }
+      },
     },
-  })
+  )
 
   const cleanup = () => conn.kill()
   process.on("exit", cleanup)
@@ -173,7 +192,9 @@ export async function acpBridge(argv: string[]): Promise<number> {
     }
   })
   void conn.exited.then((code) => {
-    line(red(`the agent exited (${code})${conn.stderr ? `: ${conn.stderr.trim().split("\n").slice(-2).join(" ")}` : ""}`))
+    line(
+      red(`the agent exited (${code})${conn.stderr ? `: ${conn.stderr.trim().split("\n").slice(-2).join(" ")}` : ""}`),
+    )
     process.exit(code === 0 ? 0 : 1)
   })
 
@@ -204,11 +225,15 @@ export async function acpBridge(argv: string[]): Promise<number> {
     if (model && opt?.currentValue === model) line(dim(`[acp] model ${model}`))
     else if (model) {
       try {
-        if (opt) await conn.request("session/set_config_option", { sessionId: agentSession, configId: opt.id, value: model })
+        if (opt)
+          await conn.request("session/set_config_option", { sessionId: agentSession, configId: opt.id, value: model })
         else await conn.request("session/set_model", { sessionId: agentSession, modelId: model })
         line(dim(`[acp] model ${model}`))
       } catch (e) {
-        const why = e instanceof AcpError && e.code === -32601 ? `${name} doesn't let clients choose a model` : (e as Error).message
+        const why =
+          e instanceof AcpError && e.code === -32601
+            ? `${name} doesn't let clients choose a model`
+            : (e as Error).message
         line(red(`[acp] couldn't select model ${model}: ${why}`))
       }
     }

@@ -32,7 +32,17 @@
  */
 import os from "node:os"
 import path from "node:path"
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { parse as parseToml } from "smol-toml"
 import { ensureDir, paths } from "./paths.ts"
 import { antigravityHome } from "./antigravity.ts"
@@ -59,7 +69,15 @@ export function ensureDefaultAccounts(store: Store) {
   for (const provider of PROVIDERS) {
     const id = defaultAccountId(provider)
     if (!existing.has(id)) {
-      store.insertAccount({ id, provider, label: "default", profileDir: null, createdAt: Date.now(), isDefault: true, gateway: null })
+      store.insertAccount({
+        id,
+        provider,
+        label: "default",
+        profileDir: null,
+        createdAt: Date.now(),
+        isDefault: true,
+        gateway: null,
+      })
     }
   }
 }
@@ -150,23 +168,42 @@ const INHERIT: Record<AccountProvider, { from: () => string; entries: string[] }
   fx: { from: () => "", entries: [] },
 }
 
-export function addAccount(store: Store, provider: AccountProvider, label: string, opts: { inherit?: boolean; gateway?: string | null } = {}): AccountInfo {
-  if (!PROVIDERS.includes(provider)) throw new ArcoError("invalid_arguments", `Unknown provider ${provider}. Use one of: ${PROVIDERS.join(", ")}.`)
+export function addAccount(
+  store: Store,
+  provider: AccountProvider,
+  label: string,
+  opts: { inherit?: boolean; gateway?: string | null } = {},
+): AccountInfo {
+  if (!PROVIDERS.includes(provider))
+    throw new ArcoError("invalid_arguments", `Unknown provider ${provider}. Use one of: ${PROVIDERS.join(", ")}.`)
   let gateway: Gateway | null = null
   if (opts.gateway) {
-    if (!isGateway(opts.gateway)) throw new ArcoError("invalid_arguments", `Unknown gateway ${opts.gateway}. Use one of: ${GATEWAY_NAMES.join(", ")}.`)
+    if (!isGateway(opts.gateway))
+      throw new ArcoError(
+        "invalid_arguments",
+        `Unknown gateway ${opts.gateway}. Use one of: ${GATEWAY_NAMES.join(", ")}.`,
+      )
     if (!GATEWAY_PROVIDERS.includes(provider)) {
-      throw new ArcoError("unsupported", `${provider} can't run through a gateway; ${GATEWAY_PROVIDERS.join(", ")} can.`)
+      throw new ArcoError(
+        "unsupported",
+        `${provider} can't run through a gateway; ${GATEWAY_PROVIDERS.join(", ")} can.`,
+      )
     }
     gateway = opts.gateway
   }
-  if (!/^[A-Za-z0-9_-]{1,32}$/.test(label)) throw new ArcoError("invalid_arguments", "Account labels use letters, digits, - and _ (at most 32).")
-  if (label === "default") throw new ArcoError("invalid_arguments", `"default" is reserved for your normal ${provider} login.`)
+  if (!/^[A-Za-z0-9_-]{1,32}$/.test(label))
+    throw new ArcoError("invalid_arguments", "Account labels use letters, digits, - and _ (at most 32).")
+  if (label === "default")
+    throw new ArcoError("invalid_arguments", `"default" is reserved for your normal ${provider} login.`)
   if (!PROFILE_PROVIDERS.includes(provider)) {
-    throw new ArcoError("unsupported", `${provider} can't be pointed at another profile folder, so arco runs it with your normal login only.`)
+    throw new ArcoError(
+      "unsupported",
+      `${provider} can't be pointed at another profile folder, so arco runs it with your normal login only.`,
+    )
   }
   const id = `${provider}:${label}`
-  if (store.getAccount(id)) throw new ArcoError("already_exists", `Account ${id} already exists.`, `arco account login ${id}`)
+  if (store.getAccount(id))
+    throw new ArcoError("already_exists", `Account ${id} already exists.`, `arco account login ${id}`)
 
   const profileDir = ensureDir(paths.accountDir(provider, label))
   if (opts.inherit !== false) {
@@ -206,7 +243,12 @@ export function resolveAccount(
   const accounts = store.listAccounts().filter((a) => a.provider === provider)
   if (requested && requested !== "auto") {
     const exact = accounts.find((a) => a.id === requested || a.label === requested)
-    if (!exact) throw new ArcoError("not_found", `No ${provider} account "${requested}".`, `arco account add ${provider} ${requested}`)
+    if (!exact)
+      throw new ArcoError(
+        "not_found",
+        `No ${provider} account "${requested}".`,
+        `arco account add ${provider} ${requested}`,
+      )
     return exact
   }
   if (requested === "auto") {
@@ -232,7 +274,10 @@ export function agentHome(acc: AccountInfo): string | null {
     case "codex":
       return p ?? process.env.CODEX_HOME ?? path.join(home, ".codex")
     case "opencode":
-      return path.join(p ? path.join(p, "data") : (process.env.XDG_DATA_HOME ?? path.join(home, ".local", "share")), "opencode")
+      return path.join(
+        p ? path.join(p, "data") : (process.env.XDG_DATA_HOME ?? path.join(home, ".local", "share")),
+        "opencode",
+      )
     case "antigravity":
       return antigravityHome()
     case "grok":
@@ -242,11 +287,14 @@ export function agentHome(acc: AccountInfo): string | null {
 }
 
 /** The directories where each account's agent keeps its session records (for the watcher). */
-export function watchRoots(store: { listAccounts(): AccountInfo[] }): { provider: AccountProvider; accountId: string; dir: string }[] {
+export function watchRoots(store: {
+  listAccounts(): AccountInfo[]
+}): { provider: AccountProvider; accountId: string; dir: string }[] {
   const roots: { provider: AccountProvider; accountId: string; dir: string }[] = []
   for (const acc of store.listAccounts()) {
     const dir = agentHome(acc)
-    if (dir && acc.provider !== "grok" && acc.provider !== "fx") roots.push({ provider: acc.provider, accountId: acc.id, dir })
+    if (dir && acc.provider !== "grok" && acc.provider !== "fx")
+      roots.push({ provider: acc.provider, accountId: acc.id, dir })
   }
   return roots
 }
@@ -254,7 +302,11 @@ export function watchRoots(store: { listAccounts(): AccountInfo[] }): { provider
 // ---------------------------------------------------------------- who an account is signed in as
 
 /** Run a status command with an account's profile: its exit code and both streams, or null. */
-async function capture(argv: string[], env: Record<string, string>, timeoutMs: number): Promise<{ code: number; out: string } | null> {
+async function capture(
+  argv: string[],
+  env: Record<string, string>,
+  timeoutMs: number,
+): Promise<{ code: number; out: string } | null> {
   try {
     const r = await runCaptured(resolveArgv(argv), { env: { ...process.env, ...env }, timeoutMs })
     return { code: r.code, out: `${r.out}\n${r.err}` }
@@ -273,7 +325,15 @@ function jwtClaims(token: unknown): Record<string, any> | null {
   }
 }
 
-const unknownStatus = (source: string): AccountStatus => ({ signedIn: null, method: null, email: null, plan: null, org: null, source, checkedAt: Date.now() })
+const unknownStatus = (source: string): AccountStatus => ({
+  signedIn: null,
+  method: null,
+  email: null,
+  plan: null,
+  org: null,
+  source,
+  checkedAt: Date.now(),
+})
 
 /**
  * Who an account is signed in as, from the agent's own status command run with the account's
@@ -288,7 +348,10 @@ export async function accountStatus(acc: AccountInfo): Promise<AccountStatus> {
     const text = r?.out ?? ""
     const start = text.indexOf("{")
     const end = text.lastIndexOf("}")
-    if (!r || start < 0 || end < start) return unknownStatus(r ? "claude auth status gave no answer arco understands" : "claude didn't answer (is it installed?)")
+    if (!r || start < 0 || end < start)
+      return unknownStatus(
+        r ? "claude auth status gave no answer arco understands" : "claude didn't answer (is it installed?)",
+      )
     let j: any
     try {
       j = JSON.parse(text.slice(start, end + 1))
@@ -296,7 +359,15 @@ export async function accountStatus(acc: AccountInfo): Promise<AccountStatus> {
       return unknownStatus("claude auth status gave no answer arco understands")
     }
     const method =
-      j.authMethod === "claude.ai" ? "Claude subscription" : j.authMethod === "console" ? "Anthropic Console" : j.apiKeySource ? "API key" : typeof j.authMethod === "string" ? j.authMethod : null
+      j.authMethod === "claude.ai"
+        ? "Claude subscription"
+        : j.authMethod === "console"
+          ? "Anthropic Console"
+          : j.apiKeySource
+            ? "API key"
+            : typeof j.authMethod === "string"
+              ? j.authMethod
+              : null
     const str = (v: unknown) => (typeof v === "string" && v ? v : null)
     return {
       signedIn: typeof j.loggedIn === "boolean" ? j.loggedIn : null,
@@ -314,7 +385,15 @@ export async function accountStatus(acc: AccountInfo): Promise<AccountStatus> {
     const out = r.out
     const signedIn = /not logged in/i.test(out) ? false : /logged in/i.test(out) ? true : null
     // The key itself is never kept, only how the account signs in.
-    const method = !signedIn ? null : /chatgpt/i.test(out) ? "ChatGPT" : /api key/i.test(out) ? "API key" : /access token/i.test(out) ? "access token" : null
+    const method = !signedIn
+      ? null
+      : /chatgpt/i.test(out)
+        ? "ChatGPT"
+        : /api key/i.test(out)
+          ? "API key"
+          : /access token/i.test(out)
+            ? "access token"
+            : null
     let email: string | null = null
     let plan: string | null = null
     if (signedIn) {
@@ -334,7 +413,15 @@ export async function accountStatus(acc: AccountInfo): Promise<AccountStatus> {
     try {
       const auth = JSON.parse(readFileSync(path.join(agentHome(acc)!, "auth.json"), "utf8"))
       const names = Object.keys(auth ?? {})
-      return { signedIn: names.length > 0, method: names.length ? names.join(", ") : null, email: null, plan: null, org: null, source: "opencode auth.json", checkedAt: Date.now() }
+      return {
+        signedIn: names.length > 0,
+        method: names.length ? names.join(", ") : null,
+        email: null,
+        plan: null,
+        org: null,
+        source: "opencode auth.json",
+        checkedAt: Date.now(),
+      }
     } catch {
       return unknownStatus("opencode keeps its sign-ins where arco doesn't look")
     }
@@ -350,11 +437,21 @@ export async function accountStatus(acc: AccountInfo): Promise<AccountStatus> {
       // Its sign-in, keyed by issuer and client, names the account.
       try {
         const auth = JSON.parse(readFileSync(path.join(grokHome(), "auth.json"), "utf8"))
-        const first = Object.values(auth ?? {}).find((v: any) => typeof v?.email === "string") as { email: string } | undefined
+        const first = Object.values(auth ?? {}).find((v: any) => typeof v?.email === "string") as
+          | { email: string }
+          | undefined
         email = first?.email ?? null
       } catch {}
     }
-    return { signedIn, method: signedIn ? (how?.[1] ?? null) : null, email, plan: null, org: null, source: "grok models", checkedAt: Date.now() }
+    return {
+      signedIn,
+      method: signedIn ? (how?.[1] ?? null) : null,
+      email,
+      plan: null,
+      org: null,
+      source: "grok models",
+      checkedAt: Date.now(),
+    }
   }
   return unknownStatus(`${acc.provider} signs in on its own; arco runs it with your normal login`)
 }
@@ -408,7 +505,9 @@ export function findConversation(provider: AccountProvider, home: string, native
 export function codexProviderOf(acc: AccountInfo): string {
   if (acc.gateway) return GATEWAYS[acc.gateway].codexProvider
   try {
-    const cfg = parseToml(readFileSync(path.join(agentHome(acc)!, "config.toml"), "utf8")) as { model_provider?: unknown }
+    const cfg = parseToml(readFileSync(path.join(agentHome(acc)!, "config.toml"), "utf8")) as {
+      model_provider?: unknown
+    }
     if (typeof cfg.model_provider === "string" && cfg.model_provider) return cfg.model_provider
   } catch {}
   return "openai"
@@ -429,8 +528,10 @@ function setCodexProvider(file: string, provider: string) {
     } catch {
       return line
     }
-    if (j?.type === "session_meta" && j.payload && j.payload.model_provider !== provider) j.payload.model_provider = provider
-    else if (j?.payload?.thread_settings?.model_provider_id && j.payload.thread_settings.model_provider_id !== provider) j.payload.thread_settings.model_provider_id = provider
+    if (j?.type === "session_meta" && j.payload && j.payload.model_provider !== provider)
+      j.payload.model_provider = provider
+    else if (j?.payload?.thread_settings?.model_provider_id && j.payload.thread_settings.model_provider_id !== provider)
+      j.payload.thread_settings.model_provider_id = provider
     else return line
     changed = true
     return JSON.stringify(j)
@@ -450,11 +551,19 @@ export interface Carried {
  * agent there resumes it. A copy already there (the conversation was on this account before) is
  * replaced; only the part it didn't have counts as carried.
  */
-export function carryConversation(p: { provider: AccountProvider; source: string; fromHome: string; toHome: string; codexProvider?: string | null }): Carried {
+export function carryConversation(p: {
+  provider: AccountProvider
+  source: string
+  fromHome: string
+  toHome: string
+  codexProvider?: string | null
+}): Carried {
   const rel = path.relative(p.fromHome, p.source)
-  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new ArcoError("invalid_state", `${p.source} is not inside ${p.fromHome}.`)
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel))
+    throw new ArcoError("invalid_state", `${p.source} is not inside ${p.fromHome}.`)
   const target = path.join(p.toHome, rel)
-  if (path.resolve(target) === path.resolve(p.source)) throw new ArcoError("invalid_state", "Both accounts keep their conversations in the same folder.")
+  if (path.resolve(target) === path.resolve(p.source))
+    throw new ArcoError("invalid_state", "Both accounts keep their conversations in the same folder.")
   const before = existsSync(target) ? statSync(target).size : 0
   mkdirSync(path.dirname(target), { recursive: true })
   copyFileSync(p.source, target)
@@ -462,7 +571,8 @@ export function carryConversation(p: { provider: AccountProvider; source: string
   // Claude Code keeps a conversation's sub-agent transcripts and large tool results beside it.
   if (p.provider === "claude") {
     const side = p.source.replace(/\.jsonl$/, "")
-    if (existsSync(side) && statSync(side).isDirectory()) cpSync(side, target.replace(/\.jsonl$/, ""), { recursive: true, force: true })
+    if (existsSync(side) && statSync(side).isDirectory())
+      cpSync(side, target.replace(/\.jsonl$/, ""), { recursive: true, force: true })
   }
   const size = statSync(target).size
   return { file: target, from: before <= size ? before : 0, to: size }

@@ -18,14 +18,20 @@ export async function watchTick(d: Daemon) {
   d.watching = true
   try {
     const byNative = new Map<string, Runtime>()
-    for (const rt of d.runtimes.values()) if (rt.info.agentSessionId) byNative.set(`${rt.info.agent}:${rt.info.agentSessionId}`, rt)
+    for (const rt of d.runtimes.values())
+      if (rt.info.agentSessionId) byNative.set(`${rt.info.agent}:${rt.info.agentSessionId}`, rt)
     // A conversation switched to another account has a record under both; the one it lives on now
     // (else the latest) is the conversation, the other a copy left behind.
     const latest = new Map<string, Observed>()
     for (const o of await d.watcher.scan(watchRoots(d.store))) {
       const prev = latest.get(o.key)
       const owner = byNative.get(o.key)?.info.accountId
-      const better = !prev || (owner ? (o.accountId === owner) > (prev.accountId === owner) || ((o.accountId === owner) === (prev.accountId === owner) && o.lastActivityAt > prev.lastActivityAt) : o.lastActivityAt > prev.lastActivityAt)
+      const better =
+        !prev ||
+        (owner
+          ? (o.accountId === owner) > (prev.accountId === owner) ||
+            ((o.accountId === owner) === (prev.accountId === owner) && o.lastActivityAt > prev.lastActivityAt)
+          : o.lastActivityAt > prev.lastActivityAt)
       if (better) latest.set(o.key, o)
     }
     const observed = [...latest.values()]
@@ -35,7 +41,8 @@ export async function watchTick(d: Daemon) {
       // again once a conversation has moved on since (at most every 10 minutes).
       if (o.agent === "antigravity") {
         if (o.lastActivityAt > d.agyLimits.at) refreshAntigravityLimits(d)
-        if (o.usage && d.agyLimits.limits) o.usage = { ...o.usage, limits: d.agyLimits.limits, limitsSource: "reported" }
+        if (o.usage && d.agyLimits.limits)
+          o.usage = { ...o.usage, limits: d.agyLimits.limits, limitsSource: "reported" }
       }
       const rt = byNative.get(o.key) ?? (o.agent === "codex" ? matchCodexRollout(d, o) : undefined)
       if (rt) {
@@ -55,7 +62,9 @@ export async function watchTick(d: Daemon) {
       d.external.delete(id)
       d.emit("session.removed", { id })
       if (info.repoPath) {
-        void G.git(["update-ref", "-d", `refs/arco/snapshots/${id}`], { cwd: info.repoPath, allowFail: true }).catch(() => {})
+        void G.git(["update-ref", "-d", `refs/arco/snapshots/${id}`], { cwd: info.repoPath, allowFail: true }).catch(
+          () => {},
+        )
         scheduleConflictScan(d, info.repoPath)
       }
     }
@@ -88,7 +97,12 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
   const live = rt.pty && !rt.pty.exited && rt.phase === "agent"
   // Hooks (Claude's, agy's) and ACP turns are exact; the records only fill in what they don't say.
   let turnEnded = false
-  if (live && adapterFor(rt.info.agent).statusSource !== "hooks" && rt.info.meta.transport !== "acp" && o.status !== "idle") {
+  if (
+    live &&
+    adapterFor(rt.info.agent).statusSource !== "hooks" &&
+    rt.info.meta.transport !== "acp" &&
+    o.status !== "idle"
+  ) {
     if (!rt.recordsStatus) {
       rt.recordsStatus = true
       meta.statusSource = rt.info.agent === "codex" ? "notify+records" : "records"
@@ -107,8 +121,18 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
     if (ended && o.turnError?.limit) {
       // It ended on the plan's usage limit: the records say so, whatever the screen shows now.
       rt.heardFromAgent = true
-      const blocked = { ...rt.info.meta, ...meta, blocker: "usage limit", blockerFrom: "records", lastError: o.turnError.message }
-      d.patch(rt, { ...p, status: "waiting", attention: "input", meta: blocked }, rt.info.meta.blocker === "usage limit" ? undefined : "blocked")
+      const blocked = {
+        ...rt.info.meta,
+        ...meta,
+        blocker: "usage limit",
+        blockerFrom: "records",
+        lastError: o.turnError.message,
+      }
+      d.patch(
+        rt,
+        { ...p, status: "waiting", attention: "input", meta: blocked },
+        rt.info.meta.blocker === "usage limit" ? undefined : "blocked",
+      )
       onLimit(d, rt, [o.turnError.message])
       afterTurn(d, rt)
       return
@@ -124,7 +148,11 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
     }
     rt.heardFromAgent = true
     const status = o.status
-    if (status !== rt.info.status && (rt.info.status !== "starting" || ended) && !(rt.info.attention && status === "waiting")) {
+    if (
+      status !== rt.info.status &&
+      (rt.info.status !== "starting" || ended) &&
+      !(rt.info.attention && status === "waiting")
+    ) {
       p.status = status
       if (status === "working") p.attention = null
     }
@@ -141,7 +169,13 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
 export async function repoInfo(d: Daemon, cwd: string) {
   const hit = d.repoCache.get(cwd)
   if (hit && Date.now() - hit.at < 30_000) return hit
-  let v = { at: Date.now(), repoPath: null as string | null, root: null as string | null, branch: null as string | null, baseRef: null as string | null }
+  let v = {
+    at: Date.now(),
+    repoPath: null as string | null,
+    root: null as string | null,
+    branch: null as string | null,
+    baseRef: null as string | null,
+  }
   if (existsSync(cwd)) {
     const repoPath = await G.mainRepoRoot(cwd).catch(() => null)
     if (repoPath) {
@@ -183,7 +217,15 @@ export async function upsertExternal(d: Daemon, id: string, o: Observed) {
     attached: 0,
     cols: 120,
     rows: 32,
-    meta: { ...(prev?.meta ?? {}), external: true, where: o.where, cwd: o.cwd, statusSource: "records", usage: o.usage, source: o.source },
+    meta: {
+      ...(prev?.meta ?? {}),
+      external: true,
+      where: o.where,
+      cwd: o.cwd,
+      statusSource: "records",
+      usage: o.usage,
+      source: o.source,
+    },
   }
   const changed =
     !prev ||

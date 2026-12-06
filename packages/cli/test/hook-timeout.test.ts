@@ -11,7 +11,8 @@ import { removeWhenFree } from "./cleanup.ts"
 
 const MAIN = path.resolve(import.meta.dir, "../src/main.ts")
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-hook-timeout-")))
-const sock = process.platform === "win32" ? `\\\\.\\pipe\\arco-hook-timeout-${process.pid}` : path.join(tmp, "arcod.sock")
+const sock =
+  process.platform === "win32" ? `\\\\.\\pipe\\arco-hook-timeout-${process.pid}` : path.join(tmp, "arcod.sock")
 const env = {
   ...process.env,
   ARCO_HOME: path.join(tmp, "home"),

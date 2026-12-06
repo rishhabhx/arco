@@ -79,7 +79,14 @@ export function loadSettings(): Settings {
     const raw = cfg.profiles?.[id] ?? {}
     const agent = str(raw.agent)
     profiles[id] = {
-      agent: agent === "auto" ? (id === "review" ? "auto" : null) : AGENT_KINDS.includes(agent as AgentKind) ? (agent as AgentKind) : null,
+      agent:
+        agent === "auto"
+          ? id === "review"
+            ? "auto"
+            : null
+          : AGENT_KINDS.includes(agent as AgentKind)
+            ? (agent as AgentKind)
+            : null,
       account: str(raw.account),
       model: str(raw.model),
       effort: str(raw.effort),
@@ -90,7 +97,10 @@ export function loadSettings(): Settings {
 }
 
 /** What a new agent of this type runs with, after explicit choices. */
-export function resolveTask(type: TaskType | null, explicit: { agent?: AgentKind | null; account?: string | null; model?: string | null; effort?: string | null }) {
+export function resolveTask(
+  type: TaskType | null,
+  explicit: { agent?: AgentKind | null; account?: string | null; model?: string | null; effort?: string | null },
+) {
   const settings = loadSettings()
   const prof = type ? settings.profiles[type] : null
   const fallback = loadUserConfig().agents.default
@@ -195,8 +205,18 @@ async function claudeModels(): Promise<AgentModels> {
   const help = await output(["claude", "--help"], 10_000)
   const m = help ? /--effort <level>[\s\S]*?\(([a-z,\s]+)\)/.exec(help) : null
   const known = manifestFor("claude")
-  const efforts = m ? m[1]!.split(",").map((s) => s.trim()).filter(Boolean) : (known.efforts ?? [])
-  const source = help === null ? "claude didn't answer; aliases and efforts from arco's model list" : m ? "Claude Code's aliases (arco's model list); efforts from claude --help" : "Claude Code's aliases (arco's model list)"
+  const efforts = m
+    ? m[1]!
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : (known.efforts ?? [])
+  const source =
+    help === null
+      ? "claude didn't answer; aliases and efforts from arco's model list"
+      : m
+        ? "Claude Code's aliases (arco's model list); efforts from claude --help"
+        : "Claude Code's aliases (arco's model list)"
   const models = (known.models ?? []).map((x) => ({ id: x.id, label: x.label ?? x.id, efforts }))
   return { agent: "claude", models, efforts, source }
 }
@@ -213,24 +233,42 @@ async function codexModels(): Promise<AgentModels> {
       .map((m: any) => ({
         id: String(m.slug),
         label: String(m.display_name ?? m.slug),
-        efforts: Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels.map((l: any) => String(l.effort)) : null,
+        efforts: Array.isArray(m.supported_reasoning_levels)
+          ? m.supported_reasoning_levels.map((l: any) => String(l.effort))
+          : null,
       }))
     const efforts = [...new Set(models.flatMap((m) => m.efforts ?? []))]
     return { agent: "codex", models, efforts, source: "Codex's model list" }
   } catch {
-    return { agent: "codex", models: [], efforts: manifestFor("codex").efforts ?? [], source: "Codex's model list wasn't found; type a model name" }
+    return {
+      agent: "codex",
+      models: [],
+      efforts: manifestFor("codex").efforts ?? [],
+      source: "Codex's model list wasn't found; type a model name",
+    }
   }
 }
 
 /** `opencode models`: provider/model ids. Effort is part of an OpenCode model (provider/model#variant). */
 async function opencodeModels(): Promise<AgentModels> {
   const out = await output(["opencode", "models"], 20_000)
-  if (out === null) return { agent: "opencode", models: [], efforts: [], source: "opencode didn't list its models; type one as provider/model" }
+  if (out === null)
+    return {
+      agent: "opencode",
+      models: [],
+      efforts: [],
+      source: "opencode didn't list its models; type one as provider/model",
+    }
   const ids = out
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => /^[\w.-]+\/[\w.:@-]+/.test(l))
-  return { agent: "opencode", models: ids.map((id) => ({ id, label: id, efforts: null })), efforts: [], source: "opencode models; effort goes in the model as provider/model#variant" }
+  return {
+    agent: "opencode",
+    models: ids.map((id) => ({ id, label: id, efforts: null })),
+    efforts: [],
+    source: "opencode models; effort goes in the model as provider/model#variant",
+  }
 }
 
 /** Effort levels agy's --effort takes (its reference page, kept in arco's model list). */
@@ -242,7 +280,13 @@ const ANTIGRAVITY_EFFORTS = manifestFor("antigravity").efforts ?? ["low", "mediu
  */
 async function antigravityModels(): Promise<AgentModels> {
   const out = await output(["agy", "models"], 20_000)
-  if (out === null) return { agent: "antigravity", models: [], efforts: ANTIGRAVITY_EFFORTS, source: "agy didn't list its models; type a model name" }
+  if (out === null)
+    return {
+      agent: "antigravity",
+      models: [],
+      efforts: ANTIGRAVITY_EFFORTS,
+      source: "agy didn't list its models; type a model name",
+    }
   const models = new Map<string, string>()
   for (const line of out.split(/\r?\n/)) {
     const [id = "", label] = line.trim().split(/\t+/)
@@ -250,7 +294,12 @@ async function antigravityModels(): Promise<AgentModels> {
     if (/^[a-z][\w.-]*\d[\w.-]*$/i.test(slug) && !models.has(slug)) models.set(slug, label?.trim() || slug)
   }
   const ownEffort = (id: string) => new RegExp(`-(${ANTIGRAVITY_EFFORTS.join("|")})$`, "i").test(id)
-  return { agent: "antigravity", models: [...models].map(([id, label]) => ({ id, label, efforts: ownEffort(id) ? [] : null })), efforts: ANTIGRAVITY_EFFORTS, source: "agy models" }
+  return {
+    agent: "antigravity",
+    models: [...models].map(([id, label]) => ({ id, label, efforts: ownEffort(id) ? [] : null })),
+    efforts: ANTIGRAVITY_EFFORTS,
+    source: "agy models",
+  }
 }
 
 /**
@@ -278,8 +327,14 @@ export function parseGrokModels(out: string): string[] {
 
 async function grokModels(): Promise<AgentModels> {
   const out = await output(["grok", "models"], 20_000)
-  if (out === null) return { agent: "grok", models: [], efforts: [], source: "grok didn't list its models; type a model name" }
-  return { agent: "grok", models: parseGrokModels(out).map((id) => ({ id, label: id, efforts: null })), efforts: [], source: "grok models" }
+  if (out === null)
+    return { agent: "grok", models: [], efforts: [], source: "grok didn't list its models; type a model name" }
+  return {
+    agent: "grok",
+    models: parseGrokModels(out).map((id) => ({ id, label: id, efforts: null })),
+    efforts: [],
+    source: "grok models",
+  }
 }
 
 const modelCache = new Map<AgentKind, { at: number; value: Promise<AgentModels> }>()
@@ -310,16 +365,25 @@ export const EFFORT_AGENTS: AgentKind[] = ["claude", "codex", "antigravity", "gr
  * Change a profile, checking it against what the agent accepts. Switching the agent clears a model
  * and effort chosen for the previous one unless new ones are given. "default" (or null) clears.
  */
-export async function updateProfile(id: ProfileId, patch: { agent?: string | null; account?: string | null; model?: string | null; effort?: string | null }): Promise<Settings> {
-  if (!isProfileId(id)) throw new ArcoError("invalid_arguments", `Unknown profile ${id}; one of ${PROFILE_IDS.join(", ")}.`)
-  const clear = (v: string | null | undefined) => (v === undefined ? undefined : v === null || v === "" || v === "default" ? null : v.trim())
+export async function updateProfile(
+  id: ProfileId,
+  patch: { agent?: string | null; account?: string | null; model?: string | null; effort?: string | null },
+): Promise<Settings> {
+  if (!isProfileId(id))
+    throw new ArcoError("invalid_arguments", `Unknown profile ${id}; one of ${PROFILE_IDS.join(", ")}.`)
+  const clear = (v: string | null | undefined) =>
+    v === undefined ? undefined : v === null || v === "" || v === "default" ? null : v.trim()
   const settings = loadSettings()
   const cur = settings.profiles[id]
   const next: Profile = { ...cur }
   const agent = clear(patch.agent)
   if (agent !== undefined) {
     const ok = agent === null || AGENT_KINDS.includes(agent as AgentKind) || (agent === "auto" && id === "review")
-    if (!ok) throw new ArcoError("invalid_arguments", `Unknown agent ${agent}; one of ${[...AGENT_KINDS, ...(id === "review" ? ["auto"] : []), "default"].join(", ")}.`)
+    if (!ok)
+      throw new ArcoError(
+        "invalid_arguments",
+        `Unknown agent ${agent}; one of ${[...AGENT_KINDS, ...(id === "review" ? ["auto"] : []), "default"].join(", ")}.`,
+      )
     if (agent !== cur.agent) Object.assign(next, { agent, account: null, model: null, effort: null })
   }
   const account = clear(patch.account)
@@ -327,7 +391,11 @@ export async function updateProfile(id: ProfileId, patch: { agent?: string | nul
     // Account ids (claude:work) name the provider too; the profile keeps the label.
     const label = account?.includes(":") ? account.split(":").slice(1).join(":") : account
     if (label !== null && label !== "auto" && !/^[A-Za-z0-9_-]{1,32}$/.test(label)) {
-      throw new ArcoError("invalid_arguments", `${account} isn't an account label; labels use letters, digits, - and _.`, "arco account ls")
+      throw new ArcoError(
+        "invalid_arguments",
+        `${account} isn't an account label; labels use letters, digits, - and _.`,
+        "arco account ls",
+      )
     }
     next.account = label
   }
@@ -337,22 +405,38 @@ export async function updateProfile(id: ProfileId, patch: { agent?: string | nul
   if (effort !== undefined) next.effort = effort
   const effective: AgentKind | "auto" = next.agent ?? (id === "review" ? "auto" : loadUserConfig().agents.default)
   if (effective === "auto" && (next.model || next.effort || next.account)) {
-    throw new ArcoError("invalid_arguments", "With agent auto the reviewer's provider isn't known yet, so an account, model or effort can't be set; pick an agent first.")
+    throw new ArcoError(
+      "invalid_arguments",
+      "With agent auto the reviewer's provider isn't known yet, so an account, model or effort can't be set; pick an agent first.",
+    )
   }
   if (next.account && effective === "shell") throw new ArcoError("invalid_arguments", "A shell has no account.")
   if (account?.includes(":") && account.split(":")[0] !== effective) {
-    throw new ArcoError("invalid_arguments", `${account} is a ${account.split(":")[0]} account, but this profile runs ${effective}.`)
+    throw new ArcoError(
+      "invalid_arguments",
+      `${account} is a ${account.split(":")[0]} account, but this profile runs ${effective}.`,
+    )
   }
   if (next.effort && effective !== "auto") {
     if (!EFFORT_AGENTS.includes(effective)) {
-      throw new ArcoError("invalid_arguments", `arco can't set effort for ${effective}${effective === "opencode" ? "; put it in the model as provider/model#variant" : ""}.`)
+      throw new ArcoError(
+        "invalid_arguments",
+        `arco can't set effort for ${effective}${effective === "opencode" ? "; put it in the model as provider/model#variant" : ""}.`,
+      )
     }
     const known = await listModels(effective)
     const own = known.models.find((m) => m.id === next.model)?.efforts
-    if (own && !own.length) throw new ArcoError("invalid_arguments", `${next.model} sets its own effort (it's in the name); leave effort unset or pick another model.`)
+    if (own && !own.length)
+      throw new ArcoError(
+        "invalid_arguments",
+        `${next.model} sets its own effort (it's in the name); leave effort unset or pick another model.`,
+      )
     const levels = own ?? known.efforts
     if (levels.length && !levels.includes(next.effort)) {
-      throw new ArcoError("invalid_arguments", `${effective}${next.model ? ` (${next.model})` : ""} takes effort ${levels.join(", ")}; not ${next.effort}.`)
+      throw new ArcoError(
+        "invalid_arguments",
+        `${effective}${next.model ? ` (${next.model})` : ""} takes effort ${levels.join(", ")}; not ${next.effort}.`,
+      )
     }
   }
   settings.profiles[id] = next

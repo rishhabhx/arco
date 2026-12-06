@@ -43,13 +43,25 @@ export interface LimitRow {
 }
 
 /** Plan-limit windows as aligned rows: name, meter, "N% used", when it resets. */
-export function limitRows(limits: { name: string; usedPercent: number; resetsAt: number | null }[] | null | undefined, barW: number, now = Date.now()): LimitRow[] {
+export function limitRows(
+  limits: { name: string; usedPercent: number; resetsAt: number | null }[] | null | undefined,
+  barW: number,
+  now = Date.now(),
+): LimitRow[] {
   return (limits ?? []).map((l) => {
-    if (l.resetsAt && l.resetsAt <= now) return { name: l.name, bar: null, used: "—", reset: "reset since read", pct: "—", until: "reset" }
+    if (l.resetsAt && l.resetsAt <= now)
+      return { name: l.name, bar: null, used: "—", reset: "reset since read", pct: "—", until: "reset" }
     const m = meter(l.usedPercent, barW)
     const until = untilText(l.resetsAt, now)
     const pct = `${Math.round(l.usedPercent)}%`
-    return { name: l.name, bar: { ...m, color: limitColor(l.usedPercent) }, used: `${pct} used`, reset: until ? `resets ${until}` : "", pct, until: until ?? "" }
+    return {
+      name: l.name,
+      bar: { ...m, color: limitColor(l.usedPercent) },
+      used: `${pct} used`,
+      reset: until ? `resets ${until}` : "",
+      pct,
+      until: until ?? "",
+    }
   })
 }
 
@@ -57,7 +69,11 @@ export function limitRows(limits: { name: string; usedPercent: number; resetsAt:
  * One cell per day, every bar standing on the same baseline: a day without work is a faint floor
  * block, a day that isn't known is a faint gap.
  */
-export function sparkCells(values: (number | null)[], color: string, max = Math.max(1, ...values.map((v) => v ?? 0))): Cell[] {
+export function sparkCells(
+  values: (number | null)[],
+  color: string,
+  max = Math.max(1, ...values.map((v) => v ?? 0)),
+): Cell[] {
   return values.map((v) => {
     if (v === null) return { ch: " ", fg: C.faint }
     if (v <= 0) return { ch: "▁", fg: C.border }
@@ -93,10 +109,12 @@ export function fitKeys(keys: string[], width: number, keep = 2): string {
 }
 
 /** fitKeys for hints written as one line, two spaces between keys. */
-export const fitHints = (hints: string, width: number, keep = 2) => fitKeys(hints.split("  ").filter(Boolean), width, keep)
+export const fitHints = (hints: string, width: number, keep = 2) =>
+  fitKeys(hints.split("  ").filter(Boolean), width, keep)
 
 /** Pads or cuts text to exactly `w` cells. */
-export const fit = (s: string, w: number) => (s.length > w ? (w > 1 ? s.slice(0, w - 1) + "…" : s.slice(0, w)) : s.padEnd(w))
+export const fit = (s: string, w: number) =>
+  s.length > w ? (w > 1 ? s.slice(0, w - 1) + "…" : s.slice(0, w)) : s.padEnd(w)
 export const right = (s: string, w: number) => (s.length > w ? s.slice(0, w) : s.padStart(w))
 
 /** Text in lines of at most `w` cells, broken between words (a word longer than a line is cut). */
@@ -134,10 +152,16 @@ export function compact(n: number): string {
  * row is zero and the top `max`. The first series is drawn last, on top where lines cross; a day
  * that isn't known is left blank.
  */
-export function lineChart(series: { values: (number | null)[]; color: string }[], step: number, height: number): { rows: Cell[][]; max: number } {
+export function lineChart(
+  series: { values: (number | null)[]; color: string }[],
+  step: number,
+  height: number,
+): { rows: Cell[][]; max: number } {
   const days = Math.max(0, ...series.map((s) => s.values.length))
   const max = Math.max(1, ...series.flatMap((s) => s.values.map((v) => v ?? 0)))
-  const rows: Cell[][] = Array.from({ length: height }, () => Array.from({ length: days * step }, () => ({ ch: " ", fg: C.faint })))
+  const rows: Cell[][] = Array.from({ length: height }, () =>
+    Array.from({ length: days * step }, () => ({ ch: " ", fg: C.faint })),
+  )
   const level = (v: number) => Math.round((v / max) * (height - 1))
   const put = (lvl: number, x: number, ch: string, fg: string) => (rows[height - 1 - lvl]![x] = { ch, fg })
   for (const s of [...series].reverse()) {

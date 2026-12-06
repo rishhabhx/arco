@@ -52,7 +52,8 @@ export function readPluginManifests(dir: string): Omit<PluginSourceInfo, "source
   const at = (...p: string[]) => path.join(dir, ...p)
   const plugins = new Set<string>()
   const agents: PluginSourceInfo["agents"] = {}
-  const names = (m: any) => (Array.isArray(m?.plugins) ? m.plugins.map((p: any) => String(p?.name ?? "")).filter(Boolean) : [])
+  const names = (m: any) =>
+    Array.isArray(m?.plugins) ? m.plugins.map((p: any) => String(p?.name ?? "")).filter(Boolean) : []
   const claudeMkt = readJson(at(".claude-plugin", "marketplace.json"))
   const claudeOne = readJson(at(".claude-plugin", "plugin.json"))
   if (claudeMkt?.name) {
@@ -92,12 +93,42 @@ export async function inspectPluginSource(spec: string, cwd: string): Promise<Pl
   const tmp = mkdtempSync(path.join(cache, "plugin-src-"))
   try {
     const dir = path.join(tmp, "repo")
-    const clone = await G.git(["clone", "--quiet", "--config", "core.longpaths=true", "--depth", "1", "--filter=blob:none", "--no-checkout", ...(src.ref ? ["--branch", src.ref] : []), src.url, dir], { cwd: tmp, allowFail: true })
-    if (clone.code !== 0) throw new ArcoError("fetch_failed", `Couldn't fetch ${src.source}: ${clone.stderr.trim().split("\n").pop()}`)
-    await G.git(["sparse-checkout", "set", "--no-cone", "/.claude-plugin/", "/.agents/plugins/", "/.codex-plugin/", "/.antigravity-plugin/", "/.grok-plugin/", "/plugin.json"], { cwd: dir })
+    const clone = await G.git(
+      [
+        "clone",
+        "--quiet",
+        "--config",
+        "core.longpaths=true",
+        "--depth",
+        "1",
+        "--filter=blob:none",
+        "--no-checkout",
+        ...(src.ref ? ["--branch", src.ref] : []),
+        src.url,
+        dir,
+      ],
+      { cwd: tmp, allowFail: true },
+    )
+    if (clone.code !== 0)
+      throw new ArcoError("fetch_failed", `Couldn't fetch ${src.source}: ${clone.stderr.trim().split("\n").pop()}`)
+    await G.git(
+      [
+        "sparse-checkout",
+        "set",
+        "--no-cone",
+        "/.claude-plugin/",
+        "/.agents/plugins/",
+        "/.codex-plugin/",
+        "/.antigravity-plugin/",
+        "/.grok-plugin/",
+        "/plugin.json",
+      ],
+      { cwd: dir },
+    )
     await G.git(["checkout", "--quiet"], { cwd: dir })
     // What the agents clone: a github.com URL for a GitHub repository.
-    const url = src.type === "github" && !process.env.ARCO_GITHUB_ORIGIN ? `https://github.com/${src.ownerRepo}` : src.url
+    const url =
+      src.type === "github" && !process.env.ARCO_GITHUB_ORIGIN ? `https://github.com/${src.ownerRepo}` : src.url
     return { source: src.source, url, ...readPluginManifests(dir) }
   } finally {
     rmSync(tmp, { recursive: true, force: true })
@@ -113,7 +144,12 @@ export interface Home {
   env: Record<string, string>
 }
 
-async function runAgent(argv: string[], env: Record<string, string>, cwd: string, timeoutMs = 180_000): Promise<{ code: number; out: string; err: string }> {
+async function runAgent(
+  argv: string[],
+  env: Record<string, string>,
+  cwd: string,
+  timeoutMs = 180_000,
+): Promise<{ code: number; out: string; err: string }> {
   let resolved: string[]
   try {
     resolved = resolveArgv(argv)
@@ -146,27 +182,47 @@ export interface PluginResult {
 }
 
 /** The commands that install `plugin` from `info` for one agent; null when it has no manifest for it. */
-export function installCommands(agent: PluginAgent, info: PluginSourceInfo, plugin: string, scope: "user" | "project"): string[][] | null {
+export function installCommands(
+  agent: PluginAgent,
+  info: PluginSourceInfo,
+  plugin: string,
+  scope: "user" | "project",
+): string[][] | null {
   const a = info.agents[agent]
   if (!a) return null
   switch (agent) {
     case "claude":
       return [["claude", "plugin", "install", plugin, "--marketplace", info.source, "--scope", scope, "--json"]]
     case "codex":
-      return a.marketplace ? [["codex", "plugin", "marketplace", "add", info.source, "--json"], ["codex", "plugin", "add", `${plugin}@${a.marketplace}`, "--json"]] : null
+      return a.marketplace
+        ? [
+            ["codex", "plugin", "marketplace", "add", info.source, "--json"],
+            ["codex", "plugin", "add", `${plugin}@${a.marketplace}`, "--json"],
+          ]
+        : null
     case "antigravity":
       return [["agy", "plugin", "install", info.url]]
     case "grok":
       // One plugin: its repository, as such sources say to install it. A marketplace of several:
       // the marketplace, then the plugin by name.
       return info.plugins.length > 1 && a.marketplace
-        ? [["grok", "plugin", "marketplace", "add", info.source], ["grok", "plugin", "install", `${plugin}@${a.marketplace}`, "--trust"]]
+        ? [
+            ["grok", "plugin", "marketplace", "add", info.source],
+            ["grok", "plugin", "install", `${plugin}@${a.marketplace}`, "--trust"],
+          ]
         : [["grok", "plugin", "install", info.url, "--trust"]]
   }
 }
 
 /** Installs a plugin for one agent in one home (its own login or an account's profile). */
-export async function installPlugin(agent: PluginAgent, home: Home, info: PluginSourceInfo, plugin: string, scope: "user" | "project", cwd: string): Promise<PluginResult> {
+export async function installPlugin(
+  agent: PluginAgent,
+  home: Home,
+  info: PluginSourceInfo,
+  plugin: string,
+  scope: "user" | "project",
+  cwd: string,
+): Promise<PluginResult> {
   const cmds = installCommands(agent, info, plugin, scope)
   if (!cmds) return { agent, account: home.account, ok: false, detail: `${info.source} has no plugin manifest for it` }
   for (const argv of cmds) {
@@ -178,7 +234,15 @@ export async function installPlugin(agent: PluginAgent, home: Home, info: Plugin
       return { agent, account: home.account, ok: false, detail: String(why).slice(0, 300) }
     }
   }
-  return { agent, account: home.account, ok: true, detail: scope === "project" && agent === "claude" ? "installed, and offered to the project's Claude Code users" : "installed" }
+  return {
+    agent,
+    account: home.account,
+    ok: true,
+    detail:
+      scope === "project" && agent === "claude"
+        ? "installed, and offered to the project's Claude Code users"
+        : "installed",
+  }
 }
 
 export interface InstalledPlugin {
@@ -188,12 +252,23 @@ export interface InstalledPlugin {
 }
 
 /** The plugins an agent has in one home, from its own list; null when it can't say. */
-export async function listPlugins(agent: PluginAgent, home: Home, cwd: string): Promise<{ plugins: InstalledPlugin[] | null; error: string | null }> {
+export async function listPlugins(
+  agent: PluginAgent,
+  home: Home,
+  cwd: string,
+): Promise<{ plugins: InstalledPlugin[] | null; error: string | null }> {
   const argv = [BINARY[agent], "plugin", "list", "--json"]
   const r = await runAgent(argv, home.env, cwd, 60_000)
-  if (r.code !== 0) return { plugins: null, error: (lastLine(r.err) || lastLine(r.out) || `exit ${r.code}`).slice(0, 200) }
+  if (r.code !== 0)
+    return { plugins: null, error: (lastLine(r.err) || lastLine(r.out) || `exit ${r.code}`).slice(0, 200) }
   const j = jsonOut(r.out)
-  const list: any[] = Array.isArray(j) ? j : Array.isArray(j?.plugins) ? j.plugins : Array.isArray(j?.installed) ? j.installed : []
+  const list: any[] = Array.isArray(j)
+    ? j
+    : Array.isArray(j?.plugins)
+      ? j.plugins
+      : Array.isArray(j?.installed)
+        ? j.installed
+        : []
   if (!j) return { plugins: null, error: "its list wasn't JSON" }
   return {
     plugins: list
@@ -213,9 +288,19 @@ export async function removePlugin(agent: PluginAgent, home: Home, name: string,
   const match = listed.plugins?.find((p) => p.id === name || p.id.split("@")[0] === name)
   if (listed.plugins && !match) return { agent, account: home.account, ok: false, detail: "not installed" }
   const id = match?.id ?? name
-  const argv = agent === "claude" ? ["claude", "plugin", "uninstall", id, "--json"] : agent === "codex" ? ["codex", "plugin", "remove", id, "--json"] : [BINARY[agent], "plugin", "uninstall", id.split("@")[0]!]
+  const argv =
+    agent === "claude"
+      ? ["claude", "plugin", "uninstall", id, "--json"]
+      : agent === "codex"
+        ? ["codex", "plugin", "remove", id, "--json"]
+        : [BINARY[agent], "plugin", "uninstall", id.split("@")[0]!]
   const r = await runAgent(argv, home.env, cwd)
-  return { agent, account: home.account, ok: r.code === 0, detail: r.code === 0 ? "removed" : (lastLine(r.err) || lastLine(r.out) || `exit ${r.code}`).slice(0, 300) }
+  return {
+    agent,
+    account: home.account,
+    ok: r.code === 0,
+    detail: r.code === 0 ? "removed" : (lastLine(r.err) || lastLine(r.out) || `exit ${r.code}`).slice(0, 300),
+  }
 }
 
 // ---------------------------------------------------------------- the project's list (arco.toml)
@@ -230,10 +315,16 @@ const blockRe = /^\s*\[\[\s*plugins\s*\]\]\s*$/
 
 /** Adds a [[plugins]] entry to arco.toml (the rest of the file as it was), unless it's there. */
 export function addProjectPlugin(root: string, entry: ProjectPlugin, existing: ProjectPlugin[]): boolean {
-  if (existing.some((e) => e.source.toLowerCase() === entry.source.toLowerCase() && e.plugin === entry.plugin)) return false
+  if (existing.some((e) => e.source.toLowerCase() === entry.source.toLowerCase() && e.plugin === entry.plugin))
+    return false
   const file = path.join(root, "arco.toml")
   const text = existsSync(file) ? readFileSync(file, "utf8") : ""
-  const block = ["[[plugins]]", `source = ${JSON.stringify(entry.source)}`, `plugin = ${JSON.stringify(entry.plugin)}`, ...(entry.agents?.length ? [`agents = [${entry.agents.map((a) => JSON.stringify(a)).join(", ")}]`] : [])].join("\n")
+  const block = [
+    "[[plugins]]",
+    `source = ${JSON.stringify(entry.source)}`,
+    `plugin = ${JSON.stringify(entry.plugin)}`,
+    ...(entry.agents?.length ? [`agents = [${entry.agents.map((a) => JSON.stringify(a)).join(", ")}]`] : []),
+  ].join("\n")
   writeFileSync(file, `${text}${text && !text.endsWith("\n") ? "\n" : ""}${text ? "\n" : ""}${block}\n`)
   return true
 }

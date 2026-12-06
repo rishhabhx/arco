@@ -7,17 +7,117 @@
  * failed and give one exact next command when there is one.
  */
 import path from "node:path"
-import { ArcoClient, ArcoError, isDaemonRunning, isInside, openInTerminal, paths, sessionHome, stopDaemon, VERSION, type AccountInfo, type AccountStatus, type ProjectInfo, type ProjectView, type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core"
+import {
+  ArcoClient,
+  ArcoError,
+  isDaemonRunning,
+  isInside,
+  openInTerminal,
+  paths,
+  sessionHome,
+  stopDaemon,
+  VERSION,
+  type AccountInfo,
+  type AccountStatus,
+  type ProjectInfo,
+  type ProjectView,
+  type SessionInfo,
+  AGENT_KINDS,
+  type AgentKind,
+} from "@arco/core"
 import { formatCost, formatLimits, formatTokens, type UsageRow, type UsageSummary } from "@arco/core"
-import { isProfileId, isTaskType, listModels, loadSettings, PROFILE_IDS, PROFILE_LABELS, setDefaultType, TASK_TYPES, updateProfile, type Settings } from "@arco/core"
-import { formatPull, formatReport, formatStarted, formatWait, serveMcp, type ChildReport, type PullResult, type WaitResult } from "@arco/core"
-import { agentVersions, atWork, CHANNELS, checkUpdate, loadUserConfig, saveNaming, resolveArgv, updateCommand, AGENT_PACKAGES, refreshModelManifest, resetFromText, restartDaemon, saveNotify, savePower, saveSessionDefaults, sessionPref, SESSION_PREFS, updateArco, type DaemonRestart, type SessionPref, type UserConfig } from "@arco/core"
+import {
+  isProfileId,
+  isTaskType,
+  listModels,
+  loadSettings,
+  PROFILE_IDS,
+  PROFILE_LABELS,
+  setDefaultType,
+  TASK_TYPES,
+  updateProfile,
+  type Settings,
+} from "@arco/core"
+import {
+  formatPull,
+  formatReport,
+  formatStarted,
+  formatWait,
+  serveMcp,
+  type ChildReport,
+  type PullResult,
+  type WaitResult,
+} from "@arco/core"
+import {
+  agentVersions,
+  atWork,
+  CHANNELS,
+  checkUpdate,
+  loadUserConfig,
+  saveNaming,
+  resolveArgv,
+  updateCommand,
+  AGENT_PACKAGES,
+  refreshModelManifest,
+  resetFromText,
+  restartDaemon,
+  saveNotify,
+  savePower,
+  saveSessionDefaults,
+  sessionPref,
+  SESSION_PREFS,
+  updateArco,
+  type DaemonRestart,
+  type SessionPref,
+  type UserConfig,
+} from "@arco/core"
 import { parseArgs } from "./args.ts"
 import { attach } from "./attach.ts"
 import { acpBridge } from "./acp-bridge.ts"
 import { runHook } from "./hook.ts"
 
-const VALUE_FLAGS = ["auto", "session", "agents", "rm", "for", "until", "continue-after-restart", "resume-at-reset", "notify", "watch-pr", "desktop", "bell", "finished", "ntfy", "webhook", "keep-awake", "agent", "account", "gateway", "skill", "ref", "plugin", "base", "title", "summary", "file", "model", "repo", "into", "message", "from", "approve", "name", "type", "effort", "parent", "timeout", "a", "t", "m"]
+const VALUE_FLAGS = [
+  "auto",
+  "session",
+  "agents",
+  "rm",
+  "for",
+  "until",
+  "continue-after-restart",
+  "resume-at-reset",
+  "notify",
+  "watch-pr",
+  "desktop",
+  "bell",
+  "finished",
+  "ntfy",
+  "webhook",
+  "keep-awake",
+  "agent",
+  "account",
+  "gateway",
+  "skill",
+  "ref",
+  "plugin",
+  "base",
+  "title",
+  "summary",
+  "file",
+  "model",
+  "repo",
+  "into",
+  "message",
+  "from",
+  "approve",
+  "name",
+  "type",
+  "effort",
+  "parent",
+  "timeout",
+  "a",
+  "t",
+  "m",
+]
 
 const HELP = `arco - parallel coding agents, one dashboard
 
@@ -177,7 +277,11 @@ function formatCount(n: number): string {
 }
 
 function out(json: boolean, value: unknown, human: () => string) {
-  process.stdout.write(json ? JSON.stringify(value, null, process.stdout.isTTY ? 2 : 0) + "\n" : human() + (human().endsWith("\n") ? "" : "\n"))
+  process.stdout.write(
+    json
+      ? JSON.stringify(value, null, process.stdout.isTTY ? 2 : 0) + "\n"
+      : human() + (human().endsWith("\n") ? "" : "\n"),
+  )
 }
 
 const STATUS_GLYPH: Record<string, string> = {
@@ -193,7 +297,12 @@ const STATUS_GLYPH: Record<string, string> = {
 }
 
 /** The flag and the words for each session setting. */
-const PREF_FLAGS: Record<SessionPref, string> = { continueAfterRestart: "continue-after-restart", resumeAtLimitReset: "resume-at-reset", notify: "notify", watchPr: "watch-pr" }
+const PREF_FLAGS: Record<SessionPref, string> = {
+  continueAfterRestart: "continue-after-restart",
+  resumeAtLimitReset: "resume-at-reset",
+  notify: "notify",
+  watchPr: "watch-pr",
+}
 const PREF_LABELS: Record<SessionPref, string> = {
   continueAfterRestart: "continue after arco restarts",
   resumeAtLimitReset: "resume when its usage limit resets",
@@ -206,7 +315,13 @@ function prState(p: { state: string; checks: Record<string, string>; mergeable?:
   if (p.state !== "OPEN") return p.state.toLowerCase()
   const c = Object.values(p.checks)
   const failed = c.filter((x) => x === "failed").length
-  const state = failed ? `${failed} ${failed === 1 ? "check" : "checks"} failed` : !c.length ? "no checks" : c.every((x) => x === "passed") ? "checks passed" : "checks running"
+  const state = failed
+    ? `${failed} ${failed === 1 ? "check" : "checks"} failed`
+    : !c.length
+      ? "no checks"
+      : c.every((x) => x === "passed")
+        ? "checks passed"
+        : "checks running"
   return p.mergeable === "CONFLICTING" ? `${state}, conflicts with its base` : state
 }
 
@@ -233,7 +348,9 @@ function triagePrompt(what: string) {
 function clockAt(at: number) {
   const d = new Date(at)
   const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`
+  return d.toDateString() === new Date().toDateString()
+    ? time
+    : `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`
 }
 
 /** How long until a time to come: 2h 13m, 45m, 3d 4h. */
@@ -316,8 +433,18 @@ function agentLabel(s: SessionInfo) {
 }
 
 function sessionRow(s: SessionInfo) {
-  const snoozed = typeof s.meta.snoozedUntil === "number" && s.meta.snoozedUntil > Date.now() ? `, snoozed until ${clockAt(s.meta.snoozedUntil)}` : ""
-  const status = (s.done ? "done" : s.meta.blocker === "usage limit" ? limitLabel(s) : s.attention ? `${s.status}:${s.attention}` : s.status) + snoozed
+  const snoozed =
+    typeof s.meta.snoozedUntil === "number" && s.meta.snoozedUntil > Date.now()
+      ? `, snoozed until ${clockAt(s.meta.snoozedUntil)}`
+      : ""
+  const status =
+    (s.done
+      ? "done"
+      : s.meta.blocker === "usage limit"
+        ? limitLabel(s)
+        : s.attention
+          ? `${s.status}:${s.attention}`
+          : s.status) + snoozed
   const changed = s.meta.changed as { files: number; plus: number; minus: number } | undefined
   return [
     s.id,
@@ -372,12 +499,21 @@ function restartText(r: DaemonRestart) {
   const lines = [`arco daemon ${r.before ? "restarted" : "started"} (arco ${r.version}, pid ${r.pid}).`]
   const c = r.continued.length
   const d = r.detached.length
-  if (c) lines.push(`${c === 1 ? "This agent continues where it was" : `These ${c} agents continue where they were`}:`, agentTable(r.continued))
+  if (c)
+    lines.push(
+      `${c === 1 ? "This agent continues where it was" : `These ${c} agents continue where they were`}:`,
+      agentTable(r.continued),
+    )
   if (d) {
     lines.push(
       `${d === 1 ? "This agent stays" : `These ${d} agents stay`} detached:`,
       boxTable(
-        r.detached.map((s) => [s.id, agentLabel(s), repoName(s.repoPath ?? s.worktreePath), String(s.meta.notContinued ?? "nothing was saved to continue it")]),
+        r.detached.map((s) => [
+          s.id,
+          agentLabel(s),
+          repoName(s.repoPath ?? s.worktreePath),
+          String(s.meta.notContinued ?? "nothing was saved to continue it"),
+        ]),
         ["ID", "AGENT", "PROJECT", "WHY"],
       ),
       `Resume ${d === 1 ? "it" : "one"}: arco resume ${d === 1 ? r.detached[0]!.id : "<id>"}`,
@@ -426,7 +562,11 @@ async function main(argv: string[]): Promise<number> {
         return 0
       }
       const { pid, exited, stopped } = await stopDaemon()
-      if (!exited) throw new ArcoError("daemon_still_running", `The arco daemon (pid ${pid}) was asked to stop but is still running.`)
+      if (!exited)
+        throw new ArcoError(
+          "daemon_still_running",
+          `The arco daemon (pid ${pid}) was asked to stop but is still running.`,
+        )
       const continues = loadUserConfig().sessions.continueAfterRestart !== false
       const one = stopped.length === 1
       out(json, { stopped: true, sessions: stopped, continueOnStart: continues }, () =>
@@ -455,8 +595,19 @@ async function main(argv: string[]): Promise<number> {
       const c = await ArcoClient.connect({ autostart: false })
       const info = await c.request("daemon.info")
       c.close()
-      const awake = info.awake ? (info.awake.held ? `held while agents work (${info.awake.how})` : info.awake.error ? `not held: ${info.awake.error}` : "not held (no agent at work)") : "unknown (an older daemon)"
-      out(json, { running: true, ...info }, () => `running  pid ${info.pid}  sessions ${info.sessions} (${info.live} live)  clients ${info.clients}\nsocket   ${info.socket}\nhome     ${info.home}\nawake    ${awake}`)
+      const awake = info.awake
+        ? info.awake.held
+          ? `held while agents work (${info.awake.how})`
+          : info.awake.error
+            ? `not held: ${info.awake.error}`
+            : "not held (no agent at work)"
+        : "unknown (an older daemon)"
+      out(
+        json,
+        { running: true, ...info },
+        () =>
+          `running  pid ${info.pid}  sessions ${info.sessions} (${info.live} live)  clients ${info.clients}\nsocket   ${info.socket}\nhome     ${info.home}\nawake    ${awake}`,
+      )
       return 0
     }
     throw new ArcoError("unknown_command", `Unknown command arco daemon ${sub}.`, "arco --help")
@@ -496,7 +647,11 @@ async function main(argv: string[]): Promise<number> {
     const spec = rest[0] ?? "latest"
     if (flags.check) {
       const r = await checkUpdate(CHANNELS.includes(spec as any) ? spec : "latest")
-      out(json, r, () => (r.newer ? `arco ${r.current} · ${r.channel} is ${r.latest}\nUpdate: arco update${r.channel === "latest" ? "" : ` ${r.channel}`}` : `arco ${r.current} is up to date (${r.channel}: ${r.latest}).`))
+      out(json, r, () =>
+        r.newer
+          ? `arco ${r.current} · ${r.channel} is ${r.latest}\nUpdate: arco update${r.channel === "latest" ? "" : ` ${r.channel}`}`
+          : `arco ${r.current} is up to date (${r.channel}: ${r.latest}).`,
+      )
       return 0
     }
     const r = await updateArco(spec, (line) => process.stderr.write(line + "\n"))
@@ -522,7 +677,9 @@ async function main(argv: string[]): Promise<number> {
       const why = n ? `, where ${n === 1 ? "an agent is" : `${n} agents are`} mid-turn` : ""
       return `\nThe daemon still runs ${daemon.version}${why}. Restart it when ${n === 1 ? "it finishes" : n ? "they finish" : "you're ready"}, or now (agents continue where they were): arco daemon restart`
     }
-    out(json, { ...r, daemon }, () => (!r.updated ? `arco ${r.from} is up to date.` : `Updated arco ${r.from} → ${r.to}.` + daemonText()))
+    out(json, { ...r, daemon }, () =>
+      !r.updated ? `arco ${r.from} is up to date.` : `Updated arco ${r.from} → ${r.to}.` + daemonText(),
+    )
     return 0
   }
 
@@ -533,7 +690,13 @@ async function main(argv: string[]): Promise<number> {
       out(json, { agents: all }, () =>
         all.length
           ? `${boxTable(
-              all.map((v) => [v.agent, v.installed ?? "?", v.latest ?? "unknown", v.outdated ? "update" : v.latest ? "up to date" : "", v.owner === "manual" ? (v.update ?? "manual") : v.owner]),
+              all.map((v) => [
+                v.agent,
+                v.installed ?? "?",
+                v.latest ?? "unknown",
+                v.outdated ? "update" : v.latest ? "up to date" : "",
+                v.owner === "manual" ? (v.update ?? "manual") : v.owner,
+              ]),
               ["AGENT", "INSTALLED", "LATEST", "", "UPDATES WITH"],
             )}${all.some((v) => v.outdated) ? "\nUpdate: arco agents update [agent]" : ""}`
           : "None of the agents arco tracks releases for (Claude Code, Codex, OpenCode) is installed.",
@@ -541,19 +704,35 @@ async function main(argv: string[]): Promise<number> {
       return 0
     }
     const named = rest[1] as AgentKind | undefined
-    if (named && !AGENT_PACKAGES[named]) throw new ArcoError("invalid_arguments", `arco tracks releases for ${Object.keys(AGENT_PACKAGES).join(", ")}.`)
+    if (named && !AGENT_PACKAGES[named])
+      throw new ArcoError("invalid_arguments", `arco tracks releases for ${Object.keys(AGENT_PACKAGES).join(", ")}.`)
     const targets = all.filter((v) => (named ? v.agent === named : v.outdated))
     if (named && !targets.length) throw new ArcoError("not_found", `${named} isn't installed here.`)
     const done: { agent: string; from: string | null; to: string | null; how: string }[] = []
     for (const v of targets) {
       if (!v.outdated && named) {
-        done.push({ agent: v.agent, from: v.installed, to: v.installed, how: v.latest ? "up to date" : "latest unknown" })
+        done.push({
+          agent: v.agent,
+          from: v.installed,
+          to: v.installed,
+          how: v.latest ? "up to date" : "latest unknown",
+        })
         continue
       }
       const cmd = updateCommand(v.owner, AGENT_PACKAGES[v.agent]!)
       if (!cmd) {
-        if (named) throw new ArcoError("not_owned", `${v.agent} wasn't installed with npm, bun or pnpm, so arco leaves updating it to you.`, v.update ?? undefined)
-        done.push({ agent: v.agent, from: v.installed, to: null, how: `yourself: ${v.update ?? "the way you installed it"}` })
+        if (named)
+          throw new ArcoError(
+            "not_owned",
+            `${v.agent} wasn't installed with npm, bun or pnpm, so arco leaves updating it to you.`,
+            v.update ?? undefined,
+          )
+        done.push({
+          agent: v.agent,
+          from: v.installed,
+          to: null,
+          how: `yourself: ${v.update ?? "the way you installed it"}`,
+        })
         continue
       }
       process.stderr.write(`${cmd.join(" ")}\n`)
@@ -562,7 +741,13 @@ async function main(argv: string[]): Promise<number> {
       if (code !== 0) throw new ArcoError("update_failed", `${cmd.join(" ")} exited ${code}.`)
       done.push({ agent: v.agent, from: v.installed, to: v.latest, how: v.owner })
     }
-    out(json, { updated: done }, () => (done.length ? done.map((d) => `${d.agent}: ${d.to && d.to !== d.from ? `${d.from} → ${d.to} (${d.how})` : d.how}`).join("\n") : "Every agent is up to date."))
+    out(json, { updated: done }, () =>
+      done.length
+        ? done
+            .map((d) => `${d.agent}: ${d.to && d.to !== d.from ? `${d.from} → ${d.to} (${d.how})` : d.how}`)
+            .join("\n")
+        : "Every agent is up to date.",
+    )
     return 0
   }
 
@@ -574,7 +759,14 @@ async function main(argv: string[]): Promise<number> {
         const rows = PROFILE_IDS.map((id) => {
           const p = st.profiles[id]
           const agent = p.agent ?? (id === "review" ? "auto" : "default")
-          return [`${PROFILE_LABELS[id]}${id === st.defaultType ? " (default)" : ""}`, id, agent, p.account ?? "default", p.model ?? "default", p.effort ?? "default"]
+          return [
+            `${PROFILE_LABELS[id]}${id === st.defaultType ? " (default)" : ""}`,
+            id,
+            agent,
+            p.account ?? "default",
+            p.model ?? "default",
+            p.effort ?? "default",
+          ]
         })
         return `${boxTable(rows, ["TYPE", "ID", "AGENT", "ACCOUNT", "MODEL", "EFFORT"])}\n"default" is the agent's own (the account: the provider's default one); review "auto" picks a different provider than the author. Saved in ${paths.config}`
       })
@@ -584,32 +776,58 @@ async function main(argv: string[]): Promise<number> {
     }
     if (sub === "set") {
       const id = rest[1]
-      if (!id || !isProfileId(id)) throw new ArcoError("invalid_arguments", `Which profile? One of: ${PROFILE_IDS.join(", ")}.`, "arco settings")
-      if (flags.agent === undefined && flags.account === undefined && flags.model === undefined && flags.effort === undefined) {
-        throw new ArcoError("missing_argument", "Nothing to set: pass --agent, --account, --model and/or --effort.", `arco settings set ${id} --agent codex --effort high`)
+      if (!id || !isProfileId(id))
+        throw new ArcoError("invalid_arguments", `Which profile? One of: ${PROFILE_IDS.join(", ")}.`, "arco settings")
+      if (
+        flags.agent === undefined &&
+        flags.account === undefined &&
+        flags.model === undefined &&
+        flags.effort === undefined
+      ) {
+        throw new ArcoError(
+          "missing_argument",
+          "Nothing to set: pass --agent, --account, --model and/or --effort.",
+          `arco settings set ${id} --agent codex --effort high`,
+        )
       }
       const str = (v: unknown) => (v === undefined ? undefined : String(v))
-      showSettings(await updateProfile(id, { agent: str(flags.agent), account: str(flags.account), model: str(flags.model), effort: str(flags.effort) }))
+      showSettings(
+        await updateProfile(id, {
+          agent: str(flags.agent),
+          account: str(flags.account),
+          model: str(flags.model),
+          effort: str(flags.effort),
+        }),
+      )
       return 0
     }
     if (sub === "default") {
       const type = rest[1]
-      if (!type || !isTaskType(type)) throw new ArcoError("invalid_arguments", `Which task type? One of: ${TASK_TYPES.map((t) => t.id).join(", ")}.`)
+      if (!type || !isTaskType(type))
+        throw new ArcoError("invalid_arguments", `Which task type? One of: ${TASK_TYPES.map((t) => t.id).join(", ")}.`)
       showSettings(setDefaultType(type))
       return 0
     }
     if (sub === "models" && flags.refresh) {
       const r = await refreshModelManifest()
-      out(json, r, () => (r.changed ? `arco's model list is now from ${r.updatedAt} (${r.from}).` : `arco's model list from ${r.updatedAt} is the newest.`))
+      out(json, r, () =>
+        r.changed
+          ? `arco's model list is now from ${r.updatedAt} (${r.from}).`
+          : `arco's model list from ${r.updatedAt} is the newest.`,
+      )
       if (!rest[1]) return 0
     }
     if (sub === "models") {
       const agent = rest[1] as AgentKind
-      if (!agent || !AGENT_KINDS.includes(agent)) throw new ArcoError("invalid_arguments", `Which agent? One of: ${AGENT_KINDS.join(", ")}.`)
+      if (!agent || !AGENT_KINDS.includes(agent))
+        throw new ArcoError("invalid_arguments", `Which agent? One of: ${AGENT_KINDS.join(", ")}.`)
       const m = await listModels(agent)
       out(json, { models: m }, () =>
         m.models.length
-          ? `${table(m.models.map((x) => [x.id, x.label === x.id ? "" : x.label, (x.efforts ?? m.efforts).join(" ")]), ["MODEL", "NAME", "EFFORT"])}\nfrom ${m.source}`
+          ? `${table(
+              m.models.map((x) => [x.id, x.label === x.id ? "" : x.label, (x.efforts ?? m.efforts).join(" ")]),
+              ["MODEL", "NAME", "EFFORT"],
+            )}\nfrom ${m.source}`
           : `No models listed (${m.source}).`,
       )
       return 0
@@ -624,8 +842,15 @@ async function main(argv: string[]): Promise<number> {
         patch[k] = v === "on"
       }
       const now = Object.keys(patch).length ? saveSessionDefaults(patch) : loadUserConfig().sessions
-      out(json, { sessions: now }, () => `${boxTable(SESSION_PREFS.map((k) => [PREF_LABELS[k], now[k] ? "on" : "off"]), ["EVERY SESSION", "DEFAULT"])}
-One session's own: arco settings session <id>. Saved in ${paths.config}`)
+      out(
+        json,
+        { sessions: now },
+        () => `${boxTable(
+          SESSION_PREFS.map((k) => [PREF_LABELS[k], now[k] ? "on" : "off"]),
+          ["EVERY SESSION", "DEFAULT"],
+        )}
+One session's own: arco settings session <id>. Saved in ${paths.config}`,
+      )
       return 0
     }
     // How arco tells you: config.toml's [notify]; --test asks the daemon to send one.
@@ -665,7 +890,12 @@ One session's own: arco settings session <id>. Saved in ${paths.config}`)
       const testLine = test
         ? `\nTest sent: desktop ${test.desktop ? "shown" : "off or unavailable"}${now.ntfy ? `, ntfy ${test.ntfy}` : ""}${now.webhook ? `, webhook ${test.webhook}` : ""}.`
         : ""
-      out(json, { notify: now, test }, () => `${boxTable(rows, ["TELLS YOU BY", "NOW"])}\nPer session: arco settings session <id> --notify on|off. Saved in ${paths.config}${testLine}`)
+      out(
+        json,
+        { notify: now, test },
+        () =>
+          `${boxTable(rows, ["TELLS YOU BY", "NOW"])}\nPer session: arco settings session <id> --notify on|off. Saved in ${paths.config}${testLine}`,
+      )
       return 0
     }
     if (sub === "naming") {
@@ -675,14 +905,24 @@ One session's own: arco settings session <id>. Saved in ${paths.config}`)
       if (v !== undefined) patch.auto = v === "on"
       if (typeof flags.model === "string") patch.model = flags.model
       const now = Object.keys(patch).length ? saveNaming(patch) : loadUserConfig().naming
-      out(json, { naming: now }, () => `names new tasks with a model: ${now.auto ? `on (${now.agent} ${now.model})` : "off"}\nA repository's conventions: [naming] instructions = "…" in its arco.toml. Saved in ${paths.config}`)
+      out(
+        json,
+        { naming: now },
+        () =>
+          `names new tasks with a model: ${now.auto ? `on (${now.agent} ${now.model})` : "off"}\nA repository's conventions: [naming] instructions = "…" in its arco.toml. Saved in ${paths.config}`,
+      )
       return 0
     }
     if (sub === "power") {
       const v = flags["keep-awake"]
-      if (v !== undefined && v !== "on" && v !== "off") throw new ArcoError("invalid_arguments", "--keep-awake is on or off.")
+      if (v !== undefined && v !== "on" && v !== "off")
+        throw new ArcoError("invalid_arguments", "--keep-awake is on or off.")
       const now = v === undefined ? loadUserConfig().power : savePower({ keepAwake: v === "on" })
-      out(json, { power: now }, () => `keep the computer awake while agents work: ${now.keepAwake ? "on" : "off"}\nSaved in ${paths.config}`)
+      out(
+        json,
+        { power: now },
+        () => `keep the computer awake while agents work: ${now.keepAwake ? "on" : "off"}\nSaved in ${paths.config}`,
+      )
       return 0
     }
     if (sub !== "session") throw new ArcoError("invalid_arguments", `Unknown settings command ${sub}.`, "arco settings")
@@ -698,15 +938,31 @@ One session's own: arco settings session <id>. Saved in ${paths.config}`)
       for (const k of SESSION_PREFS) {
         const v = flags[PREF_FLAGS[k]]
         if (v === undefined) continue
-        if (v !== "on" && v !== "off" && v !== "default") throw new ArcoError("invalid_arguments", `--${PREF_FLAGS[k]} is on, off or default.`)
+        if (v !== "on" && v !== "off" && v !== "default")
+          throw new ArcoError("invalid_arguments", `--${PREF_FLAGS[k]} is on, off or default.`)
         prefs[k] = v === "default" ? null : v === "on"
       }
-      const s: SessionInfo = Object.keys(prefs).length ? await c.request("session.prefs", { id, prefs }) : await c.request("session.get", { id })
+      const s: SessionInfo = Object.keys(prefs).length
+        ? await c.request("session.prefs", { id, prefs })
+        : await c.request("session.get", { id })
       const cfg = loadUserConfig()
       const own = (s.meta.prefs ?? {}) as Partial<Record<SessionPref, boolean>>
-      const rows = SESSION_PREFS.map((k) => [PREF_LABELS[k], sessionPref(s.meta, k, cfg) ? "on" : "off", typeof own[k] === "boolean" ? "this session" : "default"])
-      out(json, { session: s.id, prefs: Object.fromEntries(SESSION_PREFS.map((k) => [k, { on: sessionPref(s.meta, k, cfg), own: typeof own[k] === "boolean" }])) }, () => `${s.id}  ${s.title}
-${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
+      const rows = SESSION_PREFS.map((k) => [
+        PREF_LABELS[k],
+        sessionPref(s.meta, k, cfg) ? "on" : "off",
+        typeof own[k] === "boolean" ? "this session" : "default",
+      ])
+      out(
+        json,
+        {
+          session: s.id,
+          prefs: Object.fromEntries(
+            SESSION_PREFS.map((k) => [k, { on: sessionPref(s.meta, k, cfg), own: typeof own[k] === "boolean" }]),
+          ),
+        },
+        () => `${s.id}  ${s.title}
+${boxTable(rows, ["SETTING", "NOW", "FROM"])}`,
+      )
       return 0
     }
     switch (cmd) {
@@ -715,22 +971,50 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         const sessions: SessionInfo[] = await c.request("session.list", { external: flags.external !== false })
         out(json, { sessions }, () =>
           sessions.length
-            ? table(sessions.map(sessionRow), ["ID", "STATUS", "AGENT", "WHERE", "REPO", "BRANCH", "CHANGES", "VIEWS", "ACTIVE", "TITLE"])
-            : "No sessions yet. Start one: arco new \"fix the flaky test\"",
+            ? table(sessions.map(sessionRow), [
+                "ID",
+                "STATUS",
+                "AGENT",
+                "WHERE",
+                "REPO",
+                "BRANCH",
+                "CHANGES",
+                "VIEWS",
+                "ACTIVE",
+                "TITLE",
+              ])
+            : 'No sessions yet. Start one: arco new "fix the flaky test"',
         )
         return 0
       }
       case "new": {
         // --agents claude,codex:gpt-6-luna: the same task, each agent in its own worktree.
         if (typeof flags.agents === "string") {
-          const picks = flags.agents.split(",").map((x) => x.trim()).filter(Boolean).map((x) => {
-            const [a, ...m] = x.split(":")
-            if (!AGENT_KINDS.includes(a as AgentKind) || a === "shell") throw new ArcoError("invalid_arguments", `Unknown agent ${a}. Use agents from: ${AGENT_KINDS.filter((k) => k !== "shell").join(", ")}.`)
-            return { agent: a as AgentKind, model: m.join(":") || undefined }
-          })
-          if (picks.length < 2) throw new ArcoError("invalid_arguments", "--agents takes two or more, comma-separated: claude,codex (or claude:opus,claude:haiku).")
+          const picks = flags.agents
+            .split(",")
+            .map((x) => x.trim())
+            .filter(Boolean)
+            .map((x) => {
+              const [a, ...m] = x.split(":")
+              if (!AGENT_KINDS.includes(a as AgentKind) || a === "shell")
+                throw new ArcoError(
+                  "invalid_arguments",
+                  `Unknown agent ${a}. Use agents from: ${AGENT_KINDS.filter((k) => k !== "shell").join(", ")}.`,
+                )
+              return { agent: a as AgentKind, model: m.join(":") || undefined }
+            })
+          if (picks.length < 2)
+            throw new ArcoError(
+              "invalid_arguments",
+              "--agents takes two or more, comma-separated: claude,codex (or claude:opus,claude:haiku).",
+            )
           const prompt = rest.join(" ").trim()
-          if (!prompt) throw new ArcoError("missing_argument", "What's the task? Give it after the options.", 'arco new --agents claude,codex "fix the login test"')
+          if (!prompt)
+            throw new ArcoError(
+              "missing_argument",
+              "What's the task? Give it after the options.",
+              'arco new --agents claude,codex "fix the login test"',
+            )
           const base = String(flags.title ?? flags.t ?? prompt.split("\n")[0]!.slice(0, 60))
           const sessions: SessionInfo[] = []
           for (const pk of picks) {
@@ -749,14 +1033,27 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
               }),
             )
           }
-          out(json, { sessions }, () => `${boxTable(sessions.map((s) => [s.id, s.agent, String(s.meta.model ?? "default"), s.branch ?? s.worktreePath]), ["ID", "AGENT", "MODEL", "BRANCH"])}\nCompare: arco diff <id>   review: arco review <id>   land one: arco merge <id>`)
+          out(
+            json,
+            { sessions },
+            () =>
+              `${boxTable(
+                sessions.map((s) => [s.id, s.agent, String(s.meta.model ?? "default"), s.branch ?? s.worktreePath]),
+                ["ID", "AGENT", "MODEL", "BRANCH"],
+              )}\nCompare: arco diff <id>   review: arco review <id>   land one: arco merge <id>`,
+          )
           return 0
         }
         const agentFlag = flags.agent ?? flags.a
         const agent = agentFlag === undefined ? undefined : (String(agentFlag) as AgentKind)
-        if (agent !== undefined && !AGENT_KINDS.includes(agent)) throw new ArcoError("invalid_arguments", `Unknown agent ${agent}. Use one of: ${AGENT_KINDS.join(", ")}.`)
+        if (agent !== undefined && !AGENT_KINDS.includes(agent))
+          throw new ArcoError("invalid_arguments", `Unknown agent ${agent}. Use one of: ${AGENT_KINDS.join(", ")}.`)
         const taskType = flags.type === undefined ? loadSettings().defaultType : String(flags.type)
-        if (!isTaskType(taskType)) throw new ArcoError("invalid_arguments", `Unknown task type ${taskType}. Use one of: ${TASK_TYPES.map((t) => t.id).join(", ")}.`)
+        if (!isTaskType(taskType))
+          throw new ArcoError(
+            "invalid_arguments",
+            `Unknown task type ${taskType}. Use one of: ${TASK_TYPES.map((t) => t.id).join(", ")}.`,
+          )
         const prompt = rest.join(" ").trim() || undefined
         const s: SessionInfo = await c.request("session.create", {
           agent,
@@ -777,12 +1074,22 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         if (flags.review) await c.request("session.update", { id: s.id, meta: { autoReview: true, autoApply: true } })
         if (flags.open) openInTerminal(s.id, s.title, s.worktreePath)
         const how = [s.meta.model, s.meta.effort && `effort ${s.meta.effort}`].filter(Boolean).join(", ")
-        out(json, { session: s }, () => `${s.id}  ${s.agent}${how ? ` (${how})` : ""} in ${s.worktreePath}${s.branch ? ` (${s.branch})` : ""}\n  attach: arco attach ${s.id}    new terminal: arco open ${s.id}`)
+        out(
+          json,
+          { session: s },
+          () =>
+            `${s.id}  ${s.agent}${how ? ` (${how})` : ""} in ${s.worktreePath}${s.branch ? ` (${s.branch})` : ""}\n  attach: arco attach ${s.id}    new terminal: arco open ${s.id}`,
+        )
         return 0
       }
       case "adopt": {
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
-        const s: SessionInfo = await c.request("session.adopt", { id: rest[0], force: Boolean(flags.force), cols: process.stdout.columns, rows: process.stdout.rows })
+        const s: SessionInfo = await c.request("session.adopt", {
+          id: rest[0],
+          force: Boolean(flags.force),
+          cols: process.stdout.columns,
+          rows: process.stdout.rows,
+        })
         if (process.stdout.isTTY && !json && !flags.detach) return attach(s.id)
         out(json, { session: s }, () => `Adopted as ${s.id}: arco attach ${s.id}`)
         return 0
@@ -792,15 +1099,23 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         let s: SessionInfo = await c.request("session.get", { id: rest[0] })
         if (!["starting", "working", "waiting"].includes(s.status)) s = await c.request("session.resume", { id: s.id })
         const r = openInTerminal(s.id, s.title, s.worktreePath)
-        out(json, { session: s, terminal: r.terminal }, () =>
-          `Opened ${s.id} in ${r.terminal}${s.attached ? ` (also attached in ${s.attached} other view${s.attached > 1 ? "s" : ""})` : ""}`,
+        out(
+          json,
+          { session: s, terminal: r.terminal },
+          () =>
+            `Opened ${s.id} in ${r.terminal}${s.attached ? ` (also attached in ${s.attached} other view${s.attached > 1 ? "s" : ""})` : ""}`,
         )
         return 0
       }
       case "send": {
         const [id, ...words] = rest
         if (!id || !words.length) throw new ArcoError("missing_argument", "Usage: arco send <id> <text>")
-        await c.request("session.send", flags.keys ? { id, raw: decodeKeys(words.join(" ")) } : { id, text: words.join(" "), submit: flags.submit !== false })
+        await c.request(
+          "session.send",
+          flags.keys
+            ? { id, raw: decodeKeys(words.join(" ")) }
+            : { id, text: words.join(" "), submit: flags.submit !== false },
+        )
         out(json, { ok: true }, () => `Sent to ${id}`)
         return 0
       }
@@ -813,7 +1128,8 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
       case "resume": {
         const id = rest[0]
         if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
-        if (flags["at-reset"] && flags.cancel) throw new ArcoError("invalid_arguments", "Pass --at-reset or --cancel, not both.")
+        if (flags["at-reset"] && flags.cancel)
+          throw new ArcoError("invalid_arguments", "Pass --at-reset or --cancel, not both.")
         if (flags["at-reset"] || flags.cancel) {
           const s: SessionInfo = await c.request("session.resumeAtReset", { id, on: !flags.cancel })
           const r = s.meta.limitReset as { at: number; source: string } | null
@@ -827,13 +1143,21 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         const before = Date.now()
         const s: SessionInfo = await c.request("session.resume", { id })
         const asked = Number(s.meta.limitResumedAt ?? 0) >= before
-        out(json, { session: s }, () => (asked ? `Asked ${s.id} to go on past its usage limit: arco attach ${s.id}` : `Resumed ${s.id}: arco attach ${s.id}`))
+        out(json, { session: s }, () =>
+          asked
+            ? `Asked ${s.id} to go on past its usage limit: arco attach ${s.id}`
+            : `Resumed ${s.id}: arco attach ${s.id}`,
+        )
         return 0
       }
       case "rm":
       case "remove": {
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
-        await c.request("session.remove", { id: rest[0], worktree: !flags["keep-worktree"], deleteBranch: Boolean(flags["delete-branch"]) })
+        await c.request("session.remove", {
+          id: rest[0],
+          worktree: !flags["keep-worktree"],
+          deleteBranch: Boolean(flags["delete-branch"]),
+        })
         out(json, { removed: rest[0] }, () => `Removed ${rest[0]}`)
         return 0
       }
@@ -848,25 +1172,56 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
           until = Date.now() + Number(m[1]) * (/^d/i.test(m[2]!) ? 86_400_000 : /^h/i.test(m[2]!) ? 3_600_000 : 60_000)
         } else if (typeof flags.until === "string") {
           const r = resetFromText(`resets ${flags.until.trim()}`)
-          if (!r) throw new ArcoError("invalid_arguments", "--until is a time to come: 5pm, 17:30, Mon 9am or Dec 9, 9am.")
+          if (!r)
+            throw new ArcoError("invalid_arguments", "--until is a time to come: 5pm, 17:30, Mon 9am or Dec 9, 9am.")
           until = r.at
         }
         const s: SessionInfo = await c.request("session.snooze", { id, until })
-        out(json, { session: s }, () => (until ? `${s.id} is snoozed until ${clockAt(until)}; it wakes early if it needs you.` : `${s.id} is back.`))
+        out(json, { session: s }, () =>
+          until ? `${s.id} is snoozed until ${clockAt(until)}; it wakes early if it needs you.` : `${s.id} is back.`,
+        )
         return 0
       }
       case "clean": {
-        const r = await c.request("clean", { dryRun: Boolean(flags["dry-run"]), repoPath: flags.here ? process.cwd() : undefined })
-        const size = (b: number | null) => (b === null ? "?" : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.round(b / 1e3)} KB`)
+        const r = await c.request("clean", {
+          dryRun: Boolean(flags["dry-run"]),
+          repoPath: flags.here ? process.cwd() : undefined,
+        })
+        const size = (b: number | null) =>
+          b === null
+            ? "?"
+            : b >= 1e9
+              ? `${(b / 1e9).toFixed(1)} GB`
+              : b >= 1e6
+                ? `${Math.round(b / 1e6)} MB`
+                : `${Math.round(b / 1e3)} KB`
         out(json, r, () => {
           const lines: string[] = []
           if (r.go.length) {
-            lines.push(`${r.dryRun ? "Would remove" : "Removed"} ${r.go.length} finished ${r.go.length === 1 ? "worktree" : "worktrees"} (${size(r.bytes)}):`)
-            lines.push(boxTable(r.go.map((g: any) => [g.id, g.title, g.why, size(g.bytes), g.deleteBranch ? "branch too" : "branch kept"]), ["ID", "TASK", "WHY", "SIZE", "BRANCH"]))
+            lines.push(
+              `${r.dryRun ? "Would remove" : "Removed"} ${r.go.length} finished ${r.go.length === 1 ? "worktree" : "worktrees"} (${size(r.bytes)}):`,
+            )
+            lines.push(
+              boxTable(
+                r.go.map((g: any) => [
+                  g.id,
+                  g.title,
+                  g.why,
+                  size(g.bytes),
+                  g.deleteBranch ? "branch too" : "branch kept",
+                ]),
+                ["ID", "TASK", "WHY", "SIZE", "BRANCH"],
+              ),
+            )
           } else lines.push("Nothing finished to clean up.")
           if (r.keep.length) {
             lines.push(`Kept ${r.keep.length}, with work not committed:`)
-            lines.push(boxTable(r.keep.map((k: any) => [k.id, k.title, k.why]), ["ID", "TASK", "WHY"]))
+            lines.push(
+              boxTable(
+                r.keep.map((k: any) => [k.id, k.title, k.why]),
+                ["ID", "TASK", "WHY"],
+              ),
+            )
           }
           if (r.dryRun && r.go.length) lines.push("Remove them: arco clean")
           return lines.join("\n")
@@ -875,25 +1230,49 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
       }
       case "done": {
         const id = rest[0] ?? process.env.ARCO_SESSION_ID
-        if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id (or run this from inside an arco session).", "arco ls")
+        if (!id)
+          throw new ArcoError(
+            "missing_argument",
+            "Which session? Pass its id (or run this from inside an arco session).",
+            "arco ls",
+          )
         const s = await c.request("session.done", { id, summary: flags.summary, done: !flags.undo })
         out(json, { session: s }, () => `${s.id} marked ${s.done ? "done" : "not done"}`)
         return 0
       }
       case "schedules": {
         if (rest[0] === "run") {
-          if (!rest[1]) throw new ArcoError("missing_argument", "Which schedule? arco schedules lists them.", "arco schedules")
+          if (!rest[1])
+            throw new ArcoError("missing_argument", "Which schedule? arco schedules lists them.", "arco schedules")
           const r = await c.request("schedule.run", { name: rest[1], cwd: process.cwd() })
-          out(json, r, () => `${r.name} started: ${r.kind} ${r.id}${r.kind === "session" ? `\n  attach: arco attach ${r.id}` : `\n  follow: arco runs ${r.id}`}`)
+          out(
+            json,
+            r,
+            () =>
+              `${r.name} started: ${r.kind} ${r.id}${r.kind === "session" ? `\n  attach: arco attach ${r.id}` : `\n  follow: arco runs ${r.id}`}`,
+          )
           return 0
         }
         const list: any[] = await c.request("schedule.list", { cwd: process.cwd() })
         out(json, { schedules: list }, () =>
           list.length
             ? boxTable(
-                list.map((s) => [s.name, s.every, s.error ? `error: ${s.error}` : s.watched ? (s.next ? clockAt(s.next) : "-") : "not in a saved project", s.last ? `${ago(s.last)} ago` : "never", s.runs.slice(0, 60)]),
+                list.map((s) => [
+                  s.name,
+                  s.every,
+                  s.error
+                    ? `error: ${s.error}`
+                    : s.watched
+                      ? s.next
+                        ? clockAt(s.next)
+                        : "-"
+                      : "not in a saved project",
+                  s.last ? `${ago(s.last)} ago` : "never",
+                  s.runs.slice(0, 60),
+                ]),
                 ["SCHEDULE", "EVERY", "NEXT", "LAST", "RUNS"],
-              ) + "\nOnly saved projects' schedules run by themselves (arco project add). Now: arco schedules run <name>"
+              ) +
+              "\nOnly saved projects' schedules run by themselves (arco project add). Now: arco schedules run <name>"
             : 'No schedules. Add one to arco.toml:\n[[schedules]]\nname = "deps"\nevery = "day 03:00"\nprompt = "Update the dependencies, run the tests, and open a pull request if they pass"',
         )
         return 0
@@ -903,7 +1282,10 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         const names = Object.keys(r.scripts)
         out(json, r, () =>
           names.length
-            ? `${boxTable(names.map((n) => [n, r.scripts[n]]), ["SCRIPT", "RUNS"])}\nRun one: arco script <name>  (dashboard: !)`
+            ? `${boxTable(
+                names.map((n) => [n, r.scripts[n]]),
+                ["SCRIPT", "RUNS"],
+              )}\nRun one: arco script <name>  (dashboard: !)`
             : `No [scripts] in ${r.repo ? `${r.repo}/arco.toml` : "arco.toml"}. Add some:\n[scripts]\ndev = "bun run dev"\ntest = "bun test"`,
         )
         return 0
@@ -911,7 +1293,13 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
       case "script": {
         const name = rest[0]
         if (!name) throw new ArcoError("missing_argument", "Which script? arco scripts lists them.", "arco scripts")
-        const s: SessionInfo = await c.request("script.run", { name, id: flags.session, cwd: process.cwd(), cols: process.stdout.columns, rows: process.stdout.rows })
+        const s: SessionInfo = await c.request("script.run", {
+          name,
+          id: flags.session,
+          cwd: process.cwd(),
+          cols: process.stdout.columns,
+          rows: process.stdout.rows,
+        })
         out(json, { session: s }, () => `${s.id}  ${s.title}\n  attach: arco attach ${s.id}`)
         return 0
       }
@@ -919,10 +1307,23 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         const [id, ...words] = rest
         if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
         const remove = flags.rm === undefined ? undefined : Number(flags.rm)
-        if (remove !== undefined && !Number.isInteger(remove)) throw new ArcoError("invalid_arguments", "--rm takes the message's number in the queue: 1, 2…")
-        const r = await c.request("session.queue", { id, text: words.join(" ") || undefined, remove, clear: Boolean(flags.clear) })
+        if (remove !== undefined && !Number.isInteger(remove))
+          throw new ArcoError("invalid_arguments", "--rm takes the message's number in the queue: 1, 2…")
+        const r = await c.request("session.queue", {
+          id,
+          text: words.join(" ") || undefined,
+          remove,
+          clear: Boolean(flags.clear),
+        })
         out(json, r, () =>
-          [r.sent ? `Sent to ${id} at once: it was waiting.` : "", r.queue.length ? r.queue.map((t: string, k: number) => `${k + 1}. ${t}`).join("\n") : r.sent ? "" : `${id}'s queue is empty.`]
+          [
+            r.sent ? `Sent to ${id} at once: it was waiting.` : "",
+            r.queue.length
+              ? r.queue.map((t: string, k: number) => `${k + 1}. ${t}`).join("\n")
+              : r.sent
+                ? ""
+                : `${id}'s queue is empty.`,
+          ]
             .filter(Boolean)
             .join("\n"),
         )
@@ -934,7 +1335,15 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         if (rest[1] !== undefined) {
           const d = await c.request("session.turnDiff", { id, n: Number(rest[1]), file: flags.file })
           if (json) out(true, d, () => "")
-          else if (flags.stat) out(false, d, () => d.files.map((f: any) => `${f.status} ${f.path}  +${f.additions ?? "?"} -${f.deletions ?? "?"}`).join("\n") || "No changes")
+          else if (flags.stat)
+            out(
+              false,
+              d,
+              () =>
+                d.files
+                  .map((f: any) => `${f.status} ${f.path}  +${f.additions ?? "?"} -${f.deletions ?? "?"}`)
+                  .join("\n") || "No changes",
+            )
           else process.stdout.write(d.patch || "No changes\n")
           return 0
         }
@@ -942,7 +1351,13 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         out(json, { turns }, () =>
           turns.length
             ? boxTable(
-                turns.map((t) => [String(t.n), ago(t.at), t.files === null ? "" : `${t.files} ${t.files === 1 ? "file" : "files"}`, t.files === null ? "" : `+${t.plus} -${t.minus}`, t.note ?? ""]),
+                turns.map((t) => [
+                  String(t.n),
+                  ago(t.at),
+                  t.files === null ? "" : `${t.files} ${t.files === 1 ? "file" : "files"}`,
+                  t.files === null ? "" : `+${t.plus} -${t.minus}`,
+                  t.note ?? "",
+                ]),
                 ["TURN", "AGO", "CHANGED", "LINES", "NOTE"],
               ) + `\nOne turn's diff: arco turns ${id} <n>   back to after a turn: arco rewind ${id} <n>`
             : `${id} has no checkpoints yet: one is taken when its agent starts and after each turn.`,
@@ -951,7 +1366,8 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
       }
       case "rewind": {
         const [id, n] = rest
-        if (!id || n === undefined || !/^\d+$/.test(n)) throw new ArcoError("missing_argument", "Usage: arco rewind <id> <turn>", id ? `arco turns ${id}` : "arco ls")
+        if (!id || n === undefined || !/^\d+$/.test(n))
+          throw new ArcoError("missing_argument", "Usage: arco rewind <id> <turn>", id ? `arco turns ${id}` : "arco ls")
         const r = await c.request("session.rewind", { id, n: Number(n), tell: !flags.quiet })
         out(json, r, () =>
           [
@@ -968,7 +1384,15 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
         const d = await c.request("session.diff", { id: rest[0], file: flags.file })
         if (json) out(true, d, () => "")
-        else if (flags.stat) out(false, d, () => d.files.map((f: any) => `${f.status} ${f.path}  +${f.additions ?? "?"} -${f.deletions ?? "?"}`).join("\n") || "No changes")
+        else if (flags.stat)
+          out(
+            false,
+            d,
+            () =>
+              d.files
+                .map((f: any) => `${f.status} ${f.path}  +${f.additions ?? "?"} -${f.deletions ?? "?"}`)
+                .join("\n") || "No changes",
+          )
         else process.stdout.write(d.patch ? d.patch + "\n" : "No changes\n")
         return 0
       }
@@ -978,11 +1402,16 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
           const lines: string[] = []
           for (const r of reports) {
             lines.push(`${r.repoPath}`)
-            if (!r.overlaps.length && !r.conflicts.length && !r.baseConflicts.length && !r.shared?.length) lines.push("  no overlapping changes")
-            for (const sh of r.shared ?? []) lines.push(`  ⚠ ${sh.sessions.join(", ")} are all editing ${sh.path} directly (same checkout, no isolation)`)
+            if (!r.overlaps.length && !r.conflicts.length && !r.baseConflicts.length && !r.shared?.length)
+              lines.push("  no overlapping changes")
+            for (const sh of r.shared ?? [])
+              lines.push(
+                `  ⚠ ${sh.sessions.join(", ")} are all editing ${sh.path} directly (same checkout, no isolation)`,
+              )
             for (const o of r.overlaps) lines.push(`  ! ${o.path}  changed by ${o.sessions.join(", ")}`)
             for (const x of r.conflicts) lines.push(`  ✗ ${x.a} × ${x.b} will conflict in ${x.files.join(", ")}`)
-            for (const b of r.baseConflicts) lines.push(`  ✗ ${b.session} conflicts with ${b.baseRef} in ${b.files.join(", ")}`)
+            for (const b of r.baseConflicts)
+              lines.push(`  ✗ ${b.session} conflicts with ${b.baseRef} in ${b.files.join(", ")}`)
             for (const e of r.errors) lines.push(`  ? ${e.session}: ${e.message}`)
           }
           return lines.join("\n") || "No sessions in git repositories."
@@ -991,11 +1420,15 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
       }
       case "hooks": {
         const sub = rest[0] ?? "status"
-        if (!["status", "install", "uninstall"].includes(sub)) throw new ArcoError("unknown_command", `Unknown command arco hooks ${sub}.`, "arco hooks status")
+        if (!["status", "install", "uninstall"].includes(sub))
+          throw new ArcoError("unknown_command", `Unknown command arco hooks ${sub}.`, "arco hooks status")
         if (flags.agent === "codex") {
           // Codex: arco gives its hooks to its own sessions, once the account trusts them in Codex.
           if (sub === "uninstall") {
-            throw new ArcoError("invalid_arguments", "arco doesn't change what Codex trusts. Turn arco's hooks off in Codex's /hooks; arco then follows Codex as before.")
+            throw new ArcoError(
+              "invalid_arguments",
+              "arco doesn't change what Codex trusts. Turn arco's hooks off in Codex's /hooks; arco then follows Codex as before.",
+            )
           }
           const words: Record<string, string> = {
             trusted: "✓ trusts arco's hooks: exact status",
@@ -1003,10 +1436,13 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
             changed: "trusts an earlier form of arco's hooks: review them again",
             disabled: "arco's hooks are turned off in /hooks",
           }
-          const line = (f: any) => `${f.account.padEnd(18)} ${f.error ? `✗ ${f.error}` : words[f.state] ?? f.state}\n${"".padEnd(19)}${f.file}`
+          const line = (f: any) =>
+            `${f.account.padEnd(18)} ${f.error ? `✗ ${f.error}` : (words[f.state] ?? f.state)}\n${"".padEnd(19)}${f.file}`
           if (sub === "status") {
             const accounts: any[] = await c.request("codexhooks.status", { account: flags.account ?? null })
-            const hint = accounts.some((f) => f.state !== "trusted") ? `\n\nTrust them once per account: arco hooks install --agent codex${flags.account ? ` --account ${flags.account}` : ""}` : ""
+            const hint = accounts.some((f) => f.state !== "trusted")
+              ? `\n\nTrust them once per account: arco hooks install --agent codex${flags.account ? ` --account ${flags.account}` : ""}`
+              : ""
             out(json, { agent: "codex", accounts }, () => accounts.map(line).join("\n") + hint)
             return 0
           }
@@ -1016,21 +1452,40 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
             return 0
           }
           if (process.stdout.isTTY && !json) {
-            process.stderr.write(`Codex opens on its review of arco's hooks: trust them (Trust all and continue), and it closes.\n`)
+            process.stderr.write(
+              `Codex opens on its review of arco's hooks: trust them (Trust all and continue), and it closes.\n`,
+            )
             await attach(r.session.id)
             const [after] = await c.request("codexhooks.status", { account: r.account })
             process.stdout.write(`${line(after)}\n`)
             return after.state === "trusted" ? 0 : 1
           }
-          out(json, r, () => `Codex's review of arco's hooks is open in session ${r.session.id}: arco attach ${r.session.id}`)
+          out(
+            json,
+            r,
+            () => `Codex's review of arco's hooks is open in session ${r.session.id}: arco attach ${r.session.id}`,
+          )
           return 0
         }
         if (flags.agent !== undefined) {
           // agy and grok: arco's entries in their own config files (sessions add them as they start).
-          const files: { file: string; state: string; changed: boolean; error?: string | null }[] = await c.request(`agentconfig.${sub}`, { agent: flags.agent })
-          const words: Record<string, string> = { installed: "✓ arco's entry is in place", stale: "arco's entry runs another arco (arco hooks install --agent " + flags.agent + ")", missing: "no arco entry", invalid: "✗" }
+          const files: { file: string; state: string; changed: boolean; error?: string | null }[] = await c.request(
+            `agentconfig.${sub}`,
+            { agent: flags.agent },
+          )
+          const words: Record<string, string> = {
+            installed: "✓ arco's entry is in place",
+            stale: "arco's entry runs another arco (arco hooks install --agent " + flags.agent + ")",
+            missing: "no arco entry",
+            invalid: "✗",
+          }
           out(json, { agent: flags.agent, files }, () =>
-            files.map((f) => `${words[f.state] ?? f.state}${f.error ? ` ${f.error}` : ""}${f.changed ? " (changed)" : ""}\n  ${f.file}`).join("\n"),
+            files
+              .map(
+                (f) =>
+                  `${words[f.state] ?? f.state}${f.error ? ` ${f.error}` : ""}${f.changed ? " (changed)" : ""}\n  ${f.file}`,
+              )
+              .join("\n"),
           )
           return files.some((f) => f.state === "invalid") ? 1 : 0
         }
@@ -1043,7 +1498,9 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
                 : f.installed.length
                   ? `✓ ${f.installed.length} hooks${f.stale.length ? ` (${f.stale.length} point at another arco: arco hooks install)` : ""}`
                   : "not installed"
-              const extra = [f.others ? `${f.others} of your own hooks kept` : "", f.backup ? `backup ${f.backup}` : ""].filter(Boolean).join(", ")
+              const extra = [f.others ? `${f.others} of your own hooks kept` : "", f.backup ? `backup ${f.backup}` : ""]
+                .filter(Boolean)
+                .join(", ")
               return `${f.account.padEnd(18)} ${state}${extra ? `  (${extra})` : ""}\n${"".padEnd(19)}${f.file}`
             })
             .join("\n"),
@@ -1051,13 +1508,22 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         return 0
       }
       case "init": {
-        const r = await c.request("project.init", { cwd: process.cwd(), write: Boolean(flags.write), agent: flags.agent ?? null, model: flags.model ?? null })
+        const r = await c.request("project.init", {
+          cwd: process.cwd(),
+          write: Boolean(flags.write),
+          agent: flags.agent ?? null,
+          model: flags.model ?? null,
+        })
         out(json, r, () =>
           [
             r.created.length ? `Created: ${r.created.join(", ")}` : "Everything was already here.",
             r.kept.length ? `Kept as it was: ${r.kept.join(", ")}` : "",
             ...r.notes.map((n: string) => `- ${n}`),
-            r.session ? `An agent is writing AGENTS.md in ${r.session.id}: arco attach ${r.session.id}` : r.created.includes("AGENTS.md") ? "AGENTS.md is a first draft: arco init --write has an agent fill it in from the code." : "",
+            r.session
+              ? `An agent is writing AGENTS.md in ${r.session.id}: arco attach ${r.session.id}`
+              : r.created.includes("AGENTS.md")
+                ? "AGENTS.md is a first draft: arco init --write has an agent fill it in from the code."
+                : "",
             "Next: arco skills suggest",
           ]
             .filter(Boolean)
@@ -1068,8 +1534,15 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
       case "plugins": {
         const sub = rest[0] ?? "ls"
         const cwd = process.cwd()
-        const agentsOf = (v: unknown) => (typeof v === "string" ? v.split(",").map((x) => x.trim()).filter(Boolean) : null)
-        const resultLine = (r: any) => `  ${r.ok ? "✓" : "✗"} ${r.account ? `${r.agent} (${r.account})` : r.agent}: ${r.detail}`
+        const agentsOf = (v: unknown) =>
+          typeof v === "string"
+            ? v
+                .split(",")
+                .map((x) => x.trim())
+                .filter(Boolean)
+            : null
+        const resultLine = (r: any) =>
+          `  ${r.ok ? "✓" : "✗"} ${r.account ? `${r.agent} (${r.account})` : r.agent}: ${r.detail}`
         if (sub === "ls" || sub === "list") {
           const r = await c.request("plugins.list", { cwd })
           out(json, r, () => {
@@ -1078,32 +1551,91 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
               if (!a.installed) continue
               for (const h of a.homes) {
                 const who = h.account ? `${a.agent} (${h.account})` : a.agent
-                lines.push(h.plugins === null ? `${who}: can't tell (${h.error})` : `${who}: ${h.plugins.map((x: any) => `${x.id}${x.enabled === false ? " (off)" : ""}`).join(", ") || "none"}`)
+                lines.push(
+                  h.plugins === null
+                    ? `${who}: can't tell (${h.error})`
+                    : `${who}: ${h.plugins.map((x: any) => `${x.id}${x.enabled === false ? " (off)" : ""}`).join(", ") || "none"}`,
+                )
               }
             }
-            if (r.project) lines.push("", `This project (arco.toml): ${r.project.plugins.map((x: any) => `${x.plugin} from ${x.source}`).join(", ") || "none"}`)
+            if (r.project)
+              lines.push(
+                "",
+                `This project (arco.toml): ${r.project.plugins.map((x: any) => `${x.plugin} from ${x.source}`).join(", ") || "none"}`,
+              )
             return lines.join("\n")
           })
           return 0
         }
         if (sub === "add") {
           const spec = rest[1]
-          if (!spec) throw new ArcoError("missing_argument", "Usage: arco plugins add <owner/repo | URL | folder> [--plugin p] [--agent a,b] [--project]", "arco plugins add GoogleChrome/modern-web-guidance")
-          const r = await c.request("plugins.add", { spec, cwd, plugin: flags.plugin ?? null, agents: agentsOf(flags.agent), project: Boolean(flags.project) })
-          if (!r.results.some((x: any) => x.ok)) throw new ArcoError("not_installed", r.results.length ? r.results.map((x: any) => `${x.agent}: ${x.detail}`).join("\n") : `No agent here takes ${r.source}'s plugins.`)
-          out(json, r, () => [`${r.plugin} from ${r.source}:`, ...r.results.map(resultLine), r.recorded ? "Recorded in arco.toml: commit it, and teammates run arco plugins sync" : ""].filter(Boolean).join("\n"))
+          if (!spec)
+            throw new ArcoError(
+              "missing_argument",
+              "Usage: arco plugins add <owner/repo | URL | folder> [--plugin p] [--agent a,b] [--project]",
+              "arco plugins add GoogleChrome/modern-web-guidance",
+            )
+          const r = await c.request("plugins.add", {
+            spec,
+            cwd,
+            plugin: flags.plugin ?? null,
+            agents: agentsOf(flags.agent),
+            project: Boolean(flags.project),
+          })
+          if (!r.results.some((x: any) => x.ok))
+            throw new ArcoError(
+              "not_installed",
+              r.results.length
+                ? r.results.map((x: any) => `${x.agent}: ${x.detail}`).join("\n")
+                : `No agent here takes ${r.source}'s plugins.`,
+            )
+          out(json, r, () =>
+            [
+              `${r.plugin} from ${r.source}:`,
+              ...r.results.map(resultLine),
+              r.recorded ? "Recorded in arco.toml: commit it, and teammates run arco plugins sync" : "",
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          )
           return 0
         }
         if (sub === "rm" || sub === "remove") {
           const name = rest[1]
-          if (!name) throw new ArcoError("missing_argument", "Usage: arco plugins rm <plugin> [--agent a] [--project]", "arco plugins ls")
-          const r = await c.request("plugins.remove", { cwd, name, agents: agentsOf(flags.agent), project: Boolean(flags.project) })
-          out(json, r, () => [...r.results.filter((x: any) => x.detail !== "not installed").map(resultLine), r.unrecorded ? "Taken out of arco.toml" : ""].filter(Boolean).join("\n") || `${name} isn't installed for any agent here.`)
+          if (!name)
+            throw new ArcoError(
+              "missing_argument",
+              "Usage: arco plugins rm <plugin> [--agent a] [--project]",
+              "arco plugins ls",
+            )
+          const r = await c.request("plugins.remove", {
+            cwd,
+            name,
+            agents: agentsOf(flags.agent),
+            project: Boolean(flags.project),
+          })
+          out(
+            json,
+            r,
+            () =>
+              [
+                ...r.results.filter((x: any) => x.detail !== "not installed").map(resultLine),
+                r.unrecorded ? "Taken out of arco.toml" : "",
+              ]
+                .filter(Boolean)
+                .join("\n") || `${name} isn't installed for any agent here.`,
+          )
           return 0
         }
         if (sub === "sync") {
           const r = await c.request("plugins.sync", { cwd })
-          out(json, r, () => r.results.map((x: any) => `${x.plugin}: ${resultLine(x).trim()}`).join("\n") || "Every plugin in arco.toml is here already.")
+          out(
+            json,
+            r,
+            () =>
+              r.results.map((x: any) => `${x.plugin}: ${resultLine(x).trim()}`).join("\n") ||
+              "Every plugin in arco.toml is here already.",
+          )
           return r.results.some((x: any) => !x.ok) ? 1 : 0
         }
         throw new ArcoError("unknown_command", `Unknown command arco plugins ${sub}.`, "arco plugins ls")
@@ -1112,60 +1644,121 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         const sub = rest[0] ?? "ls"
         const global = Boolean(flags.global || flags.g)
         const cwd = process.cwd()
-        const listOf = (v: unknown) => (typeof v === "string" ? v.split(",").map((x) => x.trim()).filter(Boolean) : [])
+        const listOf = (v: unknown) =>
+          typeof v === "string"
+            ? v
+                .split(",")
+                .map((x) => x.trim())
+                .filter(Boolean)
+            : []
         const linksOf = (s: any) => {
           const ok = s.links.filter((l: any) => l.ok).map((l: any) => (l.account ? `${l.agent}:${l.account}` : l.agent))
-          const bad = s.links.filter((l: any) => !l.ok).map((l: any) => (l.account ? `${l.agent}:${l.account}` : l.agent))
-          return [ok.length ? `linked for ${ok.join(", ")}` : "", bad.length ? `no link for ${bad.join(", ")}` : ""].filter(Boolean).join("; ")
+          const bad = s.links
+            .filter((l: any) => !l.ok)
+            .map((l: any) => (l.account ? `${l.agent}:${l.account}` : l.agent))
+          return [ok.length ? `linked for ${ok.join(", ")}` : "", bad.length ? `no link for ${bad.join(", ")}` : ""]
+            .filter(Boolean)
+            .join("; ")
         }
         const skillLine = (s: any) => {
-          const from = s.source ? `${s.source}${s.commit ? ` @${String(s.commit).slice(0, 7)}` : ""}` : "not from a source"
+          const from = s.source
+            ? `${s.source}${s.commit ? ` @${String(s.commit).slice(0, 7)}` : ""}`
+            : "not from a source"
           const state = s.state === "tracked" ? "" : `  [${s.state}]`
           const desc = s.description ? `\n${"".padEnd(4)}${String(s.description).slice(0, 110)}` : ""
           return `  ${s.name.padEnd(30)} ${from}${state}${desc}`
         }
         const linkLines = (l: any): string[] => {
           if (!l) return []
-          const words: Record<string, string> = { linked: "linked", symlink: "junction made a symlink", copy: "a copy of the skill made a link", "from-git": "link from git restored" }
+          const words: Record<string, string> = {
+            linked: "linked",
+            symlink: "junction made a symlink",
+            copy: "a copy of the skill made a link",
+            "from-git": "link from git restored",
+          }
           const done = l.changes.filter((c: any) => c.what !== "left")
           const lines = done.map((c: any) => `  ${c.name.padEnd(30)} ${words[c.what]}`)
-          if (l.gitSymlinks === "turned on") lines.push("Git checks symlinks out as symlinks in this repository now (core.symlinks).")
-          if (done.some((c: any) => c.what === "symlink" || c.what === "copy" || c.what === "from-git")) lines.push("Commit .claude/skills to share the links.")
-          for (const c of l.changes.filter((c: any) => c.what === "left" && c.needsSymlinks)) lines.push(`${c.name}: ${c.detail}`)
+          if (l.gitSymlinks === "turned on")
+            lines.push("Git checks symlinks out as symlinks in this repository now (core.symlinks).")
+          if (done.some((c: any) => c.what === "symlink" || c.what === "copy" || c.what === "from-git"))
+            lines.push("Commit .claude/skills to share the links.")
+          for (const c of l.changes.filter((c: any) => c.what === "left" && c.needsSymlinks))
+            lines.push(`${c.name}: ${c.detail}`)
           return lines.length ? ["Links for Claude Code:", ...lines] : []
         }
-        const auditWord = (a: any) => (!a ? "" : a.status === "pass" ? "audits pass" : a.status === "warn" ? "audit warnings" : a.status === "fail" ? "FAILED an audit" : "not audited")
+        const auditWord = (a: any) =>
+          !a
+            ? ""
+            : a.status === "pass"
+              ? "audits pass"
+              : a.status === "warn"
+                ? "audit warnings"
+                : a.status === "fail"
+                  ? "FAILED an audit"
+                  : "not audited"
         if (sub === "ls" || sub === "list") {
           const r = await c.request("skills.list", { cwd })
           const shown = { global: flags.project ? [] : r.global, project: global ? null : r.project }
           out(json, shown, () => {
             const parts: string[] = []
-            if (shown.project) parts.push(`This project (${path.join(shown.project.root, ".agents", "skills")}):\n${shown.project.skills.map(skillLine).join("\n") || "  none yet: arco skills add <owner/repo>"}`)
-            if (!flags.project) parts.push(`This machine (~/.agents/skills):\n${shown.global.map(skillLine).join("\n") || "  none yet: arco skills add <owner/repo> -g"}`)
+            if (shown.project)
+              parts.push(
+                `This project (${path.join(shown.project.root, ".agents", "skills")}):\n${shown.project.skills.map(skillLine).join("\n") || "  none yet: arco skills add <owner/repo>"}`,
+              )
+            if (!flags.project)
+              parts.push(
+                `This machine (~/.agents/skills):\n${shown.global.map(skillLine).join("\n") || "  none yet: arco skills add <owner/repo> -g"}`,
+              )
             return parts.join("\n\n")
           })
           return 0
         }
         if (sub === "add") {
           const spec = rest[1]
-          if (!spec) throw new ArcoError("missing_argument", "Usage: arco skills add <owner/repo | URL | folder> [--skill a,b | --all | --list] [-g]", "arco skills add anthropics/skills --list")
+          if (!spec)
+            throw new ArcoError(
+              "missing_argument",
+              "Usage: arco skills add <owner/repo | URL | folder> [--skill a,b | --all | --list] [-g]",
+              "arco skills add anthropics/skills --list",
+            )
           if (flags.list) {
             const l = await c.request("skills.inspect", { spec, cwd, ref: flags.ref ?? null })
             out(json, l, () =>
-              [`${l.source}${l.commit ? ` @${String(l.commit).slice(0, 7)}` : ""}: ${l.skills.length} skill${l.skills.length === 1 ? "" : "s"}`]
-                .concat(l.skills.map((s: any) => `  ${s.name.padEnd(30)} ${auditWord(s.audit)}${s.internal ? " (internal)" : ""}\n${"".padEnd(4)}${String(s.description).slice(0, 110)}`))
+              [
+                `${l.source}${l.commit ? ` @${String(l.commit).slice(0, 7)}` : ""}: ${l.skills.length} skill${l.skills.length === 1 ? "" : "s"}`,
+              ]
+                .concat(
+                  l.skills.map(
+                    (s: any) =>
+                      `  ${s.name.padEnd(30)} ${auditWord(s.audit)}${s.internal ? " (internal)" : ""}\n${"".padEnd(4)}${String(s.description).slice(0, 110)}`,
+                  ),
+                )
                 .join("\n"),
             )
             return 0
           }
-          const r = await c.request("skills.add", { spec, cwd, global, names: listOf(flags.skill), all: Boolean(flags.all), force: Boolean(flags.force), ref: flags.ref ?? null })
+          const r = await c.request("skills.add", {
+            spec,
+            cwd,
+            global,
+            names: listOf(flags.skill),
+            all: Boolean(flags.all),
+            force: Boolean(flags.force),
+            ref: flags.ref ?? null,
+          })
           if (!r.installed.length && r.skipped.length) {
             throw new ArcoError("not_installed", r.skipped.map((x: any) => `${x.name}: ${x.reason}`).join("\n"))
           }
           out(json, r, () => {
-            const lines = r.installed.map((s: any) => `Installed ${s.name} (${s.scope === "global" ? "this machine" : "this project"}, ${auditWord(r.audits[s.name])})${linksOf(s) ? `: ${linksOf(s)}` : ""}`)
+            const lines = r.installed.map(
+              (s: any) =>
+                `Installed ${s.name} (${s.scope === "global" ? "this machine" : "this project"}, ${auditWord(r.audits[s.name])})${linksOf(s) ? `: ${linksOf(s)}` : ""}`,
+            )
             for (const x of r.skipped) lines.push(`Skipped ${x.name}: ${x.reason}`)
-            if (r.installed.some((s: any) => s.scope === "project")) lines.push("Commit .agents/skills and skills-lock.json to share them; a clone gets them with: arco skills restore")
+            if (r.installed.some((s: any) => s.scope === "project"))
+              lines.push(
+                "Commit .agents/skills and skills-lock.json to share them; a clone gets them with: arco skills restore",
+              )
             for (const n of r.notes ?? []) lines.push(`- ${n}`)
             return lines.join("\n")
           })
@@ -1173,28 +1766,73 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         }
         if (sub === "rm" || sub === "remove") {
           const names = rest.slice(1)
-          if (!names.length) throw new ArcoError("missing_argument", "Usage: arco skills rm <name...> [-g]", "arco skills ls")
+          if (!names.length)
+            throw new ArcoError("missing_argument", "Usage: arco skills rm <name...> [-g]", "arco skills ls")
           const r = await c.request("skills.remove", { cwd, global, names })
-          if (!r.removed.length) throw new ArcoError("not_found", `No skill ${r.notFound.join(", ")} ${global ? "on this machine" : "in this project"}.`, global ? "arco skills ls -g" : "arco skills ls")
-          out(json, r, () => [`Removed ${r.removed.join(", ")}`, ...(r.notFound.length ? [`Not found: ${r.notFound.join(", ")}`] : [])].join("\n"))
+          if (!r.removed.length)
+            throw new ArcoError(
+              "not_found",
+              `No skill ${r.notFound.join(", ")} ${global ? "on this machine" : "in this project"}.`,
+              global ? "arco skills ls -g" : "arco skills ls",
+            )
+          out(json, r, () =>
+            [
+              `Removed ${r.removed.join(", ")}`,
+              ...(r.notFound.length ? [`Not found: ${r.notFound.join(", ")}`] : []),
+            ].join("\n"),
+          )
           return 0
         }
         if (sub === "check") {
-          const u: any[] = await c.request("skills.check", { cwd, global, project: Boolean(flags.project), names: rest.slice(1) })
-          const words: Record<string, string> = { current: "up to date", update: "update available", modified: "changed here", unknown: "can't tell" }
-          out(json, { skills: u }, () => u.map((x) => `  ${x.name.padEnd(30)} ${words[x.status]}${x.note ? ` (${x.note})` : ""}`).join("\n") || "No skills from a source to check.")
+          const u: any[] = await c.request("skills.check", {
+            cwd,
+            global,
+            project: Boolean(flags.project),
+            names: rest.slice(1),
+          })
+          const words: Record<string, string> = {
+            current: "up to date",
+            update: "update available",
+            modified: "changed here",
+            unknown: "can't tell",
+          }
+          out(
+            json,
+            { skills: u },
+            () =>
+              u.map((x) => `  ${x.name.padEnd(30)} ${words[x.status]}${x.note ? ` (${x.note})` : ""}`).join("\n") ||
+              "No skills from a source to check.",
+          )
           return 0
         }
         if (sub === "update") {
-          const r = await c.request("skills.update", { cwd, global, project: Boolean(flags.project), names: rest.slice(1), force: Boolean(flags.force) })
-          out(json, r, () => [...r.updated.map((s: any) => `Updated ${s.name} to ${String(s.commit ?? "").slice(0, 7) || "its latest"}`), ...r.skipped.map((x: any) => `Skipped ${x.name}: ${x.reason}`)].join("\n") || "All up to date.")
+          const r = await c.request("skills.update", {
+            cwd,
+            global,
+            project: Boolean(flags.project),
+            names: rest.slice(1),
+            force: Boolean(flags.force),
+          })
+          out(
+            json,
+            r,
+            () =>
+              [
+                ...r.updated.map(
+                  (s: any) => `Updated ${s.name} to ${String(s.commit ?? "").slice(0, 7) || "its latest"}`,
+                ),
+                ...r.skipped.map((x: any) => `Skipped ${x.name}: ${x.reason}`),
+              ].join("\n") || "All up to date.",
+          )
           return 0
         }
         if (sub === "restore") {
           const r = await c.request("skills.restore", { cwd, force: Boolean(flags.force) })
           out(json, r, () =>
             [
-              r.restored.length ? `Installed ${r.restored.join(", ")} as skills-lock.json pins them` : "Every skill in skills-lock.json is here",
+              r.restored.length
+                ? `Installed ${r.restored.join(", ")} as skills-lock.json pins them`
+                : "Every skill in skills-lock.json is here",
               ...linkLines(r.links),
               ...r.problems.map((x: any) => `${x.name}: ${x.reason}`),
             ].join("\n"),
@@ -1205,14 +1843,25 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
           const r = await c.request("skills.links", { cwd, enable: Boolean(flags.enable) })
           out(json, r, () => {
             const lines: string[] = []
-            if (r.kind === "symlink") lines.push(r.platform === "win32" ? "Links: symlinks (Developer Mode is on), which git shares as links." : "Links: symlinks, which git shares as links.")
+            if (r.kind === "symlink")
+              lines.push(
+                r.platform === "win32"
+                  ? "Links: symlinks (Developer Mode is on), which git shares as links."
+                  : "Links: symlinks, which git shares as links.",
+              )
             else {
-              lines.push(`Links: junctions. Windows makes symlinks only with Developer Mode${r.developerMode ? ", which is on, but making one still failed (an organization's policy can block it)" : ", which is off"}.`)
-              lines.push("Git can't share a junction, so arco keeps them out of git on this machine (.git/info/exclude); a teammate's clone makes its own with arco skills restore.")
+              lines.push(
+                `Links: junctions. Windows makes symlinks only with Developer Mode${r.developerMode ? ", which is on, but making one still failed (an organization's policy can block it)" : ", which is off"}.`,
+              )
+              lines.push(
+                "Git can't share a junction, so arco keeps them out of git on this machine (.git/info/exclude); a teammate's clone makes its own with arco skills restore.",
+              )
             }
             if (r.project) lines.push(...linkLines(r.project))
             if (r.opened) {
-              lines.push("Opened Windows Settings (System > Advanced > For developers). Turn on Developer Mode there; Windows asks you to confirm, and it needs an administrator.")
+              lines.push(
+                "Opened Windows Settings (System > Advanced > For developers). Turn on Developer Mode there; Windows asks you to confirm, and it needs an administrator.",
+              )
               lines.push("Next: arco skills links")
             } else if (r.kind === "junction" && r.platform === "win32") lines.push("Next: arco skills links --enable")
             return lines.join("\n")
@@ -1220,14 +1869,25 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
           return 0
         }
         const hitLine = (h: any) => {
-          const tags = [h.official ? "official" : "", h.installs != null ? `${formatCount(h.installs)} installs` : ""].filter(Boolean).join(", ")
+          const tags = [h.official ? "official" : "", h.installs != null ? `${formatCount(h.installs)} installs` : ""]
+            .filter(Boolean)
+            .join(", ")
           return `  ${h.id.padEnd(48)} ${tags}${h.description ? `\n${"".padEnd(4)}${String(h.description).slice(0, 110)}` : ""}`
         }
         if (sub === "search") {
           const query = rest.slice(1).join(" ").trim()
-          if (!query) throw new ArcoError("missing_argument", "Usage: arco skills search <words>", "arco skills search react")
+          if (!query)
+            throw new ArcoError("missing_argument", "Usage: arco skills search <words>", "arco skills search react")
           const r = await c.request("skills.search", { query, online: flags.online !== false })
-          out(json, r, () => [r.hits.map(hitLine).join("\n") || `No skills match "${query}".`, ...r.notes.map((n: string) => `(${n})`), r.hits.length ? `\nAdd one: arco skills add <owner/repo/name>` : ""].filter(Boolean).join("\n"))
+          out(json, r, () =>
+            [
+              r.hits.map(hitLine).join("\n") || `No skills match "${query}".`,
+              ...r.notes.map((n: string) => `(${n})`),
+              r.hits.length ? `\nAdd one: arco skills add <owner/repo/name>` : "",
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          )
           return 0
         }
         if (sub === "suggest") {
@@ -1236,7 +1896,9 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
             [
               `Built with: ${r.signals.map((x: any) => x.topic).join(", ") || "nothing arco recognised"}`,
               "",
-              r.suggestions.map((h: any) => `${hitLine(h)}\n${"".padEnd(4)}because ${h.reasons.join("; ")}`).join("\n") || "Nothing to suggest that isn't here already.",
+              r.suggestions
+                .map((h: any) => `${hitLine(h)}\n${"".padEnd(4)}because ${h.reasons.join("; ")}`)
+                .join("\n") || "Nothing to suggest that isn't here already.",
               ...r.notes.map((n: string) => `(${n})`),
               r.suggestions.length ? "\nAdd one: arco skills add <owner/repo/name>" : "",
             ]
@@ -1249,8 +1911,21 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
           const r = await c.request("skills.news", { cwd, markSeen: true })
           out(json, r, () => {
             const lines: string[] = []
-            if (r.updates.length) lines.push("Updates for installed skills (arco skills update):", ...r.updates.map((u: any) => `  ${u.name} (${u.scope === "global" ? "this machine" : "this project"}) from ${u.source}`))
-            if (r.skills.length) lines.push(`${lines.length ? "\n" : ""}New in the catalogs:`, ...r.skills.slice(0, 40).map((x: any) => `  ${`${x.source}/${x.name}`.padEnd(48)} ${String(x.description).slice(0, 70)}`))
+            if (r.updates.length)
+              lines.push(
+                "Updates for installed skills (arco skills update):",
+                ...r.updates.map(
+                  (u: any) =>
+                    `  ${u.name} (${u.scope === "global" ? "this machine" : "this project"}) from ${u.source}`,
+                ),
+              )
+            if (r.skills.length)
+              lines.push(
+                `${lines.length ? "\n" : ""}New in the catalogs:`,
+                ...r.skills
+                  .slice(0, 40)
+                  .map((x: any) => `  ${`${x.source}/${x.name}`.padEnd(48)} ${String(x.description).slice(0, 70)}`),
+              )
             return lines.join("\n") || "Nothing new since you last looked."
           })
           return 0
@@ -1258,27 +1933,51 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         if (sub === "refresh") {
           const r = await c.request("skills.refresh", { force: Boolean(flags.force) })
           const failed = r.catalogs.filter((x: any) => x.error)
-          out(json, r, () => [`Read ${r.catalogs.length - failed.length} catalogs: ${r.skills} skills.`, ...failed.map((x: any) => `  ${x.source}: ${x.error}`)].join("\n"))
+          out(json, r, () =>
+            [
+              `Read ${r.catalogs.length - failed.length} catalogs: ${r.skills} skills.`,
+              ...failed.map((x: any) => `  ${x.source}: ${x.error}`),
+            ].join("\n"),
+          )
           return 0
         }
         if (sub === "catalogs") {
           const op = rest[1]
           if (op === "add" || op === "rm" || op === "remove") {
             const source = rest[2]
-            if (!source) throw new ArcoError("missing_argument", `Usage: arco skills catalogs ${op} <owner/repo | git URL>`, "arco skills catalogs")
+            if (!source)
+              throw new ArcoError(
+                "missing_argument",
+                `Usage: arco skills catalogs ${op} <owner/repo | git URL>`,
+                "arco skills catalogs",
+              )
             const r = await c.request(op === "add" ? "skills.catalogs.add" : "skills.catalogs.remove", { source })
-            out(json, r, () => (op === "add" ? `Added ${source}${r.error ? ` (couldn't read it: ${r.error})` : `: ${r.count} skills`}` : `Removed ${source} from the catalogs`))
+            out(json, r, () =>
+              op === "add"
+                ? `Added ${source}${r.error ? ` (couldn't read it: ${r.error})` : `: ${r.count} skills`}`
+                : `Removed ${source} from the catalogs`,
+            )
             return 0
           }
           const r = await c.request("skills.catalogs", {})
           out(json, r, () =>
-            r.catalogs.map((x: any) => `  ${x.source.padEnd(36)} ${x.official ? (x.owner ?? "official") : "yours"}  ${x.error ? `✗ ${x.error}` : x.indexedAt ? `${x.count} skills` : "not read yet"}`).join("\n"),
+            r.catalogs
+              .map(
+                (x: any) =>
+                  `  ${x.source.padEnd(36)} ${x.official ? (x.owner ?? "official") : "yours"}  ${x.error ? `✗ ${x.error}` : x.indexedAt ? `${x.count} skills` : "not read yet"}`,
+              )
+              .join("\n"),
           )
           return 0
         }
         if (sub === "scout") {
           const s = await c.request("skills.scout", { cwd, agent: flags.agent, model: flags.model })
-          out(json, { session: s }, () => `Scouting in ${s.id} (${s.agent}${s.meta.model ? `, ${s.meta.model}` : ""}, read-only). Its findings: arco result ${s.id}   watch it: arco attach ${s.id}`)
+          out(
+            json,
+            { session: s },
+            () =>
+              `Scouting in ${s.id} (${s.agent}${s.meta.model ? `, ${s.meta.model}` : ""}, read-only). Its findings: arco result ${s.id}   watch it: arco attach ${s.id}`,
+          )
           return 0
         }
         throw new ArcoError("unknown_command", `Unknown command arco skills ${sub}.`, "arco skills ls")
@@ -1288,7 +1987,15 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         out(json, { pipelines: list }, () =>
           list
             .map((p) => {
-              const steps = p.steps.map((s: any) => s.review ? `${s.id}(review ${s.review})` : s.apply ? `${s.id}(apply ${s.apply}${s.when ? `, if ${s.when}` : ""})` : s.merge ? `${s.id}(merge ${s.merge}${s.when ? `, if ${s.when}` : ""})` : `${s.id}(${(s.agents ?? [s.agent ?? "default agent"]).join("+")})`)
+              const steps = p.steps.map((s: any) =>
+                s.review
+                  ? `${s.id}(review ${s.review})`
+                  : s.apply
+                    ? `${s.id}(apply ${s.apply}${s.when ? `, if ${s.when}` : ""})`
+                    : s.merge
+                      ? `${s.id}(merge ${s.merge}${s.when ? `, if ${s.when}` : ""})`
+                      : `${s.id}(${(s.agents ?? [s.agent ?? "default agent"]).join("+")})`,
+              )
               return `${p.name.padEnd(12)} ${p.source.padEnd(10)} ${p.error ? `✗ ${p.error}` : steps.join(" → ")}${p.description ? `\n${"".padEnd(24)}${p.description}` : ""}`
             })
             .join("\n"),
@@ -1297,9 +2004,15 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
       }
       case "run": {
         const [pipeline, ...words] = rest
-        if (!pipeline || !words.length) throw new ArcoError("missing_argument", 'Usage: arco run <pipeline> "<task>"', "arco pipelines")
+        if (!pipeline || !words.length)
+          throw new ArcoError("missing_argument", 'Usage: arco run <pipeline> "<task>"', "arco pipelines")
         const run = await c.request("run.start", { pipeline, task: words.join(" "), cwd: process.cwd() })
-        out(json, { run }, () => `${run.id}  ${run.pipeline} started: ${run.steps.map((s: any) => `${s.id} ${s.status}`).join(", ")}\n  follow it: arco runs ${run.id}`)
+        out(
+          json,
+          { run },
+          () =>
+            `${run.id}  ${run.pipeline} started: ${run.steps.map((s: any) => `${s.id} ${s.status}`).join(", ")}\n  follow it: arco runs ${run.id}`,
+        )
         return 0
       }
       case "runs": {
@@ -1328,7 +2041,14 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         out(json, { runs }, () =>
           runs.length
             ? table(
-                runs.map((r) => [r.id, r.pipeline, r.status, r.steps.map((s: any) => `${s.id}:${s.status}`).join(" "), ago(r.createdAt), r.task.split("\n")[0].slice(0, 60)]),
+                runs.map((r) => [
+                  r.id,
+                  r.pipeline,
+                  r.status,
+                  r.steps.map((s: any) => `${s.id}:${s.status}`).join(" "),
+                  ago(r.createdAt),
+                  r.task.split("\n")[0].slice(0, 60),
+                ]),
                 ["RUN", "PIPELINE", "STATUS", "STEPS", "AGE", "TASK"],
               )
             : 'No pipeline runs yet. Start one: arco run review "fix the flaky test"',
@@ -1340,20 +2060,44 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         if (flags.here) repoPath = (await c.request("repo.info", { cwd: process.cwd() })).repoPath
         const u: UsageSummary = await c.request("usage.summary", { repoPath })
         out(json, u, () => {
-          const src = (r: UsageRow) => [r.tokensSource, r.costSource].filter((x, i, a) => x !== "unknown" && a.indexOf(x) === i).join("/") || "unknown"
+          const src = (r: UsageRow) =>
+            [r.tokensSource, r.costSource].filter((x, i, a) => x !== "unknown" && a.indexOf(x) === i).join("/") ||
+            "unknown"
           const lines = [
             table(
-              [...u.providers.map((r) => [r.key, String(r.sessions), formatTokens(r), formatCost(r), src(r), r.models.join(", ") || "-"]), ["total", String(u.total.sessions), formatTokens(u.total), formatCost(u.total), src(u.total), ""]],
+              [
+                ...u.providers.map((r) => [
+                  r.key,
+                  String(r.sessions),
+                  formatTokens(r),
+                  formatCost(r),
+                  src(r),
+                  r.models.join(", ") || "-",
+                ]),
+                ["total", String(u.total.sessions), formatTokens(u.total), formatCost(u.total), src(u.total), ""],
+              ],
               ["PROVIDER", "SESSIONS", "TOKENS", "COST", "SOURCE", "MODELS"],
             ),
             "",
             table(
-              u.accounts.map((r) => [r.key, String(r.sessions), formatTokens(r), formatLimits(r), r.limits ? `${r.limitsSource}${r.plan ? `, ${r.plan} plan` : ""}` : "not reported"]),
+              u.accounts.map((r) => [
+                r.key,
+                String(r.sessions),
+                formatTokens(r),
+                formatLimits(r),
+                r.limits ? `${r.limitsSource}${r.plan ? `, ${r.plan} plan` : ""}` : "not reported",
+              ]),
               ["ACCOUNT", "SESSIONS", "TOKENS", "PLAN LIMITS", "LIMITS SOURCE"],
             ),
           ]
           if (flags.sessions) {
-            lines.push("", table(u.sessions.map((r) => [r.id, r.agent, formatTokens(r), formatCost(r), src(r), r.title]), ["SESSION", "AGENT", "TOKENS", "COST", "SOURCE", "TITLE"]))
+            lines.push(
+              "",
+              table(
+                u.sessions.map((r) => [r.id, r.agent, formatTokens(r), formatCost(r), src(r), r.title]),
+                ["SESSION", "AGENT", "TOKENS", "COST", "SOURCE", "TITLE"],
+              ),
+            )
           }
           const missing = u.total.sessions - u.total.withTokens
           lines.push(
@@ -1370,7 +2114,13 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         const strategy = flags.squash ? "squash" : flags.ff ? "ff" : "merge"
         const results: any[] = []
         for (const id of rest) {
-          const r = await c.request("session.merge", { id, into: flags.into, strategy, message: flags.message, force: Boolean(flags.force) })
+          const r = await c.request("session.merge", {
+            id,
+            into: flags.into,
+            strategy,
+            message: flags.message,
+            force: Boolean(flags.force),
+          })
           results.push({ id, ...r })
           if (r.status === "conflict") break
         }
@@ -1378,36 +2128,71 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         const done = results.filter((r) => r.status !== "conflict")
         if (done.length || !conflict) {
           out(json, { results: done }, () =>
-            done.map((r) => (r.status === "merged" ? `${r.id} merged into ${r.target} (${r.fastForward ? "fast-forward" : r.commit.slice(0, 10)})` : `${r.id} is already in ${r.target}`)).join("\n"),
+            done
+              .map((r) =>
+                r.status === "merged"
+                  ? `${r.id} merged into ${r.target} (${r.fastForward ? "fast-forward" : r.commit.slice(0, 10)})`
+                  : `${r.id} is already in ${r.target}`,
+              )
+              .join("\n"),
           )
         }
-        if (conflict) throw new ArcoError("merge_conflict", `${conflict.id} conflicts with ${conflict.target} in ${conflict.files.join(", ")}; nothing was changed.`, `arco sync ${conflict.id}`)
+        if (conflict)
+          throw new ArcoError(
+            "merge_conflict",
+            `${conflict.id} conflicts with ${conflict.target} in ${conflict.files.join(", ")}; nothing was changed.`,
+            `arco sync ${conflict.id}`,
+          )
         return 0
       }
       case "stack": {
         if (!rest.length) throw new ArcoError("missing_argument", "Which sessions? Pass their ids.", "arco ls")
-        const r = await c.request("session.stack", { ids: rest, into: flags.into, base: flags.base, dryRun: Boolean(flags["dry-run"]), force: Boolean(flags.force) })
+        const r = await c.request("session.stack", {
+          ids: rest,
+          into: flags.into,
+          base: flags.base,
+          dryRun: Boolean(flags["dry-run"]),
+          force: Boolean(flags.force),
+        })
         out(json, r, () => {
           const lines: string[] = []
           if (r.created) lines.push(`${r.dryRun ? "Would create" : "Created"} ${r.target} at ${r.created}`)
           if (r.dryRun) lines.push(...r.order.map((id: string, n: number) => `${n + 1}. ${id} merges cleanly`))
-          else lines.push(...r.merged.map((m: any) => (m.status === "merged" ? `${m.id} merged into ${m.target} (${m.fastForward ? "fast-forward" : m.commit.slice(0, 10)})` : `${m.id} is already in ${m.target}`)))
+          else
+            lines.push(
+              ...r.merged.map((m: any) =>
+                m.status === "merged"
+                  ? `${m.id} merged into ${m.target} (${m.fastForward ? "fast-forward" : m.commit.slice(0, 10)})`
+                  : `${m.id} is already in ${m.target}`,
+              ),
+            )
           lines.push(...r.conflicts.map((x: any) => `${x.id} conflicts in ${x.files.join(", ")}`))
           return lines.join("\n") || "Nothing to stack"
         })
         if (r.conflicts.length && !r.dryRun) {
           const first = r.conflicts[0]
-          throw new ArcoError("merge_conflict", `${r.conflicts.map((x: any) => x.id).join(", ")} conflict${r.conflicts.length > 1 ? "" : "s"} with ${r.target}; the rest is stacked.`, `arco sync ${first.id} --from ${r.target}`)
+          throw new ArcoError(
+            "merge_conflict",
+            `${r.conflicts.map((x: any) => x.id).join(", ")} conflict${r.conflicts.length > 1 ? "" : "s"} with ${r.target}; the rest is stacked.`,
+            `arco sync ${first.id} --from ${r.target}`,
+          )
         }
         return 0
       }
       case "sync": {
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
-        const r = await c.request("session.sync", { id: rest[0], from: flags.from, send: flags.send !== false, force: Boolean(flags.force) })
+        const r = await c.request("session.sync", {
+          id: rest[0],
+          from: flags.from,
+          send: flags.send !== false,
+          force: Boolean(flags.force),
+        })
         out(json, r, () =>
           r.status === "conflict"
             ? `Conflicts in ${r.files.join(", ")}; ${r.sentToAgent ? "sent to the agent to resolve" : `resolve them in the session: arco attach ${rest[0]}`}`
-            : r.status === "merged" ? `Brought the base into ${rest[0]} (${r.commit.slice(0, 10)})` : `${rest[0]} is up to date`,
+            : r.status === "merged"
+              ? `Brought the base into ${rest[0]} (${r.commit.slice(0, 10)})`
+              : `${rest[0]} is up to date`,
         )
         return 0
       }
@@ -1415,7 +2200,9 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         if (flags.watch || flags.unwatch) {
           if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
           const s: SessionInfo = await c.request("session.watchPr", { id: rest[0], on: !flags.unwatch })
-          const w = s.meta.pr as { snapshot: { number: number; url: string; state: string; checks: Record<string, string> } | null } | null
+          const w = s.meta.pr as {
+            snapshot: { number: number; url: string; state: string; checks: Record<string, string> } | null
+          } | null
           out(json, { session: s.id, pr: w ?? null }, () =>
             flags.unwatch || !w?.snapshot
               ? `${s.id}: not watching its pull request.`
@@ -1424,10 +2211,17 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
           return 0
         }
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
-        const r = await c.request("session.pr", { id: rest[0], base: flags.base, title: flags.title, draft: Boolean(flags.draft), dryRun: Boolean(flags["dry-run"]) })
+        const r = await c.request("session.pr", {
+          id: rest[0],
+          base: flags.base,
+          title: flags.title,
+          draft: Boolean(flags.draft),
+          dryRun: Boolean(flags["dry-run"]),
+        })
         out(json, r, () =>
-          r.via === "dry-run" ? r.commands.map((x: string[]) => x.join(" ")).join("\n")
-          : r.url ?? `Pushed ${r.branch} to ${r.remote}; open a pull request into ${r.base} from there.`,
+          r.via === "dry-run"
+            ? r.commands.map((x: string[]) => x.join(" ")).join("\n")
+            : (r.url ?? `Pushed ${r.branch} to ${r.remote}; open a pull request into ${r.base} from there.`),
         )
         return 0
       }
@@ -1451,8 +2245,17 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
       }
       case "switch": {
         if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
-        if (flags.account === undefined && flags.model === undefined && flags.m === undefined && flags.effort === undefined) {
-          throw new ArcoError("missing_argument", "Switch to what? Pass --account, --model and/or --effort.", `arco switch ${rest[0]} --account <id>`)
+        if (
+          flags.account === undefined &&
+          flags.model === undefined &&
+          flags.m === undefined &&
+          flags.effort === undefined
+        ) {
+          throw new ArcoError(
+            "missing_argument",
+            "Switch to what? Pass --account, --model and/or --effort.",
+            `arco switch ${rest[0]} --account <id>`,
+          )
         }
         const str = (v: unknown) => (v === undefined ? undefined : String(v))
         const s: SessionInfo = await c.request("session.switch", {
@@ -1463,7 +2266,12 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
           force: Boolean(flags.force),
         })
         const model = typeof s.meta.model === "string" ? s.meta.model : "its default model"
-        out(json, { session: s }, () => `${s.id}  ${agentLabel(s)} on ${s.accountId ?? "its account"}, ${model}: the conversation goes on\n  attach: arco attach ${s.id}`)
+        out(
+          json,
+          { session: s },
+          () =>
+            `${s.id}  ${agentLabel(s)} on ${s.accountId ?? "its account"}, ${model}: the conversation goes on\n  attach: arco attach ${s.id}`,
+        )
         return 0
       }
       case "handoff": {
@@ -1477,17 +2285,31 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
           approve: flags.approve === "auto" ? "auto" : undefined,
           message: flags.message,
         })
-        out(json, { session: s }, () => `${s.id}  ${s.agent}${s.accountId ? ` (${s.accountId})` : ""} continues ${rest[0]} in ${s.worktreePath}\n  attach: arco attach ${s.id}`)
+        out(
+          json,
+          { session: s },
+          () =>
+            `${s.id}  ${s.agent}${s.accountId ? ` (${s.accountId})` : ""} continues ${rest[0]} in ${s.worktreePath}\n  attach: arco attach ${s.id}`,
+        )
         return 0
       }
       case "account":
       case "accounts": {
         const sub = rest[0] ?? "ls"
         if (sub === "ls" || sub === "list") {
-          const accounts: (AccountInfo & { running: number; status: AccountStatus })[] = await c.request("account.list", { status: true, refresh: Boolean(flags.refresh) })
+          const accounts: (AccountInfo & { running: number; status: AccountStatus })[] = await c.request(
+            "account.list",
+            { status: true, refresh: Boolean(flags.refresh) },
+          )
           out(json, { accounts }, () =>
             table(
-              accounts.map((a) => [a.id, a.isDefault ? "default" : "", signedInAs(a.status), a.profileDir ?? "(your normal login)", String(a.running)]),
+              accounts.map((a) => [
+                a.id,
+                a.isDefault ? "default" : "",
+                signedInAs(a.status),
+                a.profileDir ?? "(your normal login)",
+                String(a.running),
+              ]),
               ["ACCOUNT", "", "SIGNED IN", "PROFILE", "RUNNING"],
             ),
           )
@@ -1497,10 +2319,16 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
           const gateway = typeof flags.gateway === "string" ? flags.gateway : null
           // A gateway account is named after its gateway unless named otherwise.
           const [provider, label = gateway ?? undefined] = rest.slice(1)
-          if (!provider || !label) throw new ArcoError("missing_argument", "Usage: arco account add <claude|codex|opencode> <label> [--gateway vercel|openrouter]")
+          if (!provider || !label)
+            throw new ArcoError(
+              "missing_argument",
+              "Usage: arco account add <claude|codex|opencode> <label> [--gateway vercel|openrouter]",
+            )
           const a: AccountInfo = await c.request("account.add", { provider, label, inherit: flags.inherit, gateway })
           out(json, { account: a }, () =>
-            a.gateway ? `Added ${a.id} (${a.profileDir}). Give it its API key: arco account key ${a.id}` : `Added ${a.id} (${a.profileDir}). Sign it in: arco account login ${a.id}`,
+            a.gateway
+              ? `Added ${a.id} (${a.profileDir}). Give it its API key: arco account key ${a.id}`
+              : `Added ${a.id} (${a.profileDir}). Sign it in: arco account login ${a.id}`,
           )
           return 0
         }
@@ -1516,26 +2344,45 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
           if (!key) throw new ArcoError("missing_argument", "No key given; pipe it in or type it at the prompt.")
           const r: { id: string; store: string; status: AccountStatus } = await c.request("account.setKey", { id, key })
           const where = r.store === "keychain" ? "in the system's credential store" : "in its profile folder"
-          out(json, r, () => `${r.id}: key kept ${where}; ${signedInAs(r.status)}${r.status.signedIn === null ? ` (${r.status.source})` : ""}`)
+          out(
+            json,
+            r,
+            () =>
+              `${r.id}: key kept ${where}; ${signedInAs(r.status)}${r.status.signedIn === null ? ` (${r.status.source})` : ""}`,
+          )
           return 0
         }
         if (sub === "login") {
           if (!rest[1]) throw new ArcoError("missing_argument", "Which account?", "arco account ls")
-          const s: SessionInfo = await c.request("account.login", { id: rest[1], cwd: process.cwd(), force: Boolean(flags.force) })
+          const s: SessionInfo = await c.request("account.login", {
+            id: rest[1],
+            cwd: process.cwd(),
+            force: Boolean(flags.force),
+          })
           if (process.stdout.isTTY && !json) return attach(s.id)
           out(json, { session: s }, () => `Login running in session ${s.id}: arco attach ${s.id}`)
           return 0
         }
         if (sub === "logout") {
           if (!rest[1]) throw new ArcoError("missing_argument", "Which account?", "arco account ls")
-          const r: { session: SessionInfo | null; status: AccountStatus | null } = await c.request("account.logout", { id: rest[1], cwd: process.cwd() })
+          const r: { session: SessionInfo | null; status: AccountStatus | null } = await c.request("account.logout", {
+            id: rest[1],
+            cwd: process.cwd(),
+          })
           if (r.session && process.stdout.isTTY && !json) return attach(r.session.id)
-          out(json, r, () => (r.session ? `Sign-out running in session ${r.session.id}: arco attach ${r.session.id}` : `${rest[1]}: ${signedInAs(r.status ?? undefined)}`))
+          out(json, r, () =>
+            r.session
+              ? `Sign-out running in session ${r.session.id}: arco attach ${r.session.id}`
+              : `${rest[1]}: ${signedInAs(r.status ?? undefined)}`,
+          )
           return 0
         }
         if (sub === "default" || sub === "rm" || sub === "remove") {
           if (!rest[1]) throw new ArcoError("missing_argument", "Which account?", "arco account ls")
-          await c.request(sub === "default" ? "account.default" : "account.remove", { id: rest[1], deleteProfile: Boolean(flags["delete-profile"]) })
+          await c.request(sub === "default" ? "account.default" : "account.remove", {
+            id: rest[1],
+            deleteProfile: Boolean(flags["delete-profile"]),
+          })
           out(json, { ok: true }, () => (sub === "default" ? `${rest[1]} is now the default` : `Removed ${rest[1]}`))
           return 0
         }
@@ -1552,11 +2399,20 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
             [n((s) => s.status === "waiting" && Boolean(s.attention)), "need you"],
             [n((s) => s.status === "waiting" && !s.attention), "waiting"],
           ] as const
-          return parts.filter(([k]) => k).map(([k, label]) => `${k} ${label}`).join(" · ") || "-"
+          return (
+            parts
+              .filter(([k]) => k)
+              .map(([k, label]) => `${k} ${label}`)
+              .join(" · ") || "-"
+          )
         }
-        const repoCount = (p: ProjectView) => (p.exists ? `${p.repos.length} repo${p.repos.length === 1 ? "" : "s"}` : "folder missing")
+        const repoCount = (p: ProjectView) =>
+          p.exists ? `${p.repos.length} repo${p.repos.length === 1 ? "" : "s"}` : "folder missing"
         if (sub === "ls" || sub === "list") {
-          const [projects, sessions]: [ProjectView[], SessionInfo[]] = await Promise.all([c.request("project.list"), c.request("session.list")])
+          const [projects, sessions]: [ProjectView[], SessionInfo[]] = await Promise.all([
+            c.request("project.list"),
+            c.request("session.list"),
+          ])
           out(json, { projects }, () =>
             projects.length
               ? table(
@@ -1569,13 +2425,25 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         }
         if (sub === "add") {
           const dir = path.resolve(rest[1] ?? process.cwd())
-          const r: { project: ProjectView; added: boolean } = await c.request("project.add", { path: dir, name: typeof flags.name === "string" ? flags.name : undefined })
-          out(json, r, () => (r.added ? `Saved ${r.project.name}: ${r.project.path} (${repoCount(r.project)})` : `Already saved as ${r.project.name}`))
+          const r: { project: ProjectView; added: boolean } = await c.request("project.add", {
+            path: dir,
+            name: typeof flags.name === "string" ? flags.name : undefined,
+          })
+          out(json, r, () =>
+            r.added
+              ? `Saved ${r.project.name}: ${r.project.path} (${repoCount(r.project)})`
+              : `Already saved as ${r.project.name}`,
+          )
           return 0
         }
         if (sub === "rename") {
           const [ref, ...name] = rest.slice(1)
-          if (!ref || !name.length) throw new ArcoError("missing_argument", "Usage: arco project rename <project> <new name>", "arco project ls")
+          if (!ref || !name.length)
+            throw new ArcoError(
+              "missing_argument",
+              "Usage: arco project rename <project> <new name>",
+              "arco project ls",
+            )
           const p: ProjectView = await c.request("project.rename", { id: ref, name: name.join(" ") })
           out(json, { project: p }, () => `Renamed to ${p.name}`)
           return 0
@@ -1588,14 +2456,22 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         }
         if (sub === "show") {
           if (!rest[1]) throw new ArcoError("missing_argument", "Which project?", "arco project ls")
-          const [projects, sessions]: [ProjectView[], SessionInfo[]] = await Promise.all([c.request("project.list"), c.request("session.list")])
+          const [projects, sessions]: [ProjectView[], SessionInfo[]] = await Promise.all([
+            c.request("project.list"),
+            c.request("session.list"),
+          ])
           const p = projects.find((x) => x.id === rest[1] || x.name.toLowerCase() === rest[1]!.toLowerCase())
           if (!p) throw new ArcoError("not_found", `No project ${rest[1]}.`, "arco project ls")
           const mine = sessions.filter((s) => isInside(p.path, sessionHome(s)))
           out(json, { project: p, sessions: mine }, () =>
             [
               `${p.name}  ${p.path}${p.exists ? "" : "  (folder missing)"}`,
-              p.repos.length ? table(p.repos.map((r) => [r.rel === "." ? `. (${p.name})` : r.rel, r.branch ?? "-"]), ["REPO", "BRANCH"]) : "No git repositories in it.",
+              p.repos.length
+                ? table(
+                    p.repos.map((r) => [r.rel === "." ? `. (${p.name})` : r.rel, r.branch ?? "-"]),
+                    ["REPO", "BRANCH"],
+                  )
+                : "No git repositories in it.",
               `Agents: ${agentsIn(p, sessions)}${mine.length ? `  (arco ls lists them)` : ""}`,
             ].join("\n"),
           )
@@ -1605,12 +2481,27 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
       }
       case "spawn": {
         const parentId = flags.parent ?? process.env.ARCO_SESSION_ID
-        if (!parentId) throw new ArcoError("missing_argument", "Whose sub-agent? Run this inside an arco session, or pass --parent <id>.", "arco ls")
+        if (!parentId)
+          throw new ArcoError(
+            "missing_argument",
+            "Whose sub-agent? Run this inside an arco session, or pass --parent <id>.",
+            "arco ls",
+          )
         const task = rest.join(" ").trim()
         if (!task) throw new ArcoError("missing_argument", 'What should it do? arco spawn "<task>"')
         const list: SessionInfo[] = await c.request("subagent.start", {
           parentId,
-          tasks: [{ task, role: flags.build ? "build" : "research", title: flags.title ?? flags.t, type: flags.type, agent: flags.agent ?? flags.a, model: flags.model ?? flags.m, effort: flags.effort }],
+          tasks: [
+            {
+              task,
+              role: flags.build ? "build" : "research",
+              title: flags.title ?? flags.t,
+              type: flags.type,
+              agent: flags.agent ?? flags.a,
+              model: flags.model ?? flags.m,
+              effort: flags.effort,
+            },
+          ],
         })
         const started = formatStarted(list).split("\n\n")[0]
         out(json, { sessions: list }, () => `${started}\n  wait for it: arco wait ${list.map((x) => x.id).join(" ")}`)
@@ -1621,10 +2512,21 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
         let parent = parentId
         // Outside a session, the ids say whose sub-agents these are.
         if (!parent && rest[0]) parent = (await c.request("session.get", { id: rest[0] })).parentId
-        if (!parent) throw new ArcoError("missing_argument", "Whose sub-agents? Run this inside an arco session, or pass ids or --parent <id>.", "arco ls")
+        if (!parent)
+          throw new ArcoError(
+            "missing_argument",
+            "Whose sub-agents? Run this inside an arco session, or pass ids or --parent <id>.",
+            "arco ls",
+          )
         const timeout = flags.timeout === undefined ? 600 : Number(flags.timeout)
-        if (!Number.isFinite(timeout) || timeout <= 0) throw new ArcoError("invalid_arguments", "--timeout takes seconds, e.g. --timeout 300.")
-        const w: WaitResult = await c.request("subagent.wait", { parentId: parent, ids: rest.length ? rest : undefined, any: Boolean(flags.any), timeoutMs: timeout * 1000 })
+        if (!Number.isFinite(timeout) || timeout <= 0)
+          throw new ArcoError("invalid_arguments", "--timeout takes seconds, e.g. --timeout 300.")
+        const w: WaitResult = await c.request("subagent.wait", {
+          parentId: parent,
+          ids: rest.length ? rest : undefined,
+          any: Boolean(flags.any),
+          timeoutMs: timeout * 1000,
+        })
         out(json, w, () => formatWait(w, Infinity))
         return w.timedOut ? 1 : 0
       }
@@ -1654,19 +2556,34 @@ ${boxTable(rows, ["SETTING", "NOW", "FROM"])}`)
           rows: process.stdout.rows,
         })
         if (process.stdout.isTTY && !json) return attach(s.id)
-        out(json, { session: s }, () => `${s.id}  ${s.agent} is looking into it in ${paths.home}\n  attach: arco attach ${s.id}`)
+        out(
+          json,
+          { session: s },
+          () => `${s.id}  ${s.agent} is looking into it in ${paths.home}\n  attach: arco attach ${s.id}`,
+        )
         return 0
       }
       case "doctor": {
-        const checks: { id: string; label: string; status: string; detail: string; fix: string | null }[] = await c.request("doctor", { cwd: process.cwd() })
+        const checks: { id: string; label: string; status: string; detail: string; fix: string | null }[] =
+          await c.request("doctor", { cwd: process.cwd() })
         const info = await c.request("daemon.info")
         const failed = checks.filter((x) => x.status === "fail").length
-        const report = { platform: `${process.platform} ${process.arch}`, bun: Bun.version, home: paths.home, daemon: info, checks, failed }
+        const report = {
+          platform: `${process.platform} ${process.arch}`,
+          bun: Bun.version,
+          home: paths.home,
+          daemon: info,
+          checks,
+          failed,
+        }
         const glyph: Record<string, string> = { ok: "✓", warn: "!", fail: "✗", info: "·" }
         out(json, report, () =>
           [
             `arco ${info.version} · ${report.platform} · bun ${report.bun} · daemon pid ${info.pid} · home ${report.home}`,
-            ...checks.map((x) => `${glyph[x.status] ?? "?"} ${x.label.padEnd(22)} ${x.detail}${x.fix ? `\n  ${"".padEnd(22)} fix: ${x.fix}` : ""}`),
+            ...checks.map(
+              (x) =>
+                `${glyph[x.status] ?? "?"} ${x.label.padEnd(22)} ${x.detail}${x.fix ? `\n  ${"".padEnd(22)} fix: ${x.fix}` : ""}`,
+            ),
             failed ? `\n${failed} check${failed > 1 ? "s" : ""} failed.` : "",
           ]
             .filter(Boolean)
@@ -1698,7 +2615,8 @@ main(process.argv.slice(2)).then(
     let next = e instanceof ArcoError ? e.next : undefined
     // A daemon started by an older arco keeps running it, and doesn't know newer requests.
     if (reason === "unknown_method") {
-      message += ": the running daemon is from an older arco. Restart it to run this one: its agents continue where they were if it saved them to, otherwise they wait to be resumed"
+      message +=
+        ": the running daemon is from an older arco. Restart it to run this one: its agents continue where they were if it saved them to, otherwise they wait to be resumed"
       next ??= "arco daemon restart"
     }
     if (json) process.stderr.write(JSON.stringify({ status: "error", reason, message, next: next ?? null }) + "\n")

@@ -39,7 +39,11 @@ const original = {
 async function run(...args: string[]) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: tmp, stdout: "pipe", stderr: "pipe" })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return { code, out: out.trim() ? JSON.parse(out) : null, err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null }
+  return {
+    code,
+    out: out.trim() ? JSON.parse(out) : null,
+    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
+  }
 }
 const read = () => JSON.parse(readFileSync(settings, "utf8"))
 
@@ -55,10 +59,20 @@ afterAll(async () => {
 }, 30000)
 
 test("install adds arco's hooks next to the user's own, once", async () => {
-  expect((await run("hooks", "status")).out.files[0]).toMatchObject({ account: "claude:default", installed: [], others: 2 })
+  expect((await run("hooks", "status")).out.files[0]).toMatchObject({
+    account: "claude:default",
+    installed: [],
+    others: 2,
+  })
   const r = await run("hooks", "install")
   expect(r.code).toBe(0)
-  expect(r.out.files[0].installed.sort()).toEqual(["Notification", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"])
+  expect(r.out.files[0].installed.sort()).toEqual([
+    "Notification",
+    "SessionEnd",
+    "SessionStart",
+    "Stop",
+    "UserPromptSubmit",
+  ])
   expect(r.out.files[0].backup).toBe(`${settings}.arco-backup`)
   expect(JSON.parse(readFileSync(`${settings}.arco-backup`, "utf8"))).toEqual(original)
 

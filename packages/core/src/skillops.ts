@@ -21,9 +21,21 @@ import {
   type ScopeRef,
   type SkillMeta,
 } from "./skills.ts"
-import { auditSkill, fetchSource, latestCommit, parseSkillSource, type FetchedSource, type SkillAudit, type SkillSource } from "./skillsource.ts"
+import {
+  auditSkill,
+  fetchSource,
+  latestCommit,
+  parseSkillSource,
+  type FetchedSource,
+  type SkillAudit,
+  type SkillSource,
+} from "./skillsource.ts"
 
-const listNames = (skills: { name: string }[], max = 12) => skills.slice(0, max).map((s) => s.name).join(", ") + (skills.length > max ? `, and ${skills.length - max} more` : "")
+const listNames = (skills: { name: string }[], max = 12) =>
+  skills
+    .slice(0, max)
+    .map((s) => s.name)
+    .join(", ") + (skills.length > max ? `, and ${skills.length - max} more` : "")
 
 export interface SourceListing {
   source: string
@@ -32,17 +44,29 @@ export interface SourceListing {
 }
 
 /** The skills a source holds, with skills.sh's audits when asked. */
-export async function inspectSource(spec: string, cwd: string, opts: { audits?: boolean; ref?: string | null } = {}): Promise<SourceListing> {
+export async function inspectSource(
+  spec: string,
+  cwd: string,
+  opts: { audits?: boolean; ref?: string | null } = {},
+): Promise<SourceListing> {
   const src = parseSkillSource(spec, cwd)
   if (opts.ref) src.ref = opts.ref
   const fetched = await fetchSource(src)
   try {
     const found = discoverSkills(fetched.dir, src.subpath)
-    const audits = opts.audits ? await Promise.all(found.map((s) => auditSkill(src.ownerRepo, s.name))) : found.map(() => null)
+    const audits = opts.audits
+      ? await Promise.all(found.map((s) => auditSkill(src.ownerRepo, s.name)))
+      : found.map(() => null)
     return {
       source: src.source,
       commit: fetched.commit,
-      skills: found.map((s, i) => ({ name: s.name, description: s.description, path: s.path, internal: s.internal, audit: audits[i] ?? null })),
+      skills: found.map((s, i) => ({
+        name: s.name,
+        description: s.description,
+        path: s.path,
+        internal: s.internal,
+        audit: audits[i] ?? null,
+      })),
     }
   } finally {
     fetched.cleanup()
@@ -62,7 +86,12 @@ export const JUNCTION_NOTE =
   "Claude Code's link is a junction: Windows Developer Mode is off, so arco can't make symlinks, and git can't share a junction. arco keeps it out of git on this machine; a teammate's clone makes its own with arco skills restore. To share real links instead: arco skills links --enable"
 
 function failedBy(a: SkillAudit) {
-  return a.providers.filter((p) => p.status === "fail").map((p) => p.provider).join(", ") || "an auditor"
+  return (
+    a.providers
+      .filter((p) => p.status === "fail")
+      .map((p) => p.provider)
+      .join(", ") || "an auditor"
+  )
 }
 
 /**
@@ -70,23 +99,36 @@ function failedBy(a: SkillAudit) {
  * them or asks for all. A skill an auditor failed, or one that would replace a skill from somewhere
  * else (or of the user's own), is skipped unless forced.
  */
-export async function addSkills(ref: ScopeRef, p: { spec: string; cwd: string; names: string[]; all: boolean; force: boolean; ref?: string | null }): Promise<AddResult> {
+export async function addSkills(
+  ref: ScopeRef,
+  p: { spec: string; cwd: string; names: string[]; all: boolean; force: boolean; ref?: string | null },
+): Promise<AddResult> {
   const src = parseSkillSource(p.spec, p.cwd)
   if (p.ref) src.ref = p.ref
   const want = [...src.skills, ...p.names].map(sanitizeName)
   const fetched = await fetchSource(src)
   try {
     const found = discoverSkills(fetched.dir, src.subpath)
-    if (!found.length) throw new ArcoError("no_skills", `${src.source} has no skills (no SKILL.md with a name and a description).`)
+    if (!found.length)
+      throw new ArcoError("no_skills", `${src.source} has no skills (no SKILL.md with a name and a description).`)
     let chosen: SkillMeta[]
     if (want.length) {
       const missing = want.filter((w) => !found.some((s) => s.name === w))
-      if (missing.length) throw new ArcoError("not_found", `${src.source} has no skill ${missing.join(", ")}. It has: ${listNames(found)}.`, `arco skills add ${p.spec} --list`)
+      if (missing.length)
+        throw new ArcoError(
+          "not_found",
+          `${src.source} has no skill ${missing.join(", ")}. It has: ${listNames(found)}.`,
+          `arco skills add ${p.spec} --list`,
+        )
       chosen = found.filter((s) => want.includes(s.name))
     } else {
       const visible = found.filter((s) => !s.internal)
       if (visible.length > 1 && !p.all) {
-        throw new ArcoError("choose_skills", `${src.source} has ${visible.length} skills: ${listNames(visible)}. Name the ones you want with --skill, or take them all with --all.`, `arco skills add ${p.spec} --skill ${visible[0]!.name}`)
+        throw new ArcoError(
+          "choose_skills",
+          `${src.source} has ${visible.length} skills: ${listNames(visible)}. Name the ones you want with --skill, or take them all with --all.`,
+          `arco skills add ${p.spec} --skill ${visible[0]!.name}`,
+        )
       }
       chosen = visible
     }
@@ -98,17 +140,38 @@ export async function addSkills(ref: ScopeRef, p: { spec: string; cwd: string; n
     for (const s of chosen) {
       const audit = audits[s.name]!
       if (audit.status === "fail" && !p.force) {
-        skipped.push({ name: s.name, reason: `failed a security audit (${failedBy(audit)}); --force installs it anyway` })
+        skipped.push({
+          name: s.name,
+          reason: `failed a security audit (${failedBy(audit)}); --force installs it anyway`,
+        })
         continue
       }
       const prev = existing.get(s.name)
       if (prev && !p.force && prev.state !== "missing" && (prev.state === "untracked" || prev.source !== src.source)) {
-        skipped.push({ name: s.name, reason: prev.state === "untracked" ? "a skill of that name is already there, not from a source; --force replaces it" : `already installed from ${prev.source}; --force replaces it` })
+        skipped.push({
+          name: s.name,
+          reason:
+            prev.state === "untracked"
+              ? "a skill of that name is already there, not from a source; --force replaces it"
+              : `already installed from ${prev.source}; --force replaces it`,
+        })
         continue
       }
-      installed.push(await installSkill(ref, s, { source: src.source, sourceType: src.type, sourceUrl: src.url, ref: src.ref, commit: fetched.commit, treeId: await fetched.treeId(s.dir) }))
+      installed.push(
+        await installSkill(ref, s, {
+          source: src.source,
+          sourceType: src.type,
+          sourceUrl: src.url,
+          ref: src.ref,
+          commit: fetched.commit,
+          treeId: await fetched.treeId(s.dir),
+        }),
+      )
     }
-    const notes = ref.scope === "project" && installed.length && process.platform === "win32" && linkKind() === "junction" ? [JUNCTION_NOTE] : []
+    const notes =
+      ref.scope === "project" && installed.length && process.platform === "win32" && linkKind() === "junction"
+        ? [JUNCTION_NOTE]
+        : []
     return { source: src.source, installed, skipped, audits, notes }
   } finally {
     fetched.cleanup()
@@ -140,7 +203,8 @@ export interface SkillUpdate {
   note: string | null
 }
 
-const skillDirIn = (fetched: FetchedSource, skillPath: string | undefined) => (skillPath ? path.join(fetched.dir, ...path.posix.dirname(skillPath).split("/")) : null)
+const skillDirIn = (fetched: FetchedSource, skillPath: string | undefined) =>
+  skillPath ? path.join(fetched.dir, ...path.posix.dirname(skillPath).split("/")) : null
 
 /** Whether each installed skill has a newer version at its source. */
 export async function checkSkills(ref: ScopeRef, names: string[] = []): Promise<SkillUpdate[]> {
@@ -158,7 +222,12 @@ async function planUpdates(ref: ScopeRef, names: string[]): Promise<Planned[]> {
   const states = new Map(listSkills(ref).map((s) => [s.name, s.state]))
   const pick = Object.entries(entries).filter(([n]) => !names.length || names.includes(n))
   const missing = names.filter((n) => !entries[n])
-  if (missing.length) throw new ArcoError("not_found", `${missing.join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} installed from a source here.`, ref.scope === "global" ? "arco skills ls --global" : "arco skills ls")
+  if (missing.length)
+    throw new ArcoError(
+      "not_found",
+      `${missing.join(", ")} ${missing.length > 1 ? "aren't" : "isn't"} installed from a source here.`,
+      ref.scope === "global" ? "arco skills ls --global" : "arco skills ls",
+    )
   // One fetch per source and ref.
   const groups = new Map<string, [string, GlobalLockEntry | ProjectLockEntry][]>()
   for (const [n, e] of pick) {
@@ -168,7 +237,13 @@ async function planUpdates(ref: ScopeRef, names: string[]): Promise<Planned[]> {
   const out: Planned[] = []
   for (const group of groups.values()) {
     const src = sourceOf(ref, group[0]![1])
-    const base = (n: string, e: GlobalLockEntry | ProjectLockEntry, status: SkillUpdate["status"], latest: string | null, note: string | null): Planned => ({
+    const base = (
+      n: string,
+      e: GlobalLockEntry | ProjectLockEntry,
+      status: SkillUpdate["status"],
+      latest: string | null,
+      note: string | null,
+    ): Planned => ({
       update: { name: n, scope: ref.scope, source: e.source, current: e.commit ?? null, latest, status, note },
       entry: e,
       src,
@@ -179,7 +254,8 @@ async function planUpdates(ref: ScopeRef, names: string[]): Promise<Planned[]> {
       continue
     }
     if (latest && group.every(([, e]) => e.commit === latest)) {
-      for (const [n, e] of group) out.push(base(n, e, states.get(n) === "modified" ? "modified" : "current", latest, null))
+      for (const [n, e] of group)
+        out.push(base(n, e, states.get(n) === "modified" ? "modified" : "current", latest, null))
       continue
     }
     let fetched: FetchedSource
@@ -191,19 +267,25 @@ async function planUpdates(ref: ScopeRef, names: string[]): Promise<Planned[]> {
     }
     try {
       for (const [n, e] of group) {
-        const dir = src.type === "local" ? (discoverSkills(fetched.dir).find((s) => s.name === n)?.dir ?? null) : skillDirIn(fetched, e.skillPath)
+        const dir =
+          src.type === "local"
+            ? (discoverSkills(fetched.dir).find((s) => s.name === n)?.dir ?? null)
+            : skillDirIn(fetched, e.skillPath)
         if (!dir) {
           out.push(base(n, e, "unknown", latest, "the source no longer has it"))
           continue
         }
         let changed: boolean
-        if ("computedHash" in e && typeof e.computedHash === "string") changed = !e.computedHash || skillHash(dir) !== e.computedHash
+        if ("computedHash" in e && typeof e.computedHash === "string")
+          changed = !e.computedHash || skillHash(dir) !== e.computedHash
         else {
           const tree = await fetched.treeId(dir)
           changed = !(e as GlobalLockEntry).skillFolderHash || tree !== (e as GlobalLockEntry).skillFolderHash
         }
         const status = states.get(n) === "modified" ? "modified" : changed ? "update" : "current"
-        out.push(base(n, e, status, fetched.commit, status === "modified" ? "changed here since it was installed" : null))
+        out.push(
+          base(n, e, status, fetched.commit, status === "modified" ? "changed here since it was installed" : null),
+        )
       }
     } finally {
       fetched.cleanup()
@@ -216,9 +298,17 @@ async function planUpdates(ref: ScopeRef, names: string[]): Promise<Planned[]> {
  * Updates skills with a newer version at their source (all, or the ones named). One changed here
  * is left as it is unless forced.
  */
-export async function updateSkills(ref: ScopeRef, names: string[], force: boolean): Promise<{ updated: InstalledSkill[]; skipped: { name: string; reason: string }[] }> {
-  const plan = (await planUpdates(ref, names)).filter((p) => p.update.status === "update" || (force && p.update.status === "modified"))
-  const skipped = (await checkSkillsCache(ref, names, plan)).filter((u) => u.status === "modified" && !force).map((u) => ({ name: u.name, reason: "changed here since it was installed; --force replaces it" }))
+export async function updateSkills(
+  ref: ScopeRef,
+  names: string[],
+  force: boolean,
+): Promise<{ updated: InstalledSkill[]; skipped: { name: string; reason: string }[] }> {
+  const plan = (await planUpdates(ref, names)).filter(
+    (p) => p.update.status === "update" || (force && p.update.status === "modified"),
+  )
+  const skipped = (await checkSkillsCache(ref, names, plan))
+    .filter((u) => u.status === "modified" && !force)
+    .map((u) => ({ name: u.name, reason: "changed here since it was installed; --force replaces it" }))
   const updated: InstalledSkill[] = []
   await reinstall(ref, plan, null, updated)
   return { updated, skipped }
@@ -229,11 +319,24 @@ async function checkSkillsCache(ref: ScopeRef, names: string[], plan: Planned[])
   const planned = new Set(plan.map((p) => p.update.name))
   return listSkills(ref)
     .filter((s) => s.state === "modified" && !planned.has(s.name) && (!names.length || names.includes(s.name)))
-    .map((s) => ({ name: s.name, scope: ref.scope, source: s.source ?? "", current: s.commit, latest: null, status: "modified" as const, note: null }))
+    .map((s) => ({
+      name: s.name,
+      scope: ref.scope,
+      source: s.source ?? "",
+      current: s.commit,
+      latest: null,
+      status: "modified" as const,
+      note: null,
+    }))
 }
 
 /** Installs each planned skill again from its source: at its latest commit, or at `pin` per skill. */
-async function reinstall(ref: ScopeRef, plan: Planned[], pin: ((name: string) => string | null) | null, out: InstalledSkill[]) {
+async function reinstall(
+  ref: ScopeRef,
+  plan: Planned[],
+  pin: ((name: string) => string | null) | null,
+  out: InstalledSkill[],
+) {
   const groups = new Map<string, Planned[]>()
   for (const p of plan) {
     const key = `${p.entry.sourceType} ${p.entry.source} ${p.entry.ref ?? ""} ${pin?.(p.update.name) ?? ""}`
@@ -245,11 +348,23 @@ async function reinstall(ref: ScopeRef, plan: Planned[], pin: ((name: string) =>
     try {
       const all = discoverSkills(fetched.dir)
       for (const p of group) {
-        const want = p.src.type === "local" ? all.find((s) => s.name === p.update.name) : all.find((s) => s.path === p.entry.skillPath)
+        const want =
+          p.src.type === "local"
+            ? all.find((s) => s.name === p.update.name)
+            : all.find((s) => s.path === p.entry.skillPath)
         if (!want) continue
         // Installed under the name it has here, even if the source renamed it.
         const meta = { ...want, name: p.update.name }
-        out.push(await installSkill(ref, meta, { source: p.src.source, sourceType: p.src.type, sourceUrl: p.src.url, ref: p.src.ref, commit: fetched.commit, treeId: await fetched.treeId(want.dir) }))
+        out.push(
+          await installSkill(ref, meta, {
+            source: p.src.source,
+            sourceType: p.src.type,
+            sourceUrl: p.src.url,
+            ref: p.src.ref,
+            commit: fetched.commit,
+            treeId: await fetched.treeId(want.dir),
+          }),
+        )
       }
     } finally {
       fetched.cleanup()
@@ -265,14 +380,31 @@ async function reinstall(ref: ScopeRef, plan: Planned[], pin: ((name: string) =>
 export async function restoreSkills(
   ref: ScopeRef,
   force: boolean,
-): Promise<{ restored: string[]; linked: number; problems: { name: string; reason: string }[]; links: ReturnType<typeof repairProjectLinks> | null }> {
+): Promise<{
+  restored: string[]
+  linked: number
+  problems: { name: string; reason: string }[]
+  links: ReturnType<typeof repairProjectLinks> | null
+}> {
   const entries = lockEntries(ref)
   const states = new Map(listSkills(ref).map((s) => [s.name, s.state]))
   const plan: Planned[] = []
   for (const [n, e] of Object.entries(entries)) {
     const st = states.get(n)
     if (st === "missing" || (st === "modified" && force)) {
-      plan.push({ update: { name: n, scope: ref.scope, source: e.source, current: e.commit ?? null, latest: null, status: "update", note: null }, entry: e, src: sourceOf(ref, e) })
+      plan.push({
+        update: {
+          name: n,
+          scope: ref.scope,
+          source: e.source,
+          current: e.commit ?? null,
+          latest: null,
+          status: "update",
+          note: null,
+        },
+        entry: e,
+        src: sourceOf(ref, e),
+      })
     }
   }
   const restored: InstalledSkill[] = []
@@ -282,12 +414,17 @@ export async function restoreSkills(
   } catch (e) {
     problems.push({ name: plan.map((p) => p.update.name).join(", "), reason: (e as Error).message })
   }
-  for (const p of plan) if (!restored.some((r) => r.name === p.update.name) && !problems.length) problems.push({ name: p.update.name, reason: "its source no longer has it" })
-  for (const [n, st] of states) if (st === "modified" && !force) problems.push({ name: n, reason: "changed here since it was installed; --force restores the locked version" })
+  for (const p of plan)
+    if (!restored.some((r) => r.name === p.update.name) && !problems.length)
+      problems.push({ name: p.update.name, reason: "its source no longer has it" })
+  for (const [n, st] of states)
+    if (st === "modified" && !force)
+      problems.push({ name: n, reason: "changed here since it was installed; --force restores the locked version" })
   // A project's links are put right too: missing, broken, junctions, committed copies (repairProjectLinks).
   const links = ref.scope === "project" ? repairProjectLinks(ref) : null
   // One that needs symlinks isn't a failure of restore's: arco skills links says how to get them.
-  for (const c of links?.changes ?? []) if (c.what === "left" && c.detail && !c.needsSymlinks) problems.push({ name: c.name, reason: c.detail })
+  for (const c of links?.changes ?? [])
+    if (c.what === "left" && c.detail && !c.needsSymlinks) problems.push({ name: c.name, reason: c.detail })
   let linked = 0
   for (const s of listSkills(ref)) {
     if (s.state === "missing") continue

@@ -32,7 +32,12 @@ export const AGENT_COLOR: Record<string, string> = {
 export const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 
 /** Sessions by what they need from the user, as the header and the start screen show them. */
-export function sessionCounts(list: SessionInfo[]): { working: number; waiting: number; attention: number; done: number } {
+export function sessionCounts(list: SessionInfo[]): {
+  working: number
+  waiting: number
+  attention: number
+  done: number
+} {
   const c = { working: 0, waiting: 0, attention: 0, done: 0 }
   for (const s of list) {
     if (s.done) c.done++
@@ -44,9 +49,11 @@ export function sessionCounts(list: SessionInfo[]): { working: number; waiting: 
 
 /** Glyph, color and label for a session's state, as precise as the evidence allows. */
 export function statusLook(s: SessionInfo, tick: number): { glyph: string; color: string; label: string } {
-  if (s.done && !["working", "starting"].includes(s.status)) return { glyph: icon("check"), color: C.green, label: "done" }
+  if (s.done && !["working", "starting"].includes(s.status))
+    return { glyph: icon("check"), color: C.green, label: "done" }
   // Snoozed and not at work: out of the way until then (something it needs you for ends it).
-  if (isSnoozed(s) && s.status !== "working" && s.status !== "starting") return { glyph: "z", color: C.faint, label: `snoozed until ${clockAt(s.meta.snoozedUntil as number)}` }
+  if (isSnoozed(s) && s.status !== "working" && s.status !== "starting")
+    return { glyph: "z", color: C.faint, label: `snoozed until ${clockAt(s.meta.snoozedUntil as number)}` }
   switch (s.status) {
     case "starting":
       return { glyph: SPIN[tick % SPIN.length]!, color: C.dim, label: "starting" }
@@ -58,7 +65,12 @@ export function statusLook(s: SessionInfo, tick: number): { glyph: string; color
       if (s.meta.blocker) return { glyph: icon("question"), color: C.yellow, label: `needs ${String(s.meta.blocker)}` }
       if (s.meta.turnFailed) {
         const f = s.meta.turnFailed as TurnFailure
-        if (f.retryAt) return { glyph: icon("waiting"), color: C.yellow, label: `turn failed, retrying in ${Math.max(0, Math.ceil((f.retryAt - Date.now()) / 1000))}s` }
+        if (f.retryAt)
+          return {
+            glyph: icon("waiting"),
+            color: C.yellow,
+            label: `turn failed, retrying in ${Math.max(0, Math.ceil((f.retryAt - Date.now()) / 1000))}s`,
+          }
         return { glyph: icon("cross"), color: C.red, label: "turn failed" }
       }
       if (s.attention) return { glyph: icon("question"), color: C.yellow, label: "needs input" }
@@ -87,7 +99,9 @@ export function isSnoozed(s: SessionInfo): boolean {
 export function clockAt(at: number): string {
   const d = new Date(at)
   const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`
+  return d.toDateString() === new Date().toDateString()
+    ? time
+    : `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`
 }
 
 /** Held by its usage limit: when that resets, or when arco has it go on (a minute after). */

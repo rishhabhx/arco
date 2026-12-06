@@ -19,7 +19,18 @@ import { ArcoError } from "./protocol.ts"
 import { paths } from "./paths.ts"
 import { resolveArgv } from "./adapters.ts"
 import { VERSION } from "./version.ts"
-import { NPM_PACKAGE, compareVersions, currentTarget, exeName, installKind, isVersion, packageManagerCommand, platformPackage, type InstallKind, type Target } from "./release.ts"
+import {
+  NPM_PACKAGE,
+  compareVersions,
+  currentTarget,
+  exeName,
+  installKind,
+  isVersion,
+  packageManagerCommand,
+  platformPackage,
+  type InstallKind,
+  type Target,
+} from "./release.ts"
 
 export const CHANNELS = ["latest", "next"] as const
 
@@ -31,9 +42,15 @@ export function registryUrl(): string {
 async function getJson(url: string, abbreviated = false): Promise<any> {
   let res: Response
   try {
-    res = await fetch(url, { headers: abbreviated ? { accept: "application/vnd.npm.install-v1+json" } : {}, signal: AbortSignal.timeout(20_000) })
+    res = await fetch(url, {
+      headers: abbreviated ? { accept: "application/vnd.npm.install-v1+json" } : {},
+      signal: AbortSignal.timeout(20_000),
+    })
   } catch (e: any) {
-    throw new ArcoError("registry_unreachable", `Couldn't reach the npm registry (${registryUrl()}): ${e?.message ?? e}`)
+    throw new ArcoError(
+      "registry_unreachable",
+      `Couldn't reach the npm registry (${registryUrl()}): ${e?.message ?? e}`,
+    )
   }
   if (res.status === 404) return null
   if (!res.ok) throw new ArcoError("registry_error", `The npm registry answered ${res.status} for ${url}`)
@@ -45,11 +62,16 @@ export async function resolveRelease(spec: string): Promise<string> {
   const doc = await getJson(`${registryUrl()}/${NPM_PACKAGE}`, true)
   if (!doc) throw new ArcoError("not_published", `${NPM_PACKAGE} isn't on ${registryUrl()} yet.`)
   if (isVersion(spec)) {
-    if (!doc.versions?.[spec.replace(/^v/, "")]) throw new ArcoError("no_such_version", `There is no arco ${spec} on the registry.`, "arco update --check")
+    if (!doc.versions?.[spec.replace(/^v/, "")])
+      throw new ArcoError("no_such_version", `There is no arco ${spec} on the registry.`, "arco update --check")
     return spec.replace(/^v/, "")
   }
   const v = doc["dist-tags"]?.[spec]
-  if (typeof v !== "string") throw new ArcoError("no_such_channel", `The registry has no "${spec}" release of arco (channels: ${CHANNELS.join(", ")}).`)
+  if (typeof v !== "string")
+    throw new ArcoError(
+      "no_such_channel",
+      `The registry has no "${spec}" release of arco (channels: ${CHANNELS.join(", ")}).`,
+    )
   return v
 }
 
@@ -63,7 +85,13 @@ export interface UpdateCheck {
 
 export async function checkUpdate(channel = "latest"): Promise<UpdateCheck> {
   const latest = await resolveRelease(channel)
-  return { current: VERSION, channel, latest, newer: compareVersions(latest, VERSION) > 0, install: await detectInstall() }
+  return {
+    current: VERSION,
+    channel,
+    latest,
+    newer: compareVersions(latest, VERSION) > 0,
+    install: await detectInstall(),
+  }
 }
 
 /** How this arco was installed; asks npm where its global folder is when that decides it. */
@@ -90,7 +118,11 @@ function packageManagerArgv(argv: string[]): string[] {
 
 async function npmGlobalRoot(): Promise<string | null> {
   try {
-    const p = Bun.spawn(packageManagerArgv(["npm", "root", "--global"]), { stdout: "pipe", stderr: "ignore", windowsHide: true })
+    const p = Bun.spawn(packageManagerArgv(["npm", "root", "--global"]), {
+      stdout: "pipe",
+      stderr: "ignore",
+      windowsHide: true,
+    })
     const out = (await new Response(p.stdout).text()).trim()
     return (await p.exited) === 0 && out ? out : null
   } catch {
@@ -111,16 +143,36 @@ export interface UpdateResult {
  * Updates to `spec` (a channel or a version). A channel older than this arco is not a downgrade
  * anyone asked for, so it is reported as up to date; an exact version is installed as asked.
  */
-export async function updateArco(spec = "latest", log: (line: string) => void = () => {}, exe = process.execPath): Promise<UpdateResult> {
+export async function updateArco(
+  spec = "latest",
+  log: (line: string) => void = () => {},
+  exe = process.execPath,
+): Promise<UpdateResult> {
   const install = await detectInstall(exe)
   const to = await resolveRelease(spec)
   const order = compareVersions(to, VERSION)
-  if (order === 0 || (order < 0 && !isVersion(spec))) return { from: VERSION, to: VERSION, updated: false, install, executable: exe }
+  if (order === 0 || (order < 0 && !isVersion(spec)))
+    return { from: VERSION, to: VERSION, updated: false, install, executable: exe }
 
-  if (install === "source") throw new ArcoError("source_checkout", "This arco runs from a source checkout; update it with git.", "git pull")
-  if (install === "npx") throw new ArcoError("npx_run", "npx runs whatever version it is asked for; there is nothing installed to update.", `npx ${NPM_PACKAGE}@${to}`)
-  if (install === "project") throw new ArcoError("project_install", "This arco is a dependency of a project, which pins its version; update it there.", `npm install ${NPM_PACKAGE}@${to}`)
-  if (install === "managed") throw new ArcoError("managed_install", `This arco (${exe}) was installed by another package manager; update it with that one.`)
+  if (install === "source")
+    throw new ArcoError("source_checkout", "This arco runs from a source checkout; update it with git.", "git pull")
+  if (install === "npx")
+    throw new ArcoError(
+      "npx_run",
+      "npx runs whatever version it is asked for; there is nothing installed to update.",
+      `npx ${NPM_PACKAGE}@${to}`,
+    )
+  if (install === "project")
+    throw new ArcoError(
+      "project_install",
+      "This arco is a dependency of a project, which pins its version; update it there.",
+      `npm install ${NPM_PACKAGE}@${to}`,
+    )
+  if (install === "managed")
+    throw new ArcoError(
+      "managed_install",
+      `This arco (${exe}) was installed by another package manager; update it with that one.`,
+    )
 
   cleanupMovedAside(exe)
   const command = packageManagerCommand(install, to)
@@ -128,7 +180,12 @@ export async function updateArco(spec = "latest", log: (line: string) => void = 
     log(`$ ${command.join(" ")}`)
     const moved = process.platform === "win32" ? moveAside(exe) : null
     // Its output is progress, not arco's result: all of it goes to stderr.
-    const p = Bun.spawn(packageManagerArgv(command), { stdin: "inherit", stdout: 2, stderr: "inherit", windowsHide: true })
+    const p = Bun.spawn(packageManagerArgv(command), {
+      stdin: "inherit",
+      stdout: 2,
+      stderr: "inherit",
+      windowsHide: true,
+    })
     const code = await p.exited
     if (code !== 0) {
       if (moved && !existsSync(exe)) {
@@ -137,7 +194,11 @@ export async function updateArco(spec = "latest", log: (line: string) => void = 
           renameSync(moved, exe)
         } catch {}
       }
-      throw new ArcoError("update_failed", `${command[0]} couldn't install ${NPM_PACKAGE}@${to} (exit ${code}).${process.platform === "win32" ? " If a file was busy, close arco's dashboards and stop the daemon first." : ""}`, process.platform === "win32" ? "arco daemon stop" : undefined)
+      throw new ArcoError(
+        "update_failed",
+        `${command[0]} couldn't install ${NPM_PACKAGE}@${to} (exit ${code}).${process.platform === "win32" ? " If a file was busy, close arco's dashboards and stop the daemon first." : ""}`,
+        process.platform === "win32" ? "arco daemon stop" : undefined,
+      )
     }
     return { from: VERSION, to, updated: true, install, executable: exe }
   }
@@ -149,12 +210,18 @@ export async function updateArco(spec = "latest", log: (line: string) => void = 
 }
 
 /** Downloads the platform package's executable, checks it, and puts it in place of `exe`. */
-export async function replaceExecutable(exe: string, target: Target, version: string, log: (line: string) => void = () => {}) {
+export async function replaceExecutable(
+  exe: string,
+  target: Target,
+  version: string,
+  log: (line: string) => void = () => {},
+) {
   const pkg = platformPackage(target)
   const meta = await getJson(`${registryUrl()}/${pkg}/${version}`)
   const tarball: string | undefined = meta?.dist?.tarball
   const integrity: string | undefined = meta?.dist?.integrity
-  if (!tarball || !integrity?.startsWith("sha512-")) throw new ArcoError("not_published", `${pkg} ${version} isn't on ${registryUrl()}.`)
+  if (!tarball || !integrity?.startsWith("sha512-"))
+    throw new ArcoError("not_published", `${pkg} ${version} isn't on ${registryUrl()}.`)
   log(`downloading ${pkg} ${version}`)
   let res: Response
   try {
@@ -165,7 +232,10 @@ export async function replaceExecutable(exe: string, target: Target, version: st
   if (!res.ok) throw new ArcoError("download_failed", `Downloading ${tarball} answered ${res.status}.`)
   const tgz = Buffer.from(await res.arrayBuffer())
   if ("sha512-" + createHash("sha512").update(tgz).digest("base64") !== integrity) {
-    throw new ArcoError("checksum_mismatch", `${pkg} ${version} doesn't match the registry's checksum; nothing was changed.`)
+    throw new ArcoError(
+      "checksum_mismatch",
+      `${pkg} ${version} doesn't match the registry's checksum; nothing was changed.`,
+    )
   }
   const binary = untar(Bun.gunzipSync(tgz), `package/bin/${exeName(target)}`)
   if (!binary) throw new ArcoError("bad_package", `${pkg} ${version} has no bin/${exeName(target)}.`)
@@ -175,7 +245,11 @@ export async function replaceExecutable(exe: string, target: Target, version: st
     writeFileSync(fresh, binary)
   } catch (e: any) {
     if (e?.code !== "EACCES" && e?.code !== "EPERM") throw e
-    throw new ArcoError("not_writable", `arco can't write to ${path.dirname(exe)}, where it is installed.`, process.platform === "win32" ? undefined : "sudo arco update")
+    throw new ArcoError(
+      "not_writable",
+      `arco can't write to ${path.dirname(exe)}, where it is installed.`,
+      process.platform === "win32" ? undefined : "sudo arco update",
+    )
   }
   if (process.platform !== "win32") chmodSync(fresh, 0o755)
   if (process.platform === "win32") {

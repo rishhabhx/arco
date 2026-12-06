@@ -33,7 +33,8 @@ async function readWindows(): Promise<string> {
     for (let i = 0; i < count[0]!; i++) {
       const o = i * RECORD
       // KEY_EVENT, key down: its UnicodeChar.
-      if (view.getUint16(o, true) === 1 && view.getInt32(o + 4, true) !== 0) text += String.fromCharCode(view.getUint16(o + 14, true))
+      if (view.getUint16(o, true) === 1 && view.getInt32(o + 4, true) !== 0)
+        text += String.fromCharCode(view.getUint16(o + 14, true))
     }
   }
   return text
@@ -58,5 +59,7 @@ const rest = text.replace(REPORT, (_m, code: string, index: string | undefined, 
   found[key] = "#" + r.slice(0, 2) + g.slice(0, 2) + b.slice(0, 2)
   return ""
 })
-process.stdout.write(`\r\nprobe fg=${found.fg ?? "none"} bg=${found.bg ?? "none"} c1=${found.c1 ?? "none"} extra=${rest.length}\r\n`)
+process.stdout.write(
+  `\r\nprobe fg=${found.fg ?? "none"} bg=${found.bg ?? "none"} c1=${found.c1 ?? "none"} extra=${rest.length}\r\n`,
+)
 process.exit(0)

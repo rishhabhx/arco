@@ -106,6 +106,10 @@ test("reported colours are kept and answer the session's colour queries, exactly
 }, 30000)
 
 test("the shell still takes typing after the queries", async () => {
-  await arco("send", sessionId, "echo still-$(21*2)".replace("$(21*2)", process.platform === "win32" ? "$(21*2)" : "$((21*2))"))
+  await arco(
+    "send",
+    sessionId,
+    "echo still-$(21*2)".replace("$(21*2)", process.platform === "win32" ? "$(21*2)" : "$((21*2))"),
+  )
   await waitFor(async () => (await screen()).includes("still-42"))
 }, 20000)

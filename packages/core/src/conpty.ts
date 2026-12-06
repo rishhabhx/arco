@@ -198,8 +198,18 @@ export class ConptyProcess {
     const { k32, conpty } = l
     const name = `\\\\.\\pipe\\arco-conpty-${process.pid}-${++pipeSeq}-${Math.random().toString(36).slice(2, 8)}`
     const pipe = (suffix: string) => {
-      const h = k32.CreateNamedPipeW(ptr(utf16z(name + suffix)), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_REJECT_REMOTE_CLIENTS, 1, 1 << 17, 1 << 17, 0, null)
-      if (h === 0n || h === 0xffffffffffffffffn) throw new Error(`could not create a pipe (error ${k32.GetLastError()})`)
+      const h = k32.CreateNamedPipeW(
+        ptr(utf16z(name + suffix)),
+        PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_REJECT_REMOTE_CLIENTS,
+        1,
+        1 << 17,
+        1 << 17,
+        0,
+        null,
+      )
+      if (h === 0n || h === 0xffffffffffffffffn)
+        throw new Error(`could not create a pipe (error ${k32.GetLastError()})`)
       return h
     }
     const inPipe = pipe("-in")
@@ -212,14 +222,22 @@ export class ConptyProcess {
       const hpc = new BigUint64Array(1)
       // A session's screen can already hold output (a setup script, or the agent before a resume):
       // the console asks where the cursor is (the daemon's mirror answers) and carries on from there.
-      const hr = conpty.ConptyCreatePseudoConsole(coord(this.opts.cols, this.opts.rows), inPipe, outPipe, PSEUDOCONSOLE_INHERIT_CURSOR, ptr(hpc))
+      const hr = conpty.ConptyCreatePseudoConsole(
+        coord(this.opts.cols, this.opts.rows),
+        inPipe,
+        outPipe,
+        PSEUDOCONSOLE_INHERIT_CURSOR,
+        ptr(hpc),
+      )
       if (hr !== 0) throw new Error(`could not create a pseudoconsole (HRESULT 0x${(hr >>> 0).toString(16)})`)
       this.hpc = hpc[0]!
       // OpenConsole owns duplicates of the pipe handles; ours only need to last until we connect.
       this.output = net.connect(name + "-out")
       this.input = net.connect(name + "-in")
       await Promise.all(
-        [this.output, this.input].map((s) => new Promise<void>((resolve, reject) => s.once("connect", resolve).once("error", reject))),
+        [this.output, this.input].map(
+          (s) => new Promise<void>((resolve, reject) => s.once("connect", resolve).once("error", reject)),
+        ),
       )
     } catch (e) {
       closePipes()
@@ -237,9 +255,12 @@ export class ConptyProcess {
     const size = new BigUint64Array(1)
     k32.InitializeProcThreadAttributeList(null, 1, 0, ptr(size))
     const attrs = new Uint8Array(Number(size[0]))
-    if (!k32.InitializeProcThreadAttributeList(ptr(attrs), 1, 0, ptr(size))) throw this.fail("could not prepare the process attributes")
+    if (!k32.InitializeProcThreadAttributeList(ptr(attrs), 1, 0, ptr(size)))
+      throw this.fail("could not prepare the process attributes")
     try {
-      if (!k32.UpdateProcThreadAttribute(ptr(attrs), 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, this.hpc, 8n, null, null)) {
+      if (
+        !k32.UpdateProcThreadAttribute(ptr(attrs), 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, this.hpc, 8n, null, null)
+      ) {
         throw this.fail("could not attach the pseudoconsole")
       }
       const si = new Uint8Array(112) // STARTUPINFOEXW
@@ -251,8 +272,22 @@ export class ConptyProcess {
       const pi = new Uint8Array(24) // PROCESS_INFORMATION
       const cmdline = utf16z(this.opts.argv.map(quoteArg).join(" "))
       const env = environmentBlock(this.opts.env)
-      const ok = k32.CreateProcessW(null, ptr(cmdline), null, null, 0, EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, ptr(env), ptr(utf16z(this.opts.cwd)), ptr(si), ptr(pi))
-      if (!ok) throw Object.assign(this.fail(`could not start ${this.opts.argv[0]} (error ${k32.GetLastError()})`), { launch: true })
+      const ok = k32.CreateProcessW(
+        null,
+        ptr(cmdline),
+        null,
+        null,
+        0,
+        EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+        ptr(env),
+        ptr(utf16z(this.opts.cwd)),
+        ptr(si),
+        ptr(pi),
+      )
+      if (!ok)
+        throw Object.assign(this.fail(`could not start ${this.opts.argv[0]} (error ${k32.GetLastError()})`), {
+          launch: true,
+        })
       this.hProcess = BigInt(read.u64(ptr(pi), 0))
       this.hThread = BigInt(read.u64(ptr(pi), 8))
       this.pid = read.u32(ptr(pi), 16)

@@ -19,7 +19,16 @@
  * from there, and so are the days before the window a record was last read for.
  */
 import path from "node:path"
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, type Stats } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+  type Stats,
+} from "node:fs"
 import { isInside, sessionHome } from "./projects.ts"
 import type { AccountProvider, AgentKind, ProjectInfo, SessionInfo } from "./types.ts"
 import { antigravityConversationCwd, antigravityTranscript, parseAgyStep } from "./antigravity.ts"
@@ -93,7 +102,12 @@ export interface ActivityReport {
   byAgent: ActivitySeries[]
   /** Every model that used tokens in the window, most tokens first. */
   byModel: ModelUsage[]
-  byAccount: (ActivitySeries & { accountId: string; costUSD: number | null; costSource: string; limits: SessionInfo["meta"]["usage"] | null })[]
+  byAccount: (ActivitySeries & {
+    accountId: string
+    costUSD: number | null
+    costSource: string
+    limits: SessionInfo["meta"]["usage"] | null
+  })[]
   byProject: (ActivitySeries & { projectId: string; live: { working: number; waiting: number; attention: number } })[]
   reviews: { requested: number[]; approved: number[]; changesRequested: number[]; merges: number[]; prs: number[] }
   /** What isn't known and why, shown under the graphs. */
@@ -187,7 +201,10 @@ interface SavedRecord {
   nativeId: string | null
   cwd: string | null
   days: Record<string, [prompts: number, turns: number, tokens: number]>
-  models: Record<string, Record<string, [total: number, input: number, output: number, cacheRead: number | null, cacheWrite: number | null]>>
+  models: Record<
+    string,
+    Record<string, [total: number, input: number, output: number, cacheRead: number | null, cacheWrite: number | null]>
+  >
 }
 
 /** The format is in the name, so an older arco never replaces a newer file (and loses its records). */
@@ -210,9 +227,19 @@ function readSaved(file: string): Map<string, SavedRecord> {
 function savedToRecord(r: SavedRecord): RecordActivity {
   const models = new Map<string, Map<string, TokenParts>>()
   for (const [model, byDay] of Object.entries(r.models)) {
-    models.set(model, new Map(Object.entries(byDay).map(([day, [total, input, output, cacheRead, cacheWrite]]) => [day, { total, input, output, cacheRead, cacheWrite }])))
+    models.set(
+      model,
+      new Map(
+        Object.entries(byDay).map(([day, [total, input, output, cacheRead, cacheWrite]]) => [
+          day,
+          { total, input, output, cacheRead, cacheWrite },
+        ]),
+      ),
+    )
   }
-  const days = new Map(Object.entries(r.days).map(([day, [prompts, turns, tokens]]) => [day, { prompts, turns, tokens }]))
+  const days = new Map(
+    Object.entries(r.days).map(([day, [prompts, turns, tokens]]) => [day, { prompts, turns, tokens }]),
+  )
   return { file: r.file, agent: r.agent, accountId: r.accountId, nativeId: r.nativeId, cwd: r.cwd, days, models }
 }
 
@@ -238,13 +265,24 @@ export class ActivityScanner {
   constructor(private opts: ScannerOptions = {}) {}
 
   /** `carried`: byte ranges per record file (by recordKey) copied in from another account. */
-  async scan(roots: { provider: AccountProvider; accountId: string; dir: string }[], days: number, now = Date.now(), carried?: Map<string, [number, number][]>): Promise<RecordActivity[]> {
+  async scan(
+    roots: { provider: AccountProvider; accountId: string; dir: string }[],
+    days: number,
+    now = Date.now(),
+    carried?: Map<string, [number, number][]>,
+  ): Promise<RecordActivity[]> {
     const since = new Date(lastDays(days, now)[0]! + "T00:00:00").getTime()
     if (this.opts.historyFile && !this.saved) this.saved = readSaved(this.opts.historyFile)
     const seen = new Set<string>()
     for (const root of roots) {
       const list =
-        root.provider === "claude" ? claudeFiles(root.dir) : root.provider === "codex" ? codexFiles(root.dir, days, now) : root.provider === "antigravity" ? agyFiles(root.dir) : []
+        root.provider === "claude"
+          ? claudeFiles(root.dir)
+          : root.provider === "codex"
+            ? codexFiles(root.dir, days, now)
+            : root.provider === "antigravity"
+              ? agyFiles(root.dir)
+              : []
       for (const file of list) {
         let st: Stats
         try {
@@ -257,7 +295,15 @@ export class ActivityScanner {
         let s = this.files.get(file)
         if (!s || st.size < s.offset || since < s.since) {
           s = {
-            rec: { file, agent: root.provider as RecordActivity["agent"], accountId: root.accountId, nativeId: null, cwd: null, days: new Map(), models: new Map() },
+            rec: {
+              file,
+              agent: root.provider as RecordActivity["agent"],
+              accountId: root.accountId,
+              nativeId: null,
+              cwd: null,
+              days: new Map(),
+              models: new Map(),
+            },
             since,
             offset: 0,
             messages: new Map(),
@@ -301,7 +347,8 @@ export class ActivityScanner {
     }
     for (const [day, c] of s.rec.days) days[day] = [c.prompts, c.turns, c.tokens]
     for (const [model, byDay] of s.rec.models) {
-      for (const [day, t] of byDay) (models[model] ??= {})[day] = [t.total, t.input, t.output, t.cacheRead, t.cacheWrite]
+      for (const [day, t] of byDay)
+        (models[model] ??= {})[day] = [t.total, t.input, t.output, t.cacheRead, t.cacheWrite]
     }
     // A record without work (only tool output, or nothing yet) has nothing to keep.
     if (!Object.keys(days).length) return
@@ -416,8 +463,18 @@ function claudeLine(s: FileState, line: string, since: number, count = true) {
     const input = u.input_tokens ?? 0
     const output = u.output_tokens ?? 0
     const cacheWrite = u.cache_creation_input_tokens ?? 0
-    const parts = { total: input + cacheWrite + output, input, output, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite }
-    s.messages.set(j.message.id, { day, model: typeof j.message.model === "string" && j.message.model ? j.message.model : "unknown", parts })
+    const parts = {
+      total: input + cacheWrite + output,
+      input,
+      output,
+      cacheRead: u.cache_read_input_tokens ?? 0,
+      cacheWrite,
+    }
+    s.messages.set(j.message.id, {
+      day,
+      model: typeof j.message.model === "string" && j.message.model ? j.message.model : "unknown",
+      parts,
+    })
   }
 }
 
@@ -454,7 +511,13 @@ function codexLine(s: FileState, line: string, since: number, count = true) {
     const cached = t.cached_input_tokens ?? 0
     const input = Math.max(0, (t.input_tokens ?? 0) - cached)
     const output = t.output_tokens ?? 0
-    const now: TokenParts = { total: input + output, input, output, cacheRead: cached, cacheWrite: typeof t.cache_write_input_tokens === "number" ? t.cache_write_input_tokens : null }
+    const now: TokenParts = {
+      total: input + output,
+      input,
+      output,
+      cacheRead: cached,
+      cacheWrite: typeof t.cache_write_input_tokens === "number" ? t.cache_write_input_tokens : null,
+    }
     const grew = (a: number | null, b: number | null) => (a === null ? null : Math.max(0, a - (b ?? 0)))
     const delta: TokenParts = {
       total: Math.max(0, now.total - s.last.total),
@@ -476,12 +539,19 @@ function agyLine(s: FileState, line: string, since: number) {
   const step = parseAgyStep(line)
   if (!step || step.at === null || step.at < since) return
   const day = dayKey(step.at)
-  if (step.type === "USER_INPUT" && (step.source === null || step.source === "USER_EXPLICIT")) bump(s.rec, day).prompts++
+  if (step.type === "USER_INPUT" && (step.source === null || step.source === "USER_EXPLICIT"))
+    bump(s.rec, day).prompts++
   else if (step.type === "PLANNER_RESPONSE") {
     if (step.tokens) {
       const t = step.tokens
       bump(s.rec, day).tokens += t.input + t.output
-      addModel(s.rec, step.model ?? "unknown", day, { total: t.input + t.output, input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: null })
+      addModel(s.rec, step.model ?? "unknown", day, {
+        total: t.input + t.output,
+        input: t.input,
+        output: t.output,
+        cacheRead: t.cacheRead,
+        cacheWrite: null,
+      })
     }
     // A reply that calls no tool ends the turn.
     if (!step.toolCalls) bump(s.rec, day).turns++
@@ -518,9 +588,15 @@ function codexFiles(dir: string, days: number, now: number): string[] {
   // Rollouts are filed by the day they started.
   for (let i = 0; i <= days + 1; i++) {
     const d = new Date(now - i * 86_400_000)
-    const folder = path.join(base, String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"))
+    const folder = path.join(
+      base,
+      String(d.getFullYear()),
+      String(d.getMonth() + 1).padStart(2, "0"),
+      String(d.getDate()).padStart(2, "0"),
+    )
     if (!existsSync(folder)) continue
-    for (const f of readdirSync(folder)) if (f.startsWith("rollout-") && f.endsWith(".jsonl")) out.push(path.join(folder, f))
+    for (const f of readdirSync(folder))
+      if (f.startsWith("rollout-") && f.endsWith(".jsonl")) out.push(path.join(folder, f))
   }
   return out
 }
@@ -548,7 +624,14 @@ export function buildActivity(input: {
   const days = lastDays(input.days, input.now)
   const index = new Map(days.map((d, i) => [d, i]))
   const zeros = () => days.map(() => 0)
-  const series = (key: string, label: string, agent: AgentKind | null): ActivitySeries => ({ key, label, agent, prompts: zeros(), turns: zeros(), tokens: zeros() })
+  const series = (key: string, label: string, agent: AgentKind | null): ActivitySeries => ({
+    key,
+    label,
+    agent,
+    prompts: zeros(),
+    turns: zeros(),
+    tokens: zeros(),
+  })
   const add = (sr: ActivitySeries, rec: RecordActivity) => {
     for (const [day, c] of rec.days) {
       const i = index.get(day)
@@ -575,7 +658,20 @@ export function buildActivity(input: {
     for (const [model, byDay] of rec.models) {
       const key = `${rec.agent} ${model}`
       let m = models.get(key)
-      if (!m) models.set(key, (m = { agent: rec.agent, model, tokens: zeros(), input: 0, output: 0, cacheRead: null, cacheWrite: null, parts: noTokens() }))
+      if (!m)
+        models.set(
+          key,
+          (m = {
+            agent: rec.agent,
+            model,
+            tokens: zeros(),
+            input: 0,
+            output: 0,
+            cacheRead: null,
+            cacheWrite: null,
+            parts: noTokens(),
+          }),
+        )
       for (const [day, t] of byDay) {
         const i = index.get(day)
         if (i === undefined) continue
@@ -585,7 +681,10 @@ export function buildActivity(input: {
     }
     if (!accounts.has(rec.accountId)) {
       const acc = input.accounts.find((a) => a.id === rec.accountId)
-      accounts.set(rec.accountId, series(rec.accountId, acc ? `${acc.provider}:${acc.label}` : rec.accountId, rec.agent))
+      accounts.set(
+        rec.accountId,
+        series(rec.accountId, acc ? `${acc.provider}:${acc.label}` : rec.accountId, rec.agent),
+      )
     }
     add(accounts.get(rec.accountId)!, rec)
     const p = projectOf(homeOf(rec, byNative))
@@ -597,14 +696,28 @@ export function buildActivity(input: {
 
   // OpenCode's records hold totals only: its days are unknown, not zero.
   const notes: string[] = []
-  const opencodeSeen = input.sessions.some((s) => s.agent === "opencode" && (s.lastActivityAt ?? s.createdAt) >= new Date(days[0]! + "T00:00:00").getTime())
+  const opencodeSeen = input.sessions.some(
+    (s) => s.agent === "opencode" && (s.lastActivityAt ?? s.createdAt) >= new Date(days[0]! + "T00:00:00").getTime(),
+  )
   if (opencodeSeen) {
     const unknown = () => days.map(() => null)
-    agents.set("opencode", { key: "opencode", label: "opencode", agent: "opencode", prompts: unknown(), turns: unknown(), tokens: unknown() })
+    agents.set("opencode", {
+      key: "opencode",
+      label: "opencode",
+      agent: "opencode",
+      prompts: unknown(),
+      turns: unknown(),
+      tokens: unknown(),
+    })
     notes.push("OpenCode: per-day numbers unknown (its records keep session totals only).")
   }
-  for (const [kind, label] of [["grok", "Grok Build"], ["fx", "fx"]] as const) {
-    const seen = input.sessions.some((s) => s.agent === kind && (s.lastActivityAt ?? s.createdAt) >= new Date(days[0]! + "T00:00:00").getTime())
+  for (const [kind, label] of [
+    ["grok", "Grok Build"],
+    ["fx", "fx"],
+  ] as const) {
+    const seen = input.sessions.some(
+      (s) => s.agent === kind && (s.lastActivityAt ?? s.createdAt) >= new Date(days[0]! + "T00:00:00").getTime(),
+    )
     if (!seen) continue
     const unknown = () => days.map(() => null)
     agents.set(kind, { key: kind, label: kind, agent: kind, prompts: unknown(), turns: unknown(), tokens: unknown() })
@@ -624,7 +737,8 @@ export function buildActivity(input: {
       c.cost = (c.cost ?? 0) + u.costUSD
       c.source = u.costSource ?? "reported"
     }
-    if (u.limits?.length && (!c.limits || (u.updatedAt ?? 0) > (c.limits.updatedAt ?? 0))) c.limits = { limits: u.limits, updatedAt: u.updatedAt }
+    if (u.limits?.length && (!c.limits || (u.updatedAt ?? 0) > (c.limits.updatedAt ?? 0)))
+      c.limits = { limits: u.limits, updatedAt: u.updatedAt }
     costs.set(s.accountId, c)
   }
 
@@ -647,7 +761,8 @@ export function buildActivity(input: {
     }
     return c
   }
-  const total = (sr: ActivitySeries) => sr.prompts.reduce<number>((n, v) => n + (v ?? 0), 0) + sr.tokens.reduce<number>((n, v) => n + (v ?? 0), 0)
+  const total = (sr: ActivitySeries) =>
+    sr.prompts.reduce<number>((n, v) => n + (v ?? 0), 0) + sr.tokens.reduce<number>((n, v) => n + (v ?? 0), 0)
   const sized = (m: TokenParts) => m.total + (m.cacheRead ?? 0)
   return {
     days,
@@ -655,7 +770,13 @@ export function buildActivity(input: {
     byModel: [...models.values()]
       .filter((m) => sized(m.parts) > 0)
       .sort((a, b) => b.parts.total - a.parts.total || sized(b.parts) - sized(a.parts))
-      .map(({ parts, ...m }) => ({ ...m, input: parts.input, output: parts.output, cacheRead: parts.cacheRead, cacheWrite: parts.cacheWrite })),
+      .map(({ parts, ...m }) => ({
+        ...m,
+        input: parts.input,
+        output: parts.output,
+        cacheRead: parts.cacheRead,
+        cacheWrite: parts.cacheWrite,
+      })),
     byAccount: [...accounts.entries()].map(([id, sr]) => ({
       ...sr,
       accountId: id,
@@ -673,8 +794,17 @@ export function buildActivity(input: {
 
 /** The history over the last `days` days (a year by default) of the records already read. */
 export function buildHistory(input: { records: RecordActivity[]; days?: number; now?: number }): ActivityHistory {
-  const r = buildActivity({ days: input.days ?? 365, now: input.now, records: input.records, sessions: [], events: [], projects: [], accounts: [] })
-  const across = (k: "prompts" | "turns" | "tokens") => r.days.map((_, i) => r.byAgent.reduce((n, a) => n + (a[k][i] ?? 0), 0))
+  const r = buildActivity({
+    days: input.days ?? 365,
+    now: input.now,
+    records: input.records,
+    sessions: [],
+    events: [],
+    projects: [],
+    accounts: [],
+  })
+  const across = (k: "prompts" | "turns" | "tokens") =>
+    r.days.map((_, i) => r.byAgent.reduce((n, a) => n + (a[k][i] ?? 0), 0))
   const prompts = across("prompts")
   const turns = across("turns")
   const tokens = across("tokens")
@@ -687,7 +817,9 @@ export function buildHistory(input: { records: RecordActivity[]; days?: number; 
   if (i >= 0 && !worked[i]) i-- // today without work yet doesn't end the streak
   while (i >= 0 && worked[i--]) currentStreak++
   const window = new Set(r.days)
-  const conversations = input.records.filter((rec) => [...rec.days].some(([d, c]) => window.has(d) && c.prompts + c.turns + c.tokens > 0)).length
+  const conversations = input.records.filter((rec) =>
+    [...rec.days].some(([d, c]) => window.has(d) && c.prompts + c.turns + c.tokens > 0),
+  ).length
   const first = worked.indexOf(true)
   return {
     days: r.days,

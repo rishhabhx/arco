@@ -33,7 +33,10 @@ export function resetFromText(text: string, ref = Date.now()): LimitReset | null
   if (epoch) return future(Number(epoch[1]) * 1000, ref)
 
   // In so long: "try again in 3 days 2 hours 15 minutes", "resets in 2h 13m".
-  const rel = /\b(?:try again|resets?|available again)\s+in\s+((?:\d+\s*(?:days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b(?:\s*,?\s*(?:and\s+)?)?)+)/i.exec(text)
+  const rel =
+    /\b(?:try again|resets?|available again)\s+in\s+((?:\d+\s*(?:days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b(?:\s*,?\s*(?:and\s+)?)?)+)/i.exec(
+      text,
+    )
   if (rel) {
     let ms = 0
     for (const m of rel[1]!.matchAll(/(\d+)\s*([a-z]+)/gi)) ms += Number(m[1]) * (UNIT_MS[m[2]!.toLowerCase()[0]!] ?? 0)
@@ -112,7 +115,14 @@ function wall(at: number, zone: string) {
     second: "numeric",
   }).formatToParts(new Date(at))
   const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0)
-  return { y: get("year"), m: get("month") - 1, d: get("day"), h: get("hour") % 24, mi: get("minute"), s: get("second") }
+  return {
+    y: get("year"),
+    m: get("month") - 1,
+    d: get("day"),
+    h: get("hour") % 24,
+    mi: get("minute"),
+    s: get("second"),
+  }
 }
 
 /** The instant a wall-clock time in `zone` names (days past the month's end roll over). */

@@ -29,7 +29,9 @@ function findExecutable() {
 
 const exe = findExecutable()
 if (!exe) {
-  console.error(`arco: there is no arco executable for ${process.platform}-${process.arch}${isMusl() ? " (musl)" : ""} in this install.`)
+  console.error(
+    `arco: there is no arco executable for ${process.platform}-${process.arch}${isMusl() ? " (musl)" : ""} in this install.`,
+  )
   console.error(`It comes in an optional dependency of ${PACKAGE}: reinstall without --omit=optional or --no-optional.`)
   process.exit(1)
 }

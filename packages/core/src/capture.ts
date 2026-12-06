@@ -40,7 +40,12 @@ function collect(stream: ReadableStream<Uint8Array>) {
 async function endTree(p: Bun.Subprocess) {
   if (process.platform === "win32") {
     try {
-      const t = Bun.spawn(["taskkill", "/pid", String(p.pid), "/T", "/F"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true })
+      const t = Bun.spawn(["taskkill", "/pid", String(p.pid), "/T", "/F"], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+        windowsHide: true,
+      })
       await Promise.race([t.exited, Bun.sleep(3000)])
     } catch {}
   }
@@ -48,8 +53,18 @@ async function endTree(p: Bun.Subprocess) {
 }
 
 /** Runs argv (already resolved) with stdin closed; throws only if it can't be started. */
-export async function capture(argv: string[], opts: { cwd?: string; env?: Record<string, string | undefined>; timeoutMs: number }): Promise<Captured> {
-  const p = Bun.spawn(argv, { cwd: opts.cwd, env: opts.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true })
+export async function capture(
+  argv: string[],
+  opts: { cwd?: string; env?: Record<string, string | undefined>; timeoutMs: number },
+): Promise<Captured> {
+  const p = Bun.spawn(argv, {
+    cwd: opts.cwd,
+    env: opts.env,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  })
   let timedOut = false
   const timer = setTimeout(() => {
     timedOut = true

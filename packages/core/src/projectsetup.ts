@@ -15,7 +15,18 @@
  * doesn't keep them), Codex and OpenCode the servers in .mcp.json.
  */
 import path from "node:path"
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { detectStack } from "./stack.ts"
 import { claudeHome, linkKind, makeLink } from "./skills.ts"
 
@@ -70,7 +81,11 @@ export interface McpServer {
 }
 
 /** The project's MCP servers from its .mcp.json; an error when the file can't be read. */
-export function readProjectMcp(root: string): { servers: Record<string, McpServer>; error: string | null; exists: boolean } {
+export function readProjectMcp(root: string): {
+  servers: Record<string, McpServer>
+  error: string | null
+  exists: boolean
+} {
   const file = path.join(root, ".mcp.json")
   if (!existsSync(file)) return { servers: {}, error: null, exists: false }
   try {
@@ -85,9 +100,13 @@ export function readProjectMcp(root: string): { servers: Record<string, McpServe
         type,
         ...(typeof s.command === "string" ? { command: s.command } : {}),
         ...(Array.isArray(s.args) ? { args: s.args.map(String) } : {}),
-        ...(s.env && typeof s.env === "object" ? { env: Object.fromEntries(Object.entries(s.env).map(([k, v]) => [k, String(v)])) } : {}),
+        ...(s.env && typeof s.env === "object"
+          ? { env: Object.fromEntries(Object.entries(s.env).map(([k, v]) => [k, String(v)])) }
+          : {}),
         ...(typeof s.url === "string" ? { url: s.url } : {}),
-        ...(s.headers && typeof s.headers === "object" ? { headers: Object.fromEntries(Object.entries(s.headers).map(([k, v]) => [k, String(v)])) } : {}),
+        ...(s.headers && typeof s.headers === "object"
+          ? { headers: Object.fromEntries(Object.entries(s.headers).map(([k, v]) => [k, String(v)])) }
+          : {}),
       }
     }
     return { servers, error: null, exists: true }
@@ -102,8 +121,9 @@ export function readProjectMcp(root: string): { servers: Record<string, McpServe
  */
 function handOnProblem(s: McpServer): string | null {
   const values = [s.command, s.url, ...(s.args ?? []), ...Object.values(s.env ?? {}), ...Object.values(s.headers ?? {})]
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: the message names the ${...} syntax
-  if (values.some((v) => typeof v === "string" && /\$\{[^}]+\}/.test(v))) return "it uses ${...} values; add it to the agent's own config"
+  if (values.some((v) => typeof v === "string" && /\$\{[^}]+\}/.test(v)))
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the message names the ${...} syntax
+    return "it uses ${...} values; add it to the agent's own config"
   if (s.type === "stdio" && !s.command) return "it has no command"
   if (s.type !== "stdio" && !s.url) return "it has no url"
   if (s.type === "sse") return "Codex and OpenCode take stdio and HTTP servers, not SSE"
@@ -112,10 +132,16 @@ function handOnProblem(s: McpServer): string | null {
 
 const tomlKey = (k: string) => (/^[A-Za-z0-9_-]+$/.test(k) ? k : JSON.stringify(k))
 const tomlStrings = (a: string[]) => `[${a.map((x) => JSON.stringify(x)).join(",")}]`
-const tomlTable = (o: Record<string, string>) => `{ ${Object.entries(o).map(([k, v]) => `${tomlKey(k)} = ${JSON.stringify(v)}`).join(", ")} }`
+const tomlTable = (o: Record<string, string>) =>
+  `{ ${Object.entries(o)
+    .map(([k, v]) => `${tomlKey(k)} = ${JSON.stringify(v)}`)
+    .join(", ")} }`
 
 /** -c flags that give Codex the project's servers (arco's own name is kept for arco's tools). */
-export function codexMcpArgs(servers: Record<string, McpServer>): { args: string[]; skipped: { name: string; reason: string }[] } {
+export function codexMcpArgs(servers: Record<string, McpServer>): {
+  args: string[]
+  skipped: { name: string; reason: string }[]
+} {
   const args: string[] = []
   const skipped: { name: string; reason: string }[] = []
   for (const [name, s] of Object.entries(servers)) {
@@ -139,7 +165,10 @@ export function codexMcpArgs(servers: Record<string, McpServer>): { args: string
 }
 
 /** OpenCode's `mcp` entries for the project's servers. */
-export function opencodeMcp(servers: Record<string, McpServer>): { mcp: Record<string, unknown>; skipped: { name: string; reason: string }[] } {
+export function opencodeMcp(servers: Record<string, McpServer>): {
+  mcp: Record<string, unknown>
+  skipped: { name: string; reason: string }[]
+} {
   const mcp: Record<string, unknown> = {}
   const skipped: { name: string; reason: string }[] = []
   for (const [name, s] of Object.entries(servers)) {
@@ -151,7 +180,12 @@ export function opencodeMcp(servers: Record<string, McpServer>): { mcp: Record<s
     }
     mcp[name] =
       s.type === "stdio"
-        ? { type: "local", command: [s.command!, ...(s.args ?? [])], ...(s.env ? { environment: s.env } : {}), enabled: true }
+        ? {
+            type: "local",
+            command: [s.command!, ...(s.args ?? [])],
+            ...(s.env ? { environment: s.env } : {}),
+            enabled: true,
+          }
         : { type: "remote", url: s.url, ...(s.headers ? { headers: s.headers } : {}), enabled: true }
   }
   return { mcp, skipped }
@@ -189,16 +223,27 @@ export function agentsMdDraft(root: string): string {
   } catch {}
   const name = pkg?.name ?? path.basename(root)
   const stack = detectStack(root).map((s) => s.topic)
-  const lines = [`# ${name}`, "", pkg?.description ? String(pkg.description) : "What this project is and does: not written yet.", ""]
+  const lines = [
+    `# ${name}`,
+    "",
+    pkg?.description ? String(pkg.description) : "What this project is and does: not written yet.",
+    "",
+  ]
   if (stack.length) lines.push(`Built with ${stack.join(", ")}.`, "")
   lines.push("## Commands", "")
   const install = installCommand(root)
   if (install) lines.push(`- Install: \`${install}\``)
   const scripts = Object.keys(pkg?.scripts ?? {})
-  for (const s of SCRIPT_ORDER.filter((x) => scripts.includes(x))) lines.push(`- ${s[0]!.toUpperCase()}${s.slice(1)}: \`${runner(root)} ${s}\``)
+  for (const s of SCRIPT_ORDER.filter((x) => scripts.includes(x)))
+    lines.push(`- ${s[0]!.toUpperCase()}${s.slice(1)}: \`${runner(root)} ${s}\``)
   if (!install && !scripts.length) lines.push("- Not written yet: how to build, test and run it.")
   lines.push("", "## Layout", "")
-  const dirs = readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && !["node_modules", "dist", "build", "target", "vendor", "out"].includes(e.name))
+  const dirs = readdirSync(root, { withFileTypes: true }).filter(
+    (e) =>
+      e.isDirectory() &&
+      !e.name.startsWith(".") &&
+      !["node_modules", "dist", "build", "target", "vendor", "out"].includes(e.name),
+  )
   for (const d of dirs) lines.push(`- \`${d.name}/\``)
   if (!dirs.length) lines.push("- Not written yet: where things are.")
   lines.push(
@@ -237,7 +282,9 @@ export function initProject(root: string): InitResult {
   if (agentsMd) kept.push("AGENTS.md")
   else if (claudeMd) {
     kept.push("CLAUDE.md")
-    notes.push("CLAUDE.md holds this project's instructions, which only Claude Code (and Grok) read. Moving them to AGENTS.md, with `@AGENTS.md` left in CLAUDE.md, gives every agent the same ones.")
+    notes.push(
+      "CLAUDE.md holds this project's instructions, which only Claude Code (and Grok) read. Moving them to AGENTS.md, with `@AGENTS.md` left in CLAUDE.md, gives every agent the same ones.",
+    )
   } else {
     writeFileSync(at("AGENTS.md"), agentsMdDraft(root))
     created.push("AGENTS.md")
@@ -247,7 +294,9 @@ export function initProject(root: string): InitResult {
     created.push("CLAUDE.md")
   } else if (claudeMd && !kept.includes("CLAUDE.md")) kept.push("CLAUDE.md")
   if (claudeMd && agentsMd && !/@AGENTS\.md/.test(readFileSync(at("CLAUDE.md"), "utf8"))) {
-    notes.push("CLAUDE.md doesn't import AGENTS.md: Claude Code reads only CLAUDE.md when it's there. Add a line `@AGENTS.md` to it.")
+    notes.push(
+      "CLAUDE.md doesn't import AGENTS.md: Claude Code reads only CLAUDE.md when it's there. Add a line `@AGENTS.md` to it.",
+    )
   }
   const skills = at(path.join(".agents", "skills"))
   // An empty folder isn't one git keeps: it gets the .gitkeep too.
@@ -256,7 +305,9 @@ export function initProject(root: string): InitResult {
     mkdirSync(skills, { recursive: true })
     writeFileSync(path.join(skills, ".gitkeep"), "")
     created.push(".agents/skills/")
-    notes.push("Skills added to this project (arco skills add) go in .agents/skills, each with a link in .claude/skills for Claude Code: .claude/ appears with the first one.")
+    notes.push(
+      "Skills added to this project (arco skills add) go in .agents/skills, each with a link in .claude/skills for Claude Code: .claude/ appears with the first one.",
+    )
   }
   if (existsSync(at("arco.toml"))) kept.push("arco.toml")
   else {
@@ -267,7 +318,9 @@ export function initProject(root: string): InitResult {
       "[worktree]",
       "# Untracked files each new worktree gets a copy of.",
       'copy = [".env", ".env.local"]',
-      install ? `# Run in a new worktree before its agent starts.\nsetup = ${JSON.stringify(install)}` : '# Run in a new worktree before its agent starts, e.g. "npm ci".\n# setup = ""',
+      install
+        ? `# Run in a new worktree before its agent starts.\nsetup = ${JSON.stringify(install)}`
+        : '# Run in a new worktree before its agent starts, e.g. "npm ci".\n# setup = ""',
       "",
       "[review]",
       "# Extra instructions for every reviewing agent.",
@@ -280,10 +333,14 @@ export function initProject(root: string): InitResult {
   const ignore = existsSync(at(".gitignore")) ? readFileSync(at(".gitignore"), "utf8") : ""
   const missing = GITIGNORE.filter((l) => !ignore.split(/\r?\n/).some((x) => x.trim() === l))
   if (missing.length) {
-    appendFileSync(at(".gitignore"), `${ignore && !ignore.endsWith("\n") ? "\n" : ""}${ignore ? "\n" : ""}# Personal agent settings\n${missing.join("\n")}\n`)
+    appendFileSync(
+      at(".gitignore"),
+      `${ignore && !ignore.endsWith("\n") ? "\n" : ""}${ignore ? "\n" : ""}# Personal agent settings\n${missing.join("\n")}\n`,
+    )
     created.push(`.gitignore (${missing.join(", ")})`)
   }
-  if (!existsSync(at(".mcp.json"))) notes.push("No .mcp.json: the project's MCP servers go there (arco gives them to Codex and OpenCode too).")
+  if (!existsSync(at(".mcp.json")))
+    notes.push("No .mcp.json: the project's MCP servers go there (arco gives them to Codex and OpenCode too).")
   return { root, created, kept, notes }
 }
 
@@ -320,7 +377,10 @@ function skillLinksReadiness(root: string, names: string[]): Readiness | null {
   const missing = names.filter((n) => what(n) === "none")
   const junctions = names.filter((n) => what(n) === "junction")
   if (copies.length || files.length) {
-    const parts = [copies.length ? `${copies.join(", ")}: a copy of the skill, not a link` : "", files.length ? `${files.join(", ")}: a link git checked out as a file` : ""].filter(Boolean)
+    const parts = [
+      copies.length ? `${copies.join(", ")}: a copy of the skill, not a link` : "",
+      files.length ? `${files.join(", ")}: a link git checked out as a file` : "",
+    ].filter(Boolean)
     return {
       id: "skill-links",
       label: "skill links",
@@ -330,19 +390,39 @@ function skillLinksReadiness(root: string, names: string[]): Readiness | null {
     }
   }
   if (missing.length && existsSync(claudeHome())) {
-    return { id: "skill-links", label: "skill links", status: "info", detail: `${missing.join(", ")}: no link in .claude/skills, so Claude Code outside arco doesn't see ${missing.length > 1 ? "them" : "it"}`, fix: "arco skills restore" }
+    return {
+      id: "skill-links",
+      label: "skill links",
+      status: "info",
+      detail: `${missing.join(", ")}: no link in .claude/skills, so Claude Code outside arco doesn't see ${missing.length > 1 ? "them" : "it"}`,
+      fix: "arco skills restore",
+    }
   }
   if (process.platform === "win32" && junctions.length && kind === "junction") {
     return {
       id: "skill-links",
       label: "skill links",
       status: "info",
-      detail: "junctions, as Windows Developer Mode is off: git can't share them, so they stay out of git here and a clone makes its own (arco skills restore)",
+      detail:
+        "junctions, as Windows Developer Mode is off: git can't share them, so they stay out of git here and a clone makes its own (arco skills restore)",
       fix: "arco skills links --enable",
     }
   }
-  if (junctions.length) return { id: "skill-links", label: "skill links", status: "info", detail: `${junctions.join(", ")}: junctions that can be symlinks git shares now`, fix: "arco skills links" }
-  return { id: "skill-links", label: "skill links", status: "ok", detail: "symlinks in .claude/skills that git shares", fix: null }
+  if (junctions.length)
+    return {
+      id: "skill-links",
+      label: "skill links",
+      status: "info",
+      detail: `${junctions.join(", ")}: junctions that can be symlinks git shares now`,
+      fix: "arco skills links",
+    }
+  return {
+    id: "skill-links",
+    label: "skill links",
+    status: "ok",
+    detail: "symlinks in .claude/skills that git shares",
+    fix: null,
+  }
 }
 
 /** What an agent working here finds, and what's missing. */
@@ -357,36 +437,64 @@ export function projectReadiness(root: string, committed: Set<string>): Readines
       id: "agents-md",
       label: "AGENTS.md",
       status: size > 32 * 1024 ? "warn" : "ok",
-      detail: size > 32 * 1024 ? `${Math.round(size / 1024)} KiB: Codex reads only the first 32 KiB` : "instructions every agent reads",
+      detail:
+        size > 32 * 1024
+          ? `${Math.round(size / 1024)} KiB: Codex reads only the first 32 KiB`
+          : "instructions every agent reads",
       fix: null,
     })
     if (claude && !/@AGENTS\.md/.test(readFileSync(at("CLAUDE.md"), "utf8"))) {
-      out.push({ id: "claude-md", label: "CLAUDE.md", status: "warn", detail: "doesn't import AGENTS.md, so Claude Code reads only CLAUDE.md", fix: "add a line @AGENTS.md to CLAUDE.md" })
+      out.push({
+        id: "claude-md",
+        label: "CLAUDE.md",
+        status: "warn",
+        detail: "doesn't import AGENTS.md, so Claude Code reads only CLAUDE.md",
+        fix: "add a line @AGENTS.md to CLAUDE.md",
+      })
     }
   } else {
     out.push({
       id: "agents-md",
       label: "AGENTS.md",
       status: "info",
-      detail: claude ? "missing: only Claude Code and Grok get instructions (from CLAUDE.md)" : "missing: agents get no instructions for this project",
+      detail: claude
+        ? "missing: only Claude Code and Grok get instructions (from CLAUDE.md)"
+        : "missing: agents get no instructions for this project",
       fix: "arco init",
     })
   }
   const skillsDir = at(path.join(".agents", "skills"))
   if (existsSync(skillsDir)) {
-    const names = readdirSync(skillsDir, { withFileTypes: true }).filter((e) => (e.isDirectory() || e.isSymbolicLink()) && existsSync(path.join(skillsDir, e.name, "SKILL.md"))).map((e) => e.name)
+    const names = readdirSync(skillsDir, { withFileTypes: true })
+      .filter((e) => (e.isDirectory() || e.isSymbolicLink()) && existsSync(path.join(skillsDir, e.name, "SKILL.md")))
+      .map((e) => e.name)
     const uncommitted = names.filter((n) => !committed.has(`.agents/skills/${n}/SKILL.md`))
     out.push({
       id: "project-skills",
       label: "project skills",
       status: uncommitted.length ? "info" : "ok",
-      detail: !names.length ? "none yet" : uncommitted.length ? `${uncommitted.join(", ")} not committed: the team and new worktrees don't have ${uncommitted.length > 1 ? "them" : "it"}` : `${names.length} in .agents/skills`,
-      fix: !names.length ? "arco skills suggest" : uncommitted.length ? "git add .agents/skills skills-lock.json" : null,
+      detail: !names.length
+        ? "none yet"
+        : uncommitted.length
+          ? `${uncommitted.join(", ")} not committed: the team and new worktrees don't have ${uncommitted.length > 1 ? "them" : "it"}`
+          : `${names.length} in .agents/skills`,
+      fix: !names.length
+        ? "arco skills suggest"
+        : uncommitted.length
+          ? "git add .agents/skills skills-lock.json"
+          : null,
     })
     const links = skillLinksReadiness(root, names)
     if (links) out.push(links)
   }
   const mcp = readProjectMcp(root)
-  if (mcp.exists) out.push({ id: "mcp-json", label: ".mcp.json", status: mcp.error ? "warn" : "ok", detail: mcp.error ?? `${Object.keys(mcp.servers).length} MCP servers for this project`, fix: null })
+  if (mcp.exists)
+    out.push({
+      id: "mcp-json",
+      label: ".mcp.json",
+      status: mcp.error ? "warn" : "ok",
+      detail: mcp.error ?? `${Object.keys(mcp.servers).length} MCP servers for this project`,
+      fix: null,
+    })
   return out
 }

@@ -80,7 +80,15 @@ function stripArco(hooks: Record<string, any>): Record<string, any> {
 
 export function hookStatus(account: AccountInfo, selfArgv: string[]): HookFileStatus {
   const file = claudeSettingsFile(account)
-  const base: HookFileStatus = { account: account.id, file, exists: existsSync(file), installed: [], stale: [], others: 0, error: null }
+  const base: HookFileStatus = {
+    account: account.id,
+    file,
+    exists: existsSync(file),
+    installed: [],
+    stale: [],
+    others: 0,
+    error: null,
+  }
   let data: Record<string, any>
   try {
     data = readSettings(file).data
@@ -113,7 +121,10 @@ export function installHooks(account: AccountInfo, selfArgv: string[]): HookFile
   }
   const hooks = stripArco(data.hooks ?? {})
   for (const event of HOOK_EVENTS) {
-    hooks[event] = [...(hooks[event] ?? []), { hooks: [{ type: "command", command: externalHookCommand(selfArgv, event), timeout: 10 }] }]
+    hooks[event] = [
+      ...(hooks[event] ?? []),
+      { hooks: [{ type: "command", command: externalHookCommand(selfArgv, event), timeout: 10 }] },
+    ]
   }
   writeSettings(file, { ...data, hooks })
   return { ...hookStatus(account, selfArgv), backup }

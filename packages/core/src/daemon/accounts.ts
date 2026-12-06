@@ -16,7 +16,11 @@ export async function loadGatewayKeys(d: Daemon) {
 /** A gateway account runs nothing without its key: say how to give it, before anything starts. */
 export function needKey(d: Daemon, a: AccountInfo | null) {
   if (a?.gateway && !d.gatewayKeys.has(a.id)) {
-    throw new ArcoError("no_key", `${a.id} runs through ${GATEWAYS[a.gateway].label} and has no key yet.`, `arco account key ${a.id}`)
+    throw new ArcoError(
+      "no_key",
+      `${a.id} runs through ${GATEWAYS[a.gateway].label} and has no key yet.`,
+      `arco account key ${a.id}`,
+    )
   }
 }
 
@@ -33,7 +37,8 @@ export function busyByAccount(d: Daemon): Map<string, number> {
   const m = new Map<string, number>()
   for (const rt of d.runtimes.values()) {
     if (rt.info.kind === "login") continue
-    if (rt.info.accountId && LIVE_STATUSES.includes(rt.info.status)) m.set(rt.info.accountId, (m.get(rt.info.accountId) ?? 0) + 1)
+    if (rt.info.accountId && LIVE_STATUSES.includes(rt.info.status))
+      m.set(rt.info.accountId, (m.get(rt.info.accountId) ?? 0) + 1)
   }
   return m
 }

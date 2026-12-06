@@ -7,7 +7,17 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { carryConversation, codexProviderOf, resolveAccount } from "../../core/src/accounts.ts"
 import type { AccountInfo } from "../../core/src/types.ts"
 import { removeWhenFree } from "./cleanup.ts"
@@ -32,12 +42,23 @@ const gateway = Bun.serve({
     const url = new URL(req.url)
     const auth = req.headers.get("authorization")
     if (url.pathname === "/v1/credits") {
-      if (auth !== `Bearer ${KEYS.vercel}`) return Response.json({ error: { message: "Invalid API key", type: "authentication_error" } }, { status: 401 })
+      if (auth !== `Bearer ${KEYS.vercel}`)
+        return Response.json({ error: { message: "Invalid API key", type: "authentication_error" } }, { status: 401 })
       return Response.json({ balance: "12.5", token_pass: null, total_used: "1.00" })
     }
     if (url.pathname === "/api/v1/key") {
-      if (auth !== `Bearer ${KEYS.openrouter}`) return Response.json({ error: { message: "No auth credentials found", code: 401 } }, { status: 401 })
-      return Response.json({ data: { label: "sk-or-v1-goo...789", limit: 20, limit_remaining: 7.5, limit_reset: "monthly", usage: 12.5, is_free_tier: false } })
+      if (auth !== `Bearer ${KEYS.openrouter}`)
+        return Response.json({ error: { message: "No auth credentials found", code: 401 } }, { status: 401 })
+      return Response.json({
+        data: {
+          label: "sk-or-v1-goo...789",
+          limit: 20,
+          limit_remaining: 7.5,
+          limit_reset: "monthly",
+          usage: 12.5,
+          is_free_tier: false,
+        },
+      })
     }
     return new Response("not found", { status: 404 })
   },
@@ -65,20 +86,36 @@ const env: Record<string, string> = {
 }
 
 async function run(args: string[], input?: string) {
-  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: proj, stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true })
+  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
+    env,
+    cwd: proj,
+    stdin: input === undefined ? "ignore" : "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  })
   if (input !== undefined) {
     p.stdin!.write(input)
     p.stdin!.end()
   }
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return { code, raw: out + err, out: out.trim() ? JSON.parse(out) : null, err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null }
+  return {
+    code,
+    raw: out + err,
+    out: out.trim() ? JSON.parse(out) : null,
+    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
+  }
 }
 async function arco(...args: string[]) {
   const r = await run(args)
   if (r.code !== 0) throw new Error(`arco ${args.join(" ")} exited ${r.code}: ${JSON.stringify(r.err)}`)
   return r.out
 }
-async function waitFor<T>(what: string, fn: () => T | undefined | null | false | Promise<T | undefined | null | false>, ms = 20000): Promise<T> {
+async function waitFor<T>(
+  what: string,
+  fn: () => T | undefined | null | false | Promise<T | undefined | null | false>,
+  ms = 20000,
+): Promise<T> {
   const end = Date.now() + ms
   while (Date.now() < end) {
     const v = await fn()
@@ -103,7 +140,8 @@ beforeAll(() => {
   for (const agent of ["claude", "codex", "opencode"]) {
     const script = path.join(fakeBin, `fake-launch-${agent}.cjs`)
     copyFileSync(path.join(import.meta.dir, "fake-launch.cjs"), script)
-    if (win) writeFileSync(path.join(fakeBin, `${agent}.cmd`), `@ECHO off\r\nnode "%dp0%\\fake-launch-${agent}.cjs" %*\r\n`)
+    if (win)
+      writeFileSync(path.join(fakeBin, `${agent}.cmd`), `@ECHO off\r\nnode "%dp0%\\fake-launch-${agent}.cjs" %*\r\n`)
     else {
       writeFileSync(path.join(fakeBin, agent), `#!/bin/sh\nexec node "${script}" "$@"\n`)
       chmodSync(path.join(fakeBin, agent), 0o755)
@@ -122,44 +160,58 @@ setDefaultTimeout(60_000)
 
 let claudeGw: AccountInfo
 
-test.skipIf(!canRun)("a gateway account keeps a key the gateway takes, never shows it, and refuses one it doesn't", async () => {
-  claudeGw = (await arco("account", "add", "claude", "--gateway", "vercel")).account
-  expect(claudeGw).toMatchObject({ id: "claude:vercel", provider: "claude", gateway: "vercel" })
-  expect(existsSync(claudeGw.profileDir!)).toBe(true)
+test.skipIf(!canRun)(
+  "a gateway account keeps a key the gateway takes, never shows it, and refuses one it doesn't",
+  async () => {
+    claudeGw = (await arco("account", "add", "claude", "--gateway", "vercel")).account
+    expect(claudeGw).toMatchObject({ id: "claude:vercel", provider: "claude", gateway: "vercel" })
+    expect(existsSync(claudeGw.profileDir!)).toBe(true)
 
-  // Nothing runs on it, and nobody signs it in, until it has a key.
-  const early = await run(["new", "--agent", "claude", "--account", "claude:vercel", "look around"])
-  expect(early.code).toBe(1)
-  expect(early.err).toMatchObject({ reason: "no_key", next: "arco account key claude:vercel" })
-  const login = await run(["account", "login", "claude:vercel"])
-  expect(login.err).toMatchObject({ reason: "uses_key", next: "arco account key claude:vercel" })
-  expect((await arco("account", "ls", "--refresh")).accounts.find((a: any) => a.id === "claude:vercel").status).toMatchObject({ signedIn: false, source: "no Vercel AI Gateway key yet" })
+    // Nothing runs on it, and nobody signs it in, until it has a key.
+    const early = await run(["new", "--agent", "claude", "--account", "claude:vercel", "look around"])
+    expect(early.code).toBe(1)
+    expect(early.err).toMatchObject({ reason: "no_key", next: "arco account key claude:vercel" })
+    const login = await run(["account", "login", "claude:vercel"])
+    expect(login.err).toMatchObject({ reason: "uses_key", next: "arco account key claude:vercel" })
+    expect(
+      (await arco("account", "ls", "--refresh")).accounts.find((a: any) => a.id === "claude:vercel").status,
+    ).toMatchObject({ signedIn: false, source: "no Vercel AI Gateway key yet" })
 
-  // A key the gateway refuses isn't kept.
-  const bad = await run(["account", "key", "claude:vercel"], "vck_wrong_key\n")
-  expect(bad.code).toBe(1)
-  expect(bad.err).toMatchObject({ reason: "key_refused", next: "arco account key claude:vercel" })
-  expect(existsSync(path.join(claudeGw.profileDir!, "gateway-key"))).toBe(false)
+    // A key the gateway refuses isn't kept.
+    const bad = await run(["account", "key", "claude:vercel"], "vck_wrong_key\n")
+    expect(bad.code).toBe(1)
+    expect(bad.err).toMatchObject({ reason: "key_refused", next: "arco account key claude:vercel" })
+    expect(existsSync(path.join(claudeGw.profileDir!, "gateway-key"))).toBe(false)
 
-  const good = await run(["account", "key", "claude:vercel"], `${KEYS.vercel}\n`)
-  expect(good.code).toBe(0)
-  expect(good.out).toMatchObject({ id: "claude:vercel", store: "file", status: { signedIn: true, method: "Vercel AI Gateway key", plan: "$12.50 credit" } })
-  expect(good.raw).not.toContain(KEYS.vercel)
-  const file = path.join(claudeGw.profileDir!, "gateway-key")
-  expect(readFileSync(file, "utf8")).toBe(KEYS.vercel)
-  if (!win) expect(statSync(file).mode & 0o777).toBe(0o600)
+    const good = await run(["account", "key", "claude:vercel"], `${KEYS.vercel}\n`)
+    expect(good.code).toBe(0)
+    expect(good.out).toMatchObject({
+      id: "claude:vercel",
+      store: "file",
+      status: { signedIn: true, method: "Vercel AI Gateway key", plan: "$12.50 credit" },
+    })
+    expect(good.raw).not.toContain(KEYS.vercel)
+    const file = path.join(claudeGw.profileDir!, "gateway-key")
+    expect(readFileSync(file, "utf8")).toBe(KEYS.vercel)
+    if (!win) expect(statSync(file).mode & 0o777).toBe(0o600)
 
-  const ls = await run(["account", "ls", "--refresh"])
-  expect(ls.raw).not.toContain(KEYS.vercel)
-  expect(ls.out.accounts.find((a: any) => a.id === "claude:vercel").status).toMatchObject({ signedIn: true, plan: "$12.50 credit" })
-  const doctor = await arco("doctor")
-  expect(JSON.stringify(doctor)).not.toContain(KEYS.vercel)
-})
+    const ls = await run(["account", "ls", "--refresh"])
+    expect(ls.raw).not.toContain(KEYS.vercel)
+    expect(ls.out.accounts.find((a: any) => a.id === "claude:vercel").status).toMatchObject({
+      signedIn: true,
+      plan: "$12.50 credit",
+    })
+    const doctor = await arco("doctor")
+    expect(JSON.stringify(doctor)).not.toContain(KEYS.vercel)
+  },
+)
 
 test.skipIf(!canRun)("each agent is pointed at its gateway with the key, and only through it", async () => {
   if (!claudeGw) throw new Error("needs the claude gateway account")
   // Claude Code: the gateway's Anthropic endpoint, the key as its token, the user's own key emptied.
-  const c = (await arco("new", "--agent", "claude", "--account", "claude:vercel", "--title", "via vercel", "look around")).session
+  const c = (
+    await arco("new", "--agent", "claude", "--account", "claude:vercel", "--title", "via vercel", "look around")
+  ).session
   const cl = await launched(c.id)
   expect(cl.env).toMatchObject({
     ANTHROPIC_BASE_URL: `${origin}/claude-code`,
@@ -172,19 +224,55 @@ test.skipIf(!canRun)("each agent is pointed at its gateway with the key, and onl
 
   // Codex: the gateway as its model provider (Responses API), reading the key from the variable it names.
   const codexGw = (await arco("account", "add", "codex", "--gateway", "openrouter")).account
-  expect((await run(["account", "key", "codex:openrouter"], KEYS.openrouter)).out.status).toMatchObject({ signedIn: true, method: "OpenRouter key", plan: "$7.50 of $20.00 left (monthly)" })
-  const x = (await arco("new", "--agent", "codex", "--account", "codex:openrouter", "--model", "openai/gpt-5.4-mini", "--title", "via openrouter", "look around")).session
+  expect((await run(["account", "key", "codex:openrouter"], KEYS.openrouter)).out.status).toMatchObject({
+    signedIn: true,
+    method: "OpenRouter key",
+    plan: "$7.50 of $20.00 left (monthly)",
+  })
+  const x = (
+    await arco(
+      "new",
+      "--agent",
+      "codex",
+      "--account",
+      "codex:openrouter",
+      "--model",
+      "openai/gpt-5.4-mini",
+      "--title",
+      "via openrouter",
+      "look around",
+    )
+  ).session
   const xl = await launched(x.id)
   expect(xl.args).toContain(`model_provider="openrouter"`)
-  expect(xl.args).toContain(`model_providers.openrouter={ name = "OpenRouter", base_url = "${origin}/api/v1", env_key = "OPENROUTER_API_KEY", wire_api = "responses" }`)
+  expect(xl.args).toContain(
+    `model_providers.openrouter={ name = "OpenRouter", base_url = "${origin}/api/v1", env_key = "OPENROUTER_API_KEY", wire_api = "responses" }`,
+  )
   expect(xl.args.slice(xl.args.indexOf("-m"), xl.args.indexOf("-m") + 2)).toEqual(["-m", "openai/gpt-5.4-mini"])
-  expect(xl.env).toMatchObject({ OPENROUTER_API_KEY: KEYS.openrouter, CODEX_HOME: codexGw.profileDir, ANTHROPIC_AUTH_TOKEN: null })
+  expect(xl.env).toMatchObject({
+    OPENROUTER_API_KEY: KEYS.openrouter,
+    CODEX_HOME: codexGw.profileDir,
+    ANTHROPIC_AUTH_TOKEN: null,
+  })
 
   // OpenCode: its own provider for the gateway, the model named under it.
   const ocGw = (await arco("account", "add", "opencode", "gw", "--gateway", "vercel")).account
   expect(ocGw.id).toBe("opencode:gw")
   await run(["account", "key", "opencode:gw"], KEYS.vercel)
-  const o = (await arco("new", "--agent", "opencode", "--account", "opencode:gw", "--model", "anthropic/claude-haiku-5", "--title", "oc via vercel", "look around")).session
+  const o = (
+    await arco(
+      "new",
+      "--agent",
+      "opencode",
+      "--account",
+      "opencode:gw",
+      "--model",
+      "anthropic/claude-haiku-5",
+      "--title",
+      "oc via vercel",
+      "look around",
+    )
+  ).session
   const ol = await launched(o.id)
   expect(JSON.parse(ol.env.OPENCODE_CONFIG_CONTENT).model).toBe("vercel/anthropic/claude-haiku-5")
   expect(ol.env.AI_GATEWAY_API_KEY).toBe(KEYS.vercel)
@@ -193,7 +281,11 @@ test.skipIf(!canRun)("each agent is pointed at its gateway with the key, and onl
   // The normal login runs as before: no gateway, and the user's own key untouched.
   const plain = (await arco("new", "--agent", "claude", "--title", "plain", "look around")).session
   const pl = await launched(plain.id)
-  expect(pl.env).toMatchObject({ ANTHROPIC_BASE_URL: null, ANTHROPIC_AUTH_TOKEN: null, ANTHROPIC_API_KEY: "sk-ant-users-own-key" })
+  expect(pl.env).toMatchObject({
+    ANTHROPIC_BASE_URL: null,
+    ANTHROPIC_AUTH_TOKEN: null,
+    ANTHROPIC_API_KEY: "sk-ant-users-own-key",
+  })
   for (const s of [c, x, o, plain]) await arco("stop", s.id)
 })
 
@@ -204,7 +296,10 @@ test.skipIf(!canRun)("forgetting a key stops new agents on the account until it 
   const again = await run(["new", "--agent", "claude", "--account", "claude:vercel", "look around"])
   expect(again.err?.reason).toBe("no_key")
   const doctor = await arco("doctor")
-  expect(doctor.checks.find((c: any) => c.id === "account:claude:vercel")).toMatchObject({ status: "warn", fix: "arco account key claude:vercel" })
+  expect(doctor.checks.find((c: any) => c.id === "account:claude:vercel")).toMatchObject({
+    status: "warn",
+    fix: "arco account key claude:vercel",
+  })
   // Removing an account forgets its key too.
   await arco("account", "rm", "codex:openrouter")
   expect((await arco("account", "ls")).accounts.some((a: any) => a.id === "codex:openrouter")).toBe(false)
@@ -246,13 +341,39 @@ test("a Codex conversation moving onto a gateway account is copied as recorded w
   mkdirSync(path.dirname(path.join(from, rel)), { recursive: true })
   const lines = [
     { type: "session_meta", payload: { id, cwd: proj, model_provider: "openai" } },
-    { type: "event_msg", payload: { type: "thread_settings_applied", thread_settings: { model: "gpt-5.4-mini", model_provider_id: "openai" } } },
-    { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "about model_provider names" }] } },
+    {
+      type: "event_msg",
+      payload: {
+        type: "thread_settings_applied",
+        thread_settings: { model: "gpt-5.4-mini", model_provider_id: "openai" },
+      },
+    },
+    {
+      type: "response_item",
+      payload: { type: "message", role: "user", content: [{ type: "input_text", text: "about model_provider names" }] },
+    },
   ]
   writeFileSync(path.join(from, rel), lines.map((l) => JSON.stringify(l)).join("\n") + "\n")
-  const gw: AccountInfo = { id: "codex:vercel", provider: "codex", label: "vercel", profileDir: to, createdAt: 0, isDefault: false, gateway: "vercel" }
-  const c = carryConversation({ provider: "codex", source: path.join(from, rel), fromHome: from, toHome: to, codexProvider: codexProviderOf(gw) })
-  const copied = readFileSync(c.file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
+  const gw: AccountInfo = {
+    id: "codex:vercel",
+    provider: "codex",
+    label: "vercel",
+    profileDir: to,
+    createdAt: 0,
+    isDefault: false,
+    gateway: "vercel",
+  }
+  const c = carryConversation({
+    provider: "codex",
+    source: path.join(from, rel),
+    fromHome: from,
+    toHome: to,
+    codexProvider: codexProviderOf(gw),
+  })
+  const copied = readFileSync(c.file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
   expect(copied[0].payload.model_provider).toBe("vercel")
   expect(copied[1].payload.thread_settings.model_provider_id).toBe("vercel")
   // Everything else is as it was, and the original is untouched.

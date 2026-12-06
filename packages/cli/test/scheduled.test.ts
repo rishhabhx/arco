@@ -50,7 +50,10 @@ async function waitFor<T>(fn: () => Promise<T | undefined | false | null>, ms = 
   }
   throw new Error("timed out")
 }
-const git = (cwd: string, ...a: string[]) => Bun.spawnSync(["git", ...a], { cwd, stdout: "pipe" }).stdout.toString().trim()
+const git = (cwd: string, ...a: string[]) =>
+  Bun.spawnSync(["git", ...a], { cwd, stdout: "pipe" })
+    .stdout.toString()
+    .trim()
 const scheduled = async () => (await arco(repo, "ls")).sessions.filter((s: any) => s.meta.schedule === "tick")
 
 function makeRepo(dir: string) {
@@ -60,7 +63,19 @@ function makeRepo(dir: string) {
   git(dir, "config", "user.name", "t")
   writeFileSync(
     path.join(dir, "arco.toml"),
-    ['[[schedules]]', 'name = "tick"', 'every = "5m"', 'prompt = "write sched.txt"', 'agent = "claude"', "", "[[schedules]]", 'name = "broken"', 'every = "now and then"', 'prompt = "x"', ""].join("\n"),
+    [
+      "[[schedules]]",
+      'name = "tick"',
+      'every = "5m"',
+      'prompt = "write sched.txt"',
+      'agent = "claude"',
+      "",
+      "[[schedules]]",
+      'name = "broken"',
+      'every = "now and then"',
+      'prompt = "x"',
+      "",
+    ].join("\n"),
   )
   git(dir, "add", "-A")
   git(dir, "commit", "-qm", "init")
@@ -74,13 +89,19 @@ beforeAll(() => {
   // Written like npm's shims, which resolveArgv reads to run the script without cmd.exe.
   if (win) writeFileSync(path.join(fakeBin, "claude.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-claude.cjs" %*\r\n`)
   else {
-    writeFileSync(path.join(fakeBin, "claude"), `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`)
+    writeFileSync(
+      path.join(fakeBin, "claude"),
+      `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`,
+    )
     chmodSync(path.join(fakeBin, "claude"), 0o755)
   }
   // Both first seen ten minutes ago: a 5-minute schedule is due.
   mkdirSync(home, { recursive: true })
   const seen = { seen: Date.now() - 10 * 60_000, last: null, started: null }
-  writeFileSync(path.join(home, "schedules.json"), JSON.stringify({ [`${path.resolve(repo)}::tick`]: seen, [`${path.resolve(loose)}::tick`]: seen }))
+  writeFileSync(
+    path.join(home, "schedules.json"),
+    JSON.stringify({ [`${path.resolve(repo)}::tick`]: seen, [`${path.resolve(loose)}::tick`]: seen }),
+  )
 })
 
 afterAll(async () => {
@@ -89,29 +110,39 @@ afterAll(async () => {
   await removeWhenFree(tmp)
 }, 30000)
 
-test.skipIf(!canRun)("a due schedule in a saved project starts its prompt in a worktree, once", async () => {
-  await arco(repo, "project", "add", repo)
-  const [s] = await waitFor(async () => {
-    const l = await scheduled()
-    return l.length ? l : null
-  })
-  expect(s.title).toBe("tick (scheduled)")
-  expect(s.branch).toBeTruthy()
-  await waitFor(async () => existsSync(path.join(s.worktreePath, "sched.txt")))
-  // Not due again for five minutes; and a repository that isn't a saved project never runs by itself.
-  await Bun.sleep(1500)
-  expect((await scheduled()).length).toBe(1)
-  expect(JSON.parse(readFileSync(path.join(home, "schedules.json"), "utf8"))[`${path.resolve(loose)}::tick`].last).toBeNull()
-}, 60000)
+test.skipIf(!canRun)(
+  "a due schedule in a saved project starts its prompt in a worktree, once",
+  async () => {
+    await arco(repo, "project", "add", repo)
+    const [s] = await waitFor(async () => {
+      const l = await scheduled()
+      return l.length ? l : null
+    })
+    expect(s.title).toBe("tick (scheduled)")
+    expect(s.branch).toBeTruthy()
+    await waitFor(async () => existsSync(path.join(s.worktreePath, "sched.txt")))
+    // Not due again for five minutes; and a repository that isn't a saved project never runs by itself.
+    await Bun.sleep(1500)
+    expect((await scheduled()).length).toBe(1)
+    expect(
+      JSON.parse(readFileSync(path.join(home, "schedules.json"), "utf8"))[`${path.resolve(loose)}::tick`].last,
+    ).toBeNull()
+  },
+  60000,
+)
 
-test.skipIf(!canRun)("schedules are listed with when they run next, mistakes included, and can run now", async () => {
-  const { schedules } = await arco(repo, "schedules")
-  const tick = schedules.find((s: any) => s.name === "tick" && path.resolve(s.repo) === path.resolve(repo))
-  expect(tick).toMatchObject({ every: "5m", runs: "write sched.txt", watched: true, error: null })
-  expect(tick.next - tick.last).toBe(5 * 60_000)
-  expect(schedules.find((s: any) => s.name === "broken").error).toContain("every is")
-  const r = await arco(repo, "schedules", "run", "tick")
-  expect(r).toMatchObject({ name: "tick", kind: "session" })
-  await waitFor(async () => (await scheduled()).length === 2)
-  expect((await run(repo, "schedules", "run", "broken")).code).toBe(1)
-}, 60000)
+test.skipIf(!canRun)(
+  "schedules are listed with when they run next, mistakes included, and can run now",
+  async () => {
+    const { schedules } = await arco(repo, "schedules")
+    const tick = schedules.find((s: any) => s.name === "tick" && path.resolve(s.repo) === path.resolve(repo))
+    expect(tick).toMatchObject({ every: "5m", runs: "write sched.txt", watched: true, error: null })
+    expect(tick.next - tick.last).toBe(5 * 60_000)
+    expect(schedules.find((s: any) => s.name === "broken").error).toContain("every is")
+    const r = await arco(repo, "schedules", "run", "tick")
+    expect(r).toMatchObject({ name: "tick", kind: "session" })
+    await waitFor(async () => (await scheduled()).length === 2)
+    expect((await run(repo, "schedules", "run", "broken")).code).toBe(1)
+  },
+  60000,
+)

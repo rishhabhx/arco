@@ -77,7 +77,9 @@ export function HomeHeader(props: { tab: HomeTab; right?: string }) {
         <span>{"  "}</span>
         <For each={HOME_TABS}>
           {(t, i) => (
-            <span style={{ fg: t.id === props.tab ? C.bg : C.dim, bg: t.id === props.tab ? C.accent : undefined }}>{` ${i() + 1} ${lead(t.icon)}${t.label} `}</span>
+            <span
+              style={{ fg: t.id === props.tab ? C.bg : C.dim, bg: t.id === props.tab ? C.accent : undefined }}
+            >{` ${i() + 1} ${lead(t.icon)}${t.label} `}</span>
           )}
         </For>
       </text>
@@ -97,7 +99,13 @@ interface Choice {
   hint?: string
 }
 
-export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: HomeTab) => void; onBack: () => void; onQuit: () => void }) {
+export function Settings(props: {
+  client: ArcoClient
+  tab: HomeTab
+  onTab: (t: HomeTab) => void
+  onBack: () => void
+  onQuit: () => void
+}) {
   const dims = useTerminalDimensions()
   // Room for the table and its longest hint inside a card.
   const width = () => Math.max(60, Math.min(126, dims().width - 4))
@@ -113,8 +121,18 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   onMount(() => void props.client.request("account.list", { status: true }).then(setAccounts, () => {}))
   /** What every session does unless set for it ([sessions]). */
   const [defaults, setDefaults] = createSignal(loadUserConfig().sessions)
-  const PREF_KEYS: Record<string, SessionPref> = { c: "continueAfterRestart", u: "resumeAtLimitReset", n: "notify", p: "watchPr" }
-  const PREF_KEY_OF: Record<SessionPref, string> = { continueAfterRestart: "c", resumeAtLimitReset: "u", notify: "n", watchPr: "p" }
+  const PREF_KEYS: Record<string, SessionPref> = {
+    c: "continueAfterRestart",
+    u: "resumeAtLimitReset",
+    n: "notify",
+    p: "watchPr",
+  }
+  const PREF_KEY_OF: Record<SessionPref, string> = {
+    continueAfterRestart: "c",
+    resumeAtLimitReset: "u",
+    notify: "n",
+    watchPr: "p",
+  }
   const [notify, setNotify] = createSignal(loadUserConfig().notify)
   const [power, setPower] = createSignal(loadUserConfig().power)
   const NOTIFY_KEYS = { o: "desktop", b: "bell", f: "finished" } as const
@@ -122,7 +140,8 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     try {
       const next = saveNotify({ [k]: !notify()[k] })
       setNotify(next)
-      const what = k === "desktop" ? "desktop notifications" : k === "bell" ? "the dashboard's bell" : "also when a turn finishes"
+      const what =
+        k === "desktop" ? "desktop notifications" : k === "bell" ? "the dashboard's bell" : "also when a turn finishes"
       flash(`${what}: ${next[k] ? "on" : "off"}`)
     } catch (e: any) {
       flash(`notify: ${e?.message ?? e}`, true)
@@ -154,14 +173,20 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
   const id = (): ProfileId => PROFILE_IDS[row()]!
   const prof = (pid: ProfileId = id()) => settings().profiles[pid]
   /** The agent a profile's model and effort are for; "auto" when review picks one per review. */
-  const agentOf = (pid: ProfileId = id()): AgentKind | "auto" => prof(pid).agent ?? (pid === "review" ? "auto" : fallback)
+  const agentOf = (pid: ProfileId = id()): AgentKind | "auto" =>
+    prof(pid).agent ?? (pid === "review" ? "auto" : fallback)
   const loadModels = (agent: AgentKind | "auto") => {
     if (agent !== "auto" && !models[agent]) void listModels(agent).then((m) => setModels(agent, m))
   }
   // The models of every agent in use, so the table and pickers can show what each takes.
   for (const pid of PROFILE_IDS) loadModels(agentOf(pid))
 
-  const save = async (patch: { agent?: string | null; account?: string | null; model?: string | null; effort?: string | null }) => {
+  const save = async (patch: {
+    agent?: string | null
+    account?: string | null
+    model?: string | null
+    effort?: string | null
+  }) => {
     try {
       setSettings(await updateProfile(id(), patch))
       loadModels(agentOf())
@@ -186,10 +211,14 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     const agent = agentOf(pid)
     if (c === "agent") {
       const kinds = pid === "review" ? AGENT_KINDS.filter((k) => k !== "shell") : AGENT_KINDS
-      const first: Choice = pid === "review" ? { value: "auto", label: "auto", hint: "a different provider than the author" } : { value: null, label: "default", hint: `your default agent (${fallback})` }
+      const first: Choice =
+        pid === "review"
+          ? { value: "auto", label: "auto", hint: "a different provider than the author" }
+          : { value: null, label: "default", hint: `your default agent (${fallback})` }
       return [first, ...kinds.map((k) => ({ value: k, label: k }))]
     }
-    if (agent === "auto") return "Review picks its agent per review with auto; choose an agent first to set an account, model or effort."
+    if (agent === "auto")
+      return "Review picks its agent per review with auto; choose an agent first to set an account, model or effort."
     if (c === "account") {
       if (agent === "shell") return "A shell has no account."
       const mine = accounts().filter((a) => a.provider === agent)
@@ -198,7 +227,9 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       return [
         { value: null, label: "default", hint: `${agent}'s default account${def ? ` (${def.label})` : ""}` },
         ...mine.map((a) => ({ value: a.label, label: a.label, hint: whoIs(a.status).text })),
-        ...(mine.length > 1 ? [{ value: "auto", label: "auto", hint: "the least busy account when the agent starts" }] : []),
+        ...(mine.length > 1
+          ? [{ value: "auto", label: "auto", hint: "the least busy account when the agent starts" }]
+          : []),
         { value: "\u0000accounts", label: "add an account…", hint: "in the Accounts tab (2)" },
       ]
     }
@@ -218,14 +249,24 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       if (EFFORT_AGENTS.includes(agent)) return `${prof(pid).model} sets its own effort (it's in the name).`
       return `arco can't set effort for ${agent}.`
     }
-    return [{ value: null, label: "default", hint: `${agent}'s own default` }, ...levels.map((l) => ({ value: l, label: l }))]
+    return [
+      { value: null, label: "default", hint: `${agent}'s own default` },
+      ...levels.map((l) => ({ value: l, label: l })),
+    ]
   }
 
   const openPicker = () => {
     const choices = choicesFor(col())
     if (typeof choices === "string") return flash(choices)
     const cur = col() === "agent" ? (prof().agent ?? (id() === "review" ? "auto" : null)) : prof()[col()]
-    setPicker({ col: col(), choices, sel: Math.max(0, choices.findIndex((c) => c.value === cur)) })
+    setPicker({
+      col: col(),
+      choices,
+      sel: Math.max(
+        0,
+        choices.findIndex((c) => c.value === cur),
+      ),
+    })
   }
   const pick = (c: Choice) => {
     const p = picker()!
@@ -254,7 +295,8 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
     const p = picker()
     if (p) {
       if (key.name === "up" || key.name === "k") setPicker({ ...p, sel: Math.max(0, p.sel - 1) })
-      else if (key.name === "down" || key.name === "j") setPicker({ ...p, sel: Math.min(p.choices.length - 1, p.sel + 1) })
+      else if (key.name === "down" || key.name === "j")
+        setPicker({ ...p, sel: Math.min(p.choices.length - 1, p.sel + 1) })
       else if (key.name === "return" || key.name === "space") pick(p.choices[p.sel]!)
       else if (key.name === "escape") setPicker(null)
       return
@@ -302,7 +344,11 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
         } catch (e: any) {
           return flash(`icons: ${e?.message ?? e}`, true)
         }
-        return flash(next === "nerd" ? "Nerd Font icons: if you see boxes, your terminal's font has none; i switches back" : "Plain symbols")
+        return flash(
+          next === "nerd"
+            ? "Nerd Font icons: if you see boxes, your terminal's font has none; i switches back"
+            : "Plain symbols",
+        )
       }
       case "escape":
         return props.onBack()
@@ -325,17 +371,27 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       if (p.agent === null) return { text: pid === "review" ? "auto" : `default`, fg: C.dim }
       return { text: p.agent, fg: AGENT_COLOR[p.agent] ?? C.text }
     }
-    if (agent === "auto" || ((c === "model" || c === "account") && agent === "shell") || (c === "effort" && effortsFor(pid) === null)) return { text: "–", fg: C.faint }
+    if (
+      agent === "auto" ||
+      ((c === "model" || c === "account") && agent === "shell") ||
+      (c === "effort" && effortsFor(pid) === null)
+    )
+      return { text: "–", fg: C.faint }
     const v = p[c]
     return v ? { text: v, fg: C.text } : { text: "default", fg: C.dim }
   }
-  const hintFor = (pid: ProfileId) => (pid === "review" ? "the agent that reviews another's work" : (TASK_TYPES.find((t) => t.id === pid)?.hint ?? ""))
+  const hintFor = (pid: ProfileId) =>
+    pid === "review" ? "the agent that reviews another's work" : (TASK_TYPES.find((t) => t.id === pid)?.hint ?? "")
   const Row = (p: { pid: ProfileId; i: number }) => {
     const selected = () => row() === p.i
     const cell = (c: Col, w: number) => {
       const t = cellText(p.pid, c)
       const on = () => selected() && col() === c
-      return <span style={{ fg: on() ? C.bg : t.fg, bg: on() ? C.accent : undefined }}>{` ${t.text.slice(0, w - 2).padEnd(w - 2)} `}</span>
+      return (
+        <span
+          style={{ fg: on() ? C.bg : t.fg, bg: on() ? C.accent : undefined }}
+        >{` ${t.text.slice(0, w - 2).padEnd(w - 2)} `}</span>
+      )
     }
     const label = () => `${PROFILE_LABELS[p.pid]}${p.pid === settings().defaultType ? " ·default" : ""}`
     return (
@@ -347,7 +403,13 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
           {cell("account", ACCOUNT_W)}
           {cell("model", MODEL_W)}
           {cell("effort", EFFORT_W)}
-          <span style={{ fg: C.faint }}>{"  " + hintFor(p.pid).slice(0, Math.max(0, width() - CARD_CHROME - NAME_W - AGENT_W - ACCOUNT_W - MODEL_W - EFFORT_W - 8))}</span>
+          <span style={{ fg: C.faint }}>
+            {"  " +
+              hintFor(p.pid).slice(
+                0,
+                Math.max(0, width() - CARD_CHROME - NAME_W - AGENT_W - ACCOUNT_W - MODEL_W - EFFORT_W - 8),
+              )}
+          </span>
         </text>
       </box>
     )
@@ -373,37 +435,67 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
       <HomeHeader tab="settings" right={shortPath(paths.config, 60)} />
       <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
         <box flexDirection="column" width={width()}>
-          <Card title="Profiles · the agent, account, model and effort for each type of task" icon="settings" width={width()}>
-          <text>
-            <span style={{ fg: C.faint }}>{" TASK TYPE".padEnd(NAME_W + 3)}</span>
-            <span style={{ fg: C.faint }}>{" AGENT".padEnd(AGENT_W)}</span>
-            <span style={{ fg: C.faint }}>{" ACCOUNT".padEnd(ACCOUNT_W)}</span>
-            <span style={{ fg: C.faint }}>{" MODEL".padEnd(MODEL_W)}</span>
-            <span style={{ fg: C.faint }}>{" EFFORT".padEnd(EFFORT_W)}</span>
-          </text>
-          <For each={PROFILE_IDS}>
-            {(pid, i) => (
-              <>
-                <Show when={pid === "review"}>
-                  <text> </text>
-                </Show>
-                <Row pid={pid} i={i()} />
-              </>
-            )}
-          </For>
+          <Card
+            title="Profiles · the agent, account, model and effort for each type of task"
+            icon="settings"
+            width={width()}
+          >
+            <text>
+              <span style={{ fg: C.faint }}>{" TASK TYPE".padEnd(NAME_W + 3)}</span>
+              <span style={{ fg: C.faint }}>{" AGENT".padEnd(AGENT_W)}</span>
+              <span style={{ fg: C.faint }}>{" ACCOUNT".padEnd(ACCOUNT_W)}</span>
+              <span style={{ fg: C.faint }}>{" MODEL".padEnd(MODEL_W)}</span>
+              <span style={{ fg: C.faint }}>{" EFFORT".padEnd(EFFORT_W)}</span>
+            </text>
+            <For each={PROFILE_IDS}>
+              {(pid, i) => (
+                <>
+                  <Show when={pid === "review"}>
+                    <text> </text>
+                  </Show>
+                  <Row pid={pid} i={i()} />
+                </>
+              )}
+            </For>
           </Card>
-          <text fg={C.dim}>{` · New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, account, model and effort, and each stays changeable.`.slice(0, width())}</text>
-          <text fg={C.faint}>{` · "default" is the agent's own choice. A profile's account, model and effort only apply to the agent they were set for.`.slice(0, width())}</text>
+          <text fg={C.dim}>
+            {` · New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, account, model and effort, and each stays changeable.`.slice(
+              0,
+              width(),
+            )}
+          </text>
+          <text fg={C.faint}>
+            {` · "default" is the agent's own choice. A profile's account, model and effort only apply to the agent they were set for.`.slice(
+              0,
+              width(),
+            )}
+          </text>
 
-          <Card title="Sessions · what every session does, unless set for it (e in the dashboard)" icon="sessions" hint="c u n p switch" width={width()}>
+          <Card
+            title="Sessions · what every session does, unless set for it (e in the dashboard)"
+            icon="sessions"
+            hint="c u n p switch"
+            width={width()}
+          >
             <For each={SESSION_PREFS}>
               {(k) => (
                 <text wrapMode="none">
                   <span style={{ fg: C.dim }}>{`${PREF_KEY_OF[k]}  ${PREF_TEXT[k].name}`.padEnd(NAME_W + 12)}</span>
                   <For each={[true, false]}>
-                    {(o) => <span style={{ fg: defaults()[k] === o ? C.bg : C.text, bg: defaults()[k] === o ? C.accent : undefined }}>{o ? " on " : " off "}</span>}
+                    {(o) => (
+                      <span
+                        style={{
+                          fg: defaults()[k] === o ? C.bg : C.text,
+                          bg: defaults()[k] === o ? C.accent : undefined,
+                        }}
+                      >
+                        {o ? " on " : " off "}
+                      </span>
+                    )}
                   </For>
-                  <span style={{ fg: C.faint }}>{`  ${PREF_TEXT[k].hint}`.slice(0, Math.max(0, width() - NAME_W - 26))}</span>
+                  <span style={{ fg: C.faint }}>
+                    {`  ${PREF_TEXT[k].hint}`.slice(0, Math.max(0, width() - NAME_W - 26))}
+                  </span>
                 </text>
               )}
             </For>
@@ -412,22 +504,51 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
           <Card title="Notifications and power" icon="alert" hint="o b f a switch" width={width()}>
             <For
               each={[
-                { key: "o", name: "desktop notification", on: () => notify().desktop, hint: "when an agent needs you: approval, input, a failure, its usage limit" },
-                { key: "b", name: "the dashboard's bell", on: () => notify().bell, hint: "rings in the terminal the dashboard runs in" },
-                { key: "f", name: "when a turn finishes too", on: () => notify().finished, hint: "not only when it needs you" },
-                { key: "a", name: "keep the computer awake", on: () => power().keepAwake, hint: "while any agent works; the screen may still turn off" },
+                {
+                  key: "o",
+                  name: "desktop notification",
+                  on: () => notify().desktop,
+                  hint: "when an agent needs you: approval, input, a failure, its usage limit",
+                },
+                {
+                  key: "b",
+                  name: "the dashboard's bell",
+                  on: () => notify().bell,
+                  hint: "rings in the terminal the dashboard runs in",
+                },
+                {
+                  key: "f",
+                  name: "when a turn finishes too",
+                  on: () => notify().finished,
+                  hint: "not only when it needs you",
+                },
+                {
+                  key: "a",
+                  name: "keep the computer awake",
+                  on: () => power().keepAwake,
+                  hint: "while any agent works; the screen may still turn off",
+                },
               ]}
             >
               {(r) => (
                 <text wrapMode="none">
                   <span style={{ fg: C.dim }}>{`${r.key}  ${r.name}`.padEnd(NAME_W + 12)}</span>
-                  <For each={[true, false]}>{(o) => <span style={{ fg: r.on() === o ? C.bg : C.text, bg: r.on() === o ? C.accent : undefined }}>{o ? " on " : " off "}</span>}</For>
+                  <For each={[true, false]}>
+                    {(o) => (
+                      <span style={{ fg: r.on() === o ? C.bg : C.text, bg: r.on() === o ? C.accent : undefined }}>
+                        {o ? " on " : " off "}
+                      </span>
+                    )}
+                  </For>
                   <span style={{ fg: C.faint }}>{`  ${r.hint}`.slice(0, Math.max(0, width() - NAME_W - 26))}</span>
                 </text>
               )}
             </For>
             <text wrapMode="none" fg={C.faint}>
-              {(notify().ntfy ? `   phone: ntfy ${notify().ntfy}` : "   phone: not set. arco settings notify --ntfy https://ntfy.sh/<your topic>  (then --test)").slice(0, width() - 4)}
+              {(notify().ntfy
+                ? `   phone: ntfy ${notify().ntfy}`
+                : "   phone: not set. arco settings notify --ntfy https://ntfy.sh/<your topic>  (then --test)"
+              ).slice(0, width() - 4)}
             </text>
           </Card>
 
@@ -435,7 +556,11 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
             <text wrapMode="none">
               <span style={{ fg: C.dim }}>{"icons".padEnd(NAME_W + 2)}</span>
               <For each={["plain", "nerd"] as const}>
-                {(o) => <span style={{ fg: iconStyle() === o ? C.bg : C.text, bg: iconStyle() === o ? C.accent : undefined }}>{o === "plain" ? " plain symbols " : " Nerd Font icons "}</span>}
+                {(o) => (
+                  <span style={{ fg: iconStyle() === o ? C.bg : C.text, bg: iconStyle() === o ? C.accent : undefined }}>
+                    {o === "plain" ? " plain symbols " : " Nerd Font icons "}
+                  </span>
+                )}
               </For>
               <span style={{ fg: C.faint }}>{"  Nerd Font icons need a Nerd Font as the terminal's font"}</span>
             </text>
@@ -444,36 +569,63 @@ export function Settings(props: { client: ArcoClient; tab: HomeTab; onTab: (t: H
               <span style={{ fg: C.green }}>{icon("check") + " "}</span>
               <span style={{ fg: C.red }}>{icon("cross") + " "}</span>
               <span style={{ fg: C.yellow }}>{icon("alert") + " " + icon("waiting") + " "}</span>
-              <span style={{ fg: C.accent }}>{` ${lead("group")}demo  ${lead("branch")}arco/fix-login  ${fileLead("app.ts")}app.ts`}</span>
+              <span
+                style={{ fg: C.accent }}
+              >{` ${lead("group")}demo  ${lead("branch")}arco/fix-login  ${fileLead("app.ts")}app.ts`}</span>
               <span style={{ fg: C.purple }}>{`  ${icon("views")}2  ${lead("external")}VS Code`}</span>
             </text>
           </Card>
 
           <Show when={picker()}>
-            <Card title={`${PROFILE_LABELS[id()]} · ${picker()!.col}`} hint="↑↓ choose  ⏎ pick  esc cancel" width={width()} accent>
-            <For each={pickerRows()}>
-              {({ c, i }) => (
-                <box backgroundColor={i === picker()!.sel ? C.selection : undefined} paddingLeft={1}>
-                  <text>
-                    <span style={{ fg: i === picker()!.sel ? C.accent : C.faint }}>{i === picker()!.sel ? "› " : "  "}</span>
-                    <span style={{ fg: c.value === "\u0000type" ? C.accent : C.text }}>{c.label.padEnd(26)}</span>
-                    <span style={{ fg: C.faint }}>{c.hint ?? ""}</span>
-                  </text>
-                </box>
-              )}
-            </For>
+            <Card
+              title={`${PROFILE_LABELS[id()]} · ${picker()!.col}`}
+              hint="↑↓ choose  ⏎ pick  esc cancel"
+              width={width()}
+              accent
+            >
+              <For each={pickerRows()}>
+                {({ c, i }) => (
+                  <box backgroundColor={i === picker()!.sel ? C.selection : undefined} paddingLeft={1}>
+                    <text>
+                      <span style={{ fg: i === picker()!.sel ? C.accent : C.faint }}>
+                        {i === picker()!.sel ? "› " : "  "}
+                      </span>
+                      <span style={{ fg: c.value === "\u0000type" ? C.accent : C.text }}>{c.label.padEnd(26)}</span>
+                      <span style={{ fg: C.faint }}>{c.hint ?? ""}</span>
+                    </text>
+                  </box>
+                )}
+              </For>
             </Card>
           </Show>
 
           <Show when={typing() !== null}>
-            <Card title={`Model for ${PROFILE_LABELS[id()]} (${agentOf()})`} hint="⏎ save  esc cancel" width={width()} accent>
-              <input focused value={typing()!} onInput={(v: string) => setTyping(v)} backgroundColor={C.panel} textColor={C.text} />
+            <Card
+              title={`Model for ${PROFILE_LABELS[id()]} (${agentOf()})`}
+              hint="⏎ save  esc cancel"
+              width={width()}
+              accent
+            >
+              <input
+                focused
+                value={typing()!}
+                onInput={(v: string) => setTyping(v)}
+                backgroundColor={C.panel}
+                textColor={C.text}
+              />
             </Card>
           </Show>
         </box>
       </box>
       <box height={1} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
-        <Show when={toast()} fallback={<text fg={C.dim} wrapMode="none">{fitHints(hints(), dims().width - 2, typing() !== null || picker() ? 1 : 2)}</text>}>
+        <Show
+          when={toast()}
+          fallback={
+            <text fg={C.dim} wrapMode="none">
+              {fitHints(hints(), dims().width - 2, typing() !== null || picker() ? 1 : 2)}
+            </text>
+          }
+        >
           <text fg={toast()!.error ? C.red : C.green}>{toast()!.text}</text>
         </Show>
       </box>

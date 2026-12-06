@@ -9,7 +9,18 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { createHash } from "node:crypto"
-import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  copyFileSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { Database } from "bun:sqlite"
 import { removeWhenFree } from "./cleanup.ts"
 import { compareVersions, currentTarget, exeName, installKind, platformPackage } from "../../core/src/release.ts"
@@ -32,17 +43,27 @@ test("how arco was installed, from where its executable is", () => {
   const kind = (p: string, root: string | null = null) => installKind(p, true, root)
   const win = "C:/Users/me/AppData/Roaming/npm/node_modules/arcocode/node_modules/@arcocode/win32-x64/bin/arco.exe"
   expect(kind(win)).toBe("npm")
-  expect(kind("/home/me/.nvm/versions/node/v22.1.0/lib/node_modules/arcocode/node_modules/@arcocode/linux-x64/bin/arco")).toBe("npm")
+  expect(
+    kind("/home/me/.nvm/versions/node/v22.1.0/lib/node_modules/arcocode/node_modules/@arcocode/linux-x64/bin/arco"),
+  ).toBe("npm")
   expect(kind("/home/me/.bun/install/global/node_modules/@arcocode/linux-x64/bin/arco")).toBe("bun")
-  expect(kind("/Users/me/Library/pnpm/global/5/node_modules/.pnpm/@arcocode+darwin-arm64@1.0.0/node_modules/@arcocode/darwin-arm64/bin/arco")).toBe("pnpm")
+  expect(
+    kind(
+      "/Users/me/Library/pnpm/global/5/node_modules/.pnpm/@arcocode+darwin-arm64@1.0.0/node_modules/@arcocode/darwin-arm64/bin/arco",
+    ),
+  ).toBe("pnpm")
   expect(kind("C:/Users/me/AppData/Local/Yarn/Data/global/node_modules/@arcocode/win32-x64/bin/arco.exe")).toBe("yarn")
   // A project's own pnpm or npm folder is the project's, whatever the package manager.
-  expect(kind("/work/app/node_modules/.pnpm/@arcocode+linux-x64@1.0.0/node_modules/@arcocode/linux-x64/bin/arco")).toBe("project")
+  expect(kind("/work/app/node_modules/.pnpm/@arcocode+linux-x64@1.0.0/node_modules/@arcocode/linux-x64/bin/arco")).toBe(
+    "project",
+  )
   expect(kind("/work/app/node_modules/@arcocode/linux-x64/bin/arco")).toBe("project")
   expect(kind(win, "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules")).toBe("npm")
   expect(kind("/work/lib/node_modules/@arcocode/linux-x64/bin/arco", "/usr/local/lib/node_modules")).toBe("project")
   // One-off runs, other package managers, single executables, a checkout.
-  expect(kind("C:/Users/me/AppData/Local/npm-cache/_npx/1a2b/node_modules/@arcocode/win32-x64/bin/arco.exe")).toBe("npx")
+  expect(kind("C:/Users/me/AppData/Local/npm-cache/_npx/1a2b/node_modules/@arcocode/win32-x64/bin/arco.exe")).toBe(
+    "npx",
+  )
   expect(kind("/home/me/.bun/install/cache/@arcocode/linux-x64@1.0.0@@@1/bin/arco")).toBe("npx")
   expect(kind("/opt/homebrew/Cellar/arco/1.0.0/bin/arco")).toBe("managed")
   expect(kind("C:/Users/me/scoop/apps/arco/current/arco.exe")).toBe("managed")
@@ -85,7 +106,10 @@ function tar(files: Record<string, string | Buffer>, paxFor?: string): Buffer {
 }
 
 test("one file out of a tar archive, by its name or a pax header's", () => {
-  const archive = tar({ "package/README.md": "hi", "package/bin/arco": "binary", "package/bin/long-name.txt": "pax" }, "package/bin/long-name.txt")
+  const archive = tar(
+    { "package/README.md": "hi", "package/bin/arco": "binary", "package/bin/long-name.txt": "pax" },
+    "package/bin/long-name.txt",
+  )
   expect(untar(archive, "package/bin/arco")?.toString()).toBe("binary")
   expect(untar(archive, "package/bin/long-name.txt")?.toString()).toBe("pax")
   expect(untar(archive, "package/missing")).toBeNull()
@@ -102,8 +126,14 @@ beforeAll(() => {
     port: 0,
     fetch(req) {
       const u = new URL(req.url)
-      if (u.pathname === "/arcocode") return Response.json({ name: "arcocode", "dist-tags": { latest, next: "10.0.0-next.1" }, versions: { [latest]: {}, "9.9.8": {}, "10.0.0-next.1": {} } })
-      if (u.pathname === `/${platformPackage(target)}/9.9.9`) return Response.json({ version: "9.9.9", dist: { tarball: `${u.origin}/pkg.tgz`, integrity } })
+      if (u.pathname === "/arcocode")
+        return Response.json({
+          name: "arcocode",
+          "dist-tags": { latest, next: "10.0.0-next.1" },
+          versions: { [latest]: {}, "9.9.8": {}, "10.0.0-next.1": {} },
+        })
+      if (u.pathname === `/${platformPackage(target)}/9.9.9`)
+        return Response.json({ version: "9.9.9", dist: { tarball: `${u.origin}/pkg.tgz`, integrity } })
       if (u.pathname === "/pkg.tgz") return new Response(tarball)
       return new Response("not found", { status: 404 })
     },
@@ -138,7 +168,10 @@ test("a standalone executable is replaced from the registry, only when the downl
 })
 
 test("update: a source checkout is left to git; a channel behind this arco is up to date, not a downgrade", async () => {
-  await expect(updateArco("latest", () => {}, "/checkout/bun")).rejects.toMatchObject({ reason: "source_checkout", next: "git pull" })
+  await expect(updateArco("latest", () => {}, "/checkout/bun")).rejects.toMatchObject({
+    reason: "source_checkout",
+    next: "git pull",
+  })
   await expect(updateArco("1.2.3")).rejects.toMatchObject({ reason: "no_such_version" })
   latest = "0.0.0"
   try {
@@ -150,14 +183,24 @@ test("update: a source checkout is left to git; a channel behind this arco is up
 
 test("arco update --check says what the channel has, without the daemon", async () => {
   const p = Bun.spawn([process.execPath, MAIN, "update", "--check", "--json"], {
-    env: { ...process.env, ARCO_HOME: path.join(tmp, "home"), ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-release-${process.pid}` : path.join(tmp, "s.sock") },
+    env: {
+      ...process.env,
+      ARCO_HOME: path.join(tmp, "home"),
+      ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-release-${process.pid}` : path.join(tmp, "s.sock"),
+    },
     stdout: "pipe",
     stderr: "pipe",
     windowsHide: true,
   })
   const [out, , code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
   expect(code).toBe(0)
-  expect(JSON.parse(out)).toEqual({ current: VERSION, channel: "latest", latest: "9.9.9", newer: true, install: "source" })
+  expect(JSON.parse(out)).toEqual({
+    current: VERSION,
+    channel: "latest",
+    latest: "9.9.9",
+    newer: true,
+    install: "source",
+  })
 })
 
 test("the npm launcher runs this platform's executable from its package, with its exit code", async () => {
@@ -166,7 +209,11 @@ test("the npm launcher runs this platform's executable from its package, with it
   mkdirSync(path.join(nm, "arcocode", "bin"), { recursive: true })
   copyFileSync(LAUNCHER, path.join(nm, "arcocode", "bin", "arco.js"))
   const run = async (...args: string[]) => {
-    const p = Bun.spawn(["node", path.join(nm, "arcocode", "bin", "arco.js"), ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true })
+    const p = Bun.spawn(["node", path.join(nm, "arcocode", "bin", "arco.js"), ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+      windowsHide: true,
+    })
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
     return { out: out.trim(), err, code }
   }

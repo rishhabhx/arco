@@ -6,7 +6,16 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs"
 import { codexHookArgs, codexHookCommand, codexHooksTrust } from "../../core/src/codexhooks.ts"
 import { removeWhenFree } from "./cleanup.ts"
 import { envWithBin } from "./env.ts"
@@ -39,16 +48,31 @@ const env: Record<string, string> = {
 }
 
 async function run(args: string[]) {
-  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: proj, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true })
+  const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
+    env,
+    cwd: proj,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return { code, out: out.trim() ? JSON.parse(out) : null, err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null }
+  return {
+    code,
+    out: out.trim() ? JSON.parse(out) : null,
+    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
+  }
 }
 async function arco(...args: string[]) {
   const r = await run(args)
   if (r.code !== 0) throw new Error(`arco ${args.join(" ")} exited ${r.code}: ${JSON.stringify(r.err)}`)
   return r.out
 }
-async function until<T>(what: string, fn: () => T | undefined | null | false | Promise<T | undefined | null | false>, ms = 30000): Promise<T> {
+async function until<T>(
+  what: string,
+  fn: () => T | undefined | null | false | Promise<T | undefined | null | false>,
+  ms = 30000,
+): Promise<T> {
   const end = Date.now() + ms
   while (Date.now() < end) {
     const v = await fn()
@@ -90,8 +114,12 @@ afterAll(async () => {
 setDefaultTimeout(90_000)
 
 test("arco's Codex hook commands are quoted for the shell Codex runs them with, and trust is read, never written", () => {
-  expect(codexHookCommand(["C:\\Program Files\\arco\\arco.exe"], "Stop", "win32")).toBe("& 'C:\\Program Files\\arco\\arco.exe' 'hook' 'codex' 'Stop'")
-  expect(codexHookCommand(["C:\\it's\\arco.exe"], "Stop", "win32")).toBe("& 'C:\\it''s\\arco.exe' 'hook' 'codex' 'Stop'")
+  expect(codexHookCommand(["C:\\Program Files\\arco\\arco.exe"], "Stop", "win32")).toBe(
+    "& 'C:\\Program Files\\arco\\arco.exe' 'hook' 'codex' 'Stop'",
+  )
+  expect(codexHookCommand(["C:\\it's\\arco.exe"], "Stop", "win32")).toBe(
+    "& 'C:\\it''s\\arco.exe' 'hook' 'codex' 'Stop'",
+  )
   expect(codexHookCommand(["/opt/my tools/arco"], "Stop", "linux")).toBe('"/opt/my tools/arco" hook codex Stop')
   const flags = codexHookArgs(self)
   expect(flags.filter((f) => f === "-c")).toHaveLength(5)
@@ -101,83 +129,110 @@ test("arco's Codex hook commands are quoted for the shell Codex runs them with, 
   mkdirSync(h, { recursive: true })
   expect(codexHooksTrust(h, self)).toMatchObject({ state: "untrusted", trusted: 0, total: 5 })
   // Trusted for another arco: Codex would ask again.
-  writeFileSync(path.join(h, "config.toml"), `[hooks.state.'C:\\<session-flags>\\config.toml:stop:0:0']\ntrusted_hash = "sha256:00"\n`)
+  writeFileSync(
+    path.join(h, "config.toml"),
+    `[hooks.state.'C:\\<session-flags>\\config.toml:stop:0:0']\ntrusted_hash = "sha256:00"\n`,
+  )
   expect(codexHooksTrust(h, self).state).toBe("changed")
   writeFileSync(path.join(h, "config.toml"), "not = [toml")
   expect(codexHooksTrust(h, self).error).toContain("doesn't parse")
 })
 
-test.skipIf(!canRun)("until an account trusts them, Codex starts without arco's hooks and its turns end by notify", async () => {
-  const st = await arco("hooks", "status", "--agent", "codex")
-  expect(st.accounts).toEqual([expect.objectContaining({ account: "codex:default", state: "untrusted", trusted: 0, total: 5 })])
+test.skipIf(!canRun)(
+  "until an account trusts them, Codex starts without arco's hooks and its turns end by notify",
+  async () => {
+    const st = await arco("hooks", "status", "--agent", "codex")
+    expect(st.accounts).toEqual([
+      expect.objectContaining({ account: "codex:default", state: "untrusted", trusted: 0, total: 5 }),
+    ])
 
-  const s = (await arco("new", "--agent", "codex", "--title", "plain", "look around [ask]")).session
-  const l = await launch(s.id)
-  expect(l.hooks).toEqual([])
-  // With no hooks, an approval it waits on is read from the screen.
-  await until("the approval prompt", async () => (await session(s.id))?.attention === "permission")
-  await arco("send", s.id, "--keys", "y")
-  const done = await until("the turn to end", async () => {
-    const x = await session(s.id)
-    return x?.status === "waiting" && x.attention === null && x.meta.lastMessage === "Report: looked around, changed nothing" && x
-  })
-  expect(done.meta.statusSource).not.toBe("hooks")
-  await arco("stop", s.id)
+    const s = (await arco("new", "--agent", "codex", "--title", "plain", "look around [ask]")).session
+    const l = await launch(s.id)
+    expect(l.hooks).toEqual([])
+    // With no hooks, an approval it waits on is read from the screen.
+    await until("the approval prompt", async () => (await session(s.id))?.attention === "permission")
+    await arco("send", s.id, "--keys", "y")
+    const done = await until("the turn to end", async () => {
+      const x = await session(s.id)
+      return (
+        x?.status === "waiting" &&
+        x.attention === null &&
+        x.meta.lastMessage === "Report: looked around, changed nothing" &&
+        x
+      )
+    })
+    expect(done.meta.statusSource).not.toBe("hooks")
+    await arco("stop", s.id)
 
-  // (Other checks may fail on a test machine: only this one matters here.)
-  const doc = (await run(["doctor"])).out
-  const check = doc.checks.find((c: any) => c.id === "codexhooks:codex:default")
-  expect(check).toMatchObject({ status: "info", fix: "arco hooks install --agent codex" })
-  // Nothing of arco's went into Codex's config.
-  expect(existsSync(path.join(codexHome, "config.toml"))).toBe(false)
-})
+    // (Other checks may fail on a test machine: only this one matters here.)
+    const doc = (await run(["doctor"])).out
+    const check = doc.checks.find((c: any) => c.id === "codexhooks:codex:default")
+    expect(check).toMatchObject({ status: "info", fix: "arco hooks install --agent codex" })
+    // Nothing of arco's went into Codex's config.
+    expect(existsSync(path.join(codexHome, "config.toml"))).toBe(false)
+  },
+)
 
-test.skipIf(!canRun)("the review opens Codex on its review of arco's hooks, and ends once Codex trusts them", async () => {
-  const r = await arco("hooks", "install", "--agent", "codex")
-  expect(r.account).toBe("codex:default")
-  expect(r.session.kind).toBe("login")
-  await until("the review", async () => (await session(r.session.id))?.meta.blocker === "hooks review")
-  // "Trust all and continue" (2, then Enter): Codex records the trust, and the review session ends.
-  await arco("send", r.session.id, "--keys", "2")
-  await arco("send", r.session.id, "--keys", "\r")
-  await until("the review to end", async () => !["starting", "working", "waiting"].includes((await session(r.session.id))?.status))
-  const st = await arco("hooks", "status", "--agent", "codex")
-  expect(st.accounts[0]).toMatchObject({ state: "trusted", trusted: 5 })
-  expect(readFileSync(path.join(codexHome, "config.toml"), "utf8")).toContain("<session-flags>")
+test.skipIf(!canRun)(
+  "the review opens Codex on its review of arco's hooks, and ends once Codex trusts them",
+  async () => {
+    const r = await arco("hooks", "install", "--agent", "codex")
+    expect(r.account).toBe("codex:default")
+    expect(r.session.kind).toBe("login")
+    await until("the review", async () => (await session(r.session.id))?.meta.blocker === "hooks review")
+    // "Trust all and continue" (2, then Enter): Codex records the trust, and the review session ends.
+    await arco("send", r.session.id, "--keys", "2")
+    await arco("send", r.session.id, "--keys", "\r")
+    await until(
+      "the review to end",
+      async () => !["starting", "working", "waiting"].includes((await session(r.session.id))?.status),
+    )
+    const st = await arco("hooks", "status", "--agent", "codex")
+    expect(st.accounts[0]).toMatchObject({ state: "trusted", trusted: 5 })
+    expect(readFileSync(path.join(codexHome, "config.toml"), "utf8")).toContain("<session-flags>")
 
-  const again = await arco("hooks", "install", "--agent", "codex")
-  expect(again.session).toBeNull()
-  const refused = await run(["hooks", "uninstall", "--agent", "codex"])
-  expect([refused.code, refused.err.reason]).toEqual([2, "invalid_arguments"])
-})
+    const again = await arco("hooks", "install", "--agent", "codex")
+    expect(again.session).toBeNull()
+    const refused = await run(["hooks", "uninstall", "--agent", "codex"])
+    expect([refused.code, refused.err.reason]).toEqual([2, "invalid_arguments"])
+  },
+)
 
-test.skipIf(!canRun)("once trusted, Codex's hooks report the turn, a permission prompt and its answer, and Esc", async () => {
-  const s = (await arco("new", "--agent", "codex", "--title", "hooked", "look around")).session
-  const l = await launch(s.id)
-  expect(l.hooks).toEqual(["SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop", "Interrupt"])
-  // A quick turn can end by notify before its hooks (through the shell) arrive; then they take over.
-  const first = await until("the turn to end, with the hooks reporting", async () => {
-    const x = await session(s.id)
-    return x?.status === "waiting" && x.meta.lastMessage === "Report: looked around, changed nothing" && x.meta.statusSource === "hooks" && x
-  })
-  expect(first.agentSessionId).toMatch(/^019a0000-0000-7000-8000-/)
+test.skipIf(!canRun)(
+  "once trusted, Codex's hooks report the turn, a permission prompt and its answer, and Esc",
+  async () => {
+    const s = (await arco("new", "--agent", "codex", "--title", "hooked", "look around")).session
+    const l = await launch(s.id)
+    expect(l.hooks).toEqual(["SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop", "Interrupt"])
+    // A quick turn can end by notify before its hooks (through the shell) arrive; then they take over.
+    const first = await until("the turn to end, with the hooks reporting", async () => {
+      const x = await session(s.id)
+      return (
+        x?.status === "waiting" &&
+        x.meta.lastMessage === "Report: looked around, changed nothing" &&
+        x.meta.statusSource === "hooks" &&
+        x
+      )
+    })
+    expect(first.agentSessionId).toMatch(/^019a0000-0000-7000-8000-/)
 
-  await arco("send", s.id, "now do it [ask]")
-  await until("the permission prompt", async () => (await session(s.id))?.attention === "permission")
-  await arco("send", s.id, "--keys", "y")
-  await until("the answer to be seen", async () => {
-    const x = await session(s.id)
-    return x?.status === "working" && x.attention === null
-  })
-  const second = await until("the turn to end", async () => {
-    const x = await session(s.id)
-    return x?.status === "waiting" && Number(x.meta.turnEndedAt) > Number(first.meta.turnEndedAt) && x
-  })
+    await arco("send", s.id, "now do it [ask]")
+    await until("the permission prompt", async () => (await session(s.id))?.attention === "permission")
+    await arco("send", s.id, "--keys", "y")
+    await until("the answer to be seen", async () => {
+      const x = await session(s.id)
+      return x?.status === "working" && x.attention === null
+    })
+    const second = await until("the turn to end", async () => {
+      const x = await session(s.id)
+      return x?.status === "waiting" && Number(x.meta.turnEndedAt) > Number(first.meta.turnEndedAt) && x
+    })
 
-  await arco("send", s.id, "take a look [interrupt]")
-  await until("the cut-short turn to end", async () => {
-    const x = await session(s.id)
-    return x?.status === "waiting" && Number(x.meta.turnEndedAt) > Number(second.meta.turnEndedAt)
-  })
-  await arco("stop", s.id)
-})
+    await arco("send", s.id, "take a look [interrupt]")
+    await until("the cut-short turn to end", async () => {
+      const x = await session(s.id)
+      return x?.status === "waiting" && Number(x.meta.turnEndedAt) > Number(second.meta.turnEndedAt)
+    })
+    await arco("stop", s.id)
+  },
+)

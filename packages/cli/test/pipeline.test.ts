@@ -32,7 +32,11 @@ const env = {
 async function run(...args: string[]) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe" })
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited])
-  return { code, out: out.trim() ? JSON.parse(out) : null, err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null }
+  return {
+    code,
+    out: out.trim() ? JSON.parse(out) : null,
+    err: err.trim() ? JSON.parse(err.trim().split("\n").pop()!) : null,
+  }
 }
 async function arco(...args: string[]) {
   const r = await run(...args)
@@ -49,7 +53,10 @@ async function finished(id: string, ms = 60000) {
   }
   throw new Error(`run ${id} still running: ${JSON.stringify(run.steps.map((s: any) => [s.id, s.status, s.note]))}`)
 }
-const git = (cwd: string, ...a: string[]) => Bun.spawnSync(["git", ...a], { cwd, stdout: "pipe" }).stdout.toString().trim()
+const git = (cwd: string, ...a: string[]) =>
+  Bun.spawnSync(["git", ...a], { cwd, stdout: "pipe" })
+    .stdout.toString()
+    .trim()
 
 beforeAll(() => {
   mkdirSync(repo, { recursive: true })
@@ -95,7 +102,10 @@ review = "nothing"
   copyFileSync(path.join(import.meta.dir, "fake-claude.cjs"), path.join(fakeBin, "fake-claude.cjs"))
   if (win) writeFileSync(path.join(fakeBin, "claude.cmd"), `@ECHO off\r\nnode "%dp0%\\fake-claude.cjs" %*\r\n`)
   else {
-    writeFileSync(path.join(fakeBin, "claude"), `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`)
+    writeFileSync(
+      path.join(fakeBin, "claude"),
+      `#!/bin/sh\nexec node "${path.join(fakeBin, "fake-claude.cjs")}" "$@"\n`,
+    )
     chmodSync(path.join(fakeBin, "claude"), 0o755)
   }
 })
@@ -117,52 +127,68 @@ test.skipIf(!canRun)("pipelines are listed and checked before anything runs", as
   expect((await arco("runs")).runs).toEqual([])
 })
 
-test.skipIf(!canRun)("doctor probes the real setup and fails on a broken pipeline", async () => {
-  const r = await run("doctor")
-  expect(r.code).toBe(1)
-  const byId = Object.fromEntries(r.out.checks.map((c: any) => [c.id, c]))
-  expect(byId.git.status).toBe("ok")
-  expect(byId.pty.status).toBe("ok")
-  expect(byId["agent:claude"].status).toBe("ok")
-  expect(byId["pipeline:broken"]).toMatchObject({ status: "fail" })
-  expect(byId["pipeline:broken"].detail).toContain("nothing")
-  expect(r.out.failed).toBe(1)
-}, 60000)
+test.skipIf(!canRun)(
+  "doctor probes the real setup and fails on a broken pipeline",
+  async () => {
+    const r = await run("doctor")
+    expect(r.code).toBe(1)
+    const byId = Object.fromEntries(r.out.checks.map((c: any) => [c.id, c]))
+    expect(byId.git.status).toBe("ok")
+    expect(byId.pty.status).toBe("ok")
+    expect(byId["agent:claude"].status).toBe("ok")
+    expect(byId["pipeline:broken"]).toMatchObject({ status: "fail" })
+    expect(byId["pipeline:broken"].detail).toContain("nothing")
+    expect(r.out.failed).toBe(1)
+  },
+  60000,
+)
 
-test.skipIf(!canRun)("changes requested: findings go back to the author and nothing lands", async () => {
-  const { run: started } = await arco("run", "ship", "write b.txt")
-  expect(started.steps[0]).toMatchObject({ id: "build", status: "running" })
-  const r = await finished(started.id)
-  const st = Object.fromEntries(r.steps.map((s: any) => [s.id, s]))
-  expect(r.status).toBe("done")
-  expect(st.build.status).toBe("done")
-  expect(Object.values(st.review.verdicts)).toEqual(["changes_requested"])
-  expect(st.fix.status).toBe("done")
-  expect(st.land).toMatchObject({ status: "skipped", note: "review verdict was changes_requested" })
-  const author = (await arco("ls")).sessions.find((s: any) => s.id === st.build.sessions[0])
-  expect(author.meta.pipeline).toEqual({ run: r.id, step: "build" })
-  expect(existsSync(path.join(author.worktreePath, "b.txt"))).toBe(true)
-  expect(existsSync(path.join(author.worktreePath, "fixed.txt"))).toBe(true)
-  expect(author.done).toBe(false)
-  expect(existsSync(path.join(repo, "b.txt"))).toBe(false)
-}, 90000)
+test.skipIf(!canRun)(
+  "changes requested: findings go back to the author and nothing lands",
+  async () => {
+    const { run: started } = await arco("run", "ship", "write b.txt")
+    expect(started.steps[0]).toMatchObject({ id: "build", status: "running" })
+    const r = await finished(started.id)
+    const st = Object.fromEntries(r.steps.map((s: any) => [s.id, s]))
+    expect(r.status).toBe("done")
+    expect(st.build.status).toBe("done")
+    expect(Object.values(st.review.verdicts)).toEqual(["changes_requested"])
+    expect(st.fix.status).toBe("done")
+    expect(st.land).toMatchObject({ status: "skipped", note: "review verdict was changes_requested" })
+    const author = (await arco("ls")).sessions.find((s: any) => s.id === st.build.sessions[0])
+    expect(author.meta.pipeline).toEqual({ run: r.id, step: "build" })
+    expect(existsSync(path.join(author.worktreePath, "b.txt"))).toBe(true)
+    expect(existsSync(path.join(author.worktreePath, "fixed.txt"))).toBe(true)
+    expect(author.done).toBe(false)
+    expect(existsSync(path.join(repo, "b.txt"))).toBe(false)
+  },
+  90000,
+)
 
-test.skipIf(!canRun)("approved: the fix is skipped and the work lands on main", async () => {
-  const { run: started } = await arco("run", "ship", "write c.txt [approve]")
-  const r = await finished(started.id)
-  const st = Object.fromEntries(r.steps.map((s: any) => [s.id, s]))
-  expect(r.status).toBe("done")
-  expect(st.fix).toMatchObject({ status: "skipped", note: "review verdict was approve" })
-  expect(st.land.status).toBe("done")
-  expect(readFileSync(path.join(repo, "c.txt"), "utf8").trim()).toBe("c.txt")
-  expect(git(repo, "status", "--porcelain")).toBe("")
-}, 90000)
+test.skipIf(!canRun)(
+  "approved: the fix is skipped and the work lands on main",
+  async () => {
+    const { run: started } = await arco("run", "ship", "write c.txt [approve]")
+    const r = await finished(started.id)
+    const st = Object.fromEntries(r.steps.map((s: any) => [s.id, s]))
+    expect(r.status).toBe("done")
+    expect(st.fix).toMatchObject({ status: "skipped", note: "review verdict was approve" })
+    expect(st.land.status).toBe("done")
+    expect(readFileSync(path.join(repo, "c.txt"), "utf8").trim()).toBe("c.txt")
+    expect(git(repo, "status", "--porcelain")).toBe("")
+  },
+  90000,
+)
 
-test.skipIf(!canRun)("a stopped run stops its agents and skips what's left", async () => {
-  const { run: started } = await arco("run", "ship", "write d.txt")
-  const { run } = await arco("runs", "stop", started.id)
-  expect(run.status).toBe("stopped")
-  expect(run.steps.filter((s: any) => s.status === "skipped").length).toBe(4)
-  const { runs } = await arco("runs")
-  expect(runs.map((x: any) => x.status)).toEqual(["stopped", "done", "done"])
-}, 30000)
+test.skipIf(!canRun)(
+  "a stopped run stops its agents and skips what's left",
+  async () => {
+    const { run: started } = await arco("run", "ship", "write d.txt")
+    const { run } = await arco("runs", "stop", started.id)
+    expect(run.status).toBe("stopped")
+    expect(run.steps.filter((s: any) => s.status === "skipped").length).toBe(4)
+    const { runs } = await arco("runs")
+    expect(runs.map((x: any) => x.status)).toEqual(["stopped", "done", "done"])
+  },
+  30000,
+)

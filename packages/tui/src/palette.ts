@@ -15,7 +15,9 @@ export function oscColor(hex: string | null | undefined): string | null {
 }
 
 /** Escape sequences that set an emulator's palette and default colours to these. */
-export function paletteSequences(c: Pick<TerminalColors, "palette" | "defaultForeground" | "defaultBackground">): string {
+export function paletteSequences(
+  c: Pick<TerminalColors, "palette" | "defaultForeground" | "defaultBackground">,
+): string {
   let out = ""
   c.palette.forEach((hex, i) => {
     const spec = oscColor(hex)
