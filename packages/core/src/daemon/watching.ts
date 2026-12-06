@@ -10,6 +10,8 @@ import type { Observed } from "../watch.ts"
 import { samePath } from "../projects.ts"
 import type { SessionInfo, UsageInfo } from "../types.ts"
 import { onLimit } from "./limits.ts"
+import { afterTurn, failTurn, refreshAntigravityLimits } from "./hooks.ts"
+import { scheduleConflictScan } from "./conflicts.ts"
 
 export async function watchTick(d: Daemon) {
   if (d.watching || !d.watcher || d.stopping) return
@@ -32,7 +34,7 @@ export async function watchTick(d: Daemon) {
       // agy's records hold no plan limits: the latest `agy usage` reading goes with them, read
       // again once a conversation has moved on since (at most every 10 minutes).
       if (o.agent === "antigravity") {
-        if (o.lastActivityAt > d.agyLimits.at) d.refreshAntigravityLimits()
+        if (o.lastActivityAt > d.agyLimits.at) refreshAntigravityLimits(d)
         if (o.usage && d.agyLimits.limits) o.usage = { ...o.usage, limits: d.agyLimits.limits, limitsSource: "reported" }
       }
       const rt = byNative.get(o.key) ?? (o.agent === "codex" ? matchCodexRollout(d, o) : undefined)
@@ -54,7 +56,7 @@ export async function watchTick(d: Daemon) {
       d.emit("session.removed", { id })
       if (info.repoPath) {
         void G.git(["update-ref", "-d", `refs/arco/snapshots/${id}`], { cwd: info.repoPath, allowFail: true }).catch(() => {})
-        d.scheduleConflictScan(info.repoPath)
+        scheduleConflictScan(d, info.repoPath)
       }
     }
   } catch (e) {
@@ -108,7 +110,7 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
       const blocked = { ...rt.info.meta, ...meta, blocker: "usage limit", blockerFrom: "records", lastError: o.turnError.message }
       d.patch(rt, { ...p, status: "waiting", attention: "input", meta: blocked }, rt.info.meta.blocker === "usage limit" ? undefined : "blocked")
       onLimit(d, rt, [o.turnError.message])
-      d.afterTurn(rt)
+      afterTurn(d, rt)
       return
     }
     if (rt.info.meta.blockerFrom === "records" && (o.status === "working" || ended)) {
@@ -132,8 +134,8 @@ export function applyObserved(d: Daemon, rt: Runtime, o: Observed) {
   }
   if (Object.keys(meta).length) p.meta = { ...rt.info.meta, ...meta }
   if (Object.keys(p).length) d.patch(rt, p)
-  if (turnEnded && o.turnError && !o.turnError.limit) d.failTurn(rt, o.turnError.type ?? "", o.turnError.message)
-  if (turnEnded) d.afterTurn(rt)
+  if (turnEnded && o.turnError && !o.turnError.limit) failTurn(d, rt, o.turnError.type ?? "", o.turnError.message)
+  if (turnEnded) afterTurn(d, rt)
 }
 
 export async function repoInfo(d: Daemon, cwd: string) {
@@ -193,5 +195,5 @@ export async function upsertExternal(d: Daemon, id: string, o: Observed) {
   if (!changed) return
   d.external.set(id, info)
   d.emit("session.updated", info)
-  if (info.repoPath && (!prev || prev.status !== info.status)) d.scheduleConflictScan(info.repoPath, 4000)
+  if (info.repoPath && (!prev || prev.status !== info.status)) scheduleConflictScan(d, info.repoPath, 4000)
 }

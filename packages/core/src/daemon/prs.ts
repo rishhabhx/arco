@@ -9,6 +9,7 @@ import { mergePrNews, prNews, prNotice, prPrompt, PR_FIELDS, readPr, wakesAgent,
 import { roleOf } from "../subagents.ts"
 import { notice } from "./notices.ts"
 import { launch } from "./queue.ts"
+import { inject } from "./review.ts"
 
 /** Looks at each watched session's pull request, and passes on what changed. */
 export async function watchPrs(d: Daemon) {
@@ -112,7 +113,7 @@ export async function deliverQueue(d: Daemon, rt: Runtime) {
   d.setMeta(rt, { queue: rest })
   rt.delivering = true
   try {
-    await d.inject(rt, text!, true)
+    await inject(d, rt, text!, true)
     d.setMeta(rt, { askedAt: Date.now() })
     d.store.addEvent(i.id, "queue_sent", { left: rest.length })
   } catch (e) {
@@ -160,7 +161,7 @@ export async function deliverPr(d: Daemon, rt: Runtime) {
   d.setMeta(rt, { prPending: null, prPendingNews: null })
   rt.delivering = true
   try {
-    await d.inject(rt, text, true)
+    await inject(d, rt, text, true)
     d.setMeta(rt, { askedAt: Date.now() })
     d.store.addEvent(i.id, "pr_woke", {})
   } catch (e) {

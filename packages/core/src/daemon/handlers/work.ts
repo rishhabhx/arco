@@ -7,17 +7,18 @@ import * as G from "../../git.ts"
 import { loadRepoConfig } from "../../config.ts"
 import { BUILTIN_PIPELINES, resolvePipeline } from "../../pipeline.ts"
 import { childView } from "../../subagents.ts"
+import { childOf, children, messageSubagent, pullSubagent, startSubagents, subagentReport, waitSubagents } from "../subagents.ts"
 
 export function workHandlers(d: Daemon): Record<string, Handler> {
   return {
-    "subagent.start": (_c, p) => d.startSubagents(p),
-    "subagent.wait": (conn, p) => d.waitSubagents(conn, p),
-    "subagent.result": (_c, p) => d.subagentReport(d.childOf(p.parentId, p.id), true),
-    "subagent.message": (_c, p) => d.messageSubagent(p),
-    "subagent.pull": (_c, p) => d.pullSubagent(p),
-    "subagent.list": (_c, p) => d.children(d.rt(String(p.parentId ?? "")).info.id).map((r) => childView(r.info)),
+    "subagent.start": (_c, p) => startSubagents(d, p),
+    "subagent.wait": (conn, p) => waitSubagents(d, conn, p),
+    "subagent.result": (_c, p) => subagentReport(d, childOf(d, p.parentId, p.id), true),
+    "subagent.message": (_c, p) => messageSubagent(d, p),
+    "subagent.pull": (_c, p) => pullSubagent(d, p),
+    "subagent.list": (_c, p) => children(d, d.rt(String(p.parentId ?? "")).info.id).map((r) => childView(r.info)),
     "subagent.stop": (_c, p) => {
-      const rt = d.childOf(p.parentId, p.id)
+      const rt = childOf(d, p.parentId, p.id)
       rt.stopRequested = true
       rt.pty?.kill(false)
       if (!rt.pty) d.patch(rt, { status: "stopped" })

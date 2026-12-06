@@ -19,6 +19,8 @@ import { cleanPlan, removeSession } from "../cleanup.ts"
 import { deliverQueue, lookAtPr } from "../prs.ts"
 import { createSession, spawnAgent } from "../processes.ts"
 import { launch } from "../queue.ts"
+import { applyReview, handoff, inject, startReview, switchSession } from "../review.ts"
+import { scanConflicts, scheduleConflictScan, setChanged } from "../conflicts.ts"
 
 export function sessionsHandlers(d: Daemon): Record<string, Handler> {
   return {
@@ -108,7 +110,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
         if (!rt.pty || rt.pty.exited) throw new ArcoError("not_running", `Session ${rt.info.id} is not running.`, `arco resume ${rt.info.id}`)
         rt.pty.write(p.raw)
         d.keysWhilePrompt(rt)
-      } else await d.inject(rt, String(p.text ?? ""), p.submit !== false)
+      } else await inject(d, rt, String(p.text ?? ""), p.submit !== false)
       return { ok: true }
     },
     "session.stop": (_c, p) => {
@@ -190,8 +192,8 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       const rt = d.rt(p.id)
       const done = p.done !== false
       d.patch(rt, { done, meta: { ...rt.info.meta, summary: p.summary ?? rt.info.meta.summary ?? null } }, done ? "done" : "reopened")
-      if (done && rt.info.meta.autoReview && rt.info.kind === "task") void d.startReview({ id: rt.info.id, autoApply: true }).catch((e) => log("auto review failed", String(e)))
-      if (rt.info.repoPath) d.scheduleConflictScan(rt.info.repoPath, 0)
+      if (done && rt.info.meta.autoReview && rt.info.kind === "task") void startReview(d, { id: rt.info.id, autoApply: true }).catch((e) => log("auto review failed", String(e)))
+      if (rt.info.repoPath) scheduleConflictScan(d, rt.info.repoPath, 0)
       return d.view(rt)
     },
     "session.update": (_c, p) => {
@@ -295,7 +297,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       let told = false
       if (p.tell !== false && rt.pty && !rt.pty.exited && i.status === "waiting" && !i.attention && r.restored.length + r.deleted.length) {
         const n = r.restored.length + r.deleted.length
-        await d.inject(
+        await inject(d, 
           rt,
           `The user put this worktree's files back to how they were after turn ${t.n}, undoing what came after (${n} ${n === 1 ? "file" : "files"}). Your conversation still remembers the later work, but the files no longer have it: read them again before you go on, and don't redo what was undone unless asked.`,
           true,
@@ -315,7 +317,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       const { patch, truncated } = await G.diffPatch(info.worktreePath, base, snap.commit, p.file)
       const plus = files.reduce((n, f) => n + (f.additions ?? 0), 0)
       const minus = files.reduce((n, f) => n + (f.deletions ?? 0), 0)
-      d.setChanged(info.id, { files: files.length, plus, minus, at: Date.now() })
+      setChanged(d, info.id, { files: files.length, plus, minus, at: Date.now() })
       return { base, baseRef: info.baseRef, snapshot: snap.commit, files, patch, truncated }
     },
     /** Reviews, verdicts, merges and pull requests since a time, for the activity graphs. */
@@ -351,7 +353,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       const r = await M.mergeInto({ repoRoot: i.repoPath, source: pending.head, target, strategy, message })
       d.store.addEvent(i.id, "merge", r)
       if (r.status === "merged") d.patch(rt, { done: true, meta: { ...rt.info.meta, mergedInto: target, mergeCommit: r.commit } }, "merged")
-      d.scheduleConflictScan(i.repoPath)
+      scheduleConflictScan(d, i.repoPath)
       return { ...r, committedPending: pending.committed }
     },
     "session.stack": async (_c, p) => {
@@ -404,7 +406,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
         merged.push({ id, ...r, committedPending: pending.committed })
         d.setMeta(rt, { stackedInto: target })
       }
-      d.scheduleConflictScan(root)
+      scheduleConflictScan(d, root)
       return { target, created, dryRun: false, order: plan.order, merged, conflicts }
     },
     "session.sync": async (_c, p) => {
@@ -418,8 +420,8 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       d.store.addEvent(i.id, "sync", r)
       const live = Boolean(rt.pty && !rt.pty.exited)
       const send = r.status === "conflict" && p.send !== false && live
-      if (send) await d.inject(rt, M.conflictPrompt(base, (r as { files: string[] }).files), true)
-      d.scheduleConflictScan(i.repoPath)
+      if (send) await inject(d, rt, M.conflictPrompt(base, (r as { files: string[] }).files), true)
+      scheduleConflictScan(d, i.repoPath)
       return { ...r, sentToAgent: send }
     },
     "session.pr": async (_c, p) => {
@@ -447,14 +449,14 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       if (!w?.snapshot) throw new ArcoError("no_pr", `No pull request for ${i.branch} yet: arco watches it once there is one.`, `arco pr ${i.id}`)
       return d.view(rt)
     },
-    "session.review": (_c, p) => d.startReview(p),
-    "session.handoff": (_c, p) => d.handoff(p),
-    "session.switch": (_c, p) => d.switchSession(p),
-    "review.apply": (_c, p) => d.applyReview(p.id),
+    "session.review": (_c, p) => startReview(d, p),
+    "session.handoff": (_c, p) => handoff(d, p),
+    "session.switch": (_c, p) => switchSession(d, p),
+    "review.apply": (_c, p) => applyReview(d, p.id),
     "conflicts.scan": async (_c, p) => {
       const repos = p.repoPath ? [path.resolve(p.repoPath)] : [...new Set(d.allSessions().map((s) => s.repoPath).filter(Boolean) as string[])]
       const out: ConflictReport[] = []
-      for (const r of repos) out.push(await d.scanConflicts(r))
+      for (const r of repos) out.push(await scanConflicts(d, r))
       return out
     },
   }

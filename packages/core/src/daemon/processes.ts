@@ -19,6 +19,9 @@ import { nextUp } from "./prs.ts"
 import { onLimit } from "./limits.ts"
 import { busyByAccount, needKey } from "./accounts.ts"
 import { launch } from "./queue.ts"
+import { mcpFor } from "./subagents.ts"
+import { cancelRetry, releaseGrokSetup } from "./hooks.ts"
+import { checkReview } from "./review.ts"
 
 export async function createSession(d: Daemon, p: CreateSessionParams, opts: { argv?: string[]; meta?: Record<string, unknown> } = {}): Promise<SessionInfo> {
   if (p.taskType !== undefined && !isTaskType(p.taskType)) {
@@ -141,7 +144,7 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
       return
     }
     const model = typeof info.meta.model === "string" ? info.meta.model : null
-    const mcp = d.mcpFor(info)
+    const mcp = mcpFor(d, info)
     argv = [
       ...selfCommand(),
       "acp-bridge",
@@ -169,7 +172,7 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
       effort: typeof info.meta.effort === "string" ? info.meta.effort : null,
       repoPath: info.repoPath,
       role: roleOf(info),
-      mcp: d.mcpFor(info),
+      mcp: mcpFor(d, info),
     })
     for (const f of spec.files) {
       mkdirSync(path.dirname(f.path), { recursive: true })
@@ -335,7 +338,7 @@ export async function probeScreen(d: Daemon, rt: Runtime) {
 
 export function onExit(d: Daemon, rt: Runtime, code: number) {
   rt.pty = null
-  d.cancelRetry(rt)
+  cancelRetry(d, rt)
   if (rt.probeTimer) clearTimeout(rt.probeTimer)
   rt.probeTimer = null
   if (rt.idleTimer) clearTimeout(rt.idleTimer)
@@ -349,7 +352,7 @@ export function onExit(d: Daemon, rt: Runtime, code: number) {
     return
   }
   if (rt.info.kind === "login" && rt.info.accountId) d.accountStatuses.delete(rt.info.accountId)
-  if (rt.info.agent === "grok") d.releaseGrokSetup()
+  if (rt.info.agent === "grok") releaseGrokSetup(d)
   if (rt.phase === "setup") {
     if (code === 0 && !rt.stopRequested) {
       rt.mirror.write(`\x1b[2m[arco] setup finished\x1b[0m\r\n`)
@@ -364,6 +367,6 @@ export function onExit(d: Daemon, rt: Runtime, code: number) {
   d.patch(rt, { status, exitCode: code, pid: null, attention: null }, "exited")
   for (const ch of rt.channels) d.send(ch.conn, { t: "evt", event: "session.exit", data: { id: rt.info.id, channel: ch.id, code, daemonStopping: d.stopping } })
   log(`session ${rt.info.id}: exited ${code}`)
-  if (rt.info.kind === "review") d.checkReview(rt)
+  if (rt.info.kind === "review") checkReview(d, rt)
   if (!d.stopping) d.pipelines.onExit(rt.info.id, status)
 }
