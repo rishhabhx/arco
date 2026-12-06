@@ -47,7 +47,9 @@ bun run test         # every test, in parallel
   `src/commands/`. The end-to-end tests are in `packages/cli/test`.
 - `packages/tui`: the terminal UI (OpenTUI and Solid): the home tabs in `src/home/`, a project's dashboard in
   `src/dashboard/`, and the building blocks both use in `src/ui/`. Its tests are in `packages/tui/test`.
-- `scripts`: build, smoke test, benchmark, test runner, npm packaging.
+- `spec`: the wire protocol between the daemon and its clients, its golden vectors, and the environment arco
+  reads.
+- `scripts`: build, smoke test, benchmark, test runner, npm packaging, the spec's vectors.
 
 [ARCHITECTURE.md](ARCHITECTURE.md) is the map: how the parts fit, and the rules they keep.
 

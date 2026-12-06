@@ -130,9 +130,10 @@ Rules the code keeps everywhere. Change one only on purpose, and update this fil
 
 **The wire protocol.** Every frame is a big-endian u32 length, a type byte and a body: JSON (requests, responses,
 events) or DATA (a channel and raw terminal bytes). A request names a method from `api.ts`; a response carries the
-result or an error (`reason`, `message`, `next`). This contract is the boundary another implementation of the
-daemon would replace. Long term the daemon is meant to move to Rust behind it, with the CLI and dashboard
-unchanged.
+result or an error (`reason`, `message`, `next`). `spec/protocol.md` is its normative description, with golden
+vectors in `spec/vectors/` and the environment in `spec/environment.md`. This contract is the boundary another
+implementation of the daemon replaces: the daemon is moving to Rust behind it, with the CLI and dashboard unchanged.
+`ARCO_DAEMON_COMMAND` makes clients start another daemon, so the end-to-end tests run against it.
 
 **State.** Everything arco keeps is under `ARCO_HOME` (default `~/.arco`): the store (SQLite, migrated forward,
 backed up before a migration), each session's folder and output log, `config.toml`, and logs.

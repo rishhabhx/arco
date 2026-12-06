@@ -36,6 +36,8 @@ agent's home). Never point a test at the real `~/.arco` or the default pipe/sock
   with a time limit through `capture()`.
 - Don't modify the user's index or worktree to inspect changes: use `git.snapshot()` (temp index).
 - Terminal bytes travel as DATA frames, never inside JSON.
+- The protocol is a contract (`spec/protocol.md`): change it by addition. A change to frames, the Windows pipe
+  name or the set of methods is followed by `bun run spec` (regenerates `spec/vectors/` and `spec/methods.json`).
 - A bug fix comes with a test that fails without it. Touching startup, hooks, record reading or daemon memory: run
   `bun run bench` before and after.
 - When an invariant in ARCHITECTURE.md changes, update ARCHITECTURE.md in the same change. A user-visible change gets
