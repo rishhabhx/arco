@@ -29,8 +29,8 @@ export function workHandlers(d: Daemon): Record<string, Handler> {
       const out: { name: string; description: string | null; source: string; steps: unknown[]; error: string | null }[] = []
       for (const name of Object.keys(configured)) {
         try {
-          const d = resolvePipeline(name, configured)
-          out.push({ name, description: d.description, source: "arco.toml", steps: d.steps, error: null })
+          const def = resolvePipeline(name, configured)
+          out.push({ name, description: def.description, source: "arco.toml", steps: def.steps, error: null })
         } catch (e) {
           out.push({ name, description: configured[name]?.description ?? null, source: "arco.toml", steps: configured[name]?.steps ?? [], error: (e as Error).message })
         }

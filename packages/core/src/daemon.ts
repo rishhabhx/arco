@@ -11,17 +11,16 @@ import path from "node:path"
 import { existsSync, mkdirSync, statSync, writeFileSync, rmSync } from "node:fs"
 import { Store } from "./store.ts"
 import { ensureDir, paths, selfCommand, socketPath } from "./paths.ts"
-import { ArcoError, encodeData, encodeJson, FRAME_DATA, FrameDecoder, type Message, type Request } from "./protocol.ts"
+import { ArcoError, encodeJson, FRAME_DATA, FrameDecoder, type Message, type Request } from "./protocol.ts"
 import { VERSION } from "./version.ts"
 import { isCompiled } from "./release.ts"
 import { cleanupMovedAside } from "./update.ts"
-import { Mirror, ptyBackend, PtyProcess } from "./pty.ts"
+import { Mirror, ptyBackend } from "./pty.ts"
 import { mergeColors, parseColors, ReplyGate, type TerminalColors } from "./replies.ts"
-import { adapterFor, detectAgents, newAgentSessionId, resolveArgv, type LaunchContext } from "./adapters.ts"
+import { adapterFor, detectAgents, type LaunchContext } from "./adapters.ts"
 import { codexHome, codexHooksTrust, codexReviewArgv, type CodexHooksTrust } from "./codexhooks.ts"
 import {
   accountEnv,
-  accountStatus,
   agentHome,
   CARRY_PROVIDERS,
   carryConversation,
@@ -47,13 +46,11 @@ import { holdAwake, type AwakeHold } from "./awake.ts"
 import { recordTurn } from "./turns.ts"
 import { refreshModelManifest } from "./manifest.ts"
 import { nameTask } from "./naming.ts"
-import { warmWorktree } from "./warm.ts"
-import { DEFAULT_ACP_COMMANDS } from "./acp.ts"
 import { handoffPrompt } from "./handoff.ts"
 import { PipelineEngine } from "./pipeline.ts"
 import { feedbackPrompt, pickReviewer, readReview, reviewPrompt } from "./review.ts"
 import { AgentWatcher, isLimitError, isTransientError, retryDelayMs } from "./watch.ts"
-import { findRepos, samePath } from "./projects.ts"
+import { samePath } from "./projects.ts"
 import {
   childState,
   childView,
@@ -67,7 +64,6 @@ import {
 } from "./subagents.ts"
 import { antigravityLastText, antigravityTranscriptUsage } from "./antigravity.ts"
 import { grokSessionUsage, grokSetupStatus, removeGrokSetup } from "./grok.ts"
-import { gatewayEnv, GATEWAYS, loadGatewayKey } from "./gateways.ts"
 import { sessionsHandlers } from "./daemon/handlers/sessions.ts"
 import { projectsHandlers } from "./daemon/handlers/projects.ts"
 import { workHandlers } from "./daemon/handlers/work.ts"
@@ -75,14 +71,10 @@ import { accountsHandlers } from "./daemon/handlers/accounts.ts"
 import { skillsHandlers } from "./daemon/handlers/skills.ts"
 import {
   LIVE_STATUSES,
-  type AccountInfo,
   type AccountStatus,
   type AgentKind,
   type ConflictReport,
-  type CreateSessionParams,
-  type ProjectInfo,
   type ProjectRepo,
-  type ProjectView,
   type SessionInfo,
   type TurnFailure,
   type UsageInfo,
@@ -92,7 +84,6 @@ import {
   type Channel,
   type Runtime,
   type Continuation,
-  type Launch,
   type Handler,
   ACTIVE,
   RETRY_PROMPT,
@@ -102,8 +93,6 @@ import {
   SCHEDULE_TICK_MS,
   CONTINUE_LIMIT,
   CONTINUE_WINDOW_MS,
-  BLOCKERS,
-  TURN_PROMPTS,
   notificationAttention,
   externalId,
   usageChanged,
@@ -122,12 +111,15 @@ import { nextUp, watchPrs } from "./daemon/prs.ts"
 import { runSchedules } from "./daemon/schedules.ts"
 import { onLimit, scheduleLimitResume } from "./daemon/limits.ts"
 import { notice } from "./daemon/notices.ts"
+import { createSession, probeScreen, scheduleProbe, spawnAgent } from "./daemon/processes.ts"
+import { busyByAccount, codexAccounts, loadGatewayKeys, needKey, signingIn } from "./daemon/accounts.ts"
+import { launch, scheduleDrain } from "./daemon/queue.ts"
 
 export class Daemon {
   readonly store = new Store()
   pipelines = new PipelineEngine({
     startTask: (run, step, agent, prompt) =>
-      this.createSession({
+      createSession(this, {
         agent: agent ?? loadUserConfig().agents.default,
         cwd: run.cwd,
         worktree: true,
@@ -190,7 +182,7 @@ export class Daemon {
     ensureDir(paths.logs)
     if (process.platform !== "win32") mkdirSync(paths.home, { recursive: true, mode: 0o700 })
     ensureDefaultAccounts(this.store)
-    await this.loadGatewayKeys()
+    await loadGatewayKeys(this)
     this.restoreSessions()
     this.releaseGrokSetup()
     this.pipelines.load()
@@ -258,7 +250,7 @@ export class Daemon {
       }
       this.runtimes.set(info.id, rt)
     }
-    this.scheduleDrain()
+    scheduleDrain(this)
   }
 
   /**
@@ -320,8 +312,8 @@ export class Daemon {
       if (fresh) {
         const cfg = loadRepoConfig(info.repoPath)
         const own = Boolean(info.meta.ownsWorktree)
-        this.launch(rt, { resume: false, setup: own ? cfg.worktree.setup : null, warm: own && !info.meta.warmed ? cfg.worktree.warm : [] })
-      } else this.launch(rt, { resume: info.agent !== "shell", setup: null, warm: [] })
+        launch(this, rt, { resume: false, setup: own ? cfg.worktree.setup : null, warm: own && !info.meta.warmed ? cfg.worktree.warm : [] })
+      } else launch(this, rt, { resume: info.agent !== "shell", setup: null, warm: [] })
       if (turn) void this.continueTurn(rt)
     }
   }
@@ -489,7 +481,7 @@ export class Daemon {
   keysWhilePrompt(rt: Runtime) {
     if (rt.turnPrompt !== "reported") return
     rt.turnPrompt = "shown"
-    this.scheduleProbe(rt)
+    scheduleProbe(this, rt)
   }
 
   // ---------------------------------------------------------------- sessions: state
@@ -515,7 +507,7 @@ export class Daemon {
     if (event) this.store.addEvent(rt.info.id, event, p)
     this.emit("session.updated", this.view(rt))
     // A slot on this account just freed up.
-    if (wasActive && p.status && !ACTIVE.includes(p.status)) this.scheduleDrain()
+    if (wasActive && p.status && !ACTIVE.includes(p.status)) scheduleDrain(this)
     if (p.status !== undefined || p.attention !== undefined || p.meta) {
       const kind = noticeKind(before, rt.info)
       if (kind) notice(this, rt, kind)
@@ -678,485 +670,11 @@ export class Daemon {
     return rt
   }
 
-  // ---------------------------------------------------------------- per-account queue
-
-  limitFor(rt: Runtime): number {
-    const { accountId, kind, agent } = rt.info
-    if (!accountId || kind === "login" || agent === "shell") return 0
-    const q = loadUserConfig().queue
-    return Math.max(0, Number(q.accounts?.[accountId] ?? q.perAccount ?? 0) || 0)
-  }
-
-  /** Agents at work on this account, not counting `except` (the one deciding whether to start). */
-  activeOn(accountId: string | null, except: Runtime): number {
-    let n = 0
-    for (const rt of this.runtimes.values()) if (rt !== except && rt.info.accountId === accountId && ACTIVE.includes(rt.info.status)) n++
-    return n
-  }
-
-  /** Start the agent now, or queue it while its account already has its limit of agents at work. */
-  launch(rt: Runtime, how: Launch) {
-    const limit = this.limitFor(rt)
-    if (limit > 0 && this.activeOn(rt.info.accountId, rt) >= limit) {
-      rt.pendingLaunch = how
-      if (rt.info.status !== "queued") {
-        rt.mirror.write(`\x1b[2m[arco] queued: ${rt.info.accountId} already has ${limit} agent${limit > 1 ? "s" : ""} at work\x1b[0m\r\n`)
-        this.patch(rt, { status: "queued", meta: { ...rt.info.meta, queuedAt: Date.now() } }, "queued")
-      }
-      return
-    }
-    rt.pendingLaunch = null
-    if (how.warm?.length && rt.info.repoPath) {
-      if (rt.info.status === "queued") this.patch(rt, { status: "starting" })
-      rt.phase = "setup"
-      rt.mirror.write(`[2m[arco] warming ${how.warm.join(", ")} from the main checkout…[0m
-`)
-      void warmWorktree(rt.info.repoPath, rt.info.worktreePath, how.warm)
-        .catch((e) => [{ entry: how.warm!.join(","), status: "failed" as const, method: null, ms: 0, note: String((e as Error)?.message ?? e) }])
-        .then((results) => {
-          for (const r of results) {
-            const what = r.status === "copied" ? `copied in ${(r.ms / 1000).toFixed(1)}s, ${r.method}` : `${r.status}: ${r.note}`
-            rt.mirror.write(`[2m[arco] ${r.entry}: ${what}[0m
-`)
-          }
-          this.setMeta(rt, { warmed: results })
-          if (rt.stopRequested || !this.runtimes.has(rt.info.id)) return
-          this.launch(rt, { ...how, warm: [] })
-        })
-      return
-    }
-    if (how.setup) {
-      if (rt.info.status === "queued") this.patch(rt, { status: "starting" })
-      this.runSetup(rt, how.setup)
-    } else this.spawnAgent(rt, how.resume)
-  }
-
   drainTimer: ReturnType<typeof setTimeout> | null = null
-  scheduleDrain() {
-    if (this.drainTimer || this.stopping) return
-    this.drainTimer = setTimeout(() => this.drainQueue(), 50)
-  }
-
-  drainQueue() {
-    this.drainTimer = null
-    const queued = [...this.runtimes.values()]
-      .filter((r) => r.info.status === "queued" && r.pendingLaunch)
-      .sort((a, b) => Number(a.info.meta.queuedAt ?? a.info.createdAt) - Number(b.info.meta.queuedAt ?? b.info.createdAt))
-    for (const rt of queued) this.launch(rt, rt.pendingLaunch!)
-  }
 
   // ---- projects
 
   repoScans = new Map<string, { at: number; repos: ProjectRepo[] }>()
-
-  /** A project with whether its folder is still there and the repositories in it (rescanned at most every 15 s). */
-  projectView(p: ProjectInfo): ProjectView {
-    const exists = existsSync(p.path)
-    let scan = this.repoScans.get(p.path)
-    if (exists && (!scan || Date.now() - scan.at > 15_000)) this.repoScans.set(p.path, (scan = { at: Date.now(), repos: findRepos(p.path) }))
-    return { ...p, exists, repos: exists ? scan!.repos : [] }
-  }
-
-  /** A project by id or name (names compare without case). */
-  findProject(ref: unknown): ProjectInfo {
-    const r = String(ref ?? "").trim()
-    const all = this.store.listProjects()
-    const p = all.find((x) => x.id === r) ?? all.find((x) => x.name.toLowerCase() === r.toLowerCase())
-    if (!p) throw new ArcoError("not_found", r ? `No project ${r}.` : "Which project? Pass its name or id.", "arco project ls")
-    return p
-  }
-
-  async loadGatewayKeys() {
-    for (const a of this.store.listAccounts()) {
-      if (!a.gateway) continue
-      const k = await loadGatewayKey(a)
-      if (k) this.gatewayKeys.set(a.id, k.key)
-    }
-  }
-
-  /** A gateway account runs nothing without its key: say how to give it, before anything starts. */
-  needKey(a: AccountInfo | null) {
-    if (a?.gateway && !this.gatewayKeys.has(a.id)) {
-      throw new ArcoError("no_key", `${a.id} runs through ${GATEWAYS[a.gateway].label} and has no key yet.`, `arco account key ${a.id}`)
-    }
-  }
-
-  statusOf(a: AccountInfo, refresh: boolean): Promise<AccountStatus> {
-    const hit = this.accountStatuses.get(a.id)
-    if (hit && !refresh && Date.now() - hit.at < 120_000) return hit.value
-    const value = accountStatus(a)
-    this.accountStatuses.set(a.id, { at: Date.now(), value })
-    return value
-  }
-
-  /** Agents running on each account; a sign-in in progress isn't one. */
-  busyByAccount(): Map<string, number> {
-    const m = new Map<string, number>()
-    for (const rt of this.runtimes.values()) {
-      if (rt.info.kind === "login") continue
-      if (rt.info.accountId && LIVE_STATUSES.includes(rt.info.status)) m.set(rt.info.accountId, (m.get(rt.info.accountId) ?? 0) + 1)
-    }
-    return m
-  }
-
-  /** A sign-in or sign-out still running for each account: its session id. */
-  signingIn(): Map<string, string> {
-    const m = new Map<string, string>()
-    for (const rt of this.runtimes.values()) {
-      if (rt.info.kind === "login" && rt.info.accountId && rt.pty && !rt.pty.exited) m.set(rt.info.accountId, rt.info.id)
-    }
-    return m
-  }
-
-  // ---------------------------------------------------------------- sessions: processes
-
-  async createSession(p: CreateSessionParams, opts: { argv?: string[]; meta?: Record<string, unknown> } = {}): Promise<SessionInfo> {
-    if (p.taskType !== undefined && !isTaskType(p.taskType)) {
-      throw new ArcoError("invalid_arguments", `Unknown task type ${p.taskType}; one of ${TASK_TYPES.map((t) => t.id).join(", ")}.`)
-    }
-    // The task type's profile fills in what wasn't chosen explicitly.
-    const task = resolveTask(p.taskType ?? null, { agent: p.agent, account: p.accountId, model: p.model, effort: p.effort })
-    const agent = task.agent
-    const adapter = adapterFor(agent)
-    const cwd = path.resolve(p.cwd)
-    if (!existsSync(cwd)) throw new ArcoError("not_found", `Directory ${cwd} does not exist.`)
-    const repoRoot = await G.mainRepoRoot(cwd)
-    const wantWorktree = p.worktree ?? (repoRoot !== null && agent !== "shell")
-    if (wantWorktree && !repoRoot) throw new ArcoError("not_a_repo", `${cwd} is not inside a git repository, so arco can't create a worktree.`, "git init")
-
-    const account = resolveAccount(this.store, agent, task.account ?? null, this.busyByAccount())
-    if (p.kind !== "login") this.needKey(account)
-    let id = shortId()
-    while (this.runtimes.has(id)) id = shortId()
-    const title = (p.title || p.prompt?.split("\n")[0] || `${adapter.label} session`).slice(0, 80)
-    const cols = p.cols ?? 120
-    const rows = p.rows ?? 32
-
-    let worktreePath = (await G.worktreeRoot(cwd)) ?? cwd
-    let branch = repoRoot ? await G.currentBranch(worktreePath) : null
-    let baseRef: string | null = p.baseRef ?? null
-    // Agents without hooks run over ACP unless asked otherwise: that's where exact status comes from.
-    const acp = p.transport === "acp" || (p.transport === undefined && adapter.defaultTransport === "acp")
-    if (acp && agent === "shell") throw new ArcoError("invalid_arguments", "A shell has no ACP mode.")
-    const meta: Record<string, unknown> = { statusSource: acp ? "hooks" : adapter.statusSource }
-    if (acp) Object.assign(meta, { transport: "acp", approve: p.approve === "auto" ? "auto" : "ask" })
-    if (task.model) meta.model = task.model
-    if (task.effort) meta.effort = task.effort
-    if (p.taskType) meta.taskType = p.taskType
-    if (p.pipeline) meta.pipeline = p.pipeline
-    if (opts.meta) Object.assign(meta, opts.meta)
-    const repoCfg = loadRepoConfig(repoRoot)
-    if (wantWorktree && repoRoot) {
-      const location = repoCfg.worktree.location ?? loadUserConfig().worktree.location
-      const wt = await G.createWorktree({ repoRoot, slug: G.slugify(title), sessionId: id, baseRef: p.baseRef, location })
-      worktreePath = wt.path
-      branch = wt.branch
-      baseRef = wt.baseRef
-      meta.ownsWorktree = true
-      // Where its branch started: what it made is what came after (arco clean's "merged").
-      meta.startCommit = (await G.git(["rev-parse", "HEAD"], { cwd: wt.path, allowFail: true })).stdout.trim() || null
-      meta.copied = G.copyIntoWorktree(repoRoot, wt.path, repoCfg.worktree.copy)
-    } else if (repoRoot && !baseRef) {
-      baseRef = branch
-    }
-
-    const now = Date.now()
-    const info: SessionInfo = {
-      id,
-      title,
-      kind: p.kind ?? (agent === "shell" ? "shell" : "task"),
-      agent,
-      accountId: account?.id ?? null,
-      repoPath: repoRoot,
-      worktreePath,
-      branch,
-      baseRef,
-      status: "starting",
-      attention: null,
-      done: false,
-      agentSessionId: p.resumeAgentSessionId ?? null,
-      pid: null,
-      exitCode: null,
-      prompt: p.resumeAgentSessionId ? null : (p.prompt ?? null),
-      parentId: p.parentId ?? null,
-      createdAt: now,
-      updatedAt: now,
-      lastActivityAt: null,
-      attached: 0,
-      cols,
-      rows,
-      meta,
-    }
-    this.store.insertSession(info)
-    this.store.addEvent(id, "created", { agent, accountId: info.accountId, worktreePath, branch })
-    const rt = this.newRuntime(info)
-    rt.argvOverride = opts.argv ?? null
-    this.runtimes.set(id, rt)
-    this.emit("session.updated", this.view(rt))
-
-    this.launch(rt, {
-      resume: Boolean(p.resumeAgentSessionId),
-      setup: wantWorktree ? repoCfg.worktree.setup : null,
-      warm: wantWorktree ? (repoCfg.worktree.warm ?? []) : [],
-    })
-    // Named by a cheap model, when the user asked for that, and it was given a task but no title.
-    if (this.config().naming.auto && info.kind === "task" && p.prompt && !p.title && info.meta.ownsWorktree && agent !== "shell") void this.autoName(rt)
-    return this.view(rt)
-  }
-
-  runSetup(rt: Runtime, command: string) {
-    rt.phase = "setup"
-    rt.mirror.write(`\x1b[2m[arco] setup: ${command}\x1b[0m\r\n`)
-    const argv = process.platform === "win32" ? ["cmd.exe", "/d", "/c", command] : ["/bin/sh", "-lc", command]
-    this.startPty(rt, argv, {})
-    this.setMeta(rt, { phase: "setup" })
-  }
-
-  spawnAgent(rt: Runtime, resume: boolean) {
-    const info = rt.info
-    const adapter = adapterFor(info.agent)
-    const account = info.accountId ? this.store.getAccount(info.accountId) : null
-    const sessionDir = ensureDir(paths.sessionDir(info.id))
-    const acp = info.meta.transport === "acp"
-    // Over ACP the agent picks the session id and reports it when the session starts.
-    const assignId = !resume && !rt.argvOverride && !acp && adapter.preassignsId ? newAgentSessionId(info.agent) : null
-    let argv: string[]
-    let env: Record<string, string> = {}
-    let notes: string[] = []
-    if (rt.argvOverride) argv = rt.argvOverride
-    else if (acp) {
-      const command = loadUserConfig().acp?.commands?.[info.agent] ?? DEFAULT_ACP_COMMANDS[info.agent]
-      if (!command?.length) {
-        this.patch(rt, { status: "failed", meta: { ...info.meta, error: `No ACP command for ${info.agent}; set [acp.commands] in config.toml.` } }, "spawn_failed")
-        return
-      }
-      const model = typeof info.meta.model === "string" ? info.meta.model : null
-      const mcp = this.mcpFor(info)
-      argv = [
-        ...selfCommand(),
-        "acp-bridge",
-        "--approve",
-        info.meta.approve === "auto" ? "auto" : "ask",
-        ...(model ? ["--model", model] : []),
-        ...(mcp ? ["--mcp", JSON.stringify({ command: mcp.argv[0], args: mcp.argv.slice(1), env: mcp.env })] : []),
-        ...(roleOf(info) === "research" ? ["--deny-edits"] : []),
-        ...(resume && info.agentSessionId ? ["--resume", info.agentSessionId] : []),
-        ...(!resume && info.prompt ? ["--prompt", info.prompt] : []),
-        "--",
-        ...command,
-      ]
-    } else {
-      const spec = adapter.launch({
-        sessionId: info.id,
-        sessionDir,
-        cwd: info.worktreePath,
-        prompt: info.prompt,
-        resumeId: resume ? info.agentSessionId : null,
-        newAgentSessionId: assignId,
-        account,
-        selfArgv: selfCommand(),
-        model: typeof info.meta.model === "string" ? info.meta.model : null,
-        effort: typeof info.meta.effort === "string" ? info.meta.effort : null,
-        repoPath: info.repoPath,
-        role: roleOf(info),
-        mcp: this.mcpFor(info),
-      })
-      for (const f of spec.files) {
-        mkdirSync(path.dirname(f.path), { recursive: true })
-        writeFileSync(f.path, f.content)
-      }
-      argv = spec.argv
-      env = spec.env
-      notes = spec.notes ?? []
-    }
-    rt.phase = "agent"
-    rt.stopRequested = false
-    rt.resumed = resume
-    rt.heardFromAgent = false
-    rt.codexHooks = false
-    rt.spawnedAt = Date.now()
-    let viaGateway: Record<string, string> = {}
-    if (account?.gateway && !rt.argvOverride) {
-      const key = this.gatewayKeys.get(account.id)
-      if (!key) {
-        const error = `${account.id} runs through ${GATEWAYS[account.gateway].label} and has no key: arco account key ${account.id}`
-        this.patch(rt, { status: "failed", meta: { ...info.meta, error } }, "spawn_failed")
-        return
-      }
-      if (acp && account.provider === "codex") {
-        this.patch(rt, { status: "failed", meta: { ...info.meta, error: "A Codex gateway account runs in Codex's terminal UI, not over ACP." } }, "spawn_failed")
-        return
-      }
-      viaGateway = gatewayEnv(account, key)
-    }
-    for (const n of notes) rt.mirror.write(`\x1b[2m[arco] ${n}\x1b[0m\r\n`)
-    const ok = this.startPty(rt, argv, { ...accountEnv(account), ...viaGateway, ...env })
-    // Turn 0: the files as the agent found them.
-    if (ok && typeof rt.info.meta.lastTurn !== "number") void this.checkpoint(rt)
-    // Resumed with messages queued while it was stopped: the next goes in once it's ready.
-    if (ok && resume && queueOf(info).length) {
-      void this.untilReady(rt).then((ready) => {
-        if (ready) void nextUp(this, rt)
-      })
-    }
-    if (ok) {
-      const p: Partial<SessionInfo> = { status: "starting", attention: null, exitCode: null, meta: { ...info.meta, phase: null, notContinued: null } }
-      if (assignId) p.agentSessionId = assignId
-      this.patch(rt, p, resume ? "resumed" : "started")
-    }
-  }
-
-  startPty(rt: Runtime, argv: string[], env: Record<string, string>): boolean {
-    let resolved: string[]
-    try {
-      resolved = resolveArgv(argv)
-    } catch (e) {
-      rt.mirror.write(`\r\n\x1b[31m[arco] ${(e as Error).message}\x1b[0m\r\n`)
-      this.patch(rt, { status: "failed", meta: { ...rt.info.meta, error: (e as Error).message } }, "spawn_failed")
-      return false
-    }
-    const info = rt.info
-    let pty: PtyProcess
-    try {
-      pty = rt.pty = new PtyProcess(rt.mirror, {
-        argv: resolved,
-        cwd: info.worktreePath,
-        env: { ...env, ARCO_SESSION_ID: info.id, ARCO_SOCKET: socketPath(), ARCO_HOME: paths.home },
-        cols: info.cols,
-        rows: info.rows,
-        logFile: path.join(ensureDir(paths.sessionDir(info.id)), "output.log"),
-        colors: () => this.colors,
-        onData: (d) => this.onOutput(rt, d),
-        onExit: (code) => this.onExit(rt, code),
-      })
-    } catch (e) {
-      rt.mirror.write(`\r\n\x1b[31m[arco] could not start ${resolved[0]}: ${(e as Error).message}\x1b[0m\r\n`)
-      this.patch(rt, { status: "failed" }, "spawn_failed")
-      return false
-    }
-    pty.started.then(
-      (pid) => {
-        if (rt.pty === pty) this.patch(rt, { pid })
-        log(`session ${info.id}: started pid ${pid}: ${resolved.join(" ")}`)
-      },
-      (e) => log(`session ${info.id}: could not start ${resolved.join(" ")}: ${(e as Error).message}`),
-    )
-    return true
-  }
-
-  onOutput(rt: Runtime, data: Uint8Array) {
-    if (rt.pty && !rt.pty.answersQueries) rt.replyGate.noteOutput(data)
-    for (const ch of rt.channels) {
-      if (ch.pending) ch.pending.push(data)
-      else if (!ch.conn.socket.destroyed) ch.conn.socket.write(encodeData(ch.id, data))
-    }
-    rt.info.lastActivityAt = Date.now()
-    rt.activityDirty = true
-    if (rt.phase !== "agent") return
-
-    const source = rt.info.meta.transport === "acp" ? "hooks" : adapterFor(rt.info.agent).statusSource
-    this.scheduleProbe(rt)
-    if (rt.info.status === "starting") {
-      // First sign of life. Agents with hooks say when they start working, so they stay "starting"
-      // until they do (a dialog may be up first); a fallback covers hooks that never arrive.
-      if (source === "none") this.patch(rt, { status: "waiting" })
-      else if (source === "notify") this.patch(rt, { status: rt.info.prompt && !rt.resumed ? "working" : "waiting" })
-      else if (source === "hooks" && rt.resumed) this.patch(rt, { status: "waiting" })
-      else if (source === "hooks" && !rt.idleTimer) {
-        rt.idleTimer = setTimeout(() => {
-          rt.idleTimer = null
-          if (rt.info.status === "starting" && !rt.heardFromAgent && rt.pty) this.patch(rt, { status: rt.info.prompt ? "working" : "waiting" })
-        }, 30_000)
-      }
-    }
-    if (source === "activity" && !rt.recordsStatus) {
-      if (rt.info.status !== "working") this.patch(rt, { status: "working" })
-      if (rt.idleTimer) clearTimeout(rt.idleTimer)
-      rt.idleTimer = setTimeout(() => {
-        if (rt.info.status === "working" && rt.pty && !rt.pty.exited) this.patch(rt, { status: "waiting" })
-      }, 2500)
-    }
-  }
-
-  scheduleProbe(rt: Runtime) {
-    if (rt.probeTimer || rt.phase !== "agent") return
-    const turn = rt.turnPrompt || (rt.info.status === "working" && TURN_PROMPTS.some((p) => p.agent === rt.info.agent && !p.reported))
-    if (rt.heardFromAgent && !rt.info.meta.blocker && !turn) return
-    if (Date.now() - rt.spawnedAt > 180_000 && !rt.info.meta.blocker && !turn) return
-    const wait = Math.max(400, 900 - (Date.now() - rt.lastProbeAt))
-    rt.probeTimer = setTimeout(() => {
-      rt.probeTimer = null
-      rt.lastProbeAt = Date.now()
-      void this.probeScreen(rt).catch(() => {})
-    }, wait)
-  }
-
-  async probeScreen(rt: Runtime) {
-    if (!rt.pty || rt.pty.exited) return
-    await rt.mirror.snapshot(0)
-    const text = rt.mirror.screenText()
-    const hit = BLOCKERS.find((b) => (b.agent === "*" || b.agent === rt.info.agent) && b.re.test(text))
-    const current = rt.info.meta.blocker as string | null | undefined
-    if (hit && current !== hit.what) {
-      this.patch(rt, { status: "waiting", attention: "input", meta: { ...rt.info.meta, blocker: hit.what } }, "blocked")
-      if (hit.what === "usage limit") onLimit(this, rt, [text])
-    } else if (!hit && current && !rt.info.meta.blockerFrom) {
-      // A blocker the agent's records or hooks reported isn't the screen's to lift.
-      const status = rt.heardFromAgent ? rt.info.status : rt.info.prompt && !rt.resumed ? "working" : "waiting"
-      this.patch(rt, { status, attention: null, meta: { ...rt.info.meta, blocker: null } }, "unblocked")
-    }
-    const turn = TURN_PROMPTS.find((p) => p.agent === rt.info.agent)
-    // Mid-turn: the agent has reported in, or it's working on the prompt it started with (Codex
-    // with neither hooks nor records says nothing until its first turn ends).
-    if (!turn || (!rt.heardFromAgent && rt.info.status !== "working")) return
-    const asking = turn.re.test(text)
-    // Codex's hooks, once they report, raise its prompts; the screen only says when one is gone (else
-    // a report arriving after a quick answer would bring back a prompt that's no longer there).
-    const hookRaises = rt.info.agent === "codex" && rt.codexHooks
-    if (asking && rt.turnPrompt === "reported") rt.turnPrompt = "shown"
-    else if (asking && !rt.turnPrompt && rt.info.status === "working" && !hookRaises) {
-      rt.turnPrompt = "shown"
-      this.patch(rt, { status: "waiting", attention: "permission" }, "permission")
-    } else if (!asking && rt.turnPrompt === "shown") {
-      rt.turnPrompt = null
-      if (rt.info.attention === "permission") this.patch(rt, { status: "working", attention: null }, "answered")
-    }
-  }
-
-  onExit(rt: Runtime, code: number) {
-    rt.pty = null
-    this.cancelRetry(rt)
-    if (rt.probeTimer) clearTimeout(rt.probeTimer)
-    rt.probeTimer = null
-    if (rt.idleTimer) clearTimeout(rt.idleTimer)
-    if (rt.restart) {
-      // Stopped to start again (a switch): attached views stay, and nothing has ended.
-      const again = rt.restart
-      rt.restart = null
-      this.patch(rt, { pid: null })
-      log(`session ${rt.info.id}: exited ${code} to restart`)
-      again()
-      return
-    }
-    if (rt.info.kind === "login" && rt.info.accountId) this.accountStatuses.delete(rt.info.accountId)
-    if (rt.info.agent === "grok") this.releaseGrokSetup()
-    if (rt.phase === "setup") {
-      if (code === 0 && !rt.stopRequested) {
-        rt.mirror.write(`\x1b[2m[arco] setup finished\x1b[0m\r\n`)
-        this.spawnAgent(rt, false)
-        return
-      }
-      rt.mirror.write(`\r\n\x1b[31m[arco] setup exited with ${code}\x1b[0m\r\n`)
-    }
-    // A daemon shutdown is not the user stopping this session: keep it resumable as "detached".
-    const status = this.stopping ? "detached" : rt.stopRequested ? "stopped" : code === 0 ? "exited" : "failed"
-    rt.mirror.write(`\r\n\x1b[0m\x1b[2m[arco] process exited (${code})\x1b[0m\r\n`)
-    this.patch(rt, { status, exitCode: code, pid: null, attention: null }, "exited")
-    for (const ch of rt.channels) this.send(ch.conn, { t: "evt", event: "session.exit", data: { id: rt.info.id, channel: ch.id, code, daemonStopping: this.stopping } })
-    log(`session ${rt.info.id}: exited ${code}`)
-    if (rt.info.kind === "review") this.checkReview(rt)
-    if (!this.stopping) this.pipelines.onExit(rt.info.id, status)
-  }
 
   // ---------------------------------------------------------------- attach + size policy
 
@@ -1254,7 +772,7 @@ export class Daemon {
           this.patch(rt, { status: "waiting", attention: "permission" })
           // Nothing reports the answer: the screen says when the prompt is gone (it may have seen it already).
           if (rt.turnPrompt !== "shown") rt.turnPrompt = "reported"
-          this.scheduleProbe(rt)
+          scheduleProbe(this, rt)
           break
         // A turn ends: done (Stop), or cut short with Esc (Interrupt).
         case "Stop":
@@ -1351,13 +869,13 @@ export class Daemon {
    * or once its review is answered without.
    */
   async reviewCodexHooks(id: string | null): Promise<{ account: string; trust: CodexHooksTrust; session: SessionInfo | null }> {
-    const a = this.codexAccounts(id ?? defaultAccountId("codex"))[0]!
+    const a = codexAccounts(this, id ?? defaultAccountId("codex"))[0]!
     const home = codexHome(a.profileDir)
     const trust = codexHooksTrust(home, selfCommand())
     if (trust.state === "trusted") return { account: a.id, trust, session: null }
-    const open = this.signingIn().get(a.id)
+    const open = signingIn(this).get(a.id)
     if (open) throw new ArcoError("invalid_state", `${a.id} has a sign-in or review open in ${open}.`, `arco attach ${open}`)
-    const s = await this.createSession(
+    const s = await createSession(this, 
       { agent: "codex", cwd: paths.home, worktree: false, title: `review hooks ${a.id}`, accountId: a.id, kind: "login" },
       { argv: codexReviewArgv(selfCommand(), paths.home, a.gateway) },
     )
@@ -1499,7 +1017,7 @@ export class Daemon {
         // Nothing reports the answer: the screen shows when the prompt is gone.
         if (attention === "permission") {
           rt.turnPrompt = "reported"
-          this.scheduleProbe(rt)
+          scheduleProbe(this, rt)
         }
         break
       }
@@ -1603,7 +1121,7 @@ export class Daemon {
     if (typeof rt.info.meta.prPending === "string" || queueOf(rt.info).length) setTimeout(() => void nextUp(this, rt), 1500)
     this.rescanSoon()
     // A turn can end because a plan limit was hit; only the screen says so.
-    if (rt.pty && !rt.pty.exited) setTimeout(() => void this.probeScreen(rt).catch(() => {}), 600)
+    if (rt.pty && !rt.pty.exited) setTimeout(() => void probeScreen(this, rt).catch(() => {}), 600)
     if (rt.info.repoPath) this.scheduleConflictScan(rt.info.repoPath)
     if (rt.info.kind === "review") this.checkReview(rt)
     this.pipelines.onTurnEnd(rt.info.id)
@@ -1639,7 +1157,7 @@ export class Daemon {
       }
       if (asked === "auto") throw new ArcoError("invalid_arguments", "Name the account to switch to.", "arco account ls")
       target = resolveAccount(this.store, a.agent, asked)
-      this.needKey(target)
+      needKey(this, target)
     }
     const pick = (v: string | null | undefined, cur: unknown) => (v === undefined ? (typeof cur === "string" ? cur : null) : v === null || v.trim() === "" || v.trim() === "default" ? null : v.trim())
     const model = pick(p.model, a.meta.model)
@@ -1734,7 +1252,7 @@ export class Daemon {
     this.patch(rt, { accountId: target?.id ?? a.accountId, attention: null, meta })
     const what = [accountChanged ? target!.id : null, p.model !== undefined ? (model ?? "default model") : null, p.effort !== undefined ? `effort ${effort ?? "default"}` : null].filter(Boolean).join(", ")
     rt.mirror.write(`\r\n\x1b[2m[arco] switched to ${what}; resuming the conversation…\x1b[0m\r\n`)
-    this.spawnAgent(rt, true)
+    spawnAgent(this, rt, true)
     return this.view(rt)
   }
 
@@ -1766,8 +1284,8 @@ export class Daemon {
       throw new ArcoError("invalid_arguments", "Hand off to an agent with --agent claude|codex|opencode|auto.")
     }
     // Staying with the same provider only helps on another login: limits are per account.
-    const account = resolveAccount(this.store, agent, p.accountId ?? "auto", this.busyByAccount(), agent === a.agent && a.accountId ? [a.accountId] : [])
-    this.needKey(account)
+    const account = resolveAccount(this.store, agent, p.accountId ?? "auto", busyByAccount(this), agent === a.agent && a.accountId ? [a.accountId] : [])
+    needKey(this, account)
     if (a.kind !== "task") throw new ArcoError("invalid_state", `Only task sessions can be handed off; ${a.id} is a ${a.kind} session.`)
     if (a.meta.handedOffTo) throw new ArcoError("invalid_state", `${a.id} was already handed off to ${String(a.meta.handedOffTo)}.`, `arco handoff ${String(a.meta.handedOffTo)}`)
     const step = a.meta.pipeline as { run: string } | undefined
@@ -1808,7 +1326,7 @@ export class Daemon {
       this.patch(from, { status: "stopped" })
     }
 
-    const next = await this.createSession({
+    const next = await createSession(this, {
       agent,
       model: p.model,
       accountId: account?.id ?? null,
@@ -1856,8 +1374,8 @@ export class Daemon {
     // The profile's model and effort were chosen for its agent.
     const model = p.model ?? (profAgent === agent ? prof.model : null)
     const effort = profAgent === agent ? prof.effort : null
-    const account = resolveAccount(this.store, agent, p.accountId ?? (profAgent === agent && prof.account ? prof.account : "auto"), this.busyByAccount(), a.accountId ? [a.accountId] : [])
-    this.needKey(account)
+    const account = resolveAccount(this.store, agent, p.accountId ?? (profAgent === agent && prof.account ? prof.account : "auto"), busyByAccount(this), a.accountId ? [a.accountId] : [])
+    needKey(this, account)
     const round = ((a.meta.reviewRounds as number) ?? 0) + 1
 
     const id = shortId()
@@ -1896,7 +1414,7 @@ export class Daemon {
     const rt = this.newRuntime(info)
     this.runtimes.set(id, rt)
     this.setMeta(author, { reviewRounds: round, latestReview: id, autoApply: p.autoApply ?? author.info.meta.autoApply ?? false })
-    this.launch(rt, { resume: false, setup: null })
+    launch(this, rt, { resume: false, setup: null })
     return this.view(rt)
   }
 
@@ -1925,7 +1443,7 @@ export class Daemon {
     const text = feedbackPrompt(rv.info.agent, review)
     if (!author.pty || author.pty.exited) {
       if (!adapterFor(author.info.agent).canResume(author.info)) throw new ArcoError("not_running", "The author session is not running and cannot be resumed.")
-      this.spawnAgent(author, true)
+      spawnAgent(this, author, true)
       await Bun.sleep(4000)
     }
     await this.inject(author, text, true)
@@ -1939,7 +1457,7 @@ export class Daemon {
     // Given something to do: a retry arco was about to send isn't needed.
     this.cancelRetry(rt)
     // Typing into a dialog answers it (Enter picks its default), so wait until the user has.
-    await this.probeScreen(rt).catch(() => {})
+    await probeScreen(this, rt).catch(() => {})
     if (rt.info.meta.blocker && rt.info.meta.blocker !== "usage limit") {
       throw new ArcoError("blocked", `${rt.info.id} is showing a ${String(rt.info.meta.blocker)} dialog; answer it first so arco doesn't type into it.`, `arco attach ${rt.info.id}`)
     }
@@ -2007,7 +1525,7 @@ export class Daemon {
     for (const t of tasks) {
       const role = t.role ?? "research"
       const title = (t.title?.trim() || t.task.trim().split("\n")[0]!).slice(0, 80)
-      const info = await this.createSession(
+      const info = await createSession(this, 
         {
           agent: t.agent,
           taskType: t.type,
@@ -2099,7 +1617,7 @@ export class Daemon {
     if (!text) throw new ArcoError("missing_argument", "Give the message to send.")
     if (!rt.pty || rt.pty.exited) {
       if (!adapterFor(rt.info.agent).canResume(rt.info)) throw new ArcoError("not_running", `${rt.info.id} has ended and can't be resumed.`)
-      this.spawnAgent(rt, true)
+      spawnAgent(this, rt, true)
       for (let i = 0; i < 40 && (!rt.pty || rt.info.status === "starting"); i++) await Bun.sleep(250)
       await Bun.sleep(1500)
     }
@@ -2380,7 +1898,7 @@ export class Daemon {
       "",
       "End with at most 10 recommendations, best first, one per line: the skill or plugin, why it fits this project, and the command to add it (arco skills add <owner/repo> --skill <name>, or the agent's plugin install command).",
     ].join("\n")
-    const s = await this.createSession(
+    const s = await createSession(this, 
       { agent: opts.agent, taskType: "research", model, cwd: root, worktree: false, title: `scout skills for ${path.basename(root)}`, prompt },
       { meta: { role: "research", scout: true, askedAt: Date.now() } },
     )
@@ -2449,24 +1967,6 @@ export class Daemon {
       }
     }
     return results
-  }
-
-  /** Codex accounts: one by id or label, or all of them. */
-  codexAccounts(id?: string | null) {
-    const all = this.store.listAccounts().filter((a) => a.provider === "codex")
-    if (!id) return all
-    const a = all.find((x) => x.id === id || x.label === id)
-    if (!a) throw new ArcoError("not_found", `No Codex account ${id}.`, "arco account ls")
-    return [a]
-  }
-
-  /** Claude accounts whose settings get global hooks: one by id, or all of them. */
-  claudeAccounts(id?: string | null) {
-    const all = this.store.listAccounts().filter((a) => a.provider === "claude")
-    if (!id) return all
-    const a = all.find((x) => x.id === id || x.label === id)
-    if (!a) throw new ArcoError("not_found", `No Claude account ${id}.`, "arco account ls")
-    return [a]
   }
 
   allSessions(): SessionInfo[] {

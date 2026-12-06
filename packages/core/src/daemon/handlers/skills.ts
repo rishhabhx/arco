@@ -22,15 +22,15 @@ import {
   type PluginAgent,
   type PluginResult,
 } from "../../plugins.ts"
-import { saveSkills } from "../../config.ts"
-import { loadRepoConfig, loadUserConfig } from "../../config.ts"
+import { saveSkills, loadRepoConfig, loadUserConfig } from "../../config.ts"
 import { hookStatus, installHooks, uninstallHooks } from "../../hooks.ts"
+import { claudeAccounts, codexAccounts } from "../accounts.ts"
 
 export function skillsHandlers(d: Daemon): Record<string, Handler> {
   return {
-    "hooks.status": (_c, p) => d.claudeAccounts(p?.account).map((a) => hookStatus(a, selfCommand())),
-    "hooks.install": (_c, p) => d.claudeAccounts(p?.account).map((a) => installHooks(a, selfCommand())),
-    "hooks.uninstall": (_c, p) => d.claudeAccounts(p?.account).map((a) => uninstallHooks(a, selfCommand())),
+    "hooks.status": (_c, p) => claudeAccounts(d, p?.account).map((a) => hookStatus(a, selfCommand())),
+    "hooks.install": (_c, p) => claudeAccounts(d, p?.account).map((a) => installHooks(a, selfCommand())),
+    "hooks.uninstall": (_c, p) => claudeAccounts(d, p?.account).map((a) => uninstallHooks(a, selfCommand())),
     // Skills (skills.ts): machine-wide in ~/.agents/skills, or a project's in .agents/skills.
     "skills.list": async (_c, p) => {
       const project = await d.skillScope({ cwd: p?.cwd }).catch(() => null)
@@ -191,7 +191,7 @@ export function skillsHandlers(d: Daemon): Record<string, Handler> {
     },
     "skills.scout": (_c, p) => d.scoutSkills(String(p?.cwd ?? process.cwd()), { agent: p?.agent, model: p?.model }),
     // Codex: whether each account trusts arco's hooks (read from its config), and their review.
-    "codexhooks.status": (_c, p) => d.codexAccounts(p?.account).map((a) => ({ account: a.id, ...codexHooksTrust(codexHome(a.profileDir), selfCommand()) })),
+    "codexhooks.status": (_c, p) => codexAccounts(d, p?.account).map((a) => ({ account: a.id, ...codexHooksTrust(codexHome(a.profileDir), selfCommand()) })),
     "codexhooks.review": (_c, p) => d.reviewCodexHooks(p?.account ?? null),
     // arco's entries in the config files of agents that only read hooks and MCP servers from there.
     "agentconfig.status": (_c, p) => globalSetup(p?.agent).status(selfCommand()).map((f) => ({ ...f, changed: false })),

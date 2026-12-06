@@ -12,17 +12,19 @@ import { summarizeUsage } from "../../usage.ts"
 import { runDoctor } from "../../doctor.ts"
 import { cleanKey, forgetGatewayKey, GATEWAYS, gatewayStatus, saveGatewayKey } from "../../gateways.ts"
 import type { AccountInfo, AccountProvider } from "../../types.ts"
+import { busyByAccount, signingIn, statusOf } from "../accounts.ts"
+import { createSession } from "../processes.ts"
 
 export function accountsHandlers(d: Daemon): Record<string, Handler> {
   return {
     "account.list": async (_c, p) => {
-      const busy = d.busyByAccount()
-      const pending = d.signingIn()
+      const busy = busyByAccount(d)
+      const pending = signingIn(d)
       const accounts = d.store.listAccounts()
       const row = (a: AccountInfo) => ({ ...a, running: busy.get(a.id) ?? 0, signingIn: pending.get(a.id) ?? null })
       if (!p?.status) return accounts.map(row)
       // Who each is signed in as, asked of every agent at once.
-      const statuses = await Promise.all(accounts.map((a) => d.statusOf(a, Boolean(p.refresh))))
+      const statuses = await Promise.all(accounts.map((a) => statusOf(d, a, Boolean(p.refresh))))
       return accounts.map((a, i) => ({ ...row(a), status: statuses[i] }))
     },
     "account.add": (_c, p) => addAccount(d.store, p.provider, p.label, { inherit: p.inherit, gateway: p.gateway ?? null }),
@@ -38,7 +40,7 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
       const store = await saveGatewayKey(a, key)
       d.gatewayKeys.set(a.id, key)
       d.accountStatuses.delete(a.id)
-      return { id: a.id, gateway: a.gateway, store, status: await d.statusOf(a, true) }
+      return { id: a.id, gateway: a.gateway, store, status: await statusOf(d, a, true) }
     },
     "account.remove": async (_c, p) => {
       const a = d.store.getAccount(p.id)
@@ -63,10 +65,10 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
       if (!a) throw new ArcoError("not_found", `No account ${p.id}.`, "arco account ls")
       if (a.gateway) throw new ArcoError("uses_key", `${a.id} runs through ${GATEWAYS[a.gateway].label}: it takes an API key, not a sign-in.`, `arco account key ${a.id}`)
       // One sign-in at a time per account: asking again opens the one in progress.
-      const pending = d.signingIn().get(a.id)
+      const pending = signingIn(d).get(a.id)
       if (pending) return d.view(d.rt(pending))
       if (!p.force) {
-        const st = await d.statusOf(a, true)
+        const st = await statusOf(d, a, true)
         if (st.signedIn) {
           throw new ArcoError(
             "already_signed_in",
@@ -75,7 +77,7 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
           )
         }
       }
-      return d.createSession(
+      return createSession(d, 
         { agent: a.provider, cwd: p.cwd ?? paths.home, worktree: false, title: `login ${a.id}`, accountId: a.id, kind: "login" },
         { argv: loginArgv(a.provider) },
       )
@@ -88,14 +90,14 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
         await forgetGatewayKey(a)
         d.gatewayKeys.delete(a.id)
         d.accountStatuses.delete(a.id)
-        return { session: null, status: await d.statusOf(a, true) }
+        return { session: null, status: await statusOf(d, a, true) }
       }
       const cmd = logoutArgv(a.provider)
       if (!cmd) throw new ArcoError("unsupported", `${adapterFor(a.provider).label} signs in and out on its own; arco can't sign it out.`)
-      if (d.signingIn().get(a.id)) throw new ArcoError("busy", `A sign-in for ${a.id} is still running; finish or stop it first.`, `arco stop ${d.signingIn().get(a.id)}`)
+      if (signingIn(d).get(a.id)) throw new ArcoError("busy", `A sign-in for ${a.id} is still running; finish or stop it first.`, `arco stop ${signingIn(d).get(a.id)}`)
       if (cmd.interactive) {
         // It asks which sign-in to remove: a session, like a sign-in.
-        const session = await d.createSession(
+        const session = await createSession(d, 
           { agent: a.provider, cwd: p.cwd ?? paths.home, worktree: false, title: `logout ${a.id}`, accountId: a.id, kind: "login" },
           { argv: cmd.argv },
         )
@@ -104,7 +106,7 @@ export function accountsHandlers(d: Daemon): Record<string, Handler> {
       const r = await signOut(a)
       d.accountStatuses.delete(a.id)
       if (!r) throw new ArcoError("not_found", `${cmd.argv.join(" ")} didn't run (is ${a.provider} installed?).`)
-      const status = await d.statusOf(a, true)
+      const status = await statusOf(d, a, true)
       if (status.signedIn) throw new ArcoError("failed", `${cmd.argv.join(" ")} ran, but ${a.id} is still signed in${who(status)}: ${r.out.trim().split(/\r?\n/).pop() ?? ""}`)
       return { session: null, status }
     },

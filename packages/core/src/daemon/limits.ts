@@ -7,8 +7,7 @@ import { adapterFor } from "../adapters.ts"
 import { sessionPref } from "../config.ts"
 import { resetFromLimits, resetFromText, type LimitReset } from "../limits.ts"
 import type { UsageInfo } from "../types.ts"
-
-// ---------------------------------------------------------------- usage limits
+import { launch } from "./queue.ts"
 
 /**
  * The agent hit its plan's usage limit: when that resets, from its records or what it said. With
@@ -81,7 +80,7 @@ export async function resumeAfterLimit(d: Daemon, rt: Runtime) {
       throw new ArcoError("not_resumable", `${rt.info.id} can't be resumed: ${existsSync(rt.info.worktreePath) ? `arco never learned ${adapter.label}'s conversation id` : `${rt.info.worktreePath} no longer exists`}.`)
     }
     rt.mirror.write(`\x1b[2m[arco] its usage limit has reset: resuming its conversation\x1b[0m\r\n`)
-    d.launch(rt, { resume: true, setup: null, warm: [] })
+    launch(d, rt, { resume: true, setup: null, warm: [] })
     if (!(await d.untilReady(rt))) return
   }
   await d.inject(rt, LIMIT_RESUME_PROMPT, true)

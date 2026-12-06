@@ -12,6 +12,8 @@ import { samePath, uniqueName } from "../../projects.ts"
 import type { CreateSessionParams, ProjectInfo, SessionInfo } from "../../types.ts"
 import { runSchedules, scheduleState, schedulesIn } from "../schedules.ts"
 import { repoInfo } from "../watching.ts"
+import { createSession } from "../processes.ts"
+import { findProject, projectView } from "../projects.ts"
 
 export function projectsHandlers(d: Daemon): Record<string, Handler> {
   return {
@@ -64,19 +66,19 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
       // The user's own command, run as a terminal would: the shell reads it.
       const shell =
         process.platform === "win32" ? [Bun.which("pwsh") ?? "powershell.exe", "-NoLogo", "-NoProfile", "-Command", cmd] : [process.env.SHELL || "/bin/sh", "-lc", cmd]
-      return d.createSession(
+      return createSession(d, 
         { agent: "shell", cwd: where, worktree: false, title: `${name}: ${cmd}`.slice(0, 80), parentId: parent?.info.id, cols: p.cols, rows: p.rows } as CreateSessionParams,
         { argv: shell, meta: { script: name } },
       )
     },
-    "project.list": () => d.store.listProjects().map((p) => d.projectView(p)),
+    "project.list": () => d.store.listProjects().map((p) => projectView(d, p)),
     "project.add": (_c, p) => {
       if (!p.path) throw new ArcoError("missing_argument", "Which folder? Pass its path.")
       const dir = path.resolve(String(p.path))
       if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new ArcoError("not_found", `No folder at ${dir}.`)
       const all = d.store.listProjects()
       const same = all.find((x) => samePath(x.path, dir))
-      if (same) return { project: d.projectView(same), added: false }
+      if (same) return { project: projectView(d, same), added: false }
       const wanted = typeof p.name === "string" && p.name.trim() ? p.name.trim() : null
       if (wanted && all.some((x) => x.name.toLowerCase() === wanted.toLowerCase())) {
         throw new ArcoError("name_taken", `A project is already called ${wanted}.`, "arco project ls")
@@ -92,30 +94,30 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
       }
       d.store.insertProject(project)
       log(`project ${project.id} saved: ${project.name} ${project.path}`)
-      return { project: d.projectView(project), added: true }
+      return { project: projectView(d, project), added: true }
     },
     "project.rename": (_c, p) => {
-      const project = d.findProject(p.id)
+      const project = findProject(d, p.id)
       const name = String(p.name ?? "").trim()
       if (!name) throw new ArcoError("missing_argument", "What should it be called?")
       if (d.store.listProjects().some((x) => x.id !== project.id && x.name.toLowerCase() === name.toLowerCase())) {
         throw new ArcoError("name_taken", `A project is already called ${name}.`, "arco project ls")
       }
       d.store.updateProject(project.id, { name })
-      return d.projectView({ ...project, name })
+      return projectView(d, { ...project, name })
     },
     "project.remove": (_c, p) => {
-      const project = d.findProject(p.id)
+      const project = findProject(d, p.id)
       d.store.deleteProject(project.id)
       d.repoScans.delete(project.path)
       return { removed: project }
     },
     // Opened in the dashboard: remembered, so the projects list starts with the recent ones.
     "project.open": (_c, p) => {
-      const project = d.findProject(p.id)
+      const project = findProject(d, p.id)
       const openedAt = Date.now()
       d.store.updateProject(project.id, { openedAt })
-      return d.projectView({ ...project, openedAt })
+      return projectView(d, { ...project, openedAt })
     },
     // An agent-ready layout for the repository (projectsetup.ts); with write, an agent fills in AGENTS.md.
     "project.init": async (_c, p) => {
@@ -133,7 +135,7 @@ export function projectsHandlers(d: Daemon): Record<string, Handler> {
           "- conventions: code style, patterns to follow, things to avoid, anything surprising",
           "Keep it concrete and short (well under 200 lines); keep the Skills section. Change only AGENTS.md.",
         ].join("\n")
-        session = await d.createSession({ agent: p.agent || undefined, model: p.model || undefined, cwd: root, worktree: false, title: "write AGENTS.md", prompt })
+        session = await createSession(d, { agent: p.agent || undefined, model: p.model || undefined, cwd: root, worktree: false, title: "write AGENTS.md", prompt })
       }
       return { ...r, session }
     },

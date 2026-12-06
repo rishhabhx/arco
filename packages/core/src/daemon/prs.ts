@@ -8,6 +8,7 @@ import { sessionPref } from "../config.ts"
 import { mergePrNews, prNews, prNotice, prPrompt, PR_FIELDS, readPr, wakesAgent, type PrNews, type PrSnapshot } from "../prwatch.ts"
 import { roleOf } from "../subagents.ts"
 import { notice } from "./notices.ts"
+import { launch } from "./queue.ts"
 
 /** Looks at each watched session's pull request, and passes on what changed. */
 export async function watchPrs(d: Daemon) {
@@ -150,7 +151,7 @@ export async function deliverPr(d: Daemon, rt: Runtime) {
     const adapter = adapterFor(i.agent)
     if (!existsSync(i.worktreePath) || !adapter.canResume(i)) return
     rt.mirror.write(`\x1b[2m[arco] news on its pull request: resuming its conversation\x1b[0m\r\n`)
-    d.launch(rt, { resume: true, setup: null, warm: [] })
+    launch(d, rt, { resume: true, setup: null, warm: [] })
     if (!(await d.untilReady(rt))) return
   }
   if (rt.info.meta.prPending !== text) return

@@ -10,6 +10,7 @@ import { checkSchedule, dueAfter, parseEvery, type ScheduleDef } from "../schedu
 import { BUILTIN_PIPELINES, resolvePipeline } from "../pipeline.ts"
 import { findRepos } from "../projects.ts"
 import type { AgentKind, CreateSessionParams } from "../types.ts"
+import { createSession } from "./processes.ts"
 
 /** When each schedule was first seen and last run, and its last run's session (or pipeline run). */
 export function scheduleState(d: Daemon): Record<string, { seen: number; last: number | null; started: string | null }> {
@@ -81,7 +82,7 @@ export async function runSchedules(d: Daemon, force?: { repo: string; name: stri
         id = (run as { id: string }).id
         kind = "pipeline"
       } else {
-        const info = await d.createSession({
+        const info = await createSession(d, {
           agent: s.def.agent as AgentKind | undefined,
           model: s.def.model,
           taskType: s.def.type,

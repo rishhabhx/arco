@@ -8,8 +8,6 @@ import * as G from "../git.ts"
 import { samePath } from "../projects.ts"
 import type { SessionInfo } from "../types.ts"
 
-// ---------------------------------------------------------------- putting work away
-
 /** Stops the session's agent, takes its views off it, and removes it (and its worktree, when arco made it). */
 export async function removeSession(d: Daemon, rt: Runtime, opts: { worktree: boolean; deleteBranch: boolean }) {
   rt.stopRequested = true

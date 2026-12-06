@@ -11,8 +11,6 @@ import { samePath } from "../projects.ts"
 import type { SessionInfo, UsageInfo } from "../types.ts"
 import { onLimit } from "./limits.ts"
 
-// ---------------------------------------------------------------- agents seen on disk
-
 export async function watchTick(d: Daemon) {
   if (d.watching || !d.watcher || d.stopping) return
   d.watching = true

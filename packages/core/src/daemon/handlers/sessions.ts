@@ -17,6 +17,8 @@ import { resumeAfterLimit, scheduleLimitResume } from "../limits.ts"
 import { sendNotices } from "../notices.ts"
 import { cleanPlan, removeSession } from "../cleanup.ts"
 import { deliverQueue, lookAtPr } from "../prs.ts"
+import { createSession, spawnAgent } from "../processes.ts"
+import { launch } from "../queue.ts"
 
 export function sessionsHandlers(d: Daemon): Record<string, Handler> {
   return {
@@ -34,7 +36,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
           `arco adopt ${ext.id} --force`,
         )
       }
-      return d.createSession({
+      return createSession(d, {
         agent: ext.agent,
         cwd: (ext.meta.cwd as string) ?? ext.worktreePath,
         worktree: false,
@@ -45,7 +47,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
         rows: p.rows,
       })
     },
-    "session.create": (_c, p: CreateSessionParams) => d.createSession(p),
+    "session.create": (_c, p: CreateSessionParams) => createSession(d, p),
     "session.attach": async (conn, p) => {
       const rt = d.rt(p.id)
       const ch: Channel = {
@@ -69,7 +71,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
         __after: () => {
           if (conn.socket.destroyed) return
           conn.socket.write(encodeData(ch.id, enc.encode("\x1b[0m\x1b[H\x1b[2J" + snap)))
-          for (const d of ch.pending ?? []) conn.socket.write(encodeData(ch.id, d))
+          for (const chunk of ch.pending ?? []) conn.socket.write(encodeData(ch.id, chunk))
           ch.pending = null
           d.emit("session.updated", d.view(rt))
         },
@@ -128,7 +130,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
       if (rt.pty && !rt.pty.exited) return d.view(rt)
       // Stopped before it ever started (it was queued): start it now, or queue it again.
       if (rt.pendingLaunch && !rt.info.pid && rt.info.exitCode === null) {
-        d.launch(rt, rt.pendingLaunch)
+        launch(d, rt, rt.pendingLaunch)
         return d.view(rt)
       }
       const adapter = adapterFor(rt.info.agent)
@@ -137,7 +139,7 @@ export function sessionsHandlers(d: Daemon): Record<string, Handler> {
         throw new ArcoError("not_resumable", `arco never learned ${adapter.label}'s session id for ${rt.info.id}, so it can't resume it.`, `arco new --agent ${rt.info.agent}`)
       }
       rt.mirror.write(`\x1b[2m[arco] resuming…\x1b[0m\r\n`)
-      d.spawnAgent(rt, rt.info.agent !== "shell")
+      spawnAgent(d, rt, rt.info.agent !== "shell")
       return d.view(rt)
     },
     // A notification through every way the user set, now: says which reached them.
