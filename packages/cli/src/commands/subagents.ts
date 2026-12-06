@@ -52,6 +52,7 @@ async function spawnCommand({ c, rest, flags, json }: Ctx): Promise<number> {
         title: flagText(flags, "title", "t"),
         type: flagTaskType(flags),
         agent: flagAgent(flags, "agent", "a"),
+        account: flagText(flags, "account"),
         model: flagText(flags, "model", "m"),
         effort: flagText(flags, "effort"),
       },

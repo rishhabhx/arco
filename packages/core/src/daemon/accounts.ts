@@ -1,9 +1,62 @@
-/** accounts as the daemon keeps them: gateway keys, sign-in status, and who's busy on which. */
+/** accounts as the daemon keeps them: gateway keys, sign-in status, plan limits, and who's busy on which. */
 import type { Daemon } from "../daemon.ts"
 import { ArcoError } from "../protocol.ts"
 import { accountStatus } from "../accounts/status.ts"
 import { GATEWAYS, loadGatewayKey } from "../accounts/gateways.ts"
+import { summarizeUsage } from "../accounts/usage.ts"
+import { loadUserConfig } from "../platform/config.ts"
 import { LIVE_STATUSES, type AccountInfo, type AccountStatus } from "../types.ts"
+import { LIMIT_UNKNOWN_HOLD_MS } from "./shared.ts"
+
+/** how near an account is to its plan's limit, as far as arco knows. */
+export interface AccountLimit {
+  /** an agent hit the limit on it, or its agent's records show a window used up, and it hasn't reset. */
+  limited: boolean
+  /** when it resets, when that's known. */
+  resetAt: number | null
+  /** the most used of its limit windows, in percent, when its agent reports them; else null. */
+  usedPercent: number | null
+  /** hit: an agent on it hit the limit. records: its agent's records report the windows. unknown: neither. */
+  source: "hit" | "records" | "unknown"
+}
+
+/** each account's limit: what agents on it hit (until it resets), and the windows their records report. */
+export function accountLimits(d: Daemon, now = Date.now()): Map<string, AccountLimit> {
+  const out = new Map<string, AccountLimit>()
+  const usage = summarizeUsage(d.allSessions(), { windowHours: loadUserConfig().watch.windowHours })
+  for (const row of usage.accounts) {
+    const windows = (row.limits ?? []).filter((l) => !l.resetsAt || l.resetsAt > now)
+    if (!windows.length) continue
+    const used = Math.max(...windows.map((l) => l.usedPercent))
+    const full = windows.filter((l) => l.usedPercent >= 99.5 && l.resetsAt)
+    out.set(row.key, {
+      limited: full.length > 0,
+      resetAt: full.length ? Math.max(...full.map((l) => l.resetsAt!)) : null,
+      usedPercent: Math.round(used),
+      source: "records",
+    })
+  }
+  for (const [id, hit] of d.limitedAccounts) {
+    const over = hit.resetAt !== null ? hit.resetAt <= now : now - hit.hitAt > LIMIT_UNKNOWN_HOLD_MS
+    if (over) {
+      d.limitedAccounts.delete(id)
+      continue
+    }
+    const known = out.get(id)
+    out.set(id, {
+      limited: true,
+      resetAt: hit.resetAt ?? known?.resetAt ?? null,
+      usedPercent: known?.usedPercent ?? null,
+      source: "hit",
+    })
+  }
+  return out
+}
+
+/** the accounts that are at their plan's limit now. */
+export function limitedAccountIds(d: Daemon): string[] {
+  return [...accountLimits(d)].filter(([, l]) => l.limited).map(([id]) => id)
+}
 
 export async function loadGatewayKeys(d: Daemon) {
   for (const a of d.store.listAccounts()) {

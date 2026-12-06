@@ -104,6 +104,12 @@ export const LIMIT_RESUME_GRACE_MS =
 /** hit the limit again this soon after arco resumed it: the reset was wrong, or the plan is still out. */
 export const LIMIT_RESUME_RETRY_MS = 10 * 60_000
 
+/**
+ * an account whose limit was hit without a reset named counts as out for this long (a plan's
+ * shortest window); after that, an agent started on it finds out again.
+ */
+export const LIMIT_UNKNOWN_HOLD_MS = 5 * 3_600_000
+
 /** a reset further back than this (the daemon wasn't running) no longer resumes anything by itself. */
 export const LIMIT_RESUME_OVERDUE_MS = 24 * 3_600_000
 

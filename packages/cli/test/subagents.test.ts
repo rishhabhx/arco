@@ -220,6 +220,7 @@ test.skipIf(!canRun)(
     const tools = (await m.call("tools/list")).result.tools.map((t: any) => t.name)
     expect(tools).toEqual([
       "start_agents",
+      "list_accounts",
       "wait",
       "get_result",
       "send_message",
@@ -333,6 +334,43 @@ test.skipIf(!canRun)(
       again = await session(broken.id)
     expect([again.status, again.meta.turnFailed, again.attention]).toEqual(["waiting", null, null])
     for (const s of [passing, broken, spent, other]) await arco("stop", s.id)
+  },
+  90000,
+)
+
+test.skipIf(!canRun)(
+  "a sub-agent runs on the account it's given; one at its limit is said so, and auto passes it over",
+  async () => {
+    // the test before hit the plan's limit on claude:default.
+    await arco("account", "add", "claude", "work")
+    const other = (await arco("new", "--agent", "claude", "--title", "accounts", "plan")).session
+    await idle(other.id)
+    const m = mcp(other.id)
+    await m.call("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "t", version: "0" },
+    })
+    const accounts = (await m.tool("list_accounts")).text
+    expect(accounts).toMatch(/claude:default \(default\) · claude · .*at its limit until/)
+    expect(accounts).toMatch(/claude:work · claude · (?!.*at its limit)/)
+
+    const started = await m.tool("start_agents", { agents: [{ task: "look around", account: "claude:work" }] })
+    expect(started.isError).toBe(false)
+    const mine = (await arco("ls")).sessions.filter((s: any) => s.parentId === other.id)
+    expect(mine.map((s: any) => [s.agent, s.accountId])).toEqual([["claude", "claude:work"]])
+    // an account names its agent: another agent can't run on it.
+    const wrong = await m.tool("start_agents", { agents: [{ task: "x", agent: "codex", account: "claude:work" }] })
+    expect([wrong.isError, wrong.text]).toEqual([true, expect.stringContaining("claude account")])
+    expect((await m.tool("start_agents", { agents: [{ task: "x", account: "nope" }] })).text).toContain(
+      "No account nope",
+    )
+    m.close()
+
+    // auto: the account at its limit is passed over.
+    const auto = (await arco("new", "--agent", "claude", "--account", "auto", "--title", "auto", "look")).session
+    expect(auto.accountId).toBe("claude:work")
+    for (const s of [...mine, auto, other]) await arco("stop", s.id)
   },
   90000,
 )

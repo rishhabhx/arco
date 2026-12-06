@@ -17,7 +17,7 @@ import { gatewayEnv, GATEWAYS } from "../accounts/gateways.ts"
 import type { CreateSessionParams, SessionInfo } from "../types.ts"
 import { nextUp } from "./prs.ts"
 import { onLimit } from "./limits.ts"
-import { busyByAccount, needKey } from "./accounts.ts"
+import { busyByAccount, limitedAccountIds, needKey } from "./accounts.ts"
 import { launch } from "./queue.ts"
 import { mcpFor } from "./subagents.ts"
 import { cancelRetry, releaseGrokSetup } from "./hooks.ts"
@@ -56,7 +56,9 @@ export async function createSession(
       "git init",
     )
 
-  const account = resolveAccount(d.store, agent, task.account ?? null, busyByAccount(d))
+  // "auto" passes over accounts at their plan's limit.
+  const avoid = task.account === "auto" ? limitedAccountIds(d) : []
+  const account = resolveAccount(d.store, agent, task.account ?? null, busyByAccount(d), avoid)
   if (p.kind !== "login") needKey(d, account)
   let id = shortId()
   while (d.runtimes.has(id)) id = shortId()

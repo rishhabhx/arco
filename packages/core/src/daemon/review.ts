@@ -21,7 +21,7 @@ import { AgentWatcher } from "../records/watch.ts"
 import { samePath } from "../coordination/projects.ts"
 import type { AgentKind, SessionInfo, UsageInfo } from "../types.ts"
 import { createSession, probeScreen, spawnAgent } from "./processes.ts"
-import { busyByAccount, needKey } from "./accounts.ts"
+import { busyByAccount, limitedAccountIds, needKey } from "./accounts.ts"
 import { launch } from "./queue.ts"
 import { cancelRetry } from "./hooks.ts"
 
@@ -264,13 +264,10 @@ export async function handoff(
     throw new ArcoError("invalid_arguments", "Hand off to an agent with --agent claude|codex|opencode|auto.")
   }
   // staying with the same provider only helps on another login: limits are per account.
-  const account = resolveAccount(
-    d.store,
-    agent,
-    p.accountId ?? "auto",
-    busyByAccount(d),
-    agent === a.agent && a.accountId ? [a.accountId] : [],
-  )
+  const account = resolveAccount(d.store, agent, p.accountId ?? "auto", busyByAccount(d), [
+    ...(agent === a.agent && a.accountId ? [a.accountId] : []),
+    ...limitedAccountIds(d),
+  ])
   needKey(d, account)
   if (a.kind !== "task")
     throw new ArcoError("invalid_state", `Only task sessions can be handed off; ${a.id} is a ${a.kind} session.`)

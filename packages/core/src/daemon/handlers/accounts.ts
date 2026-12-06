@@ -18,12 +18,37 @@ import { loadUserConfig } from "../../platform/config.ts"
 import { summarizeUsage } from "../../accounts/usage.ts"
 import { runDoctor } from "../../platform/doctor.ts"
 import { cleanKey, forgetGatewayKey, GATEWAYS, gatewayStatus, saveGatewayKey } from "../../accounts/gateways.ts"
-import type { AccountInfo, AccountProvider, AccountStatus, Gateway } from "../../types.ts"
-import { busyByAccount, signingIn, statusOf } from "../accounts.ts"
+import { listModels } from "../../accounts/profiles.ts"
+import type { AccountInfo, AccountProvider, AccountStatus, AgentKind, Gateway } from "../../types.ts"
+import { accountLimits, busyByAccount, signingIn, statusOf, type AccountLimit } from "../accounts.ts"
 import { createSession } from "../processes.ts"
 
 /** an account as listed: its agents running, a sign-in in progress, and (when asked) who it's signed in as. */
 export type AccountRow = AccountInfo & { running: number; signingIn: string | null; status?: AccountStatus }
+
+/** an account as an agent choosing where to run work sees it (list_accounts): no email, its limit and models. */
+export interface AccountOverview {
+  id: string
+  provider: AccountProvider
+  label: string
+  isDefault: boolean
+  gateway: Gateway | null
+  /** its agent is installed on this machine. */
+  installed: boolean
+  /** null: arco can't tell. */
+  signedIn: boolean | null
+  plan: string | null
+  /** its agents starting, working or waiting now. */
+  running: number
+  limit: AccountLimit
+  /** the models its agent offers (null: not asked, or it didn't say in time). */
+  models: string[] | null
+}
+
+/** a promise's value, or `fallback` once `ms` pass. */
+function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))])
+}
 
 export function accountsHandlers(d: Daemon) {
   return {
@@ -36,6 +61,47 @@ export function accountsHandlers(d: Daemon) {
       // who each is signed in as, asked of every agent at once.
       const statuses = await Promise.all(accounts.map((a) => statusOf(d, a, Boolean(p.refresh))))
       return accounts.map((a, i) => ({ ...row(a), status: statuses[i] }))
+    },
+    // every account with what an agent needs to choose one: signed in, busy, near its limit, its models.
+    "account.overview": async (_c, p: { models?: boolean }): Promise<AccountOverview[]> => {
+      const accounts = d.store.listAccounts()
+      const busy = busyByAccount(d)
+      const limits = accountLimits(d)
+      const installed = await detectAgents()
+      const unknown: AccountStatus = {
+        signedIn: null,
+        method: null,
+        email: null,
+        plan: null,
+        org: null,
+        source: "",
+        checkedAt: 0,
+      }
+      const statuses = await Promise.all(accounts.map((a) => within(statusOf(d, a, false), 8000, unknown)))
+      const providers = [...new Set(accounts.map((a) => a.provider))]
+      const models = new Map<string, string[] | null>()
+      if (p?.models)
+        await Promise.all(
+          providers.map(async (pr) => {
+            const m = installed[pr as AgentKind]?.installed
+              ? await within(listModels(pr as AgentKind), 6000, null)
+              : null
+            models.set(pr, m ? m.models.map((x) => x.id) : null)
+          }),
+        )
+      return accounts.map((a, i) => ({
+        id: a.id,
+        provider: a.provider,
+        label: a.label,
+        isDefault: a.isDefault,
+        gateway: a.gateway,
+        installed: Boolean(installed[a.provider as AgentKind]?.installed),
+        signedIn: a.gateway ? d.gatewayKeys.has(a.id) : statuses[i]!.signedIn,
+        plan: statuses[i]!.plan,
+        running: busy.get(a.id) ?? 0,
+        limit: limits.get(a.id) ?? { limited: false, resetAt: null, usedPercent: null, source: "unknown" },
+        models: models.get(a.provider) ?? null,
+      }))
     },
     "account.add": (_c, p: { provider: AccountProvider; label: string; inherit?: boolean; gateway?: Gateway | null }) =>
       addAccount(d.store, p.provider, p.label, { inherit: p.inherit, gateway: p.gateway ?? null }),

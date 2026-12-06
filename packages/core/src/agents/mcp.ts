@@ -23,6 +23,7 @@ import {
 } from "../coordination/subagents.ts"
 import type { SessionInfo } from "../types.ts"
 import type { Method, ParamsArg, Result } from "../api.ts"
+import type { AccountOverview } from "../daemon/handlers/accounts.ts"
 
 /** a daemon request, as ArcoClient.request makes it. */
 export type Requester = <M extends Method>(method: M, ...params: ParamsArg<M>) => Promise<Result<M>>
@@ -68,6 +69,11 @@ export const MCP_TOOLS = [
                   "Kind of work; the user's profile for it picks agent, model and effort when those aren't given.",
               },
               agent: { type: "string", enum: AGENTS, description: "Which agent runs it." },
+              account: {
+                type: "string",
+                description:
+                  "Which of the user's accounts it runs on: an id from list_accounts (claude:work, codex:default). Its agent follows from it. Default: the user's choice for the task type, else that agent's default account.",
+              },
               model: {
                 type: "string",
                 description:
@@ -84,6 +90,12 @@ export const MCP_TOOLS = [
       },
       required: ["agents"],
     },
+  },
+  {
+    name: "list_accounts",
+    description:
+      "The user's accounts arco can run agents on: each one's agent, whether it's signed in, how many agents run on it, how much of its plan's limit is used (or until when it's out), and the models it offers. Use it to pick an account and model for start_agents, and to avoid one at its limit.",
+    inputSchema: { type: "object", properties: {} },
   },
   {
     name: "wait",
@@ -150,6 +162,7 @@ export async function callTool(request: Requester, parentId: string, name: strin
         title: t?.title,
         type: t?.type,
         agent: t?.agent,
+        account: t?.account,
         model: t?.model,
         effort: t?.effort,
       }))
@@ -181,6 +194,8 @@ export async function callTool(request: Requester, parentId: string, name: strin
       const r: PullResult = await request("subagent.pull", { parentId, id: which })
       return formatPull(which, r)
     }
+    case "list_accounts":
+      return formatAccounts(await request("account.overview", { models: true }))
     case "list_agents": {
       const list: ChildView[] = await request("subagent.list", { parentId })
       if (!list.length) return "You have no sub-agents."
@@ -197,6 +212,45 @@ export async function callTool(request: Requester, parentId: string, name: strin
     }
   }
   throw new ArcoError("unknown_tool", `No tool ${name}.`)
+}
+
+/** when a time comes, said for an agent: the clock time and how long from now. */
+export function untilText(at: number, now = Date.now()): string {
+  const mins = Math.max(0, Math.round((at - now) / 60_000))
+  const left = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`
+  const when = new Date(at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })
+  return `${when} (in ${left})`
+}
+
+/** the accounts, one line each, with their models under them: for an agent choosing where to run work. */
+export function formatAccounts(rows: AccountOverview[], now = Date.now()): string {
+  if (!rows.length) return "arco has no accounts."
+  const lines: string[] = []
+  for (const provider of [...new Set(rows.map((r) => r.provider))]) {
+    const mine = rows.filter((r) => r.provider === provider)
+    for (const r of mine) {
+      const sign = r.signedIn === true ? "signed in" : r.signedIn === false ? "not signed in" : "sign-in unknown"
+      const limit = r.limit.limited
+        ? r.limit.resetAt
+          ? `at its limit until ${untilText(r.limit.resetAt, now)}`
+          : "at its limit (reset time unknown)"
+        : r.limit.usedPercent !== null
+          ? `${r.limit.usedPercent}% of its limit used`
+          : "limit use unknown"
+      const parts = [
+        `${r.id}${r.isDefault ? " (default)" : ""}`,
+        `${provider}${r.gateway ? ` via ${r.gateway}` : ""}`,
+        r.installed ? null : "agent not installed",
+        `${sign}${r.plan ? ` (${r.plan})` : ""}`,
+        r.running ? `${r.running} running` : null,
+        limit,
+      ]
+      lines.push(parts.filter(Boolean).join(" · "))
+    }
+    const models = mine[0]?.models
+    if (models?.length) lines.push(`  ${provider} models: ${models.join(", ")}`)
+  }
+  return lines.join("\n")
 }
 
 interface RpcMessage {

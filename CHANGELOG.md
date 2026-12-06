@@ -5,6 +5,17 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An agent can start a sub-agent on a chosen account of yours (`account` in its arco tools, `arco spawn --account`),
+  and a new `list_accounts` tool tells it which accounts are signed in, how much of each one's limit is used (or
+  until when it's out), and the models each offers.
+
+### Changed
+
+- An account at its plan's limit is passed over when arco picks one (`--account auto`, a hand-off), until the limit
+  resets.
+
 ## [0.2.3] - 2026-12-06
 
 ### Changed

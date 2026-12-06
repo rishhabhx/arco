@@ -22,7 +22,7 @@ import {
   type PullResult,
   type SubagentTask,
 } from "../coordination/subagents.ts"
-import type { SessionInfo } from "../types.ts"
+import type { AgentKind, SessionInfo } from "../types.ts"
 import { createSession, spawnAgent } from "./processes.ts"
 import { inject } from "./review.ts"
 import { scheduleConflictScan } from "./conflicts.ts"
@@ -36,6 +36,20 @@ export function mcpFor(info: SessionInfo): LaunchContext["mcp"] {
     argv: [...selfCommand(), "mcp"],
     env: { ARCO_SESSION_ID: info.id, ARCO_SOCKET: socketPath(), ARCO_HOME: paths.home },
   }
+}
+
+/** an account by id (claude:work) or, with the agent given, by label. */
+function accountFor(d: Daemon, name: unknown, agent: AgentKind | undefined) {
+  const want = typeof name === "string" ? name.trim() : ""
+  const all = d.store.listAccounts()
+  const acc =
+    all.find((a) => a.id === want) ?? (agent ? all.find((a) => a.provider === agent && a.label === want) : undefined)
+  if (!acc)
+    throw new ArcoError(
+      "not_found",
+      `No account ${want || "(empty)"}${agent ? ` for ${agent}` : ""}. list_accounts names them (e.g. claude:default).`,
+    )
+  return acc
 }
 
 export function children(d: Daemon, parentId: string): Runtime[] {
@@ -82,6 +96,18 @@ export async function startSubagents(
       throw new ArcoError("invalid_arguments", `Unknown role ${t.role}; research or build.`)
     if (t.agent !== undefined && !(PROVIDERS as string[]).includes(t.agent))
       throw new ArcoError("invalid_arguments", `Unknown agent ${t.agent}; one of ${PROVIDERS.join(", ")}.`)
+    // "auto": the least busy of the agent's accounts that isn't at its limit.
+    if (t.account !== undefined && t.account !== null && t.account !== "auto") {
+      // the account names its agent; a label alone needs the agent to say whose.
+      const acc = accountFor(d, t.account, t.agent)
+      if (t.agent !== undefined && t.agent !== acc.provider)
+        throw new ArcoError(
+          "invalid_arguments",
+          `${acc.id} is a ${acc.provider} account; it can't run ${t.agent}. Leave agent out, or pick one of ${t.agent}'s accounts (list_accounts).`,
+        )
+      t.agent = acc.provider
+      t.account = acc.id
+    }
     if (t.type !== undefined && !isTaskType(t.type))
       throw new ArcoError(
         "invalid_arguments",
@@ -106,6 +132,7 @@ export async function startSubagents(
       d,
       {
         agent: t.agent,
+        accountId: t.account,
         taskType: t.type,
         model: t.model || undefined,
         effort: t.effort || undefined,

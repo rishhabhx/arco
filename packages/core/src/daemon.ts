@@ -140,6 +140,8 @@ export class Daemon {
   accountStatuses = new Map<string, { at: number; value: Promise<AccountStatus> }>()
   /** gateway accounts' keys, read from where they're kept as the daemon starts and kept here after. */
   gatewayKeys = new Map<string, string>()
+  /** accounts an agent hit the plan's limit on: when, and when it resets if the agent said (accounts.ts). */
+  limitedAccounts = new Map<string, { hitAt: number; resetAt: number | null }>()
   /** the user's terminal colours, as a dashboard or attached terminal last reported them. */
   colors: TerminalColors | null = loadColors()
   /** agents arco did not start, keyed by their arco id. derived from disk, never persisted. */

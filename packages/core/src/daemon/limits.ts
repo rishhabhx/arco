@@ -35,7 +35,9 @@ export function onLimit(d: Daemon, rt: Runtime, texts: (string | null | undefine
   const again = typeof resumed === "number" && now - resumed < LIMIT_RESUME_RETRY_MS
   const wanted = sessionPref(rt.info.meta, "resumeAtLimitReset") || Boolean(rt.info.meta.resumeAtReset)
   const armed = Boolean(reset) && wanted && !again
-  d.setMeta(rt, { limitReset: reset, resumeAtReset: armed })
+  // the account is out too: nothing else is started on it, or moved to it, before the reset.
+  if (rt.info.accountId) d.limitedAccounts.set(rt.info.accountId, { hitAt: now, resetAt: reset?.at ?? null })
+  d.setMeta(rt, { limitReset: reset, resumeAtReset: armed, limitHitAt: now })
   d.store.addEvent(rt.info.id, "limit", { resetAt: reset?.at ?? null, source: reset?.source ?? null, armed, again })
   scheduleLimitResume(d)
 }

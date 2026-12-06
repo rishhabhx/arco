@@ -36,6 +36,8 @@ export interface SubagentTask {
   title?: string
   type?: TaskType
   agent?: AgentKind
+  /** an account id (claude:work), or a label of the agent's provider; its agent follows from an id. */
+  account?: string
   model?: string
   effort?: string
 }

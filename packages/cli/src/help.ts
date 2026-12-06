@@ -105,7 +105,7 @@ Usage
   arco switch <id> [--account x] [--model m|default] [--effort e|default] [--force]
                                 go on with the same conversation on another account of the same provider
                                 (Claude Code, Codex), or with another model or effort; between turns
-  arco spawn "<task>" [--build] [--type t] [--agent a] [--model m] [--effort e] [--title t] [--parent id]
+  arco spawn "<task>" [--build] [--type t] [--agent a] [--account x] [--model m] [--effort e] [--title t] [--parent id]
                                 start a sub-agent under this session (from inside an arco session, or --parent):
                                 research (default) reads your checkout and reports; --build works in its own worktree
   arco wait [id...] [--any] [--timeout s]   wait for sub-agents to finish; prints what they found and changed
