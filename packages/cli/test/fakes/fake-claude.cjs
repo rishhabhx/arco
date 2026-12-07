@@ -22,7 +22,7 @@ if (args.includes("--version")) {
 //   initialize       its login's email, and two models
 //   get_usage        5h and weekly windows: <config>/fake-usage.json ({"five": n, "week": n}) or 12% and 34%
 //   set_model        what the next turns say they run on
-//   a user message   "ok: <text>" as one assistant message and a result. "ask <tool>" asks arco first whether
+//   a user message   "ok: <text>" as one assistant message and a result. one that starts "ask <tool>" asks arco first whether
 //                    <tool> may run (can_use_tool) and says what it was told; "write <name>.txt" writes it.
 // --resume <id> goes on with that conversation; otherwise a new one, its id from FAKE_CLAUDE_SESSION or made up.
 if (args[args.indexOf("--input-format") + 1] === "stream-json") {
@@ -46,13 +46,16 @@ if (args[args.indexOf("--input-format") + 1] === "stream-json") {
       send({ type: "control_request", request_id: id, request })
     })
   const iso = (ms) => new Date(Date.now() + ms).toISOString()
+  const log = (entry) => process.env.FAKE_CLAUDE_LOG && fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify(entry) + "\n")
+  log({ stream: true, args, session })
   async function turn(text) {
+    log({ turn: text.slice(0, 4000), model })
     if (!started) {
       started = true
       send({ type: "system", subtype: "init", session_id: session, model, cwd: process.cwd(), tools: ["Bash", "Write"] })
     }
     let reply = `ok: ${text}`
-    const tool = /\bask (\w+)/.exec(text)
+    const tool = /^ask (\w+)/.exec(text)
     if (tool) {
       const id = `toolu_${++seq}`
       send({ type: "assistant", session_id: session, message: { id: `msg_${seq}`, role: "assistant", model, content: [{ type: "tool_use", id, name: tool[1], input: { command: "echo hi" } }] } })

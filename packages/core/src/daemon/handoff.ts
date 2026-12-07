@@ -42,6 +42,7 @@ import type { Runtime } from "./shared.ts"
 import { createSession, spawnAgent } from "./processes.ts"
 import { busyByAccount, limitedAccountIds, needKey } from "./accounts.ts"
 import { scheduleLimitResume } from "./limits.ts"
+import { chatOf } from "./chat.ts"
 
 /** where a session's conversation is written for the agent after it: in the worktree, kept out of git. */
 export const CONVERSATIONS_DIR = path.join(".arco", "conversations")
@@ -113,6 +114,13 @@ export async function switchSession(
   const rt = d.rt(p.id)
   const a = rt.info
   const label = adapterFor(a.agent).label
+  // a chat goes on wherever its next turn runs, the conversation with it.
+  if (a.meta.transport === "chat") {
+    const model = p.model === undefined ? undefined : p.model === "default" ? null : p.model
+    const effort = p.effort === undefined ? undefined : p.effort === "default" ? null : p.effort
+    chatOf(d, rt).retarget({ accountId: p.accountId ?? undefined, model, effort })
+    return d.view(rt)
+  }
   if (a.kind === "external")
     throw new ArcoError(
       "invalid_state",
@@ -334,6 +342,16 @@ export async function handoff(
 ): Promise<SessionInfo> {
   const from = d.rt(p.id)
   const a = from.info
+  // a chat is handed to another agent by running its next turn there: the conversation goes with it.
+  if (a.meta.transport === "chat") {
+    chatOf(d, from).retarget({
+      agent: p.agent === "auto" ? undefined : p.agent,
+      accountId: p.accountId ?? undefined,
+      model: p.model,
+      effort: p.effort,
+    })
+    return d.view(from)
+  }
   let agent = p.agent
   if (agent === "auto") {
     const installed = Object.entries(await detectAgents())
@@ -505,6 +523,16 @@ export function moveSession(
   if (!other && !accountId && !model && !effort)
     throw new ArcoError("missing_argument", "Say what to move to: another agent, account, model or effort.")
   if (a.meta.moving) return { text: "arco is already moving this conversation.", handoff: Boolean(a.meta.moving) }
+  // a chat moves itself: its next turn runs there, and the conversation goes with it (daemon/chat.ts).
+  if (a.meta.transport === "chat") {
+    if (agent === "auto") throw new ArcoError("invalid_arguments", "Name the agent to go on with.")
+    const t = chatOf(d, rt).retarget({ agent: agent ?? undefined, accountId: accountId ?? undefined, model, effort })
+    d.store.addEvent(a.id, "move_asked", { agent, accountId, model, effort })
+    return {
+      text: `Your next turn runs on ${adapterFor(t.agent).label}${t.model ? ` (${t.model})` : ""}${t.accountId ? ` with ${t.accountId}` : ""}, and the conversation goes with it. Tell the user in one short line.`,
+      handoff: false,
+    }
+  }
   const to = other ? adapterFor(agent === "auto" ? a.agent : agent!).label : adapterFor(a.agent).label
   const what = [
     other ? (agent === "auto" ? "another agent" : to) : null,

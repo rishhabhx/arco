@@ -24,6 +24,7 @@ import { cancelRetry, releaseGrokSetup } from "./hooks.ts"
 import { checkReview } from "./review.ts"
 import { autoName } from "./naming.ts"
 import { untilReady } from "./restore.ts"
+import { chatCapable, chatOf } from "./chat.ts"
 
 export async function createSession(
   d: Daemon,
@@ -69,10 +70,18 @@ export async function createSession(
   let worktreePath = (await G.worktreeRoot(cwd)) ?? cwd
   let branch = repoRoot ? await G.currentBranch(worktreePath) : null
   let baseRef: string | null = p.baseRef ?? null
+  // arco's own chat: the agent runs behind it, in its structured protocol (daemon/chat.ts).
+  const chat = p.transport === "chat"
+  if (chat && !chatCapable(agent))
+    throw new ArcoError(
+      "unsupported",
+      `${adapter.label} can't run in arco's chat: it needs an ACP command ([acp.commands]).`,
+    )
   // agents without hooks run over ACP unless asked otherwise: that's where exact status comes from.
-  const acp = p.transport === "acp" || (p.transport === undefined && adapter.defaultTransport === "acp")
+  const acp = !chat && (p.transport === "acp" || (p.transport === undefined && adapter.defaultTransport === "acp"))
   if (acp && agent === "shell") throw new ArcoError("invalid_arguments", "A shell has no ACP mode.")
-  const meta: Record<string, unknown> = { statusSource: acp ? "hooks" : adapter.statusSource }
+  const meta: Record<string, unknown> = { statusSource: chat ? "chat" : acp ? "hooks" : adapter.statusSource }
+  if (chat) meta.transport = "chat"
   if (acp) Object.assign(meta, { transport: "acp", approve: p.approve === "auto" ? "auto" : "ask" })
   if (task.model) meta.model = task.model
   if (task.effort) meta.effort = task.effort
@@ -128,6 +137,11 @@ export async function createSession(
   d.runtimes.set(id, rt)
   d.emit("session.updated", d.view(rt))
 
+  if (chat) {
+    d.patch(rt, { status: "waiting" })
+    if (p.prompt?.trim()) chatOf(d, rt).send(p.prompt)
+    return d.view(rt)
+  }
   launch(d, rt, {
     resume: Boolean(p.resumeAgentSessionId),
     setup: wantWorktree ? repoCfg.worktree.setup : null,
@@ -155,6 +169,11 @@ export function runSetup(d: Daemon, rt: Runtime, command: string) {
 }
 
 export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
+  // a chat has no terminal: its agent starts with its next message (daemon/chat.ts).
+  if (rt.info.meta.transport === "chat") {
+    d.patch(rt, { status: "waiting", attention: null, pid: null })
+    return
+  }
   const info = rt.info
   const adapter = adapterFor(info.agent)
   const account = info.accountId ? d.store.getAccount(info.accountId) : null

@@ -46,9 +46,11 @@ Everything arco can do. The CLI and the dashboard stay thin.
   - `daemon/handlers/<area>.ts`: one handler per request a client can make, grouped by area (sessions, changes,
     projects, work, accounts, skills).
   - `daemon/processes.ts` starts agents in PTYs and reads their screens. `daemon/hooks.ts` takes what agents'
-    hooks report. `daemon/restore.ts` brings sessions back after a restart. The other modules there are named
-    for what they do (limits, continue, watching, notices, prs, schedules, queue, review, handoff, subagents,
-    orchestrator, conflicts, cleanup).
+    hooks report. `daemon/restore.ts` brings sessions back after a restart. `daemon/chat.ts` runs a chat session
+    (`meta.transport` "chat"): no PTY, its agent behind arco's own chat (below), one turn at a time, the conversation
+    kept by arco so it moves between agents, accounts and models. The other modules there are named for what they do
+    (limits, continue, watching, notices, prs, schedules, queue, review, handoff, subagents, orchestrator, probes,
+    conflicts, cleanup).
 - `api.ts`: the request contract, as a type. Each method's parameters and result are read from its handler, and
   `ArcoClient.request` is checked against it.
 - `protocol.ts` (the framing), `client.ts` (`ArcoClient`), `types.ts` (sessions, accounts, projects).
@@ -64,6 +66,11 @@ Everything arco can do. The CLI and the dashboard stay thin.
 - `records/`: agents' own records, read incrementally. `watch.ts` turns them into live sessions (one module per
   agent: `claude.ts`, `codex.ts`, `antigravity.ts`, `opencode.ts`); `activity.ts` counts them for the Activity tab;
   `lines.ts` reads a file a piece at a time.
+- `chat/`: what a chat is (`types.ts`: its items) and how it's kept (`log.ts`: `~/.arco/chats/<id>.jsonl`), the
+  agents behind it, each in its own structured protocol (`driver.ts`; `claude.ts` over stream-json, its permissions
+  asked of arco; `codex.ts` over Codex's app-server, its approvals asked of arco; `acp.ts` for the rest), and what an
+  agent taking a chat over from another is given (`context.ts`). The arco agent is a chat: arco's own, and one per
+  project (`daemon/orchestrator.ts`, its project in `meta.project`).
 - `git/`: worktrees, diffs, merges. `coordination/`: reviews, handoffs (with `conversation.ts`, which reads each
   agent's record into the conversation the next agent gets), sub-agents, the arco agent (`orchestrator.ts`: the chat
   that runs arco for the user), pipelines, schedules, pull requests, projects. `skills/`: skills and plugins. `terminal/`: PTYs, Windows' ConPTY, answers to terminal
@@ -98,8 +105,9 @@ agent is mid-turn, and quits asking the CLI to run the dashboard again after an 
   the dialogs over it (`switcher`, `prefs`).
 - `ui/`: what every screen uses: colours and status looks (`theme.ts`), icons, cards, meters and charts, the
   picker, the wordmark and the shuffling pixel field behind it (`art.ts`, `field.ts`), what an embedded terminal
-  needs (`terminal.ts`), the mouse (`mouse.ts`: a click selects or opens, the wheel scrolls, a drag copies) and the
-  clipboard (`clipboard.ts`).
+  needs (`terminal.ts`), the mouse (`mouse.ts`: a click selects or opens, the wheel scrolls, a drag copies), the
+  clipboard (`clipboard.ts`), and a chat (`chat/`: `view.tsx` draws one, for the Agent tab and a chat session in a
+  dashboard; `state.ts` follows its items; `picker.tsx` chooses what it runs on).
 
 A screen with parts follows the daemon's pattern: `x.tsx` is its entry and `x/` holds its parts, each given the
 screen's state and doing one thing. The home tabs and the dashboard share code only through `ui/`.

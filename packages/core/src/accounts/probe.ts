@@ -12,7 +12,7 @@ import { ClaudeStream, QUIET_CLAUDE, STREAM_JSON } from "../agents/claude-stream
 import { paths } from "../platform/paths.ts"
 import { windowName } from "../records/opencode.ts"
 import { VERSION } from "../version.ts"
-import type { AccountInfo, AccountProbe, ModelChoice, UsageInfo } from "../types.ts"
+import type { AccountInfo, AccountProbe, AccountModel, UsageInfo } from "../types.ts"
 import { accountEnv } from "./accounts.ts"
 
 /** the agents arco can ask. */
@@ -90,7 +90,7 @@ export function claudeLimits(rateLimits: any): UsageInfo["limits"] {
 }
 
 /** initialize's models as choices. */
-export function claudeModels(models: any): ModelChoice[] | null {
+export function claudeModels(models: any): AccountModel[] | null {
   if (!Array.isArray(models)) return null
   return models
     .filter((m) => typeof m?.value === "string")
@@ -150,7 +150,7 @@ export function codexLimits(snapshot: any): UsageInfo["limits"] {
 }
 
 /** model/list's models as choices (the hidden ones left out). */
-export function codexModels(list: any): ModelChoice[] | null {
+export function codexModels(list: any): AccountModel[] | null {
   if (!Array.isArray(list?.data)) return null
   return list.data
     .filter((m: any) => typeof m?.model === "string" && !m.hidden)

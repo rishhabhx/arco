@@ -5,11 +5,13 @@ import { paths } from "../platform/paths.ts"
 import * as G from "../git/git.ts"
 import { samePath } from "../coordination/projects.ts"
 import type { SessionInfo } from "../types.ts"
+import { chatFile } from "../chat/log.ts"
 
 /** stops the session's agent, takes its views off it, and removes it (and its worktree, when arco made it). */
 export async function removeSession(d: Daemon, rt: Runtime, opts: { worktree: boolean; deleteBranch: boolean }) {
   rt.stopRequested = true
   rt.pty?.kill(true)
+  rt.chat?.stop()
   for (const ch of [...rt.channels]) {
     d.send(ch.conn, { t: "evt", event: "session.exit", data: { id: rt.info.id, channel: ch.id, code: null } })
     d.dropChannel(ch)
@@ -33,6 +35,9 @@ export async function removeSession(d: Daemon, rt: Runtime, opts: { worktree: bo
   d.runtimes.delete(rt.info.id)
   d.store.deleteSession(rt.info.id)
   rmSync(paths.sessionDir(rt.info.id), { recursive: true, force: true })
+  // a chat's conversation goes with it.
+  rmSync(chatFile(rt.info.id), { force: true })
+  rmSync(chatFile(rt.info.id).replace(/\.jsonl$/, "-instructions.md"), { force: true })
   d.emit("session.removed", { id: rt.info.id })
 }
 

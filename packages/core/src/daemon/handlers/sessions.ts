@@ -124,6 +124,7 @@ export function sessionsHandlers(d: Daemon) {
       const rt = d.rt(p.id)
       rt.stopRequested = true
       rt.pty?.kill(Boolean(p.force))
+      rt.chat?.stop()
       // a queued session keeps how it would have started, for resume.
       if (!rt.pty) d.patch(rt, { status: "stopped" })
       return { ok: true }

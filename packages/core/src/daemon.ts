@@ -45,6 +45,7 @@ import { accountsHandlers } from "./daemon/handlers/accounts.ts"
 import type { ProbeState } from "./daemon/probes.ts"
 import { skillsHandlers } from "./daemon/handlers/skills.ts"
 import { agentHandlers } from "./daemon/handlers/agent.ts"
+import { chatHandlers } from "./daemon/handlers/chat.ts"
 import {
   LIVE_STATUSES,
   type AccountStatus,
@@ -239,6 +240,7 @@ export class Daemon {
       restart: null,
       delivering: false,
       deliverMissed: false,
+      chat: null,
     }
   }
 
@@ -573,6 +575,7 @@ export class Daemon {
     ...accountsHandlers(this),
     ...skillsHandlers(this),
     ...agentHandlers(this),
+    ...chatHandlers(this),
   } satisfies Record<string, Handler>
 
   /**
@@ -618,6 +621,8 @@ export class Daemon {
         this.store.addEvent(rt.info.id, "detached", { reason: "daemon stopped" })
       }
       if (rt.pty && !rt.pty.exited) rt.pty.kill(true)
+      // a chat's agent goes too; its conversation goes on from its log and the agent's record next time.
+      rt.chat?.stop()
     }
     this.persistActivity()
     releaseGrokSetup(this, true)

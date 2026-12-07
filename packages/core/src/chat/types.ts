@@ -1,0 +1,72 @@
+/**
+ * a chat as arco keeps it: what was said and done, item by item, whichever agent said it. the agents' own records
+ * hold their side; this one holds the whole conversation across agents, accounts and models, so a chat can move to
+ * another agent mid-conversation and still be one conversation.
+ */
+import type { AgentKind } from "../types.ts"
+
+/** what a chat's next turn runs on. */
+export interface ChatTarget {
+  agent: AgentKind
+  accountId: string | null
+  model: string | null
+  effort: string | null
+}
+
+interface Base {
+  /** unique within the chat; an item said again with the same id replaces the one before. */
+  id: string
+  at: number
+}
+
+export type ChatItem =
+  | (Base & { kind: "user"; text: string })
+  | (Base & {
+      kind: "assistant"
+      text: string
+      /** still being written. */
+      streaming: boolean
+      agent: AgentKind
+      model: string | null
+    })
+  | (Base & { kind: "thinking"; text: string; streaming: boolean })
+  | (Base & {
+      kind: "tool"
+      /** the tool as the agent names it (Bash, Edit, shell, arco.start_session…). */
+      name: string
+      /** what it does, in a line: the command, the file, the session it starts. */
+      title: string
+      status: "running" | "done" | "failed"
+      /** the end of what it returned. */
+      output: string | null
+    })
+  | (Base & {
+      kind: "approval"
+      tool: string
+      detail: string
+      status: "pending" | "allowed" | "denied"
+      /** the agent takes "allow from now on" for this. */
+      canAlways: boolean
+    })
+  | (Base & {
+      kind: "notice"
+      /** switch: the chat moved to another agent, account or model. session: a session it started. */
+      tone: "info" | "switch" | "error" | "session"
+      text: string
+      /** the session a "session" notice is about. */
+      session?: string | null
+    })
+  | (Base & {
+      kind: "turn"
+      /** how the turn ended: completed, interrupted, failed. */
+      end: string
+      agent: AgentKind
+      model: string | null
+      accountId: string | null
+      tokens: { input: number; output: number } | null
+      costUSD: number | null
+      durationMs: number
+    })
+
+/** what's sent to clients as a chat changes: an item added or replaced, or more text for one being written. */
+export type ChatEvent = { id: string; item: ChatItem } | { id: string; delta: { item: string; text: string } }

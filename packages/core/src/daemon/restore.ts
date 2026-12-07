@@ -29,7 +29,15 @@ export function restoreSessions(d: Daemon) {
     const logFile = path.join(paths.sessionDir(info.id), "output.log")
     const tail = readTail(logFile, 256 * 1024)
     if (tail) mirror.replay(tail)
-    if (LIVE_STATUSES.includes(info.status)) {
+    if (info.meta.transport === "chat" && (LIVE_STATUSES.includes(info.status) || info.status === "detached")) {
+      // a chat has no process to lose: it waits for its next message, and goes on from its log and its agent's record.
+      info.status = "waiting"
+      info.pid = null
+      info.attention = null
+      const { continuation: _, ...meta } = info.meta
+      info.meta = meta
+      d.store.updateSession(info.id, { status: "waiting", pid: null, attention: null, meta })
+    } else if (LIVE_STATUSES.includes(info.status)) {
       // still live in the records: that daemon ended without stopping its sessions.
       const continuation: Continuation = {
         from: info.status,

@@ -182,6 +182,40 @@ function appServer() {
   const send = (m) => process.stdout.write(JSON.stringify(m) + "\n")
   const reply = (id, result) => send({ id, result })
   const inSeconds = (s) => Math.floor(Date.now() / 1000) + s
+  // a chat: one thread; a turn says "ok: <text>" (one that starts "ask" first asks to run a command; "write <name>.txt"
+  // writes it).
+  let thread = null
+  let model = null
+  let seq = 0
+  const asked = new Map()
+  const notify = (method, params) => send({ method, params })
+  const ask = (method, params) =>
+    new Promise((resolve) => {
+      const id = `srv-${++seq}`
+      asked.set(id, resolve)
+      send({ id, method, params })
+    })
+  async function turn(turnId, text) {
+    notify("turn/started", { threadId: thread, turn: { id: turnId, status: "inProgress", items: [] } })
+    let reply = `ok: ${text}`
+    if (/^ask\b/.test(text)) {
+      const itemId = `cmd-${++seq}`
+      notify("item/started", { threadId: thread, turnId, item: { type: "commandExecution", id: itemId, command: "echo hi", status: "inProgress" } })
+      const r = await ask("item/commandExecution/requestApproval", { threadId: thread, turnId, itemId, command: "echo hi", cwd: process.cwd() })
+      const ok = r && (r.decision === "accept" || r.decision === "acceptForSession")
+      notify("item/completed", { threadId: thread, turnId, item: { type: "commandExecution", id: itemId, command: "echo hi", status: ok ? "completed" : "declined", exitCode: ok ? 0 : null, aggregatedOutput: ok ? "hi" : "" } })
+      reply = ok ? "the command was allowed" : "the command was declined"
+    }
+    for (const m of text.matchAll(/write ([\w.-]+\.txt)/g)) fs.writeFileSync(m[1], `${m[1]}\n`)
+    const msg = `msg-${++seq}`
+    notify("item/started", { threadId: thread, turnId, item: { type: "agentMessage", id: msg, text: "" } })
+    notify("item/agentMessage/delta", { threadId: thread, turnId, itemId: msg, delta: reply.slice(0, 3) })
+    notify("item/agentMessage/delta", { threadId: thread, turnId, itemId: msg, delta: reply.slice(3) })
+    notify("item/completed", { threadId: thread, turnId, item: { type: "agentMessage", id: msg, text: reply } })
+    notify("thread/tokenUsage/updated", { threadId: thread, turnId, tokenUsage: { last: { inputTokens: 7, outputTokens: 3 } } })
+    notify("turn/completed", { threadId: thread, turn: { id: turnId, status: "completed", items: [] } })
+  }
+  let chain = Promise.resolve()
   let buf = ""
   process.stdin.setEncoding("utf8")
   process.stdin.on("data", (d) => {
@@ -192,8 +226,27 @@ function appServer() {
       buf = buf.slice(i + 1)
       if (!line) continue
       const m = JSON.parse(line)
+      // an answer to what it asked.
+      if (m.method === undefined && m.id !== undefined) {
+        const resolve = asked.get(m.id)
+        asked.delete(m.id)
+        if (resolve) resolve(m.result)
+        continue
+      }
       if (m.method === undefined || m.id === undefined) continue
-      if (m.method === "initialize") reply(m.id, { userAgent: "codex-stand-in" })
+      if (m.method === "thread/start" || m.method === "thread/resume") {
+        thread = m.method === "thread/resume" ? m.params.threadId : `thread-${process.pid}-${Date.now()}`
+        model = (m.params && m.params.model) || "gpt-stand-in"
+        if (process.env.FAKE_CODEX_LOG) fs.appendFileSync(process.env.FAKE_CODEX_LOG, JSON.stringify({ appServer: m.method, thread, developerInstructions: Boolean(m.params && m.params.developerInstructions), mcp: Boolean(m.params && m.params.config && m.params.config.mcp_servers) }) + "\n")
+        reply(m.id, { thread: { id: thread }, model })
+      } else if (m.method === "turn/start") {
+        const turnId = `turn-${++seq}`
+        const text = (m.params.input || []).map((i) => i.text || "").join("")
+        if (process.env.FAKE_CODEX_LOG) fs.appendFileSync(process.env.FAKE_CODEX_LOG, JSON.stringify({ turn: text.slice(0, 4000), model: m.params.model || null, effort: m.params.effort || null }) + "\n")
+        reply(m.id, { turn: { id: turnId, status: "inProgress", items: [] } })
+        chain = chain.then(() => turn(turnId, text))
+      } else if (m.method === "turn/interrupt") reply(m.id, {})
+      else if (m.method === "initialize") reply(m.id, { userAgent: "codex-stand-in" })
       else if (m.method === "account/read")
         reply(m.id, { account: login ? { type: "chatgpt", email: login.email, planType: "plus", workspaceName: null } : null, requiresOpenaiAuth: true })
       else if (m.method === "account/rateLimits/read") {

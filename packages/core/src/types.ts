@@ -103,7 +103,7 @@ export interface AccountStatus {
 }
 
 /** a model an agent offers, as it lists them: its id (what --model takes), its name, and the efforts it takes. */
-export interface ModelChoice {
+export interface AccountModel {
   id: string
   label: string
   /** the reasoning efforts it takes, or null when it takes none (or doesn't say). */
@@ -121,7 +121,7 @@ export interface AccountProbe {
   plan: string | null
   /** plan-limit windows as the agent reported them; null when it reports none (an API key, a plan without them). */
   limits: UsageInfo["limits"]
-  models: ModelChoice[] | null
+  models: AccountModel[] | null
   /** how it was asked: "claude get_usage", "codex app-server". */
   source: string
   at: number
@@ -200,7 +200,7 @@ export interface CreateSessionParams {
   /** pipeline step that created this session. */
   pipeline?: { run: string; step: string }
   /** "acp": drive the agent over the Agent Client Protocol (arco acp-bridge) instead of its own TUI. */
-  transport?: "tui" | "acp"
+  transport?: "tui" | "acp" | "chat"
   /** ACP sessions: answer permission requests in the terminal ("ask") or approve them ("auto"). */
   approve?: "ask" | "auto"
   cols?: number

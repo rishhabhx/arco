@@ -7,6 +7,7 @@ import { ArcoError, type FrameDecoder } from "../protocol.ts"
 import type { Mirror, PtyProcess } from "../terminal/pty.ts"
 import { parseColors, type ReplyGate, type TerminalColors } from "../terminal/replies.ts"
 import type { PrSnapshot } from "../coordination/prwatch.ts"
+import type { ChatEngine } from "./chat.ts"
 import { antigravitySetupStatus, ensureAntigravitySetup, removeAntigravitySetup } from "../agents/antigravity.ts"
 import { ensureGrokSetup, grokSetupStatus, removeGrokSetup } from "../agents/grok.ts"
 import type { AccountStatus, AgentKind, SessionInfo, UsageInfo } from "../types.ts"
@@ -77,6 +78,8 @@ export interface Runtime {
   delivering: boolean
   /** something to type in came while it was typing, and waits. */
   deliverMissed: boolean
+  /** a chat session's engine (meta.transport "chat"): its agent runs behind arco's chat, without a PTY. */
+  chat: ChatEngine | null
 }
 
 /** statuses that hold one of an account's slots. */

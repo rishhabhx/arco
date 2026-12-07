@@ -13,6 +13,7 @@ import { probeScreen, spawnAgent } from "./processes.ts"
 import { busyByAccount, needKey } from "./accounts.ts"
 import { launch } from "./queue.ts"
 import { cancelRetry } from "./hooks.ts"
+import { chatOf } from "./chat.ts"
 
 export async function startReview(
   d: Daemon,
@@ -140,6 +141,8 @@ export async function applyReview(d: Daemon, reviewId: string) {
 
 /** type text into a session as if pasted, then optionally press Enter. */
 export async function inject(d: Daemon, rt: Runtime, text: string, submit: boolean) {
+  // a chat takes a message as a message: it runs when the turn before it is done.
+  if (rt.info.meta.transport === "chat") return void chatOf(d, rt).send(text)
   if (!rt.pty || rt.pty.exited)
     throw new ArcoError("not_running", `Session ${rt.info.id} is not running.`, `arco resume ${rt.info.id}`)
   // given something to do: a retry arco was about to send isn't needed.
