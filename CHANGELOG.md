@@ -8,7 +8,8 @@ What changed in each release of arco, newest first. The format follows
 ### Changed
 
 - `arco agent` opens the arco agent's chat in the dashboard, instead of attaching to an agent's terminal. An arco
-  agent from before is replaced by a chat the first time it's opened; its old conversation stays in its session.
+  agent from before (in a terminal) is replaced by a chat the first time it's opened, in the Agent tab too, where
+  writing to it said "isn't a chat"; its old conversation stays in its session.
 
 ### Added
 

@@ -47,11 +47,9 @@ export function AgentTab(props: {
   onMount(async () => {
     try {
       await props.client.request("subscribe")
-      // there always is one: a chat costs nothing until it's written to.
-      setSession(
-        (await props.client.request("agent.get", { project: null })) ??
-          (await props.client.request("agent.start", { project: null })),
-      )
+      // there always is one: a chat costs nothing until it's written to. starting it gives the one there is, or a
+      // new one in place of an arco agent from before its chat.
+      setSession(await props.client.request("agent.start", { project: null }))
     } catch (e: any) {
       flash(`arco agent: ${e?.message ?? e}${e?.next ? `  (${e.next})` : ""}`, true)
     }

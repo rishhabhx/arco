@@ -44,18 +44,25 @@ const projectKey = (p: string | null | undefined) =>
         .toLowerCase()
     : null
 
+/** the arco agents of a project (its folder), or arco's own when no project is given: chats, and any from before. */
+function agentsOf(d: Daemon, project: string | null): Runtime[] {
+  const want = projectKey(project)
+  return [...d.runtimes.values()].filter(
+    (rt) =>
+      rt.info.meta.orchestrator === true &&
+      projectKey(typeof rt.info.meta.project === "string" ? rt.info.meta.project : null) === want,
+  )
+}
+
 /**
- * the arco agent's session: the newest one of the project (its folder), or arco's own when no project is given.
- * every project has its own arco agent, which starts its work there; arco's own starts work anywhere.
+ * the arco agent's session: the newest chat of the project (its folder), or arco's own when no project is given.
+ * every project has its own arco agent, which starts its work there; arco's own starts work anywhere. an arco agent
+ * from before its chat (one in a terminal) isn't one: starting the arco agent puts it out of the way.
  */
 export function agentRuntime(d: Daemon, project: string | null = null): Runtime | null {
-  const want = projectKey(project)
   let best: Runtime | null = null
-  for (const rt of d.runtimes.values()) {
-    if (rt.info.meta.orchestrator !== true) continue
-    if (projectKey(typeof rt.info.meta.project === "string" ? rt.info.meta.project : null) !== want) continue
-    if (!best || rt.info.createdAt > best.info.createdAt) best = rt
-  }
+  for (const rt of agentsOf(d, project))
+    if (rt.info.meta.transport === "chat" && (!best || rt.info.createdAt > best.info.createdAt)) best = rt
   return best
 }
 
@@ -89,18 +96,17 @@ export async function startAgent(
   const project = p.project ? path.resolve(p.project) : null
   if (project && !existsSync(project)) throw new ArcoError("not_found", `There's no folder ${project}.`)
   const cur = agentRuntime(d, project)
-  const isChat = cur?.info.meta.transport === "chat"
-  if (cur && isChat && !p.fresh) {
+  if (cur && !p.fresh) {
     if (p.prompt?.trim()) chatOf(d, cur).send(p.prompt)
     return d.view(cur)
   }
-  if (cur) {
-    // a new conversation: the old one is kept, out of the way.
-    cur.stopRequested = true
-    cur.pty?.kill(false)
-    cur.chat?.stop()
-    d.setMeta(cur, { orchestrator: false, orchestratorUntil: Date.now() })
-    if (!cur.pty && cur.info.status !== "stopped") d.patch(cur, { status: "stopped" })
+  // a new conversation, or the first chat: the ones before it are kept, out of the way.
+  for (const old of agentsOf(d, project)) {
+    old.stopRequested = true
+    old.pty?.kill(false)
+    old.chat?.stop()
+    d.setMeta(old, { orchestrator: false, orchestratorUntil: Date.now() })
+    if (!old.pty && old.info.status !== "stopped") d.patch(old, { status: "stopped" })
   }
   const prof = loadSettings().profiles.agent
   const profAgent = prof.agent && prof.agent !== "auto" ? prof.agent : null
