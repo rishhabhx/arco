@@ -22,6 +22,11 @@ const env: Record<string, string> = {
   ARCO_GEMINI_HOME: path.join(tmp, "gemini"),
   ARCO_SOCKET: process.platform === "win32" ? `\\\\.\\pipe\\arco-smoke-${process.pid}` : path.join(tmp, "s.sock"),
   ARCO_WATCH: "0",
+  // as on a first start: arco's font isn't installed (so the dashboard offers it), and no terminal settings are
+  // touched. the npm registry isn't asked for a newer arco.
+  ARCO_FONT_DIR: path.join(tmp, "fonts"),
+  ARCO_TERMINAL_SETTINGS: "",
+  ARCO_NO_UPDATE_CHECK: "1",
 }
 delete env.ARCO_SELF
 delete env.ARCO_SESSION_ID
@@ -107,11 +112,15 @@ try {
   )
   tui.terminal!.write("\r")
   let loader = false
-  while (!text().includes("─ Projects ─") && Date.now() < end) {
+  // a first start offers arco's font over the tabs, once; n puts it away, nothing downloaded.
+  while (!text().includes("x don't ask again") && Date.now() < end) {
     loader ||= text().includes("starting arco")
     await Bun.sleep(50)
   }
-  check("enter shows the loader, then the projects", loader && text().includes("this folder · not saved yet"))
+  check("enter shows the loader, then arco's font is offered", loader && text().includes("WITH OPENMONO NERD"))
+  tui.terminal!.write("n")
+  while (!text().includes("─ Projects ─") && Date.now() < end) await Bun.sleep(50)
+  check("not now: the projects", text().includes("this folder · not saved yet") && !existsSync(path.join(tmp, "fonts")))
   // the repo it was started in is offered: Enter names it (its folder's name), Enter saves and opens it.
   tui.terminal!.write("\r")
   while (!text().includes("─ New project ─") && Date.now() < end) await Bun.sleep(100)
