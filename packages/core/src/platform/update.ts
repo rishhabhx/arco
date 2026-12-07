@@ -147,6 +147,7 @@ export async function updateArco(
   spec = "latest",
   log: (line: string) => void = () => {},
   exe = process.execPath,
+  opts: { quiet?: boolean } = {},
 ): Promise<UpdateResult> {
   const install = await detectInstall(exe)
   const to = await resolveRelease(spec)
@@ -179,13 +180,36 @@ export async function updateArco(
   if (command) {
     log(`$ ${command.join(" ")}`)
     const moved = process.platform === "win32" ? moveAside(exe) : null
-    // its output is progress, not arco's result: all of it goes to stderr.
+    // its output is progress, not arco's result: all of it goes to stderr, or line by line to `log` when quiet (the
+    // dashboard, whose screen it would scribble over).
     const p = Bun.spawn(packageManagerArgv(command), {
-      stdin: "inherit",
-      stdout: 2,
-      stderr: "inherit",
+      stdin: opts.quiet ? "ignore" : "inherit",
+      stdout: opts.quiet ? "pipe" : 2,
+      stderr: opts.quiet ? "pipe" : "inherit",
       windowsHide: true,
     })
+    const said: string[] = []
+    if (opts.quiet) {
+      const lines = async (s: ReadableStream<Uint8Array>) => {
+        const reader = s.getReader()
+        const decoder = new TextDecoder()
+        let rest = ""
+        const say = (line: string) => {
+          if (!line.trim()) return
+          said.push(line.trim())
+          log(line.trim())
+        }
+        for (;;) {
+          const r = await reader.read()
+          if (r.done) break
+          const parts = (rest + decoder.decode(r.value, { stream: true })).split(/\r?\n|\r/)
+          rest = parts.pop() ?? ""
+          parts.forEach(say)
+        }
+        say(rest)
+      }
+      await Promise.all([lines(p.stdout as ReadableStream<Uint8Array>), lines(p.stderr as ReadableStream<Uint8Array>)])
+    }
     const code = await p.exited
     if (code !== 0) {
       if (moved && !existsSync(exe)) {
@@ -196,7 +220,7 @@ export async function updateArco(
       }
       throw new ArcoError(
         "update_failed",
-        `${command[0]} couldn't install ${NPM_PACKAGE}@${to} (exit ${code}).${process.platform === "win32" ? " If a file was busy, close arco's dashboards and stop the daemon first." : ""}`,
+        `${command[0]} couldn't install ${NPM_PACKAGE}@${to} (exit ${code}).${process.platform === "win32" ? " If a file was busy, close arco's dashboards and stop the daemon first." : ""}${said.length ? ` It said: ${said.slice(-3).join(" ")}` : ""}`,
         process.platform === "win32" ? "arco daemon stop" : undefined,
       )
     }

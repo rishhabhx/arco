@@ -37,6 +37,7 @@ export {
   saveNotify,
   savePower,
   saveSessionDefaults,
+  saveUpdates,
   sessionPref,
   SESSION_PREFS,
   type ContinueTarget,

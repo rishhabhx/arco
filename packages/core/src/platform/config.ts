@@ -145,6 +145,15 @@ export interface UserConfig {
     /** "nerd": Nerd Font icons, for a terminal set in a font that has them; "plain": symbols every font has. */
     icons: "plain" | "nerd"
   }
+  updates: {
+    /**
+     * look for a newer arco about every six hours, so the dashboard can say one is out. it asks the npm registry for
+     * arco's latest version and tells it nothing else.
+     */
+    check: boolean
+    /** install a newer arco as soon as one is out; the dashboard then offers to restart on it. off: it asks first. */
+    auto: boolean
+  }
   skills: {
     /** read the skill catalogs again about once a day, to say what's new and what has updates. */
     refresh: boolean
@@ -182,6 +191,7 @@ const USER_DEFAULTS: UserConfig = {
   power: { keepAwake: true },
   naming: { auto: false, agent: "claude", model: "haiku" },
   display: { icons: "plain" },
+  updates: { check: true, auto: false },
   skills: { refresh: true, catalogs: [], hide: [], scout: "off" },
 }
 
@@ -303,6 +313,13 @@ export function saveNaming(patch: Partial<UserConfig["naming"]>, file = paths.co
 export function savePower(patch: Partial<UserConfig["power"]>, file = paths.config): UserConfig["power"] {
   const next = { ...loadUserConfig().power, ...patch }
   saveTable("power", next, file)
+  return next
+}
+
+/** change ~/.arco/config.toml's [updates] table, the rest of the file as it was. */
+export function saveUpdates(patch: Partial<UserConfig["updates"]>, file = paths.config): UserConfig["updates"] {
+  const next = { ...loadUserConfig().updates, ...patch }
+  saveTable("updates", next, file)
   return next
 }
 
