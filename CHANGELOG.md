@@ -5,6 +5,11 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `arco agent` opens the arco agent's chat in the dashboard, instead of attaching to an agent's terminal. An arco
+  agent from before is replaced by a chat the first time it's opened; its old conversation stays in its session.
+
 ### Added
 
 - Every account's plan limits, Claude Code's too: the Accounts tab shows each account's email and plan, and a meter
@@ -14,6 +19,18 @@ What changed in each release of arco, newest first. The format follows
   details (`3` on the dashboard) say whom its account is signed in as, and show its account's limits when the
   session's own record has none, as Claude Code's never do. Agents choosing an account (`--account auto`, a
   hand-off, auto-continue) see these limits too.
+- The arco agent is a chat arco draws itself, instead of an agent's own terminal UI: its replies as they're
+  written, its thinking, each tool call with how it went, and what it asks to run (`y` allows it, `a` from now on,
+  `n` says no). `w` chooses what it runs on: any installed agent, its accounts (with whom each is signed in as and
+  how much of its limits is used), the models that account offers, and the effort; mid-conversation too. The same
+  agent and account go on with their own conversation; another agent is given the conversation so far. Each reply
+  says which agent and model wrote it, and a line marks where it moved. The agent runs in its own protocol
+  (Claude Code's stream-json, Codex's app-server, ACP for the rest), on the account's own sign-in.
+- Every project has its own arco agent, first in its dashboard's list, there before it's needed (it costs nothing
+  until it's written to); the Agent tab keeps arco's own, for all your projects. The sessions an arco agent starts
+  appear in its chat with how each is doing (`o` or a click opens one) and in the project's list as they're made, and
+  it's told when each finishes or needs you. `arco agent --here` opens this folder's; `arco agent say <message>`
+  asks it from a script and prints its answer.
 - Ask an agent in its own chat to switch, and arco does it: "switch to codex", "use opus", "go on with my work
   account". Every agent arco starts can move its conversation (a `move_conversation` tool), and does once the turn
   that asked ends. Another model or account of the same agent goes on with the same conversation in the same

@@ -8,6 +8,7 @@ import { C } from "../ui/theme.ts"
 import { fitKeys } from "../ui/meters.ts"
 import { Picker } from "../ui/picker.tsx"
 import { Switcher, SWITCH_H, SWITCH_W } from "./switcher.tsx"
+import { ModelPicker } from "../ui/chat/picker.tsx"
 import { PREFS_H, PREFS_W, SessionPrefs } from "./prefs.tsx"
 import { Header } from "./header.tsx"
 import { Sidebar } from "./sidebar.tsx"
@@ -47,6 +48,7 @@ export function DashboardView(p: { d: DashboardState }) {
   const keys = (): string[] => {
     const scopeKey = scope() === "all" ? `f ${props.project.name} only` : "f all projects"
     if (dialog()) return ["tab next field", "←/→ change", "⏎ start", "esc cancel"]
+    if (switching() && selected()?.meta.transport === "chat") return ["←→ column", "↑↓ choose", "⏎ apply", "esc cancel"]
     if (switching()) return ["↑↓ field", "←/→ change", "⏎ switch", "esc cancel"]
     if (prefsFor()) return ["↑↓ setting", "←/→ change", "esc close"]
     if (picking()) return ["type to filter", "↑↓ choose", "⏎ pick", "esc close"]
@@ -117,7 +119,15 @@ export function DashboardView(p: { d: DashboardState }) {
       </box>
 
       {/* switch a session to another account, model or effort */}
-      <Show when={switching() && state.sessions.find((x) => x.id === switching())}>
+      <Show when={switching() && state.sessions.find((x) => x.id === switching() && x.meta.transport === "chat")}>
+        <ModelPicker
+          client={client}
+          session={state.sessions.find((x) => x.id === switching())!}
+          onClose={() => setSwitching(null)}
+          flash={flash}
+        />
+      </Show>
+      <Show when={switching() && state.sessions.find((x) => x.id === switching() && x.meta.transport !== "chat")}>
         <Switcher
           client={client}
           session={state.sessions.find((x) => x.id === switching())!}

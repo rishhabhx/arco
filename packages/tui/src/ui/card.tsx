@@ -76,6 +76,8 @@ export function FramedCard(p: {
   hint?: string
   accent?: boolean
   grow?: boolean
+  /** its whole height: a card holding a scrollbox needs one where its parent doesn't give it a size. */
+  height?: number
   pad?: number
   children: any
 }) {
@@ -85,7 +87,7 @@ export function FramedCard(p: {
   const title = createMemo(() => clipSegs(p.title, Math.max(0, p.width - 7 - rightW())))
   const rule = () => Math.max(1, p.width - 6 - segsLen(title()) - rightW())
   return (
-    <box flexDirection="column" width={p.width} flexGrow={p.grow ? 1 : 0} flexShrink={0}>
+    <box flexDirection="column" width={p.width} height={p.height} flexGrow={p.grow ? 1 : 0} flexShrink={0}>
       <text wrapMode="none" flexShrink={0}>
         <span style={{ fg: border() }}>{"╭─ "}</span>
         <For each={title()}>{(s) => <span style={{ fg: s.fg, bg: s.bg }}>{s.text}</span>}</For>

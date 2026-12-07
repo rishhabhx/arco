@@ -51,7 +51,8 @@ export function createTerminal(screen: Screen, sessions: Sessions, layout: Layou
   const attachTo = async (s: SessionInfo | undefined) => {
     teardown()
     const seq = attachSeq
-    if (!s || !host || s.kind === "external") return
+    // a chat has no terminal: arco draws it (ui/chat/view.tsx).
+    if (!s || !host || s.kind === "external" || s.meta.transport === "chat") return
     const t = new EmbeddedTerminalRenderable(renderer, {
       id: `term-${s.id}-${seq}`,
       cols: s.cols,
@@ -113,6 +114,8 @@ export function createTerminal(screen: Screen, sessions: Sessions, layout: Layou
       )
       return
     }
+    // a chat: writing to it, whatever its state (a stopped one starts again with the next message).
+    if (s?.meta.transport === "chat") return void setMode("terminal")
     if (!s || !term) return
     if (!live(s)) {
       flash(`${s.id} is not running. Press R to resume it.`)

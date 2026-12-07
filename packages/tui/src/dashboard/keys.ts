@@ -252,6 +252,9 @@ export function handleKey(d: DashboardState, key: KeyEvent) {
       return setView("activity")
   }
   if (!s) return
+  // a chat: writing to it, what it runs on, its settings; stopping, snoozing, marking done or removing it.
+  if (s.meta.transport === "chat" && !["return", "i", "w", "e", "d", "s", "z", "x"].includes(key.name))
+    return flash(`${s.title} is a chat: ⏎ writes to it, w changes its agent, account or model.`)
   switch (key.name) {
     case "return":
     case "i":

@@ -506,25 +506,53 @@ try {
   await Bun.sleep(800)
   await show("agent tab")
   check(
-    "6 shows the arco agent's chat, ready to start, with the profile it runs on",
-    ["The arco agent runs arco for you", "⏎ start it", "the arco agent row"].every((t) => screenText().includes(t)),
+    "6 shows the arco agent's chat: what it runs on, and how to change it",
+    ["The arco agent runs arco for you", "● Claude Code", "w changes the agent", "ask the arco agent"].every((t) =>
+      screenText().includes(t),
+    ),
   )
-  if (Bun.which("node") && (process.platform !== "win32" || Bun.which("bash"))) {
+  if (Bun.which("node")) {
+    await key("\r", 400)
+    check("⏎ writes to it", screenText().includes("WRITING"))
+    await key("hello there", 300)
     await key("\r", 0)
-    const opening = Date.now()
-    while (!screenText().includes("fake agent ready") && Date.now() - opening < 20000) await Bun.sleep(150)
-    await Bun.sleep(600)
+    const asked = Date.now()
+    while (!screenText().includes("ok: hello there") && Date.now() - asked < 20000) await Bun.sleep(150)
+    await Bun.sleep(400)
     await show("the arco agent's chat")
     check(
-      "⏎ starts it: its chat opens in the tab, typing into it",
-      ["fake agent ready", "TYPING", "arco agent  Claude Code"].every((t) => screenText().includes(t)),
+      "a message gets its answer, in arco's own chat: the message, who answered, the reply",
+      ["› hello there", "◆ Claude Code", "ok: hello there"].every((t) => screenText().includes(t)),
     )
+    // the agent asks whether a tool may run: the chat asks, y allows it.
+    await key("ask Bash", 300)
+    await key("\r", 0)
+    const asking = Date.now()
+    while (!screenText().includes("y allow") && Date.now() - asking < 20000) await Bun.sleep(150)
+    await show("the arco agent asks")
+    check(
+      "what the agent asks to run is asked in the chat",
+      ["asks to run Bash", "echo hi", "y allow", "n no"].every((t) => screenText().includes(t)),
+    )
+    await key("y", 0)
+    const told = Date.now()
+    while (!screenText().includes("Bash was allowed") && Date.now() - told < 20000) await Bun.sleep(150)
+    check("y allows it, and the agent goes on", screenText().includes("Bash was allowed"))
     await key("\x1d", 500)
     check(
-      "Ctrl+] goes back to the tab's keys",
-      !screenText().includes("TYPING") && !screenText().includes("typing into the arco agent"),
+      "Ctrl+] (or esc) stops writing",
+      !screenText().includes("WRITING") && !screenText().includes("writing to the arco agent"),
     )
-    await key("s", 800)
+    await key("w", 800)
+    await show("what the chat runs on")
+    check(
+      "w chooses what it runs on: the agent, the account, the model and the effort",
+      ["what this chat runs on", "AGENT", "ACCOUNT", "MODEL", "EFFORT", "Claude Code"].every((t) =>
+        screenText().includes(t),
+      ),
+    )
+    await key("\x1b", 500)
+    check("esc puts it away", !screenText().includes("what this chat runs on"))
   }
   await key("1", 600)
   check("1 goes back to the projects", Boolean(find("› + demo")))
@@ -758,6 +786,8 @@ try {
   await key("\x1b[D", 900)
   await key("\x1b", 600)
   await show("before the daemon restarts")
+  // the session shown, by its card's title.
+  const shownTitle = /╮ ╭─ (.+?) {2}/.exec(screenText())?.[1] ?? "?"
   const restart = Bun.spawn([process.execPath, MAIN, "daemon", "restart", "--json"], {
     env,
     cwd: repo,
@@ -781,7 +811,7 @@ try {
     Boolean(find("arco code  demo")) && restarted?.continued?.length === 2,
     `${restarted?.continued?.length ?? "?"} continued`,
   )
-  check("with the same session selected", Boolean(find("╭─ refactor hello")))
+  check("with the same session selected", Boolean(find(`╭─ ${shownTitle}  `)), shownTitle)
   // the old screen is replayed, but the replies to its queries never reach the new shell as typing.
   await Bun.sleep(2500)
   check("the new shell gets no stray terminal replies", !screenText().includes("?1;2c"))

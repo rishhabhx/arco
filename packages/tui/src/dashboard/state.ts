@@ -46,6 +46,12 @@ export function createDashboard(props: DashboardProps) {
     else if (!selectedId() && ordered()[0]) setSelectedId(ordered()[0]!.s.id)
     void sessions.refreshAccounts()
     void client.request("conflicts.scan", {}).catch(() => {})
+    // the project's arco agent is always there, first in the list: a chat costs nothing until it's written to.
+    if (props.project.id && props.project.exists)
+      void client.request("agent.start", { project: props.project.path }).then(
+        (a) => sessions.upsert(a),
+        () => {},
+      )
   })
   // the session shown is handed off while it's shown (by w, or by its own agent when the user asked it in its chat):
   // the view goes with the work to the session that took it over, typing into it if it was typing into the old one.

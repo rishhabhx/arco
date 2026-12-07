@@ -3,6 +3,7 @@
  * and a project's dashboard (dashboard.tsx). when the daemon restarts, the screen that was open
  * comes back on the new one.
  */
+import path from "node:path"
 import { createCliRenderer, EmbeddedTerminalRenderable, type KeyEvent } from "@opentui/core"
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { batch, createEffect, createSignal, Match, onCleanup, onMount, Show, Switch, untrack } from "solid-js"
@@ -19,6 +20,7 @@ import {
   VERSION,
   type ProjectView,
   type SessionInfo,
+  isInside,
   paths,
 } from "@arco/core"
 import { C, sessionCounts } from "./ui/theme.ts"
@@ -71,6 +73,8 @@ function Root(props: {
   onClient: (c: ArcoClient) => boolean
   /** the daemon went for good: quit, saying so. */
   lost: (message: string) => void
+  /** open on an arco agent's chat (arco agent): arco's own (project null), or a project's. */
+  agent?: { project: string | null }
 }) {
   const [steps, setSteps] = createStore<Step[]>([])
   const [client, setClient] = createSignal<ArcoClient | null>(null)
@@ -82,6 +86,60 @@ function Root(props: {
   const [focus, setFocus] = createSignal<string | null>(null)
   /** what the dashboard had selected, to select again after a restart. */
   const [selected, setSelected] = createSignal<string | null>(null)
+  /** the Agent tab opens writing (arco agent in a terminal). */
+  const [agentTyping, setAgentTyping] = createSignal(false)
+
+  /** the saved project a folder is in (the innermost), or the folder as a project of its own. */
+  const projectFor = async (c: ArcoClient, dir: string): Promise<ProjectView> => {
+    const list = ((await c.request("project.list").catch(() => [])) as ProjectView[]).filter((p) =>
+      isInside(p.path, dir),
+    )
+    list.sort((a, b) => b.path.length - a.path.length)
+    return (
+      list[0] ?? {
+        id: "",
+        name: path.basename(dir),
+        path: dir,
+        createdAt: 0,
+        openedAt: null,
+        exists: true,
+        repos: [],
+      }
+    )
+  }
+  /** a session's project, its dashboard open on it. */
+  const openSession = async (id: string) => {
+    const c = client()
+    if (!c) return
+    const s = (await c.request("session.get", { id }).catch(() => null)) as SessionInfo | null
+    if (!s) return
+    const p = await projectFor(c, s.repoPath ?? s.worktreePath)
+    batch(() => {
+      setProject(p)
+      setSelected(s.id)
+      setFocus(null)
+      setScreen("dashboard")
+    })
+  }
+  /** an arco agent's chat, writing to it: arco's own in the Agent tab, a project's in its dashboard. */
+  const openAgent = async (c: ArcoClient, project: string | null) => {
+    if (!project) {
+      batch(() => {
+        setAgentTyping(true)
+        setTab("agent")
+        setScreen("projects")
+      })
+      return
+    }
+    const p = await projectFor(c, project)
+    const a = (await c.request("agent.start", { project: p.path }).catch(() => null)) as SessionInfo | null
+    batch(() => {
+      setProject(p)
+      setSelected(a?.id ?? null)
+      setFocus(a?.id ?? null)
+      setScreen("dashboard")
+    })
+  }
   const [reconnecting, setReconnecting] = createSignal<string | null>(null)
   let failure: unknown = null
 
@@ -237,6 +295,7 @@ function Root(props: {
         : "arco agent standing by (6 opens its chat)"
     })
     setClient(c)
+    if (props.agent) void openAgent(c, props.agent.project)
   })
 
   // copying: drag over any text (an agent's terminal too) and it's copied when you let go; Ctrl+C copies what's
@@ -398,6 +457,8 @@ function Root(props: {
             renderer={props.renderer}
             tab={tab()}
             onTab={setTab}
+            typing={agentTyping()}
+            onOpenSession={(id) => void openSession(id)}
             onBack={() => setScreen("ambient")}
             onQuit={() => props.quit()}
           />
@@ -436,7 +497,11 @@ function Root(props: {
 }
 
 /** runs the dashboard until it quits; `restart` when it should run again on a newer arco just installed. */
-export async function startApp(opts: { cwd: string }): Promise<{ restart?: boolean }> {
+export async function startApp(opts: {
+  cwd: string
+  /** open on an arco agent's chat: arco's own (project null), or a project's. */
+  agent?: { project: string | null }
+}): Promise<{ restart?: boolean }> {
   loadIconStyle()
   const renderer = await createCliRenderer({ exitOnCtrlC: false, targetFps: 30 })
   let client: ArcoClient | null = null
@@ -474,7 +539,17 @@ export async function startApp(opts: { cwd: string }): Promise<{ restart?: boole
     resolveQuit(null)
   }
   await render(
-    () => <Root cwd={opts.cwd} renderer={renderer} quit={quit} restart={restart} onClient={onClient} lost={lost} />,
+    () => (
+      <Root
+        cwd={opts.cwd}
+        renderer={renderer}
+        quit={quit}
+        restart={restart}
+        onClient={onClient}
+        lost={lost}
+        agent={opts.agent}
+      />
+    ),
     renderer,
   )
   const error = await quitP

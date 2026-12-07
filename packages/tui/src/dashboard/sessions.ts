@@ -48,6 +48,8 @@ export function createSessions(screen: Screen) {
   const visibleSessions = createMemo(() =>
     scope() === "project" ? state.sessions.filter((s) => inProject(sessionHome(s))) : state.sessions,
   )
+  /** the project's arco agent: always first. */
+  const isAgent = (s: SessionInfo) => s.meta.orchestrator === true
   /** sessions grouped by repository (the project's first), reviews nested under their author. */
   const grouped = createMemo(() => {
     const all = [...visibleSessions()].sort((a, b) => b.createdAt - a.createdAt)
@@ -60,13 +62,16 @@ export function createSessions(screen: Screen) {
       repos.set(k, g)
     }
     const groups = [...repos.entries()].sort(
-      ([, a], [, b]) => Number(inProject(b.path)) - Number(inProject(a.path)) || b.last - a.last,
+      ([, a], [, b]) =>
+        Number(b.sessions.some(isAgent)) - Number(a.sessions.some(isAgent)) ||
+        Number(inProject(b.path)) - Number(inProject(a.path)) ||
+        b.last - a.last,
     )
     return groups.map(([, g]) => {
       // snoozed ones last.
       const top = g.sessions
         .filter((s) => !s.parentId || !g.sessions.some((p) => p.id === s.parentId))
-        .sort((x, y) => Number(isSnoozed(x)) - Number(isSnoozed(y)))
+        .sort((x, y) => Number(isAgent(y)) - Number(isAgent(x)) || Number(isSnoozed(x)) - Number(isSnoozed(y)))
       const rows: { s: SessionInfo; depth: number }[] = []
       const seen = new Set<string>()
       // hand-offs and reviews nest under the session they came from, at any depth (indent capped).

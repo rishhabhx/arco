@@ -1,6 +1,7 @@
 /** the selected session, in a card whose top edge says which it is: its terminal (1), its diff (2) or its activity (3). */
 import type { BoxRenderable } from "@opentui/core"
 import { Show } from "solid-js"
+import { ChatView } from "../ui/chat/view.tsx"
 import { ADAPTERS } from "@arco/core"
 import { AGENT_COLOR, ago, C, statusLook } from "../ui/theme.ts"
 import { FramedCard, type Seg } from "../ui/card.tsx"
@@ -13,6 +14,7 @@ import type { DashboardState } from "./state.ts"
 export function SessionCard(p: { d: DashboardState }) {
   const d = p.d
   const { props, ordered, selected, mode, view, diffTurn, turns, resumeKey, mainW } = d
+  const isChat = () => selected()?.meta.transport === "chat"
   const identity = (): Seg[] => {
     const s = selected()
     if (!s)
@@ -34,12 +36,14 @@ export function SessionCard(p: { d: DashboardState }) {
       { text: `  ${s.id}`, fg: C.faint },
     ]
   }
-  const badge = (): Seg[] => (mode() === "terminal" ? [{ text: " TYPING ", fg: C.bg, bg: C.green }] : [])
+  const badge = (): Seg[] =>
+    mode() === "terminal" ? [{ text: isChat() ? " WRITING " : " TYPING ", fg: C.bg, bg: C.green }] : []
   const hint = () => {
     const s = selected()
     if (view() === "diff")
       return `[ ] file  { } turn${diffTurn() === null ? "" : ` (${diffTurn()} of ${turns().at(-1)?.n ?? "?"})`}  g refresh`
     if (view() === "activity") return "g refresh"
+    if (isChat()) return mode() === "terminal" ? "esc done writing" : "⏎ write  w agent & model"
     if (mode() === "terminal") return "Ctrl+] back to the dashboard"
     if (!s) return "n new"
     if (s.kind === "external") return "A adopt into arco"
@@ -76,6 +80,29 @@ export function SessionCard(p: { d: DashboardState }) {
               {"A  adopt: continue this conversation in an arco terminal (close it there first)"}
             </text>
           </box>
+        </Show>
+        <Show when={isChat()}>
+          <ChatView
+            client={d.client}
+            renderer={d.renderer}
+            session={() => selected() ?? null}
+            active={() =>
+              view() === "terminal" && isChat() && !d.switching() && !d.dialog() && !d.prefsFor() && !d.picking()
+            }
+            typing={() => mode() === "terminal"}
+            setTyping={(on) => (on ? d.setMode("terminal") : d.leaveTerminal())}
+            onOpen={(id) => {
+              d.setSelectedId(id)
+              d.setView("terminal")
+            }}
+            flash={d.flash}
+            placeholder={`ask ${props.project.name}'s arco agent: start work here, what's going on, review or merge…`}
+            empty={() => [
+              `${props.project.name}'s arco agent: it runs arco for you in this project, in a chat.`,
+              "",
+              "Ask it to start work here (on any agent, account and model), what's going on, or to review, hand off or merge a session. The sessions it starts show up on the left as they're made, and it hears when they finish or need you. w changes what it runs on, mid-conversation too.",
+            ]}
+          />
         </Show>
         <Show when={!selected()}>
           <box flexDirection="column" paddingLeft={1} flexShrink={0}>
