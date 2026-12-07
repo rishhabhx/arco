@@ -14,9 +14,10 @@
  */
 import path from "node:path"
 import { createHash } from "node:crypto"
-import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { ArcoError } from "../protocol.ts"
 import { paths } from "./paths.ts"
+import { download, netReason, progressText, type DownloadProgress } from "./download.ts"
 import { resolveArgv } from "../agents/adapters.ts"
 import { VERSION } from "../version.ts"
 import {
@@ -47,10 +48,7 @@ async function getJson(url: string, abbreviated = false): Promise<any> {
       signal: AbortSignal.timeout(20_000),
     })
   } catch (e: any) {
-    throw new ArcoError(
-      "registry_unreachable",
-      `Couldn't reach the npm registry (${registryUrl()}): ${e?.message ?? e}`,
-    )
+    throw new ArcoError("registry_unreachable", `Couldn't reach the npm registry (${registryUrl()}): ${netReason(e)}.`)
   }
   if (res.status === 404) return null
   if (!res.ok) throw new ArcoError("registry_error", `The npm registry answered ${res.status} for ${url}`)
@@ -147,7 +145,7 @@ export async function updateArco(
   spec = "latest",
   log: (line: string) => void = () => {},
   exe = process.execPath,
-  opts: { quiet?: boolean } = {},
+  opts: { quiet?: boolean; progress?: (p: DownloadProgress) => void } = {},
 ): Promise<UpdateResult> {
   const install = await detectInstall(exe)
   const to = await resolveRelease(spec)
@@ -229,16 +227,21 @@ export async function updateArco(
 
   const target = currentTarget()
   if (!target) throw new ArcoError("unsupported_platform", `arco isn't built for ${process.platform}-${process.arch}.`)
-  await replaceExecutable(exe, target, to, log)
+  await replaceExecutable(exe, target, to, log, { progress: opts.progress })
   return { from: VERSION, to, updated: true, install, executable: exe }
 }
 
-/** downloads the platform package's executable, checks it, and puts it in place of `exe`. */
+/**
+ * downloads the platform package's executable, checks it, and puts it in place of `exe`. the download is kept in
+ * arco's home while it comes (download.ts): one cut short carries on the next time, and goes once it's in place.
+ * `progress` hears how it goes; without it, `log` gets a line at every tenth.
+ */
 export async function replaceExecutable(
   exe: string,
   target: Target,
   version: string,
   log: (line: string) => void = () => {},
+  opts: { progress?: (p: DownloadProgress) => void } = {},
 ) {
   const pkg = platformPackage(target)
   const meta = await getJson(`${registryUrl()}/${pkg}/${version}`)
@@ -246,19 +249,35 @@ export async function replaceExecutable(
   const integrity: string | undefined = meta?.dist?.integrity
   if (!tarball || !integrity?.startsWith("sha512-"))
     throw new ArcoError("not_published", `${pkg} ${version} isn't on ${registryUrl()}.`)
-  log(`downloading ${pkg} ${version}`)
-  let res: Response
+  const downloads = path.join(paths.home, "downloads")
+  const name = `${pkg.replace(/^@/, "").replace("/", "-")}-${version}.tgz`
+  const file = path.join(downloads, name)
+  // what's left of another version's download won't be needed.
   try {
-    res = await fetch(tarball, { signal: AbortSignal.timeout(600_000) })
-  } catch (e: any) {
-    throw new ArcoError("download_failed", `Couldn't download ${tarball}: ${e?.message ?? e}`)
-  }
-  if (!res.ok) throw new ArcoError("download_failed", `Downloading ${tarball} answered ${res.status}.`)
-  const tgz = Buffer.from(await res.arrayBuffer())
+    for (const f of readdirSync(downloads))
+      if (f.endsWith(".tgz") || f.endsWith(".tgz.part"))
+        if (f !== name && f !== `${name}.part`) rmSync(path.join(downloads, f), { force: true })
+  } catch {}
+  log(`downloading ${pkg} ${version}`)
+  let tenth = 0
+  await download(tarball, file, {
+    what: `arco ${version}`,
+    progress:
+      opts.progress ??
+      ((p) => {
+        const t = p.total ? Math.floor((p.done / p.total) * 10) : 0
+        if (t > tenth && t < 10) log(`${t * 10}%  ${progressText(p)}`)
+        tenth = Math.max(tenth, t)
+      }),
+    retrying: (why, p, wait) =>
+      log(`${why} at ${progressText({ ...p, rate: null })}; asking for the rest in ${Math.round(wait / 1000)} s`),
+  })
+  const tgz = readFileSync(file)
   if ("sha512-" + createHash("sha512").update(tgz).digest("base64") !== integrity) {
+    rmSync(file, { force: true })
     throw new ArcoError(
       "checksum_mismatch",
-      `${pkg} ${version} doesn't match the registry's checksum; nothing was changed.`,
+      `${pkg} ${version} doesn't match the registry's checksum; nothing was changed, and the download was removed.`,
     )
   }
   const tar = Bun.gunzipSync(tgz)
@@ -269,6 +288,7 @@ export async function replaceExecutable(
   const hook = untar(tar, `package/bin/${hookFile}`)
   putFile(exe, binary)
   if (hook) putFile(path.join(path.dirname(exe), hookFile), hook)
+  rmSync(file, { force: true })
 }
 
 /** arco-hook's file name on a target. */

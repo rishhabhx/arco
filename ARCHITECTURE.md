@@ -65,7 +65,9 @@ Everything arco can do. The CLI and the dashboard stay thin.
   that runs arco for the user), pipelines, schedules, pull requests, projects. `skills/`: skills and plugins. `terminal/`: PTYs, Windows' ConPTY, answers to terminal
   queries. `platform/`: paths, config, the store, notifications, releases and updates (`update-check.ts`: whether a
   newer arco is out, asked of the registry at most every six hours), and arco's font (`font.ts`, with `zip.ts` to
-  unpack its download).
+  unpack its download). Both downloads go through `download.ts`: into arco's home as they arrive, the rest asked
+  for (an HTTP range) when a connection drops or stalls, and what came kept for the next try; the caller checks
+  the checksum.
 
 ### packages/cli
 

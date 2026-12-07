@@ -8,12 +8,13 @@
  */
 import path from "node:path"
 import os from "node:os"
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { ArcoError } from "../protocol.ts"
 import { readZip } from "./zip.ts"
 import { loadUserConfig, saveDisplay } from "./config.ts"
 import { paths } from "./paths.ts"
+import { download } from "./download.ts"
 
 export const ARCO_FONT = {
   family: "OpenMono Nerd",
@@ -91,14 +92,14 @@ export async function installFont(
     return { dir: path.dirname(there), files: [], already: true }
   }
   const url = opts.url ?? ARCO_FONT.url
-  const res = await fetch(url, { redirect: "follow" }).catch((e: Error) => {
-    throw new ArcoError("download_failed", `Couldn't download ${ARCO_FONT.family} from ${url}: ${e.message}`)
-  })
-  if (!res.ok)
-    throw new ArcoError("download_failed", `Couldn't download ${ARCO_FONT.family}: ${url} answered ${res.status}.`)
-  const zip = Buffer.from(await res.arrayBuffer())
+  // kept in arco's home while it comes, so one cut short carries on next time (download.ts).
+  const sha = opts.sha256 ?? ARCO_FONT.sha256
+  const file = path.join(paths.home, "downloads", `font-${sha.slice(0, 12)}.zip`)
+  await download(url, file, { what: ARCO_FONT.family })
+  const zip = readFileSync(file)
+  rmSync(file, { force: true })
   const sum = createHash("sha256").update(zip).digest("hex")
-  if (sum !== (opts.sha256 ?? ARCO_FONT.sha256))
+  if (sum !== sha)
     throw new ArcoError(
       "checksum_mismatch",
       `The download of ${ARCO_FONT.family} isn't the file arco expects (sha256 ${sum}); nothing was installed.`,

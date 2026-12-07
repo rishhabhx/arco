@@ -23,6 +23,7 @@ import {
   type InstallKind,
 } from "./release.ts"
 import { registryUrl } from "./update.ts"
+import { netReason } from "./download.ts"
 
 /** how long a check's answer stands before the registry is asked again. */
 export const CHECK_EVERY_MS = 6 * 3600_000
@@ -96,10 +97,7 @@ export async function checkForUpdate(opts: { force?: boolean; timeoutMs?: number
       signal: AbortSignal.timeout(opts.timeoutMs ?? 8000),
     })
   } catch (e: any) {
-    throw new ArcoError(
-      "registry_unreachable",
-      `Couldn't reach the npm registry (${registryUrl()}): ${e?.message ?? e}`,
-    )
+    throw new ArcoError("registry_unreachable", `Couldn't reach the npm registry (${registryUrl()}): ${netReason(e)}.`)
   }
   if (!res.ok) throw new ArcoError("registry_error", `The npm registry answered ${res.status} for ${NPM_PACKAGE}.`)
   const latest = ((await res.json().catch(() => null)) as { version?: unknown } | null)?.version

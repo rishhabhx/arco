@@ -8,6 +8,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
+import http from "node:http"
 import { createHash } from "node:crypto"
 import {
   copyFileSync,
@@ -36,7 +37,18 @@ import { VERSION } from "../../core/src/version.ts"
 import { MAIN } from "./harness.ts"
 const LAUNCHER = path.resolve(import.meta.dir, "../../../scripts/npm/arco.js")
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-release-")))
-afterAll(() => removeWhenFree(tmp))
+// downloads and moved-aside executables go in arco's home: this test's own.
+const wasHome = process.env.ARCO_HOME
+process.env.ARCO_HOME = path.join(tmp, "home")
+afterAll(() => {
+  if (wasHome === undefined) delete process.env.ARCO_HOME
+  else process.env.ARCO_HOME = wasHome
+  removeWhenFree(tmp)
+})
+const downloads = () => {
+  const dir = path.join(tmp, "home", "downloads")
+  return existsSync(dir) ? readdirSync(dir) : []
+}
 
 test("versions in semver order, prereleases before their release", () => {
   const sorted = ["1.10.0", "0.1.0", "0.2.0-next.2", "0.2.0", "0.2.0-next.10", "0.1.1", "1.9.0"].sort(compareVersions)
@@ -147,6 +159,8 @@ const tarball = Bun.gzipSync(
 )
 let integrity = "sha512-" + createHash("sha512").update(tarball).digest("base64")
 let latest = "9.9.9"
+/** where the registry says the package is, when not its own /pkg.tgz. */
+let tarballAt: string | null = null
 beforeAll(() => {
   server = Bun.serve({
     port: 0,
@@ -159,7 +173,7 @@ beforeAll(() => {
           versions: { [latest]: {}, "9.9.8": {}, "10.0.0-next.1": {} },
         })
       if (u.pathname === `/${platformPackage(target)}/9.9.9`)
-        return Response.json({ version: "9.9.9", dist: { tarball: `${u.origin}/pkg.tgz`, integrity } })
+        return Response.json({ version: "9.9.9", dist: { tarball: tarballAt ?? `${u.origin}/pkg.tgz`, integrity } })
       if (u.pathname === "/pkg.tgz") return new Response(tarball)
       return new Response("not found", { status: 404 })
     },
@@ -184,16 +198,59 @@ test("a standalone executable is replaced from the registry, with arco-hook besi
   await expect(replaceExecutable(exe, target, "9.9.9")).rejects.toMatchObject({ reason: "checksum_mismatch" })
   expect(readFileSync(exe, "utf8")).toBe("OLD ARCO")
   expect(readFileSync(path.join(dir, hookFile), "utf8")).toBe("OLD HOOK")
+  expect(downloads()).toEqual([]) // a download that isn't the package isn't kept to carry on from
   integrity = good
 
+  // what's left of another version's download goes.
+  mkdirSync(path.join(tmp, "home", "downloads"), { recursive: true })
+  writeFileSync(path.join(tmp, "home", "downloads", "arcocode-x-9.9.8.tgz.part"), "old")
   await replaceExecutable(exe, target, "9.9.9")
   expect(readFileSync(exe, "utf8")).toBe("NEW ARCO")
   expect(readFileSync(path.join(dir, hookFile), "utf8")).toBe("NEW HOOK")
+  expect(downloads()).toEqual([])
   // on Windows the running files are renamed aside, and removed by the next update.
   const aside = readdirSync(dir).filter((f) => f.includes(".old."))
   expect(aside.length).toBe(process.platform === "win32" ? 2 : 0)
   cleanupMovedAside(exe)
   expect(readdirSync(dir).sort()).toEqual([exeName(target), hookFile].sort())
+})
+
+test("an update whose download drops part way asks for the rest, and installs", async () => {
+  // the package, from a server that drops the first connection half way through it, as a slow line's did.
+  let first = true
+  const asked: (string | undefined)[] = []
+  const flaky = http.createServer((req, res) => {
+    asked.push(req.headers.range)
+    const from = Number(/^bytes=(\d+)-$/.exec(String(req.headers.range ?? ""))?.[1] ?? 0)
+    const body = tarball.subarray(from)
+    res.writeHead(from ? 206 : 200, {
+      "content-length": String(body.length),
+      ...(from ? { "content-range": `bytes ${from}-${tarball.length - 1}/${tarball.length}` } : {}),
+    })
+    if (!first) return res.end(body)
+    first = false
+    res.write(body.subarray(0, Math.floor(body.length / 2)))
+    setTimeout(() => res.socket?.destroy(), 50)
+  })
+  await new Promise<void>((r) => flaky.listen(0, "127.0.0.1", r))
+  tarballAt = `http://127.0.0.1:${(flaky.address() as { port: number }).port}/pkg.tgz`
+  const dir = path.join(tmp, "flaky")
+  mkdirSync(dir, { recursive: true })
+  const exe = path.join(dir, exeName(target))
+  writeFileSync(exe, "OLD ARCO")
+  try {
+    const said: string[] = []
+    await replaceExecutable(exe, target, "9.9.9", (l) => said.push(l))
+    expect(readFileSync(exe, "utf8")).toBe("NEW ARCO")
+    expect(asked[0]).toBeUndefined()
+    expect(asked[1]).toMatch(/^bytes=[1-9]\d*-$/)
+    expect(said.some((l) => l.includes("asking for the rest"))).toBe(true)
+    expect(downloads()).toEqual([])
+  } finally {
+    tarballAt = null
+    flaky.closeAllConnections()
+    flaky.close()
+  }
 })
 
 test("update: a source checkout is left to git; a channel behind this arco is up to date, not a downgrade", async () => {
