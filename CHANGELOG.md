@@ -5,6 +5,8 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-07
+
 ### Fixed
 
 - Updating arco (`arco update`, or the dashboard's update screen) no longer fails on a slow or unsteady connection.
