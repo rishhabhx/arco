@@ -6,22 +6,22 @@ import { agentRuntime, sessionReport, startAgent, startForAgent, waitSessions } 
 
 export function agentHandlers(d: Daemon) {
   return {
-    // the arco agent's session, or null when there is none.
-    "agent.get": () => {
-      const rt = agentRuntime(d)
+    // the arco agent's session: a project's (its folder), or arco's own; null when there is none.
+    "agent.get": (_c, p: { project?: string | null }) => {
+      const rt = agentRuntime(d, p?.project ?? null)
       return rt ? d.view(rt) : null
     },
-    // the arco agent, running: resumed, or started (fresh: a new conversation).
+    // the arco agent's chat: the one there is, or a new one (fresh: a new conversation). a prompt is sent to it.
     "agent.start": (
       _c,
       p: {
+        project?: string | null
         agent?: AgentKind
         accountId?: string | null
         model?: string
         effort?: string
         fresh?: boolean
-        cols?: number
-        rows?: number
+        prompt?: string
       },
     ) => startAgent(d, p ?? {}),
     // a session the arco agent starts: it hears when that one finishes or needs the user.

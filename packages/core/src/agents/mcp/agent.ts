@@ -185,6 +185,20 @@ export const AGENT_TOOLS = [
       required: ["args"],
     },
   },
+  {
+    name: "move_conversation",
+    description:
+      'Move this chat (you) to another agent, account, model or effort when the user asks ("switch to codex", "use opus", "go on with my work account"). Your next turn runs there, and the whole conversation goes with it. Give only what changes, then reply with one short line.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        agent: { type: "string", enum: ["claude", "codex", "opencode", "antigravity", "grok", "fx"] },
+        account: { type: "string", description: "An account id (list_accounts has them)." },
+        model: { type: "string" },
+        effort: { type: "string" },
+      },
+    },
+  },
 ]
 
 /** the tools the agent may call without asking the user, where its agent asks per tool: they read, or start work. */
@@ -201,6 +215,7 @@ export const AGENT_TOOLS_UNASKED = [
   "mark_done",
   "list_accounts",
   "usage",
+  "move_conversation",
 ]
 
 /** arco commands run_arco won't run: the daemon, updates, sign-ins and keys, and what only a person can drive. */
@@ -442,6 +457,16 @@ export async function callAgentTool(request: Requester, me: string, name: string
             `${r.key}: ${r.sessions} session(s) · tokens ${formatTokens(r)} · cost ${formatCost(r)} · limits ${formatLimits(r)}`,
         ),
       ].join("\n")
+    }
+    case "move_conversation": {
+      const plan = await request("session.move", {
+        id: me,
+        agent: (str(a.agent) as AgentKind | undefined) ?? null,
+        accountId: str(a.account) ?? null,
+        model: str(a.model) ?? null,
+        effort: str(a.effort) ?? null,
+      })
+      return plan.text
     }
     case "run_arco":
       return runArco(a.args)

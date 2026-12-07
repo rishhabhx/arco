@@ -1,8 +1,8 @@
 /**
- * the arco agent: a chat with an agent (here the stand-in Claude Code) that runs arco through its own tools. it starts
- * in arco's folder with its instructions, comes back as the same conversation, starts sessions in a project and waits
- * on them, and is told, in its chat, when a session it started finishes. the tools are driven over stdio the way the
- * agent drives `arco mcp`.
+ * the arco agent: arco's chat (daemon/chat.ts) with an agent (here the stand-in Claude Code, over stream-json) that
+ * runs arco through its own tools. it starts in arco's folder, or a project's, with its instructions, comes back as
+ * the same conversation, starts sessions in a project and waits on them, and is told, in its chat, when a session it
+ * started finishes. the tools are driven over stdio the way the agent drives `arco mcp`.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import path from "node:path"
@@ -18,7 +18,16 @@ const fakeBin = path.join(tmp, "bin")
 const win = process.platform === "win32"
 const canRun = Boolean(Bun.which("node")) && (!win || Boolean(Bun.which("bash")))
 
-const env = isolatedEnv(tmp, "agent", { bin: fakeBin })
+const claudeLog = path.join(tmp, "claude.log")
+const env = isolatedEnv(tmp, "agent", { bin: fakeBin, extra: { FAKE_CLAUDE_LOG: claudeLog } })
+/** what the stand-in was started with, and each message it was given. */
+const logged = () =>
+  existsSync(claudeLog)
+    ? readFileSync(claudeLog, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : []
 
 async function run(...args: string[]) {
   const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], { env, cwd: repo, stdout: "pipe", stderr: "pipe" })
@@ -44,18 +53,6 @@ const git = (cwd: string, ...a: string[]) =>
   Bun.spawnSync(["git", ...a], { cwd, stdout: "pipe" })
     .stdout.toString()
     .trim()
-/** the stand-in's prompts, from its conversation's record. */
-function asked(nativeId: string): string[] {
-  const out: string[] = []
-  for (const f of new Bun.Glob(`projects/*/${nativeId}.jsonl`).scanSync({
-    cwd: path.join(tmp, "claude"),
-    absolute: true,
-  }))
-    for (const line of readFileSync(f, "utf8").split("\n"))
-      if (line.trim() && JSON.parse(line).type === "user") out.push(String(JSON.parse(line).message?.content ?? ""))
-  return out
-}
-
 /** `arco mcp` as the arco agent runs it. */
 function mcp(sessionId: string) {
   const p = Bun.spawn([process.execPath, MAIN, "mcp"], {
@@ -119,19 +116,25 @@ test.skipIf(!canRun)(
   async () => {
     me = (await arco("agent", "--agent", "claude")).session
     expect(me).toMatchObject({ agent: "claude", title: "arco agent", worktreePath: path.join(home, "agent") })
-    expect(me.meta.orchestrator).toBe(true)
+    expect(me.meta).toMatchObject({ orchestrator: true, transport: "chat", project: null })
+    // nothing runs until it's written to.
+    expect(me.pid).toBeNull()
     for (const f of ["AGENTS.md", "CLAUDE.md"])
       expect(readFileSync(path.join(home, "agent", f), "utf8")).toContain("You are the arco agent")
     expect(existsSync(path.join(home, "agent", "NOTES.md"))).toBe(true)
+
+    // asked something: its answer, once its turn is done.
+    const said = await arco("agent", "say", "hello there")
+    expect(said).toMatchObject({ session: me.id, end: "completed", reply: "ok: hello there" })
+    const started = logged().find((l) => l.stream)
+    const arg = (name: string) => started.args[started.args.indexOf(name) + 1]
+    expect(readFileSync(arg("--append-system-prompt-file"), "utf8")).toContain("You are the arco agent")
     // its tools: the arco agent's set; the ones that only read or start work need no one's approval.
-    const settings = JSON.parse(readFileSync(path.join(home, "sessions", me.id, "claude-settings.json"), "utf8"))
-    expect(settings.permissions.allow).toEqual(
-      expect.arrayContaining(["mcp__arco__overview", "mcp__arco__start_session"]),
-    )
-    expect(settings.permissions.allow).not.toContain("mcp__arco__merge_session")
-    expect(settings.permissions.allow).not.toContain("mcp__arco")
-    const mcpConfig = JSON.parse(readFileSync(path.join(home, "sessions", me.id, "arco-mcp.json"), "utf8"))
-    expect(mcpConfig.mcpServers.arco.env.ARCO_MCP_TOOLS).toBe("agent")
+    const allowed = String(arg("--allowedTools")).split(",")
+    expect(allowed).toEqual(expect.arrayContaining(["mcp__arco__overview", "mcp__arco__start_session"]))
+    expect(allowed).not.toContain("mcp__arco__merge_session")
+    expect(allowed).not.toContain("mcp__arco")
+    expect(JSON.parse(arg("--mcp-config")).mcpServers.arco.env.ARCO_MCP_TOOLS).toBe("agent")
     // asked again: the same one.
     expect((await arco("agent")).session.id).toBe(me.id)
     expect((await arco("agent", "status")).session.id).toBe(me.id)
@@ -177,16 +180,17 @@ test.skipIf(!canRun)(
     expect(over.text).toContain(`${id} · "one"`)
     expect(over.text).toContain("## accounts")
 
-    // the chat is told: the news is typed in once the agent waits.
-    const chat = async () => asked((await session(me.id)).agentSessionId)
+    // the chat is told: the news is its next message, and the chat says so.
     const told = await waitFor(async () =>
-      (await chat()).find((t) => t.startsWith("[arco] News on a session you started")),
-    ).catch(async (e) => {
-      console.log("chat:", JSON.stringify(await chat()), "meta:", JSON.stringify((await session(me.id)).meta))
-      throw e
+      logged().find((l) => typeof l.turn === "string" && l.turn.startsWith("[arco] News on a session you started")),
+    )
+    expect(told.turn).toContain(`- ${id} "one": finished its turn`)
+    expect(told.turn).toContain("It said: Report: wrote one.txt")
+    const shown = await waitFor(async () => {
+      const r = await arco("agent", "status")
+      return r.session ? r : null
     })
-    expect(told).toContain(`- ${id} "one": finished its turn`)
-    expect(told).toContain("It said: Report: wrote one.txt")
+    expect(shown.session.id).toBe(me.id)
 
     // anything else through the arco command; not the daemon itself.
     const ls = await m.tool("run_arco", { args: ["ls"] })
@@ -210,6 +214,29 @@ test.skipIf(!canRun)(
     expect((await session(me.id)).meta.orchestrator).toBe(false)
     expect((await arco("agent", "status")).session.id).toBe(fresh.id)
     await arco("agent", "stop")
+  },
+  60000,
+)
+
+test.skipIf(!canRun)(
+  "a project has its own arco agent, in its folder, apart from arco's own",
+  async () => {
+    const here = (await arco("agent", "--here")).session
+    expect(here.id).not.toBe(me.id)
+    expect(here).toMatchObject({ title: "arco agent · proj", worktreePath: repo, repoPath: repo })
+    expect(here.meta).toMatchObject({ orchestrator: true, transport: "chat", project: repo })
+    expect((await arco("agent", "--here")).session.id).toBe(here.id)
+    expect((await arco("agent", "status", "--here")).session.id).toBe(here.id)
+    // arco's own is still arco's own.
+    expect((await arco("agent", "status")).session.id).not.toBe(here.id)
+    const said = await arco("agent", "say", "--here", "what is here?")
+    expect(said).toMatchObject({ session: here.id, reply: "ok: what is here?" })
+    // its instructions name the project.
+    const started = logged()
+      .filter((l) => l.stream)
+      .at(-1)
+    const file = started.args[started.args.indexOf("--append-system-prompt-file") + 1]
+    expect(readFileSync(file, "utf8")).toContain(`the project at ${repo}`)
   },
   60000,
 )

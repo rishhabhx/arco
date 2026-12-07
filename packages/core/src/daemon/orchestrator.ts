@@ -23,7 +23,8 @@ import {
   type SessionReport,
 } from "../coordination/orchestrator.ts"
 import type { AgentKind, CreateSessionParams, SessionInfo } from "../types.ts"
-import { createSession, spawnAgent } from "./processes.ts"
+import { createSession } from "./processes.ts"
+import { chatCapable, chatOf } from "./chat.ts"
 import { subagentMessage } from "./subagents.ts"
 import { inject } from "./review.ts"
 import { delivered } from "./prs.ts"
@@ -34,11 +35,27 @@ export const AGENT_CAPABLE: AgentKind[] = ["claude", "codex", "opencode", "antig
 /** the user typed into the chat this recently: news waits, so it doesn't land in the middle of what they type. */
 const TYPING_QUIET_MS = 8000
 
-/** the arco agent's session: the newest one, if any. */
-export function agentRuntime(d: Daemon): Runtime | null {
+/** a project's folder as the arco agent's sessions name it: resolved, without a trailing separator. */
+const projectKey = (p: string | null | undefined) =>
+  p
+    ? path
+        .resolve(p)
+        .replace(/[\\/]+$/, "")
+        .toLowerCase()
+    : null
+
+/**
+ * the arco agent's session: the newest one of the project (its folder), or arco's own when no project is given.
+ * every project has its own arco agent, which starts its work there; arco's own starts work anywhere.
+ */
+export function agentRuntime(d: Daemon, project: string | null = null): Runtime | null {
+  const want = projectKey(project)
   let best: Runtime | null = null
-  for (const rt of d.runtimes.values())
-    if (rt.info.meta.orchestrator === true && (!best || rt.info.createdAt > best.info.createdAt)) best = rt
+  for (const rt of d.runtimes.values()) {
+    if (rt.info.meta.orchestrator !== true) continue
+    if (projectKey(typeof rt.info.meta.project === "string" ? rt.info.meta.project : null) !== want) continue
+    if (!best || rt.info.createdAt > best.info.createdAt) best = rt
+  }
   return best
 }
 
@@ -53,45 +70,45 @@ function prepareFolder(): string {
 }
 
 /**
- * the arco agent, running: the one there is (resumed when it isn't running), or a new one with the "agent" profile,
- * or what's given. `fresh` starts a new conversation, and the old one stays in arco's history.
+ * the arco agent: a chat (daemon/chat.ts) in arco's own folder, or in a project's when `project` names one. the one
+ * there is, or a new one with the "agent" profile, or what's given. `fresh` starts a new conversation, and the old
+ * one stays in arco's history. an arco agent from before its chat (one in a terminal) is replaced by a chat.
  */
 export async function startAgent(
   d: Daemon,
   p: {
+    project?: string | null
     agent?: AgentKind
     accountId?: string | null
     model?: string
     effort?: string
     fresh?: boolean
-    cols?: number
-    rows?: number
+    prompt?: string
   },
 ): Promise<SessionInfo> {
-  const cur = agentRuntime(d)
-  if (cur && !p.fresh) {
-    if (cur.pty && !cur.pty.exited) return d.view(cur)
-    if (existsSync(cur.info.worktreePath) && adapterFor(cur.info.agent).canResume(cur.info)) {
-      prepareFolder()
-      cur.stopRequested = false
-      cur.mirror.write(`\x1b[2m[arco] resuming the arco agent's conversation…\x1b[0m\r\n`)
-      spawnAgent(d, cur, true)
-      return d.view(cur)
-    }
+  const project = p.project ? path.resolve(p.project) : null
+  if (project && !existsSync(project)) throw new ArcoError("not_found", `There's no folder ${project}.`)
+  const cur = agentRuntime(d, project)
+  const isChat = cur?.info.meta.transport === "chat"
+  if (cur && isChat && !p.fresh) {
+    if (p.prompt?.trim()) chatOf(d, cur).send(p.prompt)
+    return d.view(cur)
   }
   if (cur) {
     // a new conversation: the old one is kept, out of the way.
     cur.stopRequested = true
     cur.pty?.kill(false)
+    cur.chat?.stop()
     d.setMeta(cur, { orchestrator: false, orchestratorUntil: Date.now() })
+    if (!cur.pty && cur.info.status !== "stopped") d.patch(cur, { status: "stopped" })
   }
   const prof = loadSettings().profiles.agent
   const profAgent = prof.agent && prof.agent !== "auto" ? prof.agent : null
   const agent = p.agent ?? profAgent ?? loadUserConfig().agents.default
-  if (!AGENT_CAPABLE.includes(agent))
+  if (!AGENT_CAPABLE.includes(agent) || !chatCapable(agent))
     throw new ArcoError(
       "invalid_arguments",
-      `The arco agent runs on an agent that takes arco's tools: ${AGENT_CAPABLE.join(", ")}.`,
+      `The arco agent runs on an agent that takes arco's tools: ${AGENT_CAPABLE.filter(chatCapable).join(", ")}.`,
       "arco settings set agent --agent claude",
     )
   const fits = profAgent === agent
@@ -100,14 +117,14 @@ export async function startAgent(
     accountId: p.accountId !== undefined ? p.accountId : fits && prof.account ? prof.account : undefined,
     model: p.model ?? (fits ? (prof.model ?? undefined) : undefined),
     effort: p.effort ?? (fits ? (prof.effort ?? undefined) : undefined),
-    cwd: prepareFolder(),
+    cwd: project ?? prepareFolder(),
     worktree: false,
-    title: "arco agent",
-    cols: p.cols,
-    rows: p.rows,
+    title: project ? `arco agent · ${path.basename(project)}` : "arco agent",
+    transport: "chat",
+    prompt: p.prompt,
   }
-  const s = await createSession(d, params, { meta: { orchestrator: true } })
-  d.store.addEvent(s.id, "agent_started", { agent, accountId: s.accountId, fresh: Boolean(p.fresh) })
+  const s = await createSession(d, params, { meta: { orchestrator: true, project } })
+  d.store.addEvent(s.id, "agent_started", { agent, accountId: s.accountId, project, fresh: Boolean(p.fresh) })
   return s
 }
 
@@ -191,7 +208,15 @@ export async function startForAgent(d: Daemon, p: CreateSessionParams & { from: 
     throw new ArcoError("invalid_arguments", `${from.info.id} isn't the arco agent.`)
   const { from: _, ...params } = p
   if (!params.prompt?.trim()) throw new ArcoError("missing_argument", "Give the session its task (prompt).")
-  return createSession(d, { ...params, kind: "task" }, { meta: { startedBy: from.info.id } })
+  const s = await createSession(d, { ...params, kind: "task" }, { meta: { startedBy: from.info.id } })
+  // the chat shows it, to open from there.
+  if (from.info.meta.transport === "chat")
+    chatOf(d, from).notice(
+      `started “${s.title}” on ${adapterFor(s.agent).label}${s.accountId ? ` · ${s.accountId}` : ""}${s.branch ? ` · ${s.branch}` : ""}`,
+      "session",
+      s.id,
+    )
+  return s
 }
 
 /** what each kind of news is, for the arco agent. */
@@ -209,8 +234,9 @@ const WHAT: Partial<Record<NotifyKind, string>> = {
  */
 export function agentUpdate(d: Daemon, rt: Runtime, kind: NotifyKind) {
   const what = WHAT[kind]
-  const orch = agentRuntime(d)
-  if (!what || !orch || orch === rt || rt.info.meta.startedBy !== orch.info.id) return
+  const by = typeof rt.info.meta.startedBy === "string" ? rt.info.meta.startedBy : null
+  const orch = by ? d.runtimes.get(by) : undefined
+  if (!what || !orch || orch === rt || orch.info.meta.orchestrator !== true) return
   const pending = pendingOf(orch).filter((u) => u.id !== rt.info.id)
   const blocker = typeof rt.info.meta.blocker === "string" ? rt.info.meta.blocker : null
   d.setMeta(orch, { agentUpdates: [...pending, { id: rt.info.id, kind, blocker, at: Date.now() }] })
@@ -233,6 +259,7 @@ export const hasAgentUpdates = (rt: Runtime) => pendingOf(rt).length > 0
 /** types the gathered news into the arco agent's chat, when it waits and the user isn't typing there. */
 export async function deliverAgentUpdates(d: Daemon, rt: Runtime) {
   const list = pendingOf(rt)
+  if (rt.info.meta.transport === "chat") return void (await deliverToChat(d, rt, list))
   if (rt.delivering) return void (rt.deliverMissed = true)
   const i = rt.info
   if (!list.length || d.stopping || !rt.pty || rt.pty.exited || i.status !== "waiting" || i.attention) return
@@ -267,4 +294,27 @@ export async function deliverAgentUpdates(d: Daemon, rt: Runtime) {
   } finally {
     delivered(d, rt)
   }
+}
+
+/** the news, as a message of arco's in the arco agent's chat: it runs after the turn under way. */
+async function deliverToChat(d: Daemon, rt: Runtime, list: Pending[]) {
+  if (!list.length || d.stopping) return
+  d.setMeta(rt, { agentUpdates: [] })
+  const updates: AgentUpdate[] = []
+  for (const u of list) {
+    const s = d.runtimes.get(u.id)
+    if (!s) continue
+    const said = u.kind === "finished" ? ((await subagentMessage(d, s).catch(() => null))?.text ?? null) : null
+    const what =
+      u.kind === "input" && u.blocker && u.blocker !== "usage limit"
+        ? `needs the user to answer a ${u.blocker} prompt (in arco: they open the session and answer it)`
+        : (WHAT[u.kind] ?? u.kind)
+    updates.push({ id: s.info.id, title: s.info.title, what, said })
+  }
+  if (!updates.length) return
+  chatOf(d, rt).send(agentUpdatePrompt(updates), {
+    user: false,
+    shown: updates.map((u) => `${u.title} ${u.what}`).join(" · "),
+  })
+  d.store.addEvent(rt.info.id, "agent_updates", { sessions: updates.map((u) => u.id) })
 }
