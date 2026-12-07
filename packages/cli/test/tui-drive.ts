@@ -16,12 +16,21 @@ const repo = path.join(tmp, "demo")
 // a stand-in Claude Code, found before any real one: the arco agent's chat runs on it.
 const fakeBin = path.join(tmp, "bin")
 installFake(fakeBin, "claude", "fake-claude.cjs")
+// a stand-in npm registry whose latest arco is 9.9.9: the dashboard says it's out, and asks once.
+const registry = Bun.serve({
+  port: 0,
+  fetch: (req) =>
+    new URL(req.url).pathname === "/arcocode/latest"
+      ? Response.json({ name: "arcocode", version: "9.9.9" })
+      : new Response("not found", { status: 404 }),
+})
 const env: Record<string, string> = {
   ...envWithBin(fakeBin),
   ARCO_FRESH_PATH: "0",
   // arco's font: looked for in a folder of the test's own, and no real terminal's settings.
   ARCO_FONT_DIR: path.join(tmp, "fonts"),
   ARCO_TERMINAL_SETTINGS: "",
+  NPM_CONFIG_REGISTRY: `http://127.0.0.1:${registry.port}`,
   // what's copied goes to a file the checks read, not to this machine's clipboard.
   ARCO_CLIPBOARD_FILE: path.join(tmp, "copied.txt"),
   ARCO_HOME: path.join(tmp, "home"),
@@ -260,12 +269,15 @@ try {
       /✓ (\d+ projects? saved|no projects saved yet)/.test(splash) &&
       /✓ arco agent/.test(splash),
   )
+  check("and that a newer arco is out", /✓ arco 9\.9\.9 is out \(this is /.test(splash))
   const entered = Date.now()
   await key("\r", 0)
   // Enter swings the pickaxe while "starting arco code" fills, then the projects open.
   let loader = false
   let swung = false
-  while (!screenText().includes("─ Projects ─") && Date.now() - entered < 20000) {
+  // (the start screen says it's out too; the update screen has its buttons)
+  const updateShown = () => screenText().includes("s skip 9.9.9")
+  while (!screenText().includes("─ Projects ─") && !updateShown() && Date.now() - entered < 20000) {
     const s = screenText()
     if (s.includes("starting arco")) loader = true
     if (loader && !swung && !artShown(s)) {
@@ -276,12 +288,23 @@ try {
   }
   check("enter shows the loader and swings the pickaxe", loader && swung)
   const opened = Date.now() - entered
+  await Bun.sleep(300)
+  // once per start, over the tabs: the newer arco, and what to do about it. this one runs from source, so it can't
+  // update itself and says how.
+  await show("a newer arco is out")
   check(
-    "then the projects open",
-    screenText().includes("─ Projects ─") && opened >= SWING_MS,
+    "then the update screen comes up once, over the tabs",
+    opened >= SWING_MS &&
+      ["arco 9.9.9 is out", "You have ", "can't update itself (source): git pull", "n not now", "s skip 9.9.9"].every(
+        (t) => screenText().includes(t),
+      ),
     `${opened} ms (swing ${SWING_MS} ms)`,
   )
-  await Bun.sleep(300)
+  await key("n", 500)
+  check(
+    "not now: the projects, the header still saying it's out",
+    screenText().includes("─ Projects ─") && screenText().includes("↑ arco 9.9.9 is out"),
+  )
   await show("projects")
   // nothing is saved yet: the repo arco was started in is offered, and selected.
   check(
@@ -406,10 +429,52 @@ try {
   )
   check(
     "and to the display: icons, and arco's font with how to get it",
-    ["─ Display", "Nerd Font icons", "OpenMono Nerd", "not installed · F gets it", "SIL Open Font License"].every((t) =>
-      screenText().includes(t),
+    ["─ Display", "Nerd Font icons", "OpenMono Nerd", "not installed · F shows it", "SIL Open Font License"].every(
+      (t) => screenText().includes(t),
     ),
   )
+  await key("\x1b[6~", 600)
+  await show("settings, updates")
+  check(
+    "and to updates: the version and the newer one, how it's installed, and the switches",
+    [
+      "─ Updates",
+      "9.9.9 is out · U updates",
+      "a source checkout · git pull",
+      "look for updates",
+      "install them on their own",
+    ].every((t) => screenText().includes(t)),
+  )
+  // F: arco's font beside what the terminal has now; nothing is downloaded unless asked.
+  await key("F", 700)
+  await show("arco's font, beside yours")
+  check(
+    "F shows arco's font beside the terminal's, and asks before getting it",
+    [
+      "arco's font",
+      "NOW",
+      "WITH OPENMONO NERD",
+      "plain symbols",
+      "Nerd Font icons",
+      "⏎ get it and use it",
+      "n not now",
+      "x don't ask again",
+      "about 11 MB",
+    ].every((t) => screenText().includes(t)),
+  )
+  const notNow = find("n not now")
+  if (notNow) {
+    mouse("down", notNow.x + 1, notNow.y)
+    mouse("up", notNow.x + 1, notNow.y)
+    await Bun.sleep(600)
+  }
+  check(
+    "a click on not now puts it away, nothing downloaded",
+    screenText().includes("─ Updates") &&
+      !screenText().includes("WITH OPENMONO NERD") &&
+      !existsSync(path.join(tmp, "fonts")),
+  )
+  await key("\x1b[5~", 600)
   await key("\x1b[5~", 600)
   check(
     "and where a session at its usage limit goes on",
@@ -744,6 +809,7 @@ try {
   const skipNote = skipped ? ` (${skipped} skipped)` : ""
   console.log(failed ? `\n${failed} check(s) failed${skipNote}` : `\nall checks passed${skipNote}`)
 } finally {
+  registry.stop(true)
   tui.kill()
   await c.request("daemon.stop").catch(() => {})
   c.close()

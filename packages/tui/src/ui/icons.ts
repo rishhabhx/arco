@@ -137,6 +137,18 @@ export function nerdLead(name: IconName): string {
   return style() === "nerd" ? NERD[name] + " " : ""
 }
 
+/** an icon in a given set, whichever is in use (to show the two side by side). */
+export function iconIn(set: IconStyle, name: IconName): string {
+  return (set === "nerd" ? NERD : PLAIN)[name]
+}
+
+/** a file's icon and a space in a given set, by its extension. */
+export function fileLeadIn(set: IconStyle, file: string): string {
+  if (set !== "nerd") return ""
+  const ext = file.split(".").pop()?.toLowerCase() ?? ""
+  return (FILES[ext] ?? NERD.file) + " "
+}
+
 /** a file's icon and a space, by its extension; nothing in the plain set. */
 export function fileLead(file: string): string {
   if (style() !== "nerd") return ""

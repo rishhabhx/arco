@@ -37,14 +37,17 @@ curl -fsSL https://cdn.jsdelivr.net/npm/arcocode/install.sh | sh     # macOS, Li
 irm https://cdn.jsdelivr.net/npm/arcocode/install.ps1 | iex          # Windows PowerShell
 ```
 
-To try it once, run `npx arcocode`. Update any install with `arco update`.
+To try it once, run `npx arcocode`. Update any install with `arco update`; the dashboard says when a newer arco is
+out and can update and restart on it for you.
 
 arco needs git and at least one coding agent installed and signed in. `arco doctor` checks
 everything. It runs on Windows, macOS and Linux (x64 and arm64).
 
 arco looks its best in its own font, [OpenMono Nerd](https://openmono.com) (by Anomaly, on Iosevka, SIL Open Font
-License): `arco font install` downloads it for you only and switches arco to Nerd Font icons, and `arco font use`
-makes it Windows Terminal's font. In other terminals, choose it in their settings.
+License). The dashboard offers it once, showing it beside your font, and downloads it only if you say so (Settings,
+`F`, any time): for you only, with Nerd Font icons, and as Windows Terminal's font. `arco font install` and
+`arco font use` do the same from a terminal, and `arco font restore` puts back what it replaced. In other terminals,
+choose it in their settings.
 
 ## Quick start
 

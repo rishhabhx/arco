@@ -5,11 +5,14 @@
  */
 import { createCliRenderer, EmbeddedTerminalRenderable, type KeyEvent } from "@opentui/core"
 import { render, useKeyboard, useTerminalDimensions } from "@opentui/solid"
-import { batch, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js"
+import { batch, createEffect, createSignal, Match, onCleanup, onMount, Show, Switch, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
 import {
   ArcoClient,
+  atWork,
+  compareVersions,
   isDaemonRunning,
+  restartDaemon,
   onDaemonGone,
   reconnectDaemon,
   type DaemonGone,
@@ -22,7 +25,11 @@ import { C, sessionCounts } from "./ui/theme.ts"
 import { sessionsLine, Splash, type Step } from "./splash.tsx"
 import { accountsLine } from "./ui/accounts.ts"
 import { copyText, selectedText } from "./ui/clipboard.ts"
-import { fontStatus } from "@arco/core/platform/font"
+import { fontOfferDue, fontStatus } from "@arco/core/platform/font"
+import { updateChecksOn, updateOfferDue } from "@arco/core/platform/update-check"
+import { closeOffer, offer, openOffer, passHeldKeys, patchUpdate, update } from "./ui/offers.ts"
+import { FontOffer } from "./offers/font.tsx"
+import { UpdateOffer, watchUpdates } from "./offers/update.tsx"
 import { Projects } from "./home/projects.tsx"
 import { Settings } from "./home/settings.tsx"
 import type { HomeTab } from "./home/tabs.tsx"
@@ -58,6 +65,8 @@ function Root(props: {
   cwd: string
   renderer: Renderer
   quit: (error?: unknown) => void
+  /** quits and runs arco again in this terminal (a newer arco was installed). */
+  restart: () => void
   /** takes a new connection; false once quitting, when it is closed instead. */
   onClient: (c: ArcoClient) => boolean
   /** the daemon went for good: quit, saying so. */
@@ -112,6 +121,31 @@ function Root(props: {
   }
   const done = (i: number, label: string) => setSteps(i, { state: "done", label, at: Date.now() })
 
+  // a newer arco: looked for now and every six hours (offers/update.tsx).
+  const updates = watchUpdates()
+  onCleanup(updates.stop)
+
+  // the daemon runs an older arco than this dashboard (arco was updated) while agents are mid-turn: it restarts on
+  // this one once none is, and they continue where they were.
+  let behind: ReturnType<typeof setInterval> | null = null
+  const restartWhenIdle = () => {
+    behind = setInterval(async () => {
+      const c = client()
+      if (!c) return
+      const list = await c.request("session.list", { external: false }).catch(() => null)
+      if (!list || atWork(list).length) return
+      if (behind) clearInterval(behind)
+      behind = null
+      await restartDaemon().then(
+        () => patchUpdate({ daemonBehind: null }),
+        () => {},
+      )
+    }, 15_000)
+  }
+  onCleanup(() => {
+    if (behind) clearInterval(behind)
+  })
+
   onMount(async () => {
     const running = await isDaemonRunning()
     let i = begin(running ? "connecting to the daemon" : "starting the daemon")
@@ -127,9 +161,35 @@ function Root(props: {
       })
       return
     }
-    if (!keep(c)) return
     const info = await c.request("daemon.info").catch(() => null)
     done(i, `daemon ${running ? "running" : "started"}${info ? ` · pid ${info.pid} · ${info.version}` : ""}`)
+    // a daemon older than this dashboard (arco was updated): it restarts on this arco now if no agent is mid-turn,
+    // else once none is. its agents continue where they were.
+    if (info?.version && compareVersions(info.version, VERSION) < 0) {
+      const busy = atWork(await c.request("session.list", { external: false }).catch(() => [])).length
+      if (busy) {
+        done(
+          begin("the daemon is behind"),
+          `the daemon runs ${info.version}: it restarts on ${VERSION} once ${busy === 1 ? "the agent mid-turn finishes" : `the ${busy} agents mid-turn finish`}`,
+        )
+        patchUpdate({ daemonBehind: info.version })
+        restartWhenIdle()
+      } else {
+        i = begin(`restarting the daemon on ${VERSION} (it runs ${info.version})`)
+        c.close()
+        try {
+          const r = await restartDaemon()
+          c = await ArcoClient.connect({ client: "tui" })
+          const n = r.continued.length
+          done(i, `daemon restarted on ${r.version}${n ? ` · ${n} agent${n === 1 ? "" : "s"} continue` : ""}`)
+        } catch (e) {
+          failure = e
+          setSteps(i, { state: "failed", label: "couldn't restart the daemon", detail: (e as Error).message })
+          return
+        }
+      }
+    }
+    if (!keep(c)) return
     i = begin("loading sessions")
     try {
       const list: SessionInfo[] = await c.request("session.list")
@@ -158,9 +218,17 @@ function Root(props: {
     })
     await look("checking the font", async () => {
       const f = fontStatus()
-      if (!f.installed) return `font: ${f.family} isn't installed (5 Settings: F gets it)`
+      if (!f.installed) return `font: ${f.family} isn't installed (5 Settings: F shows it beside yours)`
       if (f.inUse) return `font: ${f.family}, in ${f.terminal}`
-      return `font: ${f.family} installed${f.terminal ? ` (5 Settings: U makes it ${f.terminal}'s)` : ""}`
+      return `font: ${f.family} installed${f.terminal ? ` (5 Settings: F makes it ${f.terminal}'s)` : ""}`
+    })
+    await look("looking for a newer arco", async () => {
+      if (!updateChecksOn()) return `arco ${VERSION} · not looking for updates ([updates] check)`
+      await Promise.race([updates.first, Bun.sleep(800)])
+      const n = update().newer
+      if (n?.newer) return `arco ${n.latest} is out (this is ${VERSION})`
+      if (n?.latest) return `arco ${VERSION} is the newest`
+      return `arco ${VERSION} · still asking the npm registry: the header says when one is out`
     })
     await look("waking the arco agent", async () => {
       const a: SessionInfo | null = await c.request("agent.get")
@@ -192,8 +260,26 @@ function Root(props: {
   }
   props.renderer.on("selection", onSelection)
   onCleanup(() => props.renderer.off("selection", onSelection))
+  // once per start, on reaching the tabs: a newer arco when one is out, else arco's font while it isn't installed.
+  let offered = false
+  createEffect(() => {
+    if (screen() !== "projects" || !client() || offered) return
+    offered = true
+    untrack(() => {
+      const n = update().newer
+      if (n && updateOfferDue(n)) openOffer("update")
+      else if (fontOfferDue()) openOffer("font")
+    })
+  })
+
   let lastCtrlC = 0
   useKeyboard((key: KeyEvent) => {
+    // an offer over the tabs takes every key first.
+    if (offer() && passHeldKeys(key)) {
+      key.preventDefault()
+      key.stopPropagation()
+      return
+    }
     if (!(key.ctrl && key.name === "c")) return
     const text = selectedText(props.renderer)
     if (text.trim()) {
@@ -326,6 +412,12 @@ function Root(props: {
           />
         </Match>
       </Switch>
+      <Show when={screen() === "projects" && client() && offer() === "font"}>
+        <FontOffer onClose={closeOffer} />
+      </Show>
+      <Show when={screen() === "projects" && client() && offer() === "update"}>
+        <UpdateOffer onClose={closeOffer} onRestart={props.restart} />
+      </Show>
       <Show when={note()}>
         <box
           position="absolute"
@@ -343,7 +435,8 @@ function Root(props: {
   )
 }
 
-export async function startApp(opts: { cwd: string }): Promise<void> {
+/** runs the dashboard until it quits; `restart` when it should run again on a newer arco just installed. */
+export async function startApp(opts: { cwd: string }): Promise<{ restart?: boolean }> {
   loadIconStyle()
   const renderer = await createCliRenderer({ exitOnCtrlC: false, targetFps: 30 })
   let client: ArcoClient | null = null
@@ -356,6 +449,12 @@ export async function startApp(opts: { cwd: string }): Promise<void> {
     renderer.destroy()
     client?.close()
     resolveQuit(error)
+  }
+  let restarting = false
+  const restart = () => {
+    if (finished) return
+    restarting = true
+    quit()
   }
   let lostMessage: string | null = null
   const onClient = (c: ArcoClient) => {
@@ -374,16 +473,21 @@ export async function startApp(opts: { cwd: string }): Promise<void> {
     renderer.destroy()
     resolveQuit(null)
   }
-  await render(() => <Root cwd={opts.cwd} renderer={renderer} quit={quit} onClient={onClient} lost={lost} />, renderer)
+  await render(
+    () => <Root cwd={opts.cwd} renderer={renderer} quit={quit} restart={restart} onClient={onClient} lost={lost} />,
+    renderer,
+  )
   const error = await quitP
   // the renderer restores the terminal asynchronously; anything written before that lands on the
   // alternate screen and vanishes with it.
   await renderer.closed.catch(() => {})
   // a daemon that couldn't be reached is reported like any other failed command.
   if (error) throw error
+  if (restarting) return { restart: true }
   if (lostMessage) process.stderr.write(lostMessage + "\n")
   else if (client)
     process.stdout.write(
       "arco: agents keep running in the background. `arco` reopens the dashboard, `arco ls` lists them.\n",
     )
+  return {}
 }

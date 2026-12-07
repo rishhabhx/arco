@@ -63,8 +63,9 @@ Everything arco can do. The CLI and the dashboard stay thin.
 - `git/`: worktrees, diffs, merges. `coordination/`: reviews, handoffs (with `conversation.ts`, which reads each
   agent's record into the conversation the next agent gets), sub-agents, the arco agent (`orchestrator.ts`: the chat
   that runs arco for the user), pipelines, schedules, pull requests, projects. `skills/`: skills and plugins. `terminal/`: PTYs, Windows' ConPTY, answers to terminal
-  queries. `platform/`: paths, config, the store, notifications, releases and updates, and arco's font (`font.ts`,
-  with `zip.ts` to unpack its download).
+  queries. `platform/`: paths, config, the store, notifications, releases and updates (`update-check.ts`: whether a
+  newer arco is out, asked of the registry at most every six hours), and arco's font (`font.ts`, with `zip.ts` to
+  unpack its download).
 
 ### packages/cli
 
@@ -74,11 +75,17 @@ skills, system); `attach.ts` (a terminal attached to a session); `acp-bridge.ts`
 ### packages/tui
 
 `app.tsx` holds the screens (`Root`): the start screen (`splash.tsx`), the home tabs, a project's dashboard, and
-the arco code screen Esc opens on the home tabs (`ambient.tsx`).
+the arco code screen Esc opens on the home tabs (`ambient.tsx`). It also restarts the daemon on a newer arco once no
+agent is mid-turn, and quits asking the CLI to run the dashboard again after an update (`cli.ts` waits on the new one).
+
+- `offers/`: the screens arco puts over the home tabs, on its own once per start or when asked: arco's font beside
+  the terminal's (`font.tsx`) and a newer arco (`update.tsx`, which also looks for one in the background). Their state,
+  and the key hold that keeps the tabs under them from reacting, are in `ui/offers.ts`.
 
 - `home/`: the home tabs, one module each (`projects.tsx`, `accounts.tsx`, `skills.tsx`, `activity.tsx`,
   `settings.tsx`, `agent.tsx`), and the tab bar they share (`tabs.tsx`). The Activity tab's views are in
-  `home/activity/`, the Settings tab's usage-limit card in `home/settings/`.
+  `home/activity/`, the Settings tab's cards with parts of their own (usage limit, display, updates) in
+  `home/settings/`.
 - `dashboard.tsx` and `dashboard/`: a project's dashboard. Its state is made of parts (`screen`, `sessions`,
   `layout`, `changes`, `terminal`, `form`) that `dashboard/state.ts` puts together; `keys.ts` says what each key
   does; `view.tsx` draws it from `header`, `sidebar`, `session` (with `diff` and `details`) and `newsession`, with

@@ -9,9 +9,19 @@ What changed in each release of arco, newest first. The format follows
 
 - arco's own font, OpenMono Nerd (by Anomaly, SIL Open Font License): `arco font install` downloads it from its
   release (checksum checked) and installs it for you only, no administrator needed, then switches arco to Nerd Font
-  icons; `arco font use` makes it Windows Terminal's font, keeping a copy of its settings. Settings (Display) shows
-  whether it's installed and in use, with F and U for the same; the start screen says so too, and the install
-  scripts mention it.
+  icons; `arco font use` makes it Windows Terminal's font, keeping a copy of its settings; `arco font restore` puts
+  back the font and icons it replaced. Nothing is downloaded unasked: the dashboard offers it once on a screen of its
+  own (not now: again in a week; or never), showing the font and arco's icons as they are now beside how they'd be,
+  and gets and applies it only if you say so. Windows Terminal changes at once, and the same screen puts it back.
+  Settings (Display, `F`) opens it any time.
+- The dashboard says when a newer arco is out: it asks the npm registry for arco's latest
+  version as it starts and every six hours (nothing else is sent), says so in the header of every tab, and once per
+  version shows a screen to update now, not now, or skip that version. Updating runs `arco update`'s steps without
+  leaving the dashboard while agents keep running; then "restart now" opens the new arco in the same terminal, and the
+  daemon follows as soon as no agent is mid-turn, its agents continuing where they were. An update installed from
+  another terminal is noticed too. Settings has an Updates card: the version, how arco was installed, and switches to
+  stop looking (`v`, `[updates] check`) or to install updates on their own and only ask to restart (`y`,
+  `[updates] auto`, off by default).
 - The arco agent: a chat with one of your agents that runs arco for you (the Agent tab, `6`, or `arco agent` in a
   terminal). Ask it what's going on, to start work in your projects on a chosen agent, account and model, to wait on
   sessions, send them more, review, hand off or merge them. It's told in its chat when a session it started finishes

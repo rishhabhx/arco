@@ -12,6 +12,7 @@
 import { ArcoClient } from "@arco/core/client"
 import { ArcoError } from "@arco/core/protocol"
 import { VERSION } from "@arco/core/version"
+import { selfCommand } from "@arco/core/platform/paths"
 import { parseArgs } from "./args.ts"
 import type { CommandModule } from "./commands/shared.ts"
 import { HELP, VALUE_FLAGS } from "./help.ts"
@@ -27,6 +28,23 @@ const skills = () => import("./commands/skills.ts")
 const system = () => import("./commands/system.ts")
 const agent = () => import("./commands/agent.ts")
 const font = () => import("./commands/font.ts")
+
+/**
+ * the command this arco started as, taken before anything runs: an update renames the running executable aside on
+ * Windows, and restarting runs the one now at this path.
+ */
+const STARTED_AS = selfCommand()
+
+/**
+ * the dashboard asked to run again on a newer arco just installed: the same command, in this terminal, waited for
+ * (this process only waits, its screen already closed), its exit code passed on.
+ */
+async function relaunch(argv: string[]): Promise<number> {
+  process.stdin.pause()
+  process.on("SIGINT", () => {})
+  const p = Bun.spawn([...STARTED_AS, ...argv], { stdin: "inherit", stdout: "inherit", stderr: "inherit" })
+  return await p.exited
+}
 
 const areas: [() => Promise<CommandModule>, string[]][] = [
   [
@@ -84,8 +102,8 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === "hook") return runHook(argv)
   if (!cmd) {
     const { runTui } = await import("@arco/tui")
-    await runTui({ cwd: process.cwd() })
-    return 0
+    const r = await runTui({ cwd: process.cwd() })
+    return r.restart ? relaunch(argv) : 0
   }
 
   const mod = await COMMANDS.get(cmd)?.()

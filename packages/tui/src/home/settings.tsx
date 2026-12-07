@@ -1,6 +1,7 @@
 /**
  * the Settings tab: for each kind of work (task type), the agent, account, model and effort it
- * gets; every session's defaults; notifications and keeping the computer awake; and the icons.
+ * gets; every session's defaults; notifications and keeping the computer awake; the icons and arco's font
+ * (settings/display.tsx); and arco's updates (settings/updates.tsx).
  * changes are saved to config.toml at once.
  */
 import type { KeyEvent, MouseEvent, ScrollBoxRenderable } from "@opentui/core"
@@ -19,6 +20,7 @@ import {
   saveNotify,
   savePower,
   saveSessionDefaults,
+  saveUpdates,
   SESSION_PREFS,
   setDefaultType,
   TASK_TYPES,
@@ -32,13 +34,15 @@ import {
 } from "@arco/core"
 import { AGENT_COLOR, C, shortPath } from "../ui/theme.ts"
 import { Card, CARD_CHROME } from "../ui/card.tsx"
-import { fileLead, icon, iconStyle, lead, setIconStyle } from "../ui/icons.ts"
 import { fitHints } from "../ui/meters.ts"
 import { whoIs, type AccountRow } from "../ui/accounts.ts"
 import { PREF_TEXT } from "../ui/prefs.ts"
 import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
 import { ContinueCard } from "./settings/continue.tsx"
-import { ARCO_FONT, fontHowTo, fontStatus, installFont, useFontInWindowsTerminal } from "@arco/core/platform/font"
+import { DisplayCard, toggleIcons } from "./settings/display.tsx"
+import { UpdatesCard } from "./settings/updates.tsx"
+import { openOffer } from "../ui/offers.ts"
+import { lookForUpdate } from "../offers/update.tsx"
 import { click, onClick } from "../ui/mouse.ts"
 
 type Col = "agent" | "account" | "model" | "effort"
@@ -112,6 +116,22 @@ export function Settings(props: {
       flash(`power: ${e?.message ?? e}`, true)
     }
   }
+  /** whether arco looks for updates, and installs them on its own ([updates]). */
+  const [updatesCfg, setUpdatesCfg] = createSignal(loadUserConfig().updates)
+  const toggleUpdates = (k: "check" | "auto") => {
+    try {
+      const next = saveUpdates({ [k]: !updatesCfg()[k] })
+      setUpdatesCfg(next)
+      flash(
+        k === "check"
+          ? `look for updates: ${next.check ? "on" : "off"}`
+          : `install updates on their own: ${next.auto ? "on (the header then offers to restart)" : "off (arco asks first)"}`,
+      )
+      if (next.check) void lookForUpdate()
+    } catch (e: any) {
+      flash(`updates: ${e?.message ?? e}`, true)
+    }
+  }
   const toggleDefault = (k: SessionPref) => {
     try {
       const next = saveSessionDefaults({ [k]: !defaults()[k] })
@@ -122,73 +142,6 @@ export function Settings(props: {
     }
   }
 
-  /** arco's font: installed, and what the terminal uses (core's platform/font.ts). */
-  const [font, setFont] = createSignal(fontStatus())
-  const [fontBusy, setFontBusy] = createSignal(false)
-  let useArmed = false
-  const getFont = () => {
-    if (fontBusy()) return
-    if (font().installed) return flash(`${ARCO_FONT.family} is installed already.`)
-    setFontBusy(true)
-    flash(`Downloading ${ARCO_FONT.family} (about ${ARCO_FONT.megabytes} MB) from ${ARCO_FONT.home}…`)
-    void installFont()
-      .then(
-        () => {
-          setIconStyle("nerd")
-          setFont(fontStatus())
-          flash(
-            font().terminal
-              ? `${ARCO_FONT.family} is installed, and arco draws Nerd Font icons. U makes it ${font().terminal}'s font.`
-              : `${ARCO_FONT.family} is installed, and arco draws Nerd Font icons. ${fontHowTo()}`,
-          )
-        },
-        (e: any) => flash(`font: ${e?.message ?? e}`, true),
-      )
-      .finally(() => setFontBusy(false))
-  }
-  const useFont = () => {
-    const f = font()
-    if (!f.installed) return flash(`${ARCO_FONT.family} isn't installed yet: F gets it.`, true)
-    if (!f.terminal) return flash(fontHowTo())
-    if (f.inUse) return flash(`${f.terminal} uses ${ARCO_FONT.family} already.`)
-    if (!useArmed) {
-      useArmed = true
-      setTimeout(() => (useArmed = false), 4000)
-      return flash(`U again makes ${ARCO_FONT.family} ${f.terminal}'s font (its settings are kept in a copy first).`)
-    }
-    useArmed = false
-    try {
-      const r = useFontInWindowsTerminal()
-      setFont(fontStatus())
-      flash(`${f.terminal} now uses ${ARCO_FONT.family}${r.before ? ` (it used ${r.before})` : ""}.`)
-    } catch (e: any) {
-      flash(`font: ${e?.message ?? e}`, true)
-    }
-  }
-  const fontLine = () => {
-    const f = font()
-    if (fontBusy()) return { text: "downloading…", fg: C.cyan }
-    if (!f.installed)
-      return { text: `not installed · F gets it (about ${ARCO_FONT.megabytes} MB, for you only)`, fg: C.yellow }
-    if (f.inUse) return { text: `installed · ${f.terminal} uses it`, fg: C.green }
-    if (f.terminal)
-      return { text: `installed · ${f.terminal} uses ${f.terminalFace ?? "its default"} · U switches it`, fg: C.text }
-    return { text: `installed · ${fontHowTo()}`, fg: C.text }
-  }
-
-  const toggleIcons = () => {
-    const next = iconStyle() === "nerd" ? "plain" : "nerd"
-    try {
-      setIconStyle(next)
-    } catch (e: any) {
-      return flash(`icons: ${e?.message ?? e}`, true)
-    }
-    flash(
-      next === "nerd"
-        ? "Nerd Font icons: if you see boxes, your terminal's font has none; i switches back"
-        : "Plain symbols",
-    )
-  }
   /** a click on a profile's row: a cell selects it, the selected cell opens its choices; the name selects the row. */
   const rowMouse = (i: number) => (e: MouseEvent) => {
     const at = e.x - (e.currentTarget?.screenX ?? 0) - 3
@@ -351,9 +304,9 @@ export function Settings(props: {
       return
     }
     if (tabKey(key, props.tab, props.onTab)) return
-    // F gets arco's font, U makes it the terminal's (f and u switch notifications and resuming).
-    if (key.shift && key.name === "f") return getFont()
-    if (key.shift && key.name === "u") return useFont()
+    // F: arco's font beside yours; U: arco's updates (f and u switch notifications and resuming).
+    if (key.shift && key.name === "f") return openOffer("font")
+    if (key.shift && key.name === "u") return openOffer("update")
     switch (key.name) {
       case "up":
       case "k":
@@ -395,7 +348,11 @@ export function Settings(props: {
       case "a":
         return toggleAwake()
       case "i":
-        return toggleIcons()
+        return toggleIcons(flash)
+      case "v":
+        return toggleUpdates("check")
+      case "y":
+        return toggleUpdates("auto")
       case "pageup":
       case "pagedown":
         return scroll?.scrollBy((key.name === "pageup" ? -1 : 1) * Math.max(3, dims().height - 6))
@@ -481,7 +438,7 @@ export function Settings(props: {
       ? "⏎ save  esc cancel"
       : picker()
         ? "↑↓ choose  ⏎ pick  esc cancel"
-        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  c u n p sessions  w W at the limit  o b f a notify/power  i icons  PgUp PgDn scroll  ${TAB_KEYS}  esc back  q quit`
+        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  c u n p sessions  w W at the limit  o b f a notify/power  i icons  F font  U v y updates  PgUp PgDn scroll  ${TAB_KEYS}  esc back  q quit`
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
@@ -672,44 +629,10 @@ export function Settings(props: {
             </Card>
 
             <box height={1} />
-            <Card title="Display" icon="views" hint="i icons  F get the font  U use it" width={width()}>
-              <text wrapMode="none" {...click(toggleIcons)}>
-                <span style={{ fg: C.dim }}>{"icons".padEnd(NAME_W + 2)}</span>
-                <For each={["plain", "nerd"] as const}>
-                  {(o) => (
-                    <span
-                      style={{ fg: iconStyle() === o ? C.bg : C.text, bg: iconStyle() === o ? C.accent : undefined }}
-                    >
-                      {o === "plain" ? " plain symbols " : " Nerd Font icons "}
-                    </span>
-                  )}
-                </For>
-                <span style={{ fg: C.faint }}>{"  Nerd Font icons need a Nerd Font as the terminal's font"}</span>
-              </text>
-              <text wrapMode="none" {...click(() => (font().installed ? useFont() : getFont()))}>
-                <span style={{ fg: C.dim }}>{"font".padEnd(NAME_W + 2)}</span>
-                <span style={{ fg: C.text }}>{` ${ARCO_FONT.family}  `}</span>
-                <span style={{ fg: fontLine().fg }}>
-                  {fontLine().text.slice(0, Math.max(0, width() - NAME_W - 24))}
-                </span>
-              </text>
-              <text wrapMode="none" fg={C.faint}>
-                {`${"".padEnd(NAME_W + 3)}arco's font: by Anomaly, on Iosevka; ${ARCO_FONT.license} (${ARCO_FONT.home})`.slice(
-                  0,
-                  width() - 4,
-                )}
-              </text>
-              <text wrapMode="none">
-                <span style={{ fg: C.dim }}>{"looks like".padEnd(NAME_W + 2)}</span>
-                <span style={{ fg: C.green }}>{icon("check") + " "}</span>
-                <span style={{ fg: C.red }}>{icon("cross") + " "}</span>
-                <span style={{ fg: C.yellow }}>{icon("alert") + " " + icon("waiting") + " "}</span>
-                <span
-                  style={{ fg: C.accent }}
-                >{` ${lead("group")}demo  ${lead("branch")}arco/fix-login  ${fileLead("app.ts")}app.ts`}</span>
-                <span style={{ fg: C.purple }}>{`  ${icon("views")}2  ${lead("external")}VS Code`}</span>
-              </text>
-            </Card>
+            <DisplayCard width={width()} nameW={NAME_W} flash={flash} />
+
+            <box height={1} />
+            <UpdatesCard width={width()} nameW={NAME_W} cfg={updatesCfg()} onToggle={toggleUpdates} />
           </box>
         </box>
       </scrollbox>

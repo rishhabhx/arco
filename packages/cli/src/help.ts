@@ -192,10 +192,11 @@ Usage
   arco daemon run|start|stop|restart|status
                                 restart: a fresh daemon (after an update); its agents continue where they were
   arco doctor                   check agents, git, terminal, and daemon
-  arco font [install [--force] | use]
+  arco font [install [--force] | use | restore]
                                 arco's font, OpenMono Nerd (SIL OFL, openmono.com): whether it's installed;
                                 install downloads it for you only and turns on Nerd Font icons; use makes it
-                                Windows Terminal's font (its settings kept first)
+                                Windows Terminal's font (its settings kept first); restore puts back the
+                                font and icons it replaced
   arco agents [update [agent]]  the coding agents installed here, their versions and the latest;
                                 update one (or every outdated one) through the package manager that
                                 installed it (npm, bun, pnpm); others say how to update them
@@ -204,6 +205,7 @@ Usage
                                 drafts an issue in ~/.arco; it changes and posts nothing without asking
   arco update [latest|next|<version>] [--check]
                                 install another arco release with whatever installed this one (npm,
-                                bun, pnpm, yarn, or the install scripts); --check only looks
+                                bun, pnpm, yarn, or the install scripts); --check only looks. the
+                                dashboard says when one is out ([updates] check, auto in config.toml)
 
 Global options: --json  --help`
