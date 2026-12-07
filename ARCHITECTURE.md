@@ -74,9 +74,14 @@ Everything arco can do. The CLI and the dashboard stay thin.
   asked of arco; `codex.ts` over Codex's app-server, its approvals asked of arco; `acp.ts` for the rest), and what an
   agent taking a chat over from another is given (`context.ts`). The arco agent is a chat: arco's own, and one per
   project (`daemon/orchestrator.ts`, its project in `meta.project`).
-- `git/`: worktrees, diffs, merges. `coordination/`: reviews, handoffs (with `conversation.ts`, which reads each
+- `git/`: worktrees, diffs, merges, and the env files a new worktree gets (`env.ts`: every untracked `.env*` in the
+  main checkout, nested ones too). `coordination/`: reviews, handoffs (with `conversation.ts`, which reads each
   agent's record into the conversation the next agent gets), sub-agents, the arco agent (`orchestrator.ts`: the chat
-  that runs arco for the user), pipelines, schedules, pull requests, projects. `skills/`: skills and plugins. `terminal/`: PTYs, Windows' ConPTY, answers to terminal
+  that runs arco for the user), pipelines, schedules, pull requests, projects, and tasks across several repositories
+  (`workspace.ts`: in a folder that isn't a repository, `.arco/tasks/<name>` with a worktree of each repository the
+  task needs, on one branch). A session's repositories are its parts (`repoParts`: its one, or each of such a
+  task's); `daemon/parts.ts` reads and acts on its changes part by part (diffs with each repository's folder before
+  the paths, checkpoints in each at once, merges all-or-none, a pull request per repository that changed). `skills/`: skills and plugins. `terminal/`: PTYs, Windows' ConPTY, answers to terminal
   queries. `platform/`: paths, config, the store, notifications, releases and updates (`update-check.ts`: whether a
   newer arco is out, asked of the registry at most every six hours), and arco's font (`font.ts`, with `zip.ts` to
   unpack its download). Both downloads go through `download.ts`: into arco's home as they arrive, the rest asked

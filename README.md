@@ -57,6 +57,7 @@ arco                                              # open the dashboard
 arco new "fix the flaky auth test"                # start an agent in a new worktree
 arco new "add pagination" --agent codex --review  # another agent reviews it when done
 arco new "fix the flaky test" --agents claude,codex  # the same task, each in its own worktree
+arco new "add search" --repos fe,be                 # in a folder of several repos: a worktree of each, one branch
 arco ls                                           # every session, including ones arco didn't start
 arco attach <id>                                  # work in its terminal (Ctrl+] detaches)
 arco conflicts                                    # overlapping files and predicted merge conflicts
@@ -98,12 +99,24 @@ A repository's `arco.toml` is shared with everyone who works on it:
 
 ```toml
 [worktree]
-copy = [".env"]          # untracked files copied into each new worktree
+copy = ["certs/dev.pem"] # untracked files copied into each new worktree (every .env* is, nested ones too)
 setup = "bun install"    # runs before the agent starts
+base = "main"            # the branch new worktrees start from (default: the current one)
 
 [review]
 agent = "auto"           # a different provider reviews by default
 ```
+
+In a folder that holds several repositories (a product's frontend, backend and admin, each with its own history),
+its own `arco.toml` can name the ones a task works across by default:
+
+```toml
+[workspace]
+repos = ["fe", "be"]     # arco new there: a worktree of each, on one branch, in .arco/tasks/<title>
+```
+
+The task's agent works in that folder as it would in the folder itself; diffs, merges and pull requests go
+repository by repository.
 
 Pipelines (build, review, fix, land, best-of-N), project scripts and schedules (a prompt or pipeline every night, say) live there too; `arco pipelines`, `arco scripts` and `arco schedules` list them.
 Personal settings are in `~/.arco/config.toml`, and `arco settings` picks the agent, model and

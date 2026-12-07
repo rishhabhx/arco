@@ -5,8 +5,25 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Tasks across several repositories. In a folder that holds several (a frontend, a backend and an admin, each with
+  its own history), `arco new --repos fe,be` (or space on the repos in the dashboard's new-session form, or the
+  arco agent's `repos`) gives a task a folder of its own there, `.arco/tasks/<title>`, with a worktree of each
+  repository on one branch, laid out as in the folder. Its agent works across them as it would in the folder
+  itself, the folder's instructions and documents still around it (Claude Code gets the folder with `--add-dir`).
+  Each repository's setup runs in its worktree. Diffs show each repository's folder before its paths; checkpoints
+  and rewinds cover all of them; `arco merge` merges all of them or, on a conflict in any, none; `arco pr` opens a
+  pull request in each one that changed; removing it takes every worktree and the folder, and keeps the branches.
+  `[workspace] repos` in the folder's `arco.toml` names the default ones. Reviews, stacking and watching the pull
+  requests of such a task aren't there yet.
+- A new worktree gets every untracked env file of the main checkout (`.env`, `.env.local`, `apps/web/.env`…), not
+  only the ones `[worktree] copy` names; `[worktree] env = false` turns that off. `[worktree] base` sets the branch
+  new worktrees start from.
+
 ### Fixed
 
+- arco's lines in a session's terminal while it warms a worktree (`[worktree] warm`) end their line properly.
 - A session you removed no longer comes back as an agent arco didn't start. Its conversation stays where its agent
   keeps it, so a session that worked in a folder that's still there (not a worktree of its own) was listed again,
   for up to 12 hours, as an outside agent that `x` couldn't remove. The same goes for a conversation a session left
