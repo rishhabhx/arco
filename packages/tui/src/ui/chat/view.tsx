@@ -311,7 +311,9 @@ export function ChatView(p: ChatViewProps) {
                   const parts = [
                     t.end === "completed" ? null : t.end,
                     seconds(t.durationMs),
-                    t.tokens ? `${count(t.tokens.input)} in · ${count(t.tokens.output)} out` : null,
+                    t.tokens
+                      ? `${count(t.tokens.input)} in${t.tokens.cached ? ` (${count(t.tokens.cached)} cached)` : ""} · ${count(t.tokens.output)} out`
+                      : null,
                     t.costUSD ? `$${t.costUSD.toFixed(2)}` : null,
                   ].filter(Boolean)
                   return (

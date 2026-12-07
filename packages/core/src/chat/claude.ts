@@ -43,6 +43,10 @@ export class ClaudeChat implements ChatDriver {
     if (o.effort) args.push("--effort", o.effort)
     if (o.resumeId) args.push("--resume", o.resumeId)
     if (o.instructionsFile) args.push("--append-system-prompt-file", o.instructionsFile)
+    // "hi" costs about 14k tokens instead of 43k: Claude Code's coding tools are about 18k of them, the user's plugins
+    // and skills most of the rest.
+    if (o.lean)
+      args.push("--strict-mcp-config", "--setting-sources", "project,local", "--tools", "Read,Grep,Glob,Edit,Write")
     if (o.mcp) {
       args.push(
         "--mcp-config",
@@ -189,6 +193,7 @@ export class ClaudeChat implements ChatDriver {
             Number(u.cache_read_input_tokens ?? 0) +
             Number(u.cache_creation_input_tokens ?? 0),
           output: Number(u.output_tokens ?? 0),
+          cached: Number(u.cache_read_input_tokens ?? 0),
           costUSD: typeof m.total_cost_usd === "number" ? m.total_cost_usd : null,
         })
         if (m.is_error && typeof m.result === "string" && m.result) this.ev.error(m.result)

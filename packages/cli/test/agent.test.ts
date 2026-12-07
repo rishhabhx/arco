@@ -135,6 +135,11 @@ test.skipIf(!canRun)(
     expect(allowed).not.toContain("mcp__arco__merge_session")
     expect(allowed).not.toContain("mcp__arco")
     expect(JSON.parse(arg("--mcp-config")).mcpServers.arco.env.ARCO_MCP_TOOLS).toBe("agent")
+    // lean: arco's tools, reading files and its notes; none of the user's plugins, skills or other MCP servers.
+    expect(started.args).toEqual(expect.arrayContaining(["--strict-mcp-config", "--setting-sources", "project,local"]))
+    expect(arg("--tools")).toBe("Read,Grep,Glob,Edit,Write")
+    // its notes are in arco's folder.
+    expect(readFileSync(arg("--append-system-prompt-file"), "utf8")).toContain(path.join(home, "agent", "NOTES.md"))
     // asked again: the same one.
     expect((await arco("agent")).session.id).toBe(me.id)
     expect((await arco("agent", "status")).session.id).toBe(me.id)
@@ -237,6 +242,9 @@ test.skipIf(!canRun)(
       .at(-1)
     const file = started.args[started.args.indexOf("--append-system-prompt-file") + 1]
     expect(readFileSync(file, "utf8")).toContain(`the project at ${repo}`)
+    // its notes are arco's, never in the project.
+    expect(readFileSync(file, "utf8")).toContain(path.join(home, "agent", "NOTES.md"))
+    expect(readFileSync(file, "utf8")).not.toContain("NOTES.md in this folder")
   },
   60000,
 )

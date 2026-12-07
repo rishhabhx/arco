@@ -63,7 +63,8 @@ export type ChatItem =
       agent: AgentKind
       model: string | null
       accountId: string | null
-      tokens: { input: number; output: number } | null
+      /** input counts all of it, cached too; cached: what was read from the provider's cache (billed at a fraction). */
+      tokens: { input: number; output: number; cached?: number | null } | null
       costUSD: number | null
       durationMs: number
     })

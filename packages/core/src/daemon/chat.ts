@@ -46,7 +46,10 @@ export class ChatEngine {
   private queue: Queued[] = []
   private busy = false
   private asks = new Map<string, (a: { allow: boolean; always: boolean }) => void>()
-  private turn: { usage: { input: number; output: number; costUSD: number | null } | null; model: string | null } = {
+  private turn: {
+    usage: { input: number; output: number; cached: number | null; costUSD: number | null } | null
+    model: string | null
+  } = {
     usage: null,
     model: null,
   }
@@ -210,6 +213,7 @@ export class ChatEngine {
       effort: t.effort,
       resumeId,
       instructionsFile: i.meta.orchestrator === true ? this.instructions() : null,
+      lean: i.meta.orchestrator === true,
       mcp: tools ? { command: tools.argv[0]!, args: tools.argv.slice(1), env: tools.env, allow: tools.allow } : null,
     }
     const ev = this.events(t)
@@ -229,7 +233,8 @@ export class ChatEngine {
     const project = str(i.meta.project)
     writeFileSync(
       file,
-      AGENT_INSTRUCTIONS +
+      // its notes are arco's, in arco's folder: never in a project it runs in.
+      AGENT_INSTRUCTIONS.replace("in NOTES.md in this folder", `in ${path.join(paths.agent, "NOTES.md")}`) +
         (project
           ? `\n\n## This chat\n\nYou're the arco agent of the project at ${i.worktreePath} (${path.basename(i.worktreePath)}). Its work starts there unless the user names another project.\n`
           : ""),
@@ -380,7 +385,7 @@ export class ChatEngine {
       agent: t.agent,
       model: this.turn.model ?? t.model,
       accountId: t.accountId,
-      tokens: u ? { input: u.input, output: u.output } : null,
+      tokens: u ? { input: u.input, output: u.output, cached: u.cached } : null,
       costUSD: u?.costUSD ?? null,
       durationMs: Date.now() - started,
     })

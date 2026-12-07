@@ -10,6 +10,11 @@ What changed in each release of arco, newest first. The format follows
 - `arco agent` opens the arco agent's chat in the dashboard, instead of attaching to an agent's terminal. An arco
   agent from before (in a terminal) is replaced by a chat the first time it's opened, in the Agent tab too, where
   writing to it said "isn't a chat"; its old conversation stays in its session.
+- The arco agent on Claude Code reads about a third of the tokens per message ("hi": about 12k instead of 37k): it
+  starts with arco's tools, reading files and writing its notes, and without Claude Code's coding tools, your
+  plugins, skills, hooks and other MCP servers, which it doesn't use (it gives the work to sessions). Its notes are
+  kept in arco's folder, never in a project it runs in. A turn's tokens say how many were cached (read again at a
+  fraction of the price).
 
 ### Added
 

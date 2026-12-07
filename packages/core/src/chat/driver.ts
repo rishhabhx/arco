@@ -31,7 +31,8 @@ export interface DriverEvents {
   session(id: string): void
   /** the model the agent says it runs. */
   model(m: string): void
-  usage(u: { input: number; output: number; costUSD: number | null }): void
+  /** the turn's tokens: input (all of it, cached too), of which cached, and output. */
+  usage(u: { input: number; output: number; cached: number | null; costUSD: number | null }): void
   /** plan limits, when the agent says them mid-turn. */
   limits(l: UsageInfo["limits"]): void
   /** something went wrong that the user should see. */
@@ -50,6 +51,12 @@ export interface DriverOptions {
   instructionsFile: string | null
   /** arco's tools, as an MCP server; `allow`: the ones that never ask. */
   mcp: { command: string; args: string[]; env: Record<string, string>; allow?: string[] } | null
+  /**
+   * the arco agent: arco's tools, reading files and writing its notes, and nothing else the agent would load (the
+   * user's plugins, skills, hooks and other MCP servers, its coding tools). it gives the work to sessions, and each
+   * message costs a third of the tokens.
+   */
+  lean?: boolean
 }
 
 export interface TurnResult {

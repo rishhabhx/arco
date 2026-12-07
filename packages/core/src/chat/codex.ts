@@ -180,6 +180,7 @@ export class CodexChat implements ChatDriver {
           this.ev.usage({
             input: Number(t.inputTokens ?? 0),
             output: Number(t.outputTokens ?? 0) + Number(t.reasoningOutputTokens ?? 0),
+            cached: typeof t.cachedInputTokens === "number" ? t.cachedInputTokens : null,
             costUSD: null,
           })
         return
