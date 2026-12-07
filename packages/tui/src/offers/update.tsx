@@ -12,6 +12,7 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { compareVersions, loadUserConfig, updateArco, VERSION, type InstallKind } from "@arco/core"
 import { packageManagerCommand } from "@arco/core/platform/release"
 import { detectInstall } from "@arco/core/platform/update"
+import { progressText } from "@arco/core/platform/download"
 import {
   CHECK_EVERY_MS,
   checkForUpdate,
@@ -68,15 +69,25 @@ export function watchUpdates(): { stop: () => void; first: Promise<void> } {
   }
 }
 
-/** installs `version` (the latest by default) the way arco was installed, saying each step in the header. */
+/**
+ * installs `version` (the latest by default) the way arco was installed, saying each step in the header. a download
+ * cut short is kept: running it again carries on from there.
+ */
 export async function runUpdate(version = "latest") {
   if (update().busy) return
-  patchUpdate({ busy: "starting", error: null })
+  patchUpdate({ busy: "starting", percent: null, error: null })
   try {
-    const r = await updateArco(version, (line) => patchUpdate({ busy: line }), process.execPath, { quiet: true })
-    patchUpdate({ busy: null, installed: r.updated ? r.to : update().installed })
+    const r = await updateArco(version, (line) => patchUpdate({ busy: line }), process.execPath, {
+      quiet: true,
+      progress: (p) =>
+        patchUpdate({
+          busy: `downloading ${version}: ${progressText(p)}`,
+          percent: p.total ? Math.floor((p.done / p.total) * 100) : null,
+        }),
+    })
+    patchUpdate({ busy: null, percent: null, installed: r.updated ? r.to : update().installed })
   } catch (e: any) {
-    patchUpdate({ busy: null, error: `${e?.message ?? e}${e?.next ? ` (${e.next})` : ""}` })
+    patchUpdate({ busy: null, percent: null, error: `${e?.message ?? e}${e?.next ? ` (${e.next})` : ""}` })
   }
 }
 

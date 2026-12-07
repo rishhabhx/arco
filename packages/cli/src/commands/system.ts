@@ -4,6 +4,7 @@ import { ArcoError } from "@arco/core/protocol"
 import { paths } from "@arco/core/platform/paths"
 import { type SessionInfo, AGENT_KINDS, type AgentKind } from "@arco/core/types"
 import { CHANNELS, checkUpdate, updateArco } from "@arco/core/platform/update"
+import { progressText, type DownloadProgress } from "@arco/core/platform/download"
 import { loadUserConfig } from "@arco/core/platform/config"
 import { attach } from "../attach.ts"
 import { flagText, out, triagePrompt, agentTable, restartText } from "./shared.ts"
@@ -93,7 +94,28 @@ async function selfUpdateCommand({ rest, flags, json }: OfflineCtx): Promise<num
     )
     return 0
   }
-  const r = await updateArco(spec, (line) => process.stderr.write(line + "\n"))
+  // on a terminal, the download's progress is one line, written over as it goes; elsewhere, a line every tenth.
+  let over = false
+  const endLine = () => {
+    if (over) process.stderr.write("\n")
+    over = false
+  }
+  const progress = process.stderr.isTTY
+    ? (p: DownloadProgress) => {
+        process.stderr.write(`\r\x1b[2K${progressText(p)}`)
+        over = true
+      }
+    : undefined
+  const say = (line: string) => {
+    endLine()
+    process.stderr.write(line + "\n")
+  }
+  let r: Awaited<ReturnType<typeof updateArco>>
+  try {
+    r = await updateArco(spec, say, process.execPath, { progress })
+  } finally {
+    endLine()
+  }
   // the daemon keeps running the version it started with. with no agent mid-turn it restarts on
   // the new one now, and its agents continue there; otherwise that's for the user to choose.
   let daemon: { version: string; atWork: number | null; restarted: DaemonRestart | null } | null = null

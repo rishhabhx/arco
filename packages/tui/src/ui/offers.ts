@@ -25,6 +25,8 @@ export interface UpdateState {
   installed: string | null
   /** an update running now: the last line it printed. */
   busy: string | null
+  /** how much of its download is here, 0 to 100, when that's known. */
+  percent: number | null
   /** why the last update or check failed. */
   error: string | null
   /** the daemon runs an older arco until no agent is mid-turn, then restarts on this one. */
@@ -35,6 +37,7 @@ const [update, setUpdate] = createSignal<UpdateState>({
   newer: null,
   installed: null,
   busy: null,
+  percent: null,
   error: null,
   daemonBehind: null,
 })
@@ -44,7 +47,7 @@ export const patchUpdate = (p: Partial<UpdateState>) => setUpdate((u) => ({ ...u
 /** the header's word about updates: a restart waiting, a newer arco out, or nothing. */
 export function updateBadge(): { text: string; tone: "ready" | "out" | "busy" } | null {
   const u = update()
-  if (u.busy) return { text: "updating arco…", tone: "busy" }
+  if (u.busy) return { text: u.percent === null ? "updating arco…" : `updating arco · ${u.percent}%`, tone: "busy" }
   if (u.installed) return { text: `↻ restart for ${u.installed}`, tone: "ready" }
   if (u.newer?.newer && !u.newer.skipped) return { text: `↑ arco ${u.newer.latest} is out`, tone: "out" }
   if (u.daemonBehind) return { text: `daemon ${u.daemonBehind} → ${VERSION} once agents finish`, tone: "busy" }

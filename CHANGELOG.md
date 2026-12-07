@@ -5,6 +5,17 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Updating arco (`arco update`, or the dashboard's update screen) no longer fails on a slow or unsteady connection.
+  The download used to have ten minutes to arrive in one piece; a dropped connection ("ECONNRESET: The socket
+  connection was closed unexpectedly") or a slow line lost all of it. Now it comes into arco's home as it arrives,
+  a dropped or stalled connection is asked for the rest, and what came is kept, so trying again carries on from
+  there. The dashboard shows how far it is, how fast it comes and how long is left (and the percentage in the
+  header); `arco update` shows the same on one line. arco's font downloads the same way.
+- Errors reaching the npm registry say what went wrong in a few words, without the runtime's advice about
+  `verbose: true`.
+
 ## [0.2.4] - 2026-12-07
 
 ### Added
