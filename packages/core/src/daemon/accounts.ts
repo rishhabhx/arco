@@ -5,8 +5,9 @@ import { accountStatus } from "../accounts/status.ts"
 import { GATEWAYS, loadGatewayKey } from "../accounts/gateways.ts"
 import { summarizeUsage } from "../accounts/usage.ts"
 import { loadUserConfig } from "../platform/config.ts"
-import { LIVE_STATUSES, type AccountInfo, type AccountStatus } from "../types.ts"
+import { LIVE_STATUSES, type AccountInfo, type AccountStatus, type UsageInfo } from "../types.ts"
 import { LIMIT_UNKNOWN_HOLD_MS } from "./shared.ts"
+import { probedLimits } from "./probes.ts"
 
 /** how near an account is to its plan's limit, as far as arco knows. */
 export interface AccountLimit {
@@ -16,24 +17,37 @@ export interface AccountLimit {
   resetAt: number | null
   /** the most used of its limit windows, in percent, when its agent reports them; else null. */
   usedPercent: number | null
-  /** hit: an agent on it hit the limit. records: its agent's records report the windows. unknown: neither. */
-  source: "hit" | "records" | "unknown"
+  /**
+   * hit: an agent on it hit the limit. records: its agent's records report the windows. probe: its agent said so when
+   * asked (daemon/probes.ts). unknown: none of these.
+   */
+  source: "hit" | "records" | "probe" | "unknown"
 }
 
-/** each account's limit: what agents on it hit (until it resets), and the windows their records report. */
+/**
+ * each account's limit: what agents on it hit (until it resets), and the windows their records report or its agent
+ * said when asked, whichever was read last.
+ */
 export function accountLimits(d: Daemon, now = Date.now()): Map<string, AccountLimit> {
   const out = new Map<string, AccountLimit>()
   const usage = summarizeUsage(d.allSessions(), { windowHours: loadUserConfig().watch.windowHours })
-  for (const row of usage.accounts) {
-    const windows = (row.limits ?? []).filter((l) => !l.resetsAt || l.resetsAt > now)
+  const read = new Map<string, { limits: UsageInfo["limits"]; at: number; source: "records" | "probe" }>()
+  for (const row of usage.accounts)
+    if (row.limits?.length) read.set(row.key, { limits: row.limits, at: row.limitsAt ?? 0, source: "records" })
+  for (const id of d.probes.keys()) {
+    const p = probedLimits(d, id, read.get(id)?.at ?? 0)
+    if (p) read.set(id, { ...p, source: "probe" })
+  }
+  for (const [id, r] of read) {
+    const windows = (r.limits ?? []).filter((l) => !l.resetsAt || l.resetsAt > now)
     if (!windows.length) continue
     const used = Math.max(...windows.map((l) => l.usedPercent))
     const full = windows.filter((l) => l.usedPercent >= 99.5 && l.resetsAt)
-    out.set(row.key, {
+    out.set(id, {
       limited: full.length > 0,
       resetAt: full.length ? Math.max(...full.map((l) => l.resetsAt!)) : null,
       usedPercent: Math.round(used),
-      source: "records",
+      source: r.source,
     })
   }
   for (const [id, hit] of d.limitedAccounts) {

@@ -42,6 +42,7 @@ import { changesHandlers } from "./daemon/handlers/changes.ts"
 import { projectsHandlers } from "./daemon/handlers/projects.ts"
 import { workHandlers } from "./daemon/handlers/work.ts"
 import { accountsHandlers } from "./daemon/handlers/accounts.ts"
+import type { ProbeState } from "./daemon/probes.ts"
 import { skillsHandlers } from "./daemon/handlers/skills.ts"
 import { agentHandlers } from "./daemon/handlers/agent.ts"
 import {
@@ -140,6 +141,8 @@ export class Daemon {
   agyLimits: { limits: UsageInfo["limits"]; at: number; pending: boolean } = { limits: null, at: 0, pending: false }
   /** who each account is signed in as, asked at most every 2 minutes (or when asked to refresh). */
   accountStatuses = new Map<string, { at: number; value: Promise<AccountStatus> }>()
+  /** what each account's agent said about it when asked directly: email, plan, limits, models (daemon/probes.ts). */
+  probes = new Map<string, ProbeState>()
   /** gateway accounts' keys, read from where they're kept as the daemon starts and kept here after. */
   gatewayKeys = new Map<string, string>()
   /** accounts an agent hit the plan's limit on: when, and when it resets if the agent said (accounts.ts). */

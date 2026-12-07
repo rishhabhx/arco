@@ -18,6 +18,108 @@ if (args.includes("--version")) {
   process.stdout.write("0.0.0 (stand-in)\n")
   process.exit(0)
 }
+// stream-json (-p --input-format stream-json): control requests and turns, one JSON message a line each way.
+//   initialize       its login's email, and two models
+//   get_usage        5h and weekly windows: <config>/fake-usage.json ({"five": n, "week": n}) or 12% and 34%
+//   set_model        what the next turns say they run on
+//   a user message   "ok: <text>" as one assistant message and a result. "ask <tool>" asks arco first whether
+//                    <tool> may run (can_use_tool) and says what it was told; "write <name>.txt" writes it.
+// --resume <id> goes on with that conversation; otherwise a new one, its id from FAKE_CLAUDE_SESSION or made up.
+if (args[args.indexOf("--input-format") + 1] === "stream-json") {
+  const cfg = process.env.CLAUDE_CONFIG_DIR || null
+  const login = cfg && fs.existsSync(path.join(cfg, "fake-login.json")) ? JSON.parse(fs.readFileSync(path.join(cfg, "fake-login.json"), "utf8")) : null
+  const usageFile = cfg && path.join(cfg, "fake-usage.json")
+  const valueOf = (name) => {
+    const i = args.indexOf(name)
+    return i >= 0 ? args[i + 1] : null
+  }
+  const session = valueOf("--resume") || process.env.FAKE_CLAUDE_SESSION || `fake-${process.pid}-${Date.now()}`
+  let model = valueOf("--model") || "default"
+  let started = false
+  let seq = 0
+  const asked = new Map()
+  const send = (m) => process.stdout.write(JSON.stringify(m) + "\n")
+  const ask = (request) =>
+    new Promise((resolve) => {
+      const id = `fake-${++seq}`
+      asked.set(id, resolve)
+      send({ type: "control_request", request_id: id, request })
+    })
+  const iso = (ms) => new Date(Date.now() + ms).toISOString()
+  async function turn(text) {
+    if (!started) {
+      started = true
+      send({ type: "system", subtype: "init", session_id: session, model, cwd: process.cwd(), tools: ["Bash", "Write"] })
+    }
+    let reply = `ok: ${text}`
+    const tool = /\bask (\w+)/.exec(text)
+    if (tool) {
+      const id = `toolu_${++seq}`
+      send({ type: "assistant", session_id: session, message: { id: `msg_${seq}`, role: "assistant", model, content: [{ type: "tool_use", id, name: tool[1], input: { command: "echo hi" } }] } })
+      const answer = await ask({ subtype: "can_use_tool", tool_name: tool[1], input: { command: "echo hi" }, tool_use_id: id })
+      const allowed = answer && answer.behavior === "allow"
+      send({ type: "user", session_id: session, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: allowed ? "hi" : "denied", is_error: !allowed }] } })
+      reply = allowed ? `${tool[1]} was allowed` : `${tool[1]} was denied`
+    }
+    for (const m of text.matchAll(/write ([\w.-]+\.txt)/g)) fs.writeFileSync(m[1], `${m[1]}\n`)
+    send({ type: "assistant", session_id: session, message: { id: `msg_${++seq}`, role: "assistant", model, content: [{ type: "text", text: reply }] } })
+    send({ type: "result", subtype: "success", is_error: false, session_id: session, result: reply, usage: { input_tokens: 10, output_tokens: 5 }, total_cost_usd: 0 })
+  }
+  let chain = Promise.resolve()
+  let buf = ""
+  process.stdin.setEncoding("utf8")
+  process.stdin.on("data", (d) => {
+    buf += d
+    let i
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim()
+      buf = buf.slice(i + 1)
+      if (!line) continue
+      const m = JSON.parse(line)
+      if (m.type === "control_response") {
+        const r = m.response || {}
+        const resolve = asked.get(r.request_id)
+        asked.delete(r.request_id)
+        if (resolve) resolve(r.subtype === "success" ? r.response : null)
+        continue
+      }
+      if (m.type === "control_request") {
+        const r = m.request || {}
+        const ok = (response) => send({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response } })
+        if (r.subtype === "initialize")
+          ok({
+            account: { email: login ? login.email : null, organization: null, subscriptionType: login ? "max" : null },
+            models: [
+              { value: "default", displayName: "Default" },
+              { value: "haiku", displayName: "Haiku", supportedEffortLevels: ["low", "high"] },
+            ],
+          })
+        else if (r.subtype === "get_usage") {
+          const u = usageFile && fs.existsSync(usageFile) ? JSON.parse(fs.readFileSync(usageFile, "utf8")) : { five: 12, week: 34 }
+          ok({
+            subscription_type: "max",
+            rate_limits_available: Boolean(login),
+            rate_limits: {
+              five_hour: { utilization: u.five, resets_at: iso(2 * 3600_000) },
+              seven_day: { utilization: u.week, resets_at: iso(5 * 86400_000) },
+            },
+          })
+        } else if (r.subtype === "set_model") {
+          model = r.model || "default"
+          ok({})
+        } else if (r.subtype === "interrupt") ok({})
+        else send({ type: "control_response", response: { subtype: "error", request_id: m.request_id, error: `unknown ${r.subtype}` } })
+        continue
+      }
+      if (m.type === "user") {
+        const text = (m.message.content || []).map((c) => c.text || "").join("")
+        chain = chain.then(() => turn(text))
+      }
+    }
+  })
+  process.stdin.on("end", () => chain.then(() => process.exit(0)))
+  return
+}
 // -p: one answer and out. asked to name a task, it names it, but only in a run arco marks as its
 // own and that leaves no saved conversation behind (one would show up as a session).
 if (args.includes("-p")) {

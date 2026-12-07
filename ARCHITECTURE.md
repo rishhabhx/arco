@@ -53,10 +53,13 @@ Everything arco can do. The CLI and the dashboard stay thin.
   `ArcoClient.request` is checked against it.
 - `protocol.ts` (the framing), `client.ts` (`ArcoClient`), `types.ts` (sessions, accounts, projects).
 - `agents/`: how each agent is started and heard from. `adapters.ts` has one adapter per agent (its command line,
-  hooks, how to resume); `acp.ts` speaks the Agent Client Protocol; `mcp.ts` serves arco's own tools over MCP: the sub-agent
+  hooks, how to resume); `acp.ts` speaks the Agent Client Protocol (and serves as the JSON-RPC client for Codex's
+  app-server); `claude-stream.ts` speaks Claude Code's stream-json; `mcp.ts` serves arco's own tools over MCP: the sub-agent
   tools every agent gets (`mcp/subagents.ts`), and the arco agent's, for running arco (`mcp/agent.ts`).
 - `accounts/`: several logins per agent (profiles), gateway accounts, plan limits, usage, models. `status.ts` asks
-  who each is signed in as; `carry.ts` moves a conversation to another account.
+  who each is signed in as; `probe.ts` asks Claude Code and Codex about an account without a prompt (email, plan,
+  limit windows, models; `daemon/probes.ts` keeps the answers, asked again when a screen wants them five minutes
+  on); `carry.ts` moves a conversation to another account.
 - `records/`: agents' own records, read incrementally. `watch.ts` turns them into live sessions (one module per
   agent: `claude.ts`, `codex.ts`, `antigravity.ts`, `opencode.ts`); `activity.ts` counts them for the Activity tab;
   `lines.ts` reads a file a piece at a time.

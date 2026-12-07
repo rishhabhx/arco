@@ -15,6 +15,13 @@ if (args.includes("--version")) {
   process.stdout.write("codex-cli 0.0.0 (stand-in)\n")
   process.exit(0)
 }
+// app-server: JSON-RPC, one message a line each way: initialize,
+// account/read (the login in $CODEX_HOME/fake-login.json), account/rateLimits/read (5h and weekly, from
+// $CODEX_HOME/fake-usage.json or 20% and 40%), model/list (two models), and turns (appServer below).
+if (args[0] === "app-server") {
+  appServer()
+  return
+}
 const overrides = []
 const positional = []
 for (let i = 0; i < args.length; i++) {
@@ -166,3 +173,49 @@ process.stdin.on("data", (d) => {
   }, 400)
 })
 setInterval(() => {}, 1000)
+
+// Codex's app-server, as arco asks it about an account and runs a chat on it.
+function appServer() {
+  const home = process.env.CODEX_HOME || ""
+  const read = (f, fallback) => (home && fs.existsSync(path.join(home, f)) ? JSON.parse(fs.readFileSync(path.join(home, f), "utf8")) : fallback)
+  const login = read("fake-login.json", null)
+  const send = (m) => process.stdout.write(JSON.stringify(m) + "\n")
+  const reply = (id, result) => send({ id, result })
+  const inSeconds = (s) => Math.floor(Date.now() / 1000) + s
+  let buf = ""
+  process.stdin.setEncoding("utf8")
+  process.stdin.on("data", (d) => {
+    buf += d
+    let i
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim()
+      buf = buf.slice(i + 1)
+      if (!line) continue
+      const m = JSON.parse(line)
+      if (m.method === undefined || m.id === undefined) continue
+      if (m.method === "initialize") reply(m.id, { userAgent: "codex-stand-in" })
+      else if (m.method === "account/read")
+        reply(m.id, { account: login ? { type: "chatgpt", email: login.email, planType: "plus", workspaceName: null } : null, requiresOpenaiAuth: true })
+      else if (m.method === "account/rateLimits/read") {
+        const u = read("fake-usage.json", { five: 20, week: 40 })
+        reply(m.id, {
+          rateLimits: {
+            limitId: "codex",
+            primary: { usedPercent: u.five, windowDurationMins: 300, resetsAt: inSeconds(3600) },
+            secondary: { usedPercent: u.week, windowDurationMins: 10080, resetsAt: inSeconds(4 * 86400) },
+            planType: "plus",
+          },
+        })
+      } else if (m.method === "model/list")
+        reply(m.id, {
+          data: [
+            { id: "m1", model: "gpt-stand-in", displayName: "Stand-in", hidden: false, isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }] },
+            { id: "m2", model: "gpt-hidden", displayName: "Hidden", hidden: true, isDefault: false, supportedReasoningEfforts: [] },
+          ],
+          nextCursor: null,
+        })
+      else send({ id: m.id, error: { code: -32601, message: `stand-in has no ${m.method}` } })
+    }
+  })
+  process.stdin.on("end", () => process.exit(0))
+}

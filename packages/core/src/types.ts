@@ -102,6 +102,33 @@ export interface AccountStatus {
   checkedAt: number
 }
 
+/** a model an agent offers, as it lists them: its id (what --model takes), its name, and the efforts it takes. */
+export interface ModelChoice {
+  id: string
+  label: string
+  /** the reasoning efforts it takes, or null when it takes none (or doesn't say). */
+  efforts: string[] | null
+  isDefault: boolean
+}
+
+/**
+ * what an account's agent said about the account when arco asked it directly, without a prompt (accounts/probe.ts):
+ * who it's signed in as, the plan, how much of the plan's limits is used, and the models it offers.
+ */
+export interface AccountProbe {
+  email: string | null
+  org: string | null
+  plan: string | null
+  /** plan-limit windows as the agent reported them; null when it reports none (an API key, a plan without them). */
+  limits: UsageInfo["limits"]
+  models: ModelChoice[] | null
+  /** how it was asked: "claude get_usage", "codex app-server". */
+  source: string
+  at: number
+  /** why asking failed, when it did (the rest is then what an earlier probe found, or null). */
+  error: string | null
+}
+
 /** a folder the user works in, saved under a name: one repo, or a parent of several. */
 export interface ProjectInfo {
   id: string

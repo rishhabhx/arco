@@ -22,6 +22,7 @@ import { listModels } from "../../accounts/profiles.ts"
 import type { AccountInfo, AccountProvider, AccountStatus, AgentKind, Gateway } from "../../types.ts"
 import { accountLimits, busyByAccount, signingIn, statusOf, type AccountLimit } from "../accounts.ts"
 import { createSession } from "../processes.ts"
+import { accountProbes, probedLimits } from "../probes.ts"
 
 /** an account as listed: its agents running, a sign-in in progress, and (when asked) who it's signed in as. */
 export type AccountRow = AccountInfo & { running: number; signingIn: string | null; status?: AccountStatus }
@@ -239,10 +240,27 @@ export function accountsHandlers(d: Daemon) {
         accounts: d.store.listAccounts(),
         colorsKnown: Boolean(d.colors),
       }),
-    "usage.summary": (_c, p: { repoPath?: string | null }) =>
-      summarizeUsage(d.allSessions(), {
+    "usage.summary": (_c, p: { repoPath?: string | null }) => {
+      const u = summarizeUsage(d.allSessions(), {
         repoPath: p?.repoPath ? path.resolve(String(p.repoPath)) : null,
         windowHours: loadUserConfig().watch.windowHours,
+      })
+      // an account's limits as its agent said them when asked, when that's newer than its records.
+      for (const r of u.accounts) {
+        const probed = probedLimits(d, r.key, r.limitsAt ?? 0)
+        if (probed) Object.assign(r, { limits: probed.limits, limitsSource: "reported", limitsAt: probed.at })
+      }
+      return u
+    },
+    /**
+     * what each account's agent says about it when asked: email, plan, limits and models (Claude Code, Codex). stale
+     * ones are asked again in the background; `refresh` asks now and waits.
+     */
+    "account.probes": (_c, p: { ids?: string[]; refresh?: boolean }) =>
+      accountProbes(d, {
+        ids: Array.isArray(p?.ids) ? p.ids.map(String) : undefined,
+        refresh: Boolean(p?.refresh),
+        wait: Boolean(p?.refresh),
       }),
   } satisfies Record<string, Handler>
 }

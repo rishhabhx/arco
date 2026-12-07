@@ -48,6 +48,8 @@ export function isolatedEnv(tmp: string, name: string, opts: EnvOptions = {}): I
     CODEX_HOME: path.join(tmp, "codex"),
     XDG_DATA_HOME: path.join(tmp, "xdg"),
     ...(opts.watch ? {} : { ARCO_WATCH: "0" }),
+    // no agent is asked about its account (daemon/probes.ts).
+    ARCO_PROBE: "0",
     ...opts.extra,
   }
   delete env.ARCO_SESSION_ID

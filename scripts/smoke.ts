@@ -27,6 +27,7 @@ const env: Record<string, string> = {
   ARCO_FONT_DIR: path.join(tmp, "fonts"),
   ARCO_TERMINAL_SETTINGS: "",
   ARCO_NO_UPDATE_CHECK: "1",
+  ARCO_PROBE: "0",
 }
 delete env.ARCO_SELF
 delete env.ARCO_SESSION_ID

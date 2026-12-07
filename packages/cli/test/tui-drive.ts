@@ -31,6 +31,8 @@ const env: Record<string, string> = {
   ARCO_FONT_DIR: path.join(tmp, "fonts"),
   ARCO_TERMINAL_SETTINGS: "",
   NPM_CONFIG_REGISTRY: `http://127.0.0.1:${registry.port}`,
+  // no agent is asked about its account: the fake ones don't speak stream-json.
+  ARCO_PROBE: "0",
   // what's copied goes to a file the checks read, not to this machine's clipboard.
   ARCO_CLIPBOARD_FILE: path.join(tmp, "copied.txt"),
   ARCO_HOME: path.join(tmp, "home"),
