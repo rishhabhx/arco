@@ -15,6 +15,7 @@
  * which its sessions run on.
  */
 import path from "node:path"
+import os from "node:os"
 import { createHash } from "node:crypto"
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { CONPTY_VERSION } from "../packages/core/src/terminal/conpty.ts"
@@ -85,16 +86,29 @@ function buildHook(): boolean {
   const hookName = t.platform === "win32" ? "arco-hook.exe" : "arco-hook"
   const hookOut = path.join(outDir, hookName)
   rmSync(hookOut, { force: true })
-  const cargo = Bun.which("cargo")
-  if (!cargo || !hookTriple) {
-    console.error(`arco-hook not built: ${cargo ? `no Rust triple for ${target}` : "no Rust toolchain (rustup.rs)"}`)
+  // Rust's tools on the PATH, or where rustup puts them: a terminal opened before Rust was installed, or whose PATH
+  // never had that folder, finds them there. cargo gets the same PATH, for rustc.
+  const env: Record<string, string> = { ...(process.env as Record<string, string>) }
+  const pathKey = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH"
+  const rustBin = path.join(process.env.CARGO_HOME || path.join(os.homedir(), ".cargo"), "bin")
+  env[pathKey] = [env[pathKey], rustBin].filter(Boolean).join(path.delimiter)
+  const cargo = Bun.which("cargo", { PATH: env[pathKey] })
+  const rustup = Bun.which("rustup", { PATH: env[pathKey] })
+  if (!cargo || !rustup || !hookTriple) {
+    console.error(
+      `arco-hook not built: ${cargo && rustup ? `no Rust triple for ${target}` : "no Rust toolchain (rustup.rs)"}`,
+    )
     return false
   }
   // linux-arm64 is linked by Rust's own linker: the musl build needs nothing from the system.
-  const env: Record<string, string> = { ...(process.env as Record<string, string>) }
   if (hookTriple === "aarch64-unknown-linux-musl" && process.arch !== "arm64")
     env.CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER = "rust-lld"
-  const added = Bun.spawnSync(["rustup", "target", "add", hookTriple], { env, stdout: "ignore", stderr: "inherit" })
+  const added = Bun.spawnSync([rustup, "target", "add", hookTriple], {
+    env,
+    stdout: "ignore",
+    stderr: "inherit",
+    windowsHide: true,
+  })
   const built = Bun.spawnSync([cargo, "build", "--release", "--locked", "-p", "arco-hook", "--target", hookTriple], {
     cwd: root,
     env,
