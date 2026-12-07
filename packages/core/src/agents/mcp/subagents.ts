@@ -12,7 +12,7 @@ import {
   type PullResult,
   type WaitResult,
 } from "../../coordination/subagents.ts"
-import type { SessionInfo } from "../../types.ts"
+import type { AgentKind, SessionInfo } from "../../types.ts"
 import type { Requester } from "../mcp.ts"
 import { formatAccounts } from "./accounts.ts"
 
@@ -21,7 +21,9 @@ export const INSTRUCTIONS = `arco runs coding agents side by side. These tools s
 - research sub-agents investigate read-only in your checkout and report back in their final message. Use them to explore several questions or parts of the code at once, or to get independent opinions from different agents.
 - build sub-agents make changes in their own git worktree, started from your current files. When one finishes, read its summary, then pull its changes into your checkout and check them.
 
-Give each sub-agent a self-contained task: it doesn't see this conversation. Start several in one call when the work splits; then call wait, which returns when they're done, with their results.`
+Give each sub-agent a self-contained task: it doesn't see this conversation. Start several in one call when the work splits; then call wait, which returns when they're done, with their results.
+
+When the user asks you to switch, move or hand this conversation to another agent, account or model ("switch to codex", "go on with my work account", "use opus"), call move_conversation: arco does it as soon as your turn ends.`
 
 const AGENTS = ["claude", "codex", "opencode", "antigravity", "grok", "fx"]
 
@@ -123,6 +125,25 @@ export const MCP_TOOLS = [
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
   {
+    name: "move_conversation",
+    description:
+      'Move this conversation to another agent, account or model when the user asks you to ("switch to codex", "go on with my work account", "use opus"). arco does it as soon as this turn ends, in this same worktree: on another account or model of your agent the conversation itself goes on; another agent gets the whole conversation so far, and this session closes. Give only what changes, then reply with one short line and end your turn.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        agent: {
+          type: "string",
+          enum: [...AGENTS, "auto"],
+          description: "The agent to go on with; leave it out to stay with this one.",
+        },
+        account: { type: "string", description: "An account id (list_accounts has them), or auto." },
+        model: { type: "string" },
+        effort: { type: "string" },
+        message: { type: "string", description: "What the user asked, for whoever goes on." },
+      },
+    },
+  },
+  {
     name: "list_agents",
     description: "Your sub-agents and their states.",
     inputSchema: { type: "object", properties: {} },
@@ -197,6 +218,17 @@ export async function callTool(request: Requester, parentId: string, name: strin
     case "stop_agent": {
       const v: ChildView = await request("subagent.stop", { parentId, id: id() })
       return `Stopping ${v.id}.`
+    }
+    case "move_conversation": {
+      const plan = await request("session.move", {
+        id: parentId,
+        agent: typeof a.agent === "string" ? (a.agent as AgentKind | "auto") : null,
+        accountId: typeof a.account === "string" ? a.account : null,
+        model: typeof a.model === "string" ? a.model : null,
+        effort: typeof a.effort === "string" ? a.effort : null,
+        message: typeof a.message === "string" ? a.message : null,
+      })
+      return plan.text
     }
   }
   throw new ArcoError("unknown_tool", `No tool ${name}.`)

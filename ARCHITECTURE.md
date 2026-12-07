@@ -55,7 +55,8 @@ Everything arco can do. The CLI and the dashboard stay thin.
 - `agents/`: how each agent is started and heard from. `adapters.ts` has one adapter per agent (its command line,
   hooks, how to resume); `acp.ts` speaks the Agent Client Protocol (and serves as the JSON-RPC client for Codex's
   app-server); `claude-stream.ts` speaks Claude Code's stream-json; `mcp.ts` serves arco's own tools over MCP: the sub-agent
-  tools every agent gets (`mcp/subagents.ts`), and the arco agent's, for running arco (`mcp/agent.ts`).
+  tools every agent gets (`mcp/subagents.ts`, with `move_conversation`, which moves the agent's own conversation
+  once its turn ends: `daemon/handoff.ts` `moveSession`), and the arco agent's, for running arco (`mcp/agent.ts`).
 - `accounts/`: several logins per agent (profiles), gateway accounts, plan limits, usage, models. `status.ts` asks
   who each is signed in as; `probe.ts` asks Claude Code and Codex about an account without a prompt (email, plan,
   limit windows, models; `daemon/probes.ts` keeps the answers, asked again when a screen wants them five minutes

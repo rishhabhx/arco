@@ -459,3 +459,114 @@ export async function handoff(
   d.store.addEvent(next.id, "handoff_from", { from: a.id, agent: a.agent })
   return d.view(to)
 }
+
+/** how long a move waits for the turn that asked for it to end, before it goes ahead anyway. */
+export const MOVE_WAIT_MS = 120_000
+
+export interface MovePlan {
+  /** what will happen, for the agent that asked to say. */
+  text: string
+  /** another agent takes over (a hand-off, in a new session); otherwise the conversation goes on in this one. */
+  handoff: boolean
+}
+
+/**
+ * a session's own agent asks, because the user asked it in its chat ("switch to codex", "use opus"), to move its
+ * conversation: to another account, model or effort of the same agent the conversation goes on there (a switch,
+ * or a hand-off where the agent can't carry it to that account); to another agent, a hand-off, and this session
+ * closes. it happens once the turn that asked has ended (or after MOVE_WAIT_MS), so the agent's reply is said and
+ * its record is whole.
+ */
+export function moveSession(
+  d: Daemon,
+  p: {
+    id: string
+    agent?: AgentKind | "auto" | null
+    accountId?: string | null
+    model?: string | null
+    effort?: string | null
+    message?: string | null
+  },
+): MovePlan {
+  const rt = d.rt(p.id)
+  const a = rt.info
+  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null)
+  const agent = text(p.agent) as AgentKind | "auto" | null
+  const accountId = text(p.accountId)
+  const model = text(p.model)
+  const effort = text(p.effort)
+  if (a.kind !== "task")
+    throw new ArcoError("invalid_state", `Only a task's conversation moves; ${a.id} is a ${a.kind} session.`)
+  if (a.meta.handedOffTo)
+    throw new ArcoError("invalid_state", `${a.id} was already handed off to ${String(a.meta.handedOffTo)}.`)
+  if (agent && agent !== "auto" && !(PROVIDERS as string[]).includes(agent))
+    throw new ArcoError("invalid_arguments", `arco doesn't know the agent ${agent}; one of ${PROVIDERS.join(", ")}.`)
+  const other = Boolean(agent && agent !== a.agent)
+  if (!other && !accountId && !model && !effort)
+    throw new ArcoError("missing_argument", "Say what to move to: another agent, account, model or effort.")
+  if (a.meta.moving) return { text: "arco is already moving this conversation.", handoff: Boolean(a.meta.moving) }
+  const to = other ? adapterFor(agent === "auto" ? a.agent : agent!).label : adapterFor(a.agent).label
+  const what = [
+    other ? (agent === "auto" ? "another agent" : to) : null,
+    accountId ? `account ${accountId}` : null,
+    model ? `model ${model}` : null,
+    effort ? `effort ${effort}` : null,
+  ]
+    .filter(Boolean)
+    .join(", ")
+  d.setMeta(rt, { moving: { at: Date.now(), agent, accountId, model, effort } })
+  d.store.addEvent(a.id, "move_asked", { agent, accountId, model, effort })
+
+  const go = async () => {
+    try {
+      const note = text(p.message)
+      if (other) {
+        await handoff(d, {
+          id: a.id,
+          agent: agent!,
+          accountId,
+          model: model ?? undefined,
+          effort: effort ?? undefined,
+          message: note ? `The user asked to move here: ${note}` : "The user asked to move the conversation here.",
+        })
+      } else {
+        try {
+          await switchSession(d, { id: a.id, accountId, model, effort, force: true })
+        } catch (e) {
+          // this agent keeps its conversations where arco can't carry them to that account: a hand-off to it there.
+          const reason = (e as ArcoError).reason
+          if (reason !== "unsupported" && reason !== "not_resumable") throw e
+          await handoff(d, {
+            id: a.id,
+            agent: a.agent,
+            accountId,
+            model: model ?? undefined,
+            effort: effort ?? undefined,
+            message: note ?? undefined,
+          })
+        }
+      }
+    } catch (e) {
+      const err = e as ArcoError
+      d.store.addEvent(a.id, "move_failed", { reason: err.reason ?? null, message: err.message })
+      rt.mirror.write(`\r\n\x1b[33m[arco] couldn't move this conversation: ${err.message}\x1b[0m\r\n`)
+    } finally {
+      d.setMeta(rt, { moving: null })
+    }
+  }
+  // the turn that asked ends first: its reply is said, and the conversation's record has all of it.
+  const started = Date.now()
+  const wait = () => {
+    if (d.stopping) return
+    const done = rt.info.status !== "working" && rt.info.status !== "starting"
+    if ((done && Date.now() - started > 1500) || Date.now() - started > MOVE_WAIT_MS) return void go()
+    setTimeout(wait, 500)
+  }
+  setTimeout(wait, 500)
+  return {
+    text: other
+      ? `arco hands this conversation to ${what} as soon as this turn ends: it goes on in a new session in this worktree with the whole conversation, and this one closes. Tell the user in one short line, then end your turn.`
+      : `arco moves this conversation to ${what} as soon as this turn ends, and it goes on from where it is. Tell the user in one short line, then end your turn.`,
+    handoff: other,
+  }
+}

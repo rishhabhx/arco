@@ -60,6 +60,7 @@ beforeAll(() => {
   git(repo, "commit", "-qm", "init")
   mkdirSync(fakeBin, { recursive: true })
   installFake(fakeBin, "claude", "fake-claude.cjs")
+  installFake(fakeBin, "codex", "fake-codex.cjs")
 })
 
 afterAll(async () => {
@@ -212,4 +213,73 @@ test.skipIf(!canRun)(
     await arco("stop", t.id)
   },
   120000,
+)
+
+/** a tool call to arco's MCP server, as the agent in session `id` makes it. */
+async function callTool(id: string, name: string, args: Record<string, unknown>): Promise<string> {
+  const p = Bun.spawn([process.execPath, MAIN, "mcp"], {
+    env: { ...env, ARCO_SESSION_ID: id },
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "ignore",
+  })
+  const send = (m: unknown) => {
+    p.stdin.write(JSON.stringify(m) + "\n")
+    p.stdin.flush()
+  }
+  send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })
+  send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } })
+  p.stdin.end()
+  const lines = (await new Response(p.stdout).text())
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l))
+  const r = lines.find((l) => l.id === 2)
+  if (r?.result?.isError) throw new Error(r.result.content[0].text)
+  return r?.result?.content?.[0]?.text ?? ""
+}
+
+test.skipIf(!canRun)(
+  "asked in its chat, an agent moves its conversation once its turn ends: another model goes on in the same session, another agent takes it over with the conversation",
+  async () => {
+    const s = (await arco("new", "--agent", "claude", "--title", "move me", "write moved.txt")).session
+    await turnDone(s.id)
+
+    // another model of the same agent: the conversation goes on in this session.
+    const said = await callTool(s.id, "move_conversation", { model: "opus", message: "use opus" })
+    expect(said).toContain("model opus")
+    expect(said).toContain("end your turn")
+    const switched = await waitFor(async () => {
+      const x = await session(s.id)
+      return x?.meta.model === "opus" && !x.meta.moving ? x : null
+    })
+    expect(switched.agent).toBe("claude")
+    const store = new Store(path.join(tmp, "home", "arco.db"))
+    try {
+      const events = store.listEvents(s.id, 500).map((e) => e.type)
+      expect(events).toContain("move_asked")
+      expect(events).toContain("switched")
+    } finally {
+      store.db.close()
+    }
+
+    // another agent: a hand-off, and this session closes.
+    await turnDone(s.id)
+    const told = await callTool(s.id, "move_conversation", { agent: "codex", message: "switch to codex" })
+    expect(told).toContain("Codex")
+    const old = await waitFor(async () => {
+      const x = await session(s.id)
+      return x?.meta.handedOffTo ? x : null
+    })
+    expect(["stopped", "exited"]).toContain(old.status)
+    const next = await session(String(old.meta.handedOffTo))
+    expect(next).toMatchObject({ agent: "codex", worktreePath: s.worktreePath })
+    expect(next.meta.handoffFrom).toBe(s.id)
+    expect(next.prompt).toContain("switch to codex")
+    expect(existsSync(path.join(s.worktreePath, ".arco", "conversations", `${s.id}.md`))).toBe(true)
+
+    // asked again of the closed session, it says so.
+    await expect(callTool(s.id, "move_conversation", { agent: "claude" })).rejects.toThrow(/already handed off/)
+  },
+  90_000,
 )

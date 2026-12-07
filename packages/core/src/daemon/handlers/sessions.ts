@@ -17,7 +17,7 @@ import { deliverQueue } from "../prs.ts"
 import { createSession, spawnAgent } from "../processes.ts"
 import { launch } from "../queue.ts"
 import { inject, startReview } from "../review.ts"
-import { handoff, switchSession } from "../handoff.ts"
+import { handoff, moveSession, switchSession } from "../handoff.ts"
 import { scheduleConflictScan } from "../conflicts.ts"
 
 export function sessionsHandlers(d: Daemon) {
@@ -320,5 +320,7 @@ export function sessionsHandlers(d: Daemon) {
     },
     "session.handoff": (_c, p: Parameters<typeof handoff>[1]) => handoff(d, p),
     "session.switch": (_c, p: Parameters<typeof switchSession>[1]) => switchSession(d, p),
+    /** a session's own agent moves its conversation once its turn ends (move_conversation, asked in its chat). */
+    "session.move": (_c, p: Parameters<typeof moveSession>[1]) => moveSession(d, p),
   } satisfies Record<string, Handler>
 }
