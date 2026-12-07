@@ -21,16 +21,24 @@ function Section(p: { d: DashboardState; icon: IconName; title: string; note?: s
 
 export function Details(p: { d: DashboardState }) {
   const d = p.d
-  const { selected, events, pane } = d
+  const { selected, events, pane, probes, state } = d
   return (
     <scrollbox flexGrow={1}>
       <box flexDirection="column" paddingLeft={1} paddingRight={1} flexShrink={0}>
         <Show when={selected()} fallback={<text fg={C.dim}>No session selected.</text>}>
           {(() => {
             const s = selected()!
+            // the account it runs on: who that is, as the agent said when asked or as its sign-in says.
+            const probe = s.accountId ? probes()[s.accountId] : undefined
+            const st = state.accounts.find((a) => a.id === s.accountId)?.status
+            const email = st?.email ?? probe?.email ?? null
+            const plan = st?.plan ?? probe?.plan ?? null
             const rows: [string, string][] = [
               ["status", `${statusLook(s, 0).label}  (status source: ${String(s.meta.statusSource ?? "?")})`],
               ["agent", `${ADAPTERS[s.agent].label}${s.accountId ? `  account ${s.accountId}` : ""}`],
+              ...(email || plan
+                ? [["signed in as", [email, plan].filter(Boolean).join(" · ")] as [string, string]]
+                : []),
               ["worktree", s.worktreePath],
               ["branch", `${s.branch ?? "-"}  (base ${s.baseRef ?? "-"})`],
               ["agent session", s.agentSessionId ?? "unknown"],
@@ -38,7 +46,20 @@ export function Details(p: { d: DashboardState }) {
               ["views attached", String(s.attached)],
               ["last activity", s.lastActivityAt ? `${ago(s.lastActivityAt)} ago` : "-"],
             ]
-            const u = summarizeUsage([s]).sessions[0]
+            const own = summarizeUsage([s]).sessions[0]
+            // limits its own record doesn't report (Claude Code's don't), or reported earlier: its account's, as the
+            // agent said when asked.
+            const accountLimits =
+              probe?.limits?.length && (!own?.limits?.length || probe.at > (own.limitsAt ?? 0)) ? probe : null
+            const u =
+              own && accountLimits
+                ? {
+                    ...own,
+                    limits: accountLimits.limits,
+                    limitsSource: "reported" as const,
+                    limitsAt: accountLimits.at,
+                  }
+                : own
             // usage in columns: labels on the left, numbers right-aligned in one column, a
             // meter per plan-limit window.
             const NUM = 9
@@ -65,7 +86,11 @@ export function Details(p: { d: DashboardState }) {
                   ? "estimated at API prices"
                   : u.costSource
             const limitsHead = u?.limits
-              ? [u.limitsSource, u.limitsAt ? `${ago(u.limitsAt)} ago` : "", u.plan ? `${u.plan} plan` : ""]
+              ? [
+                  accountLimits ? `the account's, from ${ADAPTERS[s.agent].label}` : u.limitsSource,
+                  u.limitsAt ? `${ago(u.limitsAt)} ago` : "",
+                  (u.plan ?? plan) ? `${u.plan ?? plan} plan` : "",
+                ]
                   .filter(Boolean)
                   .join(" · ")
               : ""

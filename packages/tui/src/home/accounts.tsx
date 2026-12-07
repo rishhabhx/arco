@@ -1,6 +1,7 @@
 /**
- * the Accounts tab: every login arco can run agents with, per provider, and who each is signed in
- * as (asked of the agent itself: `claude auth status`, `codex login status`).
+ * the Accounts tab: every login arco can run agents with, per provider, who each is signed in as (asked of the agent
+ * itself: `claude auth status`, `codex login status`), and how much of each one's plan limits is used and when each
+ * window resets: as Claude Code and Codex say when asked (daemon/probes.ts), or as the agents' records last said.
  *
  * Claude Code, Codex and OpenCode take more than one account: each extra one is its own profile
  * folder, signed in with the agent's own login flow, which runs here in a terminal. the default
@@ -23,7 +24,6 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-j
 import {
   ADAPTERS,
   agentVersions,
-  formatLimits,
   GATEWAY_NAMES,
   GATEWAYS,
   logoutArgv,
@@ -31,6 +31,7 @@ import {
   PROFILE_PROVIDERS,
   PROVIDERS,
   signInAgainNote,
+  type AccountProbe,
   type AccountProvider,
   type AccountStatus,
   type ArcoClient,
@@ -38,15 +39,24 @@ import {
   type SessionInfo,
   type UsageSummary,
 } from "@arco/core"
-import { AGENT_COLOR, C, shortPath } from "../ui/theme.ts"
+import { ago, AGENT_COLOR, C, shortPath } from "../ui/theme.ts"
 import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
 import { Card, CARD_CHROME } from "../ui/card.tsx"
-import { fitHints } from "../ui/meters.ts"
+import { fitHints, limitRows } from "../ui/meters.ts"
 import { whoIs, type AccountRow } from "../ui/accounts.ts"
 import { rowClick, wheel } from "../ui/mouse.ts"
 
 const LABEL_W = 14
-const WHO_W = 34
+const WHO_W = 40
+/** a limit window's meter, in cells. */
+const BAR_W = 10
+
+/** an account's plan limits as last read: when, and from where. */
+interface ReadLimits {
+  limits: NonNullable<AccountProbe["limits"]>
+  at: number
+  from: string
+}
 
 export function Accounts(props: {
   client: ArcoClient
@@ -60,7 +70,8 @@ export function Accounts(props: {
   const dims = useTerminalDimensions()
   const width = () => Math.max(60, Math.min(126, dims().width - 4))
   const [accounts, setAccounts] = createSignal<AccountRow[]>([])
-  const [limits, setLimits] = createSignal<Map<string, string>>(new Map())
+  const [limits, setLimits] = createSignal<Map<string, ReadLimits>>(new Map())
+  const [probes, setProbes] = createSignal<Record<string, AccountProbe>>({})
   const [loaded, setLoaded] = createSignal(false)
   const [checking, setChecking] = createSignal(false)
   const [sel, setSel] = createSignal(0)
@@ -94,6 +105,31 @@ export function Accounts(props: {
   })
   const selected = () => ordered()[Math.min(sel(), Math.max(0, ordered().length - 1))]
 
+  /** each account's limits: what its agent said when asked, or its sessions' records, whichever is newer. */
+  const readLimits = (usage: UsageSummary | null, probed: Record<string, AccountProbe>) => {
+    const m = new Map<string, ReadLimits>()
+    for (const r of usage?.accounts ?? [])
+      if (r.limits?.length) m.set(r.key, { limits: r.limits, at: r.limitsAt ?? 0, from: "its sessions' records" })
+    for (const [id, p] of Object.entries(probed))
+      if (p.limits?.length && p.at >= (m.get(id)?.at ?? 0))
+        m.set(id, {
+          limits: p.limits,
+          at: p.at,
+          from: p.source.startsWith("claude") ? "Claude Code" : p.source.startsWith("codex") ? "Codex" : "Antigravity",
+        })
+    return m
+  }
+  let lastUsage: UsageSummary | null = null
+  /** what the agents say when asked; `refresh` asks them now and waits for them (a few seconds). */
+  const loadProbes = async (refresh = false) => {
+    const p = (await props.client.request("account.probes", { refresh }).catch(() => null)) as Record<
+      string,
+      AccountProbe
+    > | null
+    if (!p) return
+    setProbes(p)
+    setLimits(readLimits(lastUsage, p))
+  }
   const load = async (refresh = false) => {
     // the list at once, then who each is signed in as (the agents take a moment to answer).
     try {
@@ -104,18 +140,23 @@ export function Accounts(props: {
       const [full, usage] = await Promise.all([
         props.client.request("account.list", { status: true, refresh }) as Promise<AccountRow[]>,
         props.client.request("usage.summary", {}).catch(() => null) as Promise<UsageSummary | null>,
+        loadProbes(refresh),
       ])
       setAccounts(full)
-      const m = new Map<string, string>()
-      for (const r of usage?.accounts ?? []) if (r.limits?.length) m.set(r.key, formatLimits(r))
-      setLimits(m)
+      lastUsage = usage
+      setLimits(readLimits(usage, probes()))
     } catch (e) {
       fail("accounts", e)
     } finally {
       setChecking(false)
     }
   }
-  onMount(() => void load())
+  onMount(() => {
+    void load()
+    // the agents asked in the background as the tab opened have answered by now.
+    const again = setTimeout(() => void loadProbes(), 6000)
+    onCleanup(() => clearTimeout(again))
+  })
   // agents with a newer release, said under their accounts (asked once per visit: it reads the registry).
   const [versions, setVersions] = createSignal<Awaited<ReturnType<typeof agentVersions>>>([])
   onMount(() => void agentVersions().then(setVersions, () => {}))
@@ -336,7 +377,19 @@ export function Accounts(props: {
 
   const Row = (p: { a: AccountRow; i: number }) => {
     const on = () => sel() === p.i
-    const who = () => whoIs(p.a.status)
+    const probe = () => probes()[p.a.id]
+    // the email and plan the agent said when asked, where its sign-in status didn't.
+    const who = () =>
+      whoIs(
+        p.a.status && probe()
+          ? {
+              ...p.a.status,
+              email: p.a.status.email ?? probe()!.email,
+              plan: p.a.status.plan ?? probe()!.plan,
+              org: p.a.status.org ?? probe()!.org,
+            }
+          : p.a.status,
+      )
     const color = () =>
       !p.a.status ? C.faint : p.a.status.signedIn === true ? C.text : p.a.status.signedIn === false ? C.yellow : C.dim
     const where = () =>
@@ -371,10 +424,35 @@ export function Accounts(props: {
           </Show>
           <span style={{ fg: C.faint }}>{where()}</span>
         </text>
-        <Show when={on() && (lim() || p.a.status?.method || p.a.status?.org)}>
-          <text wrapMode="none" fg={C.dim}>
-            {"    " +
-              [p.a.status?.method, p.a.status?.org ? `org ${p.a.status.org}` : null, lim() ? `limits ${lim()}` : null]
+        <Show when={lim()}>
+          {(l) => (
+            <text wrapMode="none">
+              <span>{"      "}</span>
+              <For each={limitRows(l().limits, BAR_W)}>
+                {(w) => (
+                  <>
+                    <span style={{ fg: C.dim }}>{`${w.name} `}</span>
+                    <Show when={w.bar} fallback={<span style={{ fg: C.border }}>{"░".repeat(BAR_W)}</span>}>
+                      <span style={{ fg: w.bar!.color }}>{w.bar!.fill}</span>
+                      <span style={{ fg: C.border }}>{w.bar!.track}</span>
+                    </Show>
+                    <span style={{ fg: w.bar ? C.text : C.faint }}>{` ${w.pct.padStart(4)}`}</span>
+                    <span style={{ fg: C.faint }}>{`  ${w.until ? `resets ${w.until}` : ""}`.padEnd(22)}</span>
+                  </>
+                )}
+              </For>
+            </text>
+          )}
+        </Show>
+        <Show when={on() && (lim() || p.a.status?.method || p.a.status?.org || probe()?.error)}>
+          <text wrapMode="none" fg={C.faint}>
+            {"      " +
+              [
+                p.a.status?.method,
+                (p.a.status?.org ?? probe()?.org) ? `org ${p.a.status?.org ?? probe()?.org}` : null,
+                lim() ? `limits from ${lim()!.from}, ${ago(lim()!.at)} ago` : null,
+                probe()?.error && !lim() ? probe()!.error : null,
+              ]
                 .filter(Boolean)
                 .join(" · ")
                 .slice(0, width() - CARD_CHROME - 6)}

@@ -5,6 +5,16 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Every account's plan limits, Claude Code's too: the Accounts tab shows each account's email and plan, and a meter
+  for each limit window (5 hours, weekly) with when it resets, on every account. arco asks Claude Code and Codex
+  themselves, without a prompt, so no model is called (Claude Code's usage request, Codex's app-server), at most
+  every five minutes while a screen shows them (`r` asks now); Antigravity's come from `agy usage`. A session's
+  details (`3` on the dashboard) say whom its account is signed in as, and show its account's limits when the
+  session's own record has none, as Claude Code's never do. Agents choosing an account (`--account auto`, a
+  hand-off, auto-continue) see these limits too.
+
 ## [0.2.5] - 2026-12-07
 
 ### Fixed

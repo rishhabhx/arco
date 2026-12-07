@@ -13,6 +13,7 @@ import {
   roleOf,
   sessionHome,
   sessionPref,
+  type AccountProbe,
   type ConflictReport,
   type SessionInfo,
 } from "@arco/core"
@@ -156,14 +157,24 @@ export function createSessions(screen: Screen) {
     const id = selectedId()
     if (id) props.onSelect?.(id)
   })
+  // what each account's agent says about it (email, plan, limits): the daemon asks again when it's five minutes old.
+  const [probes, setProbes] = createSignal<Record<string, AccountProbe>>({})
+  const refreshProbes = async () => {
+    const p = await client.request("account.probes", {}).catch(() => null)
+    if (p) setProbes(p)
+  }
   const conflictTimer = setInterval(() => void client.request("conflicts.scan", {}).catch(() => {}), 45_000)
+  const probeTimer = setInterval(() => void refreshProbes(), 60_000)
   onCleanup(() => {
     for (const off of offs) off()
     clearInterval(conflictTimer)
+    clearInterval(probeTimer)
   })
   // with who each is signed in as (the daemon asks the agents at most every two minutes).
-  const refreshAccounts = async () =>
+  const refreshAccounts = async () => {
+    void refreshProbes()
     setState("accounts", reconcile(await client.request("account.list", { status: true })))
+  }
   const conflictCount = createMemo(() =>
     state.conflicts.reduce((n, r) => n + r.conflicts.length + r.baseConflicts.length, 0),
   )
@@ -188,6 +199,7 @@ export function createSessions(screen: Screen) {
     upsert,
     load,
     refreshAccounts,
+    probes,
     conflictCount,
     overlapsFor,
     conflictsFor,
