@@ -69,6 +69,7 @@ import {
   loadColors,
 } from "./daemon/shared.ts"
 import { watchTick } from "./daemon/watching.ts"
+import { Forgotten } from "./daemon/forgotten.ts"
 import { wakeSnoozed } from "./daemon/cleanup.ts"
 import { watchPrs } from "./daemon/prs.ts"
 import { runSchedules } from "./daemon/schedules.ts"
@@ -152,6 +153,8 @@ export class Daemon {
   colors: TerminalColors | null = loadColors()
   /** agents arco did not start, keyed by their arco id. derived from disk, never persisted. */
   external = new Map<string, SessionInfo>()
+  /** conversations not to list again as agents arco didn't start (daemon/forgotten.ts). */
+  forgotten = new Forgotten()
   watcher: AgentWatcher | null = null
   watchTimer: ReturnType<typeof setInterval> | null = null
   /** about hourly: reads the skill catalogs again once a day (and scouts, when the user asked for it). */
@@ -371,6 +374,10 @@ export class Daemon {
       if (meta.turnFailed) p = { ...p, meta: { ...meta, turnFailed: null } }
       if (rt.info.attention === "error" && p.attention === undefined) p = { ...p, attention: null }
     }
+    // the session left that conversation for another (Claude Code's /clear, a chat moved to another agent): it's
+    // still this session's, not an agent arco didn't start.
+    if (p.agentSessionId !== undefined && rt.info.agentSessionId && p.agentSessionId !== rt.info.agentSessionId)
+      this.forgotten.forget(rt.info.agentSessionId)
     Object.assign(rt.info, p, { updatedAt: Date.now() })
     this.store.updateSession(rt.info.id, { ...p, updatedAt: rt.info.updatedAt })
     if (event) this.store.addEvent(rt.info.id, event, p)

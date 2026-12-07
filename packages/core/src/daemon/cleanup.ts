@@ -32,6 +32,8 @@ export async function removeSession(d: Daemon, rt: Runtime, opts: { worktree: bo
       await G.git(["update-ref", "-d", ref], { cwd: rt.info.repoPath, allowFail: true })
   }
   rt.mirror.dispose()
+  // its conversation stays where its agent keeps it: removed, it isn't listed again as an agent arco didn't start.
+  d.forgotten.forget(rt.info.agentSessionId)
   d.runtimes.delete(rt.info.id)
   d.store.deleteSession(rt.info.id)
   rmSync(paths.sessionDir(rt.info.id), { recursive: true, force: true })

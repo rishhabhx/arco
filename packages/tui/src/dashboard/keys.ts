@@ -402,13 +402,17 @@ export function handleKey(d: DashboardState, key: KeyEvent) {
     case "x":
       if (confirm() !== s.id) {
         setConfirm(s.id)
-        flash(`Press x again to remove ${s.id} and its worktree (the branch is kept).`)
+        flash(
+          s.kind === "external"
+            ? `Press x again to take ${s.id} off the list (arco didn't start it: its conversation stays, and it's listed again if it goes on).`
+            : `Press x again to remove ${s.id} and its worktree (the branch is kept).`,
+        )
         return
       }
       setConfirm(null)
       return void run("remove", async () => {
-        await client.request("session.remove", { id: s.id, worktree: true, deleteBranch: false })
-        flash(`Removed ${s.id}`)
+        const r = await client.request("session.remove", { id: s.id, worktree: true, deleteBranch: false })
+        flash(r.external ? `${s.id} is off the list` : `Removed ${s.id}`)
       })
   }
 }

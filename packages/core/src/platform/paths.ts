@@ -30,6 +30,10 @@ export const paths = {
   get agent() {
     return path.join(arcoHome(), "agent")
   },
+  /** conversations arco no longer lists (daemon/forgotten.ts). */
+  get forgotten() {
+    return path.join(arcoHome(), "forgotten.json")
+  },
   sessionDir(sessionId: string) {
     return path.join(arcoHome(), "sessions", sessionId)
   },

@@ -212,12 +212,16 @@ async function resumeCommand({ c, rest, flags, json }: Ctx): Promise<number> {
 /** arco rm, arco remove */
 async function rmCommand({ c, rest, flags, json }: Ctx): Promise<number> {
   if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
-  await c.request("session.remove", {
+  const r = await c.request("session.remove", {
     id: rest[0],
     worktree: !flags["keep-worktree"],
     deleteBranch: Boolean(flags["delete-branch"]),
   })
-  out(json, { removed: rest[0] }, () => `Removed ${rest[0]}`)
+  out(json, { removed: r.id, external: r.external }, () =>
+    r.external
+      ? `${r.id} is off the list. arco didn't start it, so its conversation stays where its agent keeps it; it's listed again if it goes on.`
+      : `Removed ${r.id}`,
+  )
   return 0
 }
 

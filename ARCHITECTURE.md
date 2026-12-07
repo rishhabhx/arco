@@ -22,7 +22,10 @@ stops an agent; the daemon keeps them, and after a restart it starts again the o
 ```
 
 The daemon also watches the records agents keep on disk, so it can show agents arco didn't start (another terminal,
-an editor) and read usage and limits from them.
+an editor) and read usage and limits from them. A conversation arco is done with keeps its records, so arco remembers
+it in `~/.arco/forgotten.json` (`daemon/forgotten.ts`) and doesn't list it as an outside agent until it goes on:
+a removed session's, one a session left for another (`/clear`, a chat moved to another agent), and an outside agent
+taken off the list.
 
 ## Entry points
 

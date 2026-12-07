@@ -5,6 +5,18 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A session you removed no longer comes back as an agent arco didn't start. Its conversation stays where its agent
+  keeps it, so a session that worked in a folder that's still there (not a worktree of its own) was listed again,
+  for up to 12 hours, as an outside agent that `x` couldn't remove. The same goes for a conversation a session left
+  behind (Claude Code's `/clear`, a chat moved to another agent).
+
+### Changed
+
+- `x` (and `arco rm`) on an agent arco didn't start takes it off the list instead of refusing. arco doesn't stop or
+  delete it: it's listed again if its conversation goes on. One still at work stays listed.
+
 ## [0.2.6] - 2026-12-08
 
 ### Changed

@@ -19,6 +19,7 @@ import { launch } from "../queue.ts"
 import { inject, startReview } from "../review.ts"
 import { handoff, moveSession, switchSession } from "../handoff.ts"
 import { scheduleConflictScan } from "../conflicts.ts"
+import { externalSession, forgetExternal } from "../watching.ts"
 
 export function sessionsHandlers(d: Daemon) {
   return {
@@ -239,9 +240,16 @@ export function sessionsHandlers(d: Daemon) {
       d.patch(rt, patch)
       return d.view(rt)
     },
+    // external: it was an agent arco didn't start, taken off the list (and listed again once it goes on).
     "session.remove": async (_c, p: { id: string; worktree?: boolean; deleteBranch?: boolean }) => {
-      await removeSession(d, d.rt(p.id), { worktree: p.worktree !== false, deleteBranch: Boolean(p.deleteBranch) })
-      return { ok: true }
+      const ext = externalSession(d, p.id)
+      if (ext) {
+        forgetExternal(d, ext)
+        return { ok: true, id: ext.id, external: true }
+      }
+      const rt = d.rt(p.id)
+      await removeSession(d, rt, { worktree: p.worktree !== false, deleteBranch: Boolean(p.deleteBranch) })
+      return { ok: true, id: rt.info.id, external: false }
     },
     // put a session out of sight until a time (null: back now). something it needs you for wakes it early.
     "session.snooze": (_c, p: { id: string; until: number | null }) => {

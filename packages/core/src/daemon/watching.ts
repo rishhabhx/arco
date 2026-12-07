@@ -3,6 +3,7 @@ import path from "node:path"
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
 import { type Runtime, externalId, usageChanged, log } from "./shared.ts"
+import { ArcoError } from "../protocol.ts"
 import { adapterFor } from "../agents/adapters.ts"
 import { watchRoots } from "../accounts/accounts.ts"
 import * as G from "../git/git.ts"
@@ -49,7 +50,7 @@ export async function watchTick(d: Daemon) {
         applyObserved(d, rt, o)
         continue
       }
-      if (!d.watchExternal) continue
+      if (!d.watchExternal || d.forgotten.has(o.nativeId, o.lastActivityAt)) continue
       // its folder is gone (a worktree that was removed, such as a finished review's): nothing
       // of it is left to show or open, so it isn't listed.
       if (!existsSync(o.cwd)) continue
@@ -57,22 +58,45 @@ export async function watchTick(d: Daemon) {
       seen.add(id)
       await upsertExternal(d, id, o)
     }
-    for (const [id, info] of d.external) {
-      if (seen.has(id)) continue
-      d.external.delete(id)
-      d.emit("session.removed", { id })
-      if (info.repoPath) {
-        void G.git(["update-ref", "-d", `refs/arco/snapshots/${id}`], { cwd: info.repoPath, allowFail: true }).catch(
-          () => {},
-        )
-        scheduleConflictScan(d, info.repoPath)
-      }
-    }
+    for (const [id, info] of d.external) if (!seen.has(id)) dropExternal(d, info)
   } catch (e) {
     log("watch failed", String((e as Error)?.stack ?? e))
   } finally {
     d.watching = false
   }
+}
+
+function dropExternal(d: Daemon, info: SessionInfo) {
+  d.external.delete(info.id)
+  d.emit("session.removed", { id: info.id })
+  if (info.repoPath) {
+    void G.git(["update-ref", "-d", `refs/arco/snapshots/${info.id}`], { cwd: info.repoPath, allowFail: true }).catch(
+      () => {},
+    )
+    scheduleConflictScan(d, info.repoPath)
+  }
+}
+
+/** the agent arco didn't start with this id (or one it starts with), unless one of arco's own sessions has it. */
+export function externalSession(d: Daemon, id: string): SessionInfo | undefined {
+  if ([...d.runtimes.keys()].some((k) => k.startsWith(id))) return undefined
+  return d.external.get(id) ?? [...d.external.values()].find((s) => s.id.startsWith(id))
+}
+
+/**
+ * takes an agent arco didn't start off the list. it isn't arco's to stop or delete: its conversation stays where its
+ * agent keeps it, and it's listed again once it goes on.
+ */
+export function forgetExternal(d: Daemon, info: SessionInfo) {
+  if (info.status === "working") {
+    const where = info.meta.where ? ` in ${info.meta.where}` : ""
+    throw new ArcoError(
+      "external_session",
+      `${info.id} is working${where}, and arco didn't start it, so it can't stop it there: take it off the list once it's done.`,
+    )
+  }
+  d.forgotten.forget(info.agentSessionId, Math.max(Date.now(), info.lastActivityAt ?? 0))
+  dropExternal(d, info)
 }
 
 /** Codex picks its own thread id; its rollout appears in the session's worktree right after launch. */
