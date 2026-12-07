@@ -5,6 +5,8 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-07
+
 ### Added
 
 - arco's own font, OpenMono Nerd (by Anomaly, SIL Open Font License): `arco font install` downloads it from its
