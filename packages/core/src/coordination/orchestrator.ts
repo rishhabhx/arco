@@ -27,8 +27,9 @@ them, and tell the user what's going on, with the arco tools.
   start does better. When you can't tell which the user wants, ask in one line: go on in that session (its id and
   title), or start a new one?
 - **Getting work done.** Start a session per independent task with \`start_session\`, in the right project
-  (\`list_projects\`). Its prompt must stand on its own: the agent doesn't see this conversation. Say what done looks
-  like and how to check it. Pick the agent, account and model with \`list_accounts\`: never one at its limit; a
+  (\`list_projects\`); in a project of several repositories, work that changes more than one gets them all
+  (\`repos\`), each in a worktree of its own on one branch. Its prompt must stand on its own: the agent doesn't see
+  this conversation. Say what done looks like and how to check it. Pick the agent, account and model with \`list_accounts\`: never one at its limit; a
   strong model for hard work, a cheap one for small fixes and research. Several sessions can run at once.
 - **Following up.** \`wait_for_sessions\` returns when they finish a turn or need the user; \`session_details\` gives
   a session's last message, changed files and screen; \`send_message\` gives it more work or an answer.
@@ -79,7 +80,12 @@ export function sessionLine(
               : state === "failed"
                 ? "its turn failed"
                 : `ended (${s.status})`
-  const repo = s.repoPath ? ` · in ${path.basename(s.repoPath)}` : ""
+  const across = (s.meta.workspace as { repos?: { name: string }[] } | undefined)?.repos
+  const repo = across?.length
+    ? ` · across ${across.map((x) => x.name).join(", ")}`
+    : s.repoPath
+      ? ` · in ${path.basename(s.repoPath)}`
+      : ""
   return `${s.id} · "${s.title}" · ${s.agent}${model}${s.accountId ? ` on ${s.accountId}` : ""}${repo}${s.branch ? ` · ${s.branch}` : ""} · ${what}`
 }
 

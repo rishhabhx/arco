@@ -45,6 +45,8 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
     prompt: "",
     /** other agents to give the same task, each in its own worktree (space on the agent row). */
     also: [] as AgentKind[],
+    /** repos one task works across, a worktree of each on one branch (space on the repo row): their folders. */
+    across: [] as string[],
   })
   // models and effort levels each agent takes, found once (they come from the agents themselves).
   const [models, setModels] = createStore<Partial<Record<AgentKind, AgentModels>>>({})
@@ -118,13 +120,23 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
     return list
   })
   const target = () => targets()[Math.min(form.target, targets().length - 1)]!
+  /** several repos picked: one task across them, in a folder of its own in the project with a worktree of each. */
+  const across = () => (form.across.length > 1 ? form.across : null)
+  /** space on the repo row: the repo shown joins the task's repos, or leaves them. */
+  const toggleAcross = () => {
+    const t = target()
+    if (!t.repo || samePath(t.path, props.project.path)) return
+    const rel = props.project.repos.find((r) => samePath(r.path, t.path))?.rel.replaceAll("\\", "/")
+    if (!rel) return
+    setForm("across", (l) => (l.includes(rel) ? l.filter((x) => x !== rel) : [...l, rel]))
+  }
   const openDialog = () => {
     void refreshAccounts()
     // where the selected session works (its repo, or the whole project) when it is the project's,
     // else the first repo. repos come first, so a root that is itself a repo picks the repo.
     const home = selected() ? sessionHome(selected()!) : null
     const i = home ? targets().findIndex((t) => samePath(t.path, home)) : -1
-    setForm({ field: field("prompt"), target: Math.max(0, i), worktree: true, title: "", prompt: "" })
+    setForm({ field: field("prompt"), target: Math.max(0, i), worktree: true, title: "", prompt: "", across: [] })
     applyType(loadSettings().defaultType)
     setDialog(true)
   }
@@ -138,8 +150,9 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
         title: form.title || undefined,
         prompt: form.prompt || undefined,
         accountId: form.agent === "shell" ? null : form.account === "auto" ? "auto" : `${form.agent}:${form.account}`,
-        cwd: target().path,
-        worktree: target().repo && form.worktree,
+        ...(across()
+          ? { cwd: props.project.path, repos: across()!, worktree: true }
+          : { cwd: target().path, worktree: target().repo && form.worktree }),
         cols: pane().cols,
         rows: pane().rows,
       })
@@ -152,7 +165,7 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
           taskType: form.type,
           title: `${form.title || form.prompt.split("\n")[0]!.slice(0, 60) || "task"} (${a})`,
           prompt: form.prompt || undefined,
-          cwd: target().path,
+          ...(across() ? { cwd: props.project.path, repos: across()! } : { cwd: target().path }),
           worktree: true,
           cols: pane().cols,
           rows: pane().rows,
@@ -160,7 +173,7 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
         upsert(o)
         started.push(o.id)
       }
-      setForm("also", [])
+      setForm({ also: [], across: [] })
       setDialog(false)
       upsert(s)
       setSelectedId(s.id)
@@ -184,6 +197,8 @@ export function createForm(screen: Screen, sessions: Sessions, layout: Layout) {
     formAccount,
     targets,
     target,
+    across,
+    toggleAcross,
     openDialog,
     submitDialog,
   }

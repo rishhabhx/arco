@@ -65,6 +65,12 @@ export const AGENT_TOOLS = [
           type: "string",
           description: "Within a project of several repositories: which one (its folder, as list_projects shows it).",
         },
+        repos: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Within a project of several repositories, for work that changes more than one: which (their folders). It gets a folder of its own with a worktree of each, all on one branch.",
+        },
         path: { type: "string", description: "A folder to work in, instead of a project." },
         title: { type: "string", description: "A short title shown in arco." },
         type: {
@@ -293,6 +299,9 @@ async function overview(request: Requester, me: string): Promise<string> {
 }
 
 /** the folder a new session works in: a project (and one of its repositories), or a path. */
+const repoList = (a: any): string[] =>
+  Array.isArray(a.repos) ? a.repos.map(String).filter((x: string) => x.trim()) : []
+
 async function whereTo(request: Requester, a: any): Promise<string> {
   const given = str(a.path)
   if (given) return path.resolve(given)
@@ -301,6 +310,8 @@ async function whereTo(request: Requester, a: any): Promise<string> {
   const projects = (await request("project.list")) as ProjectView[]
   const p = projects.find((x) => x.id === name || x.name.toLowerCase() === name.toLowerCase())
   if (!p) throw new ArcoError("not_found", `No project ${name}; list_projects names them.`)
+  // a task across several of a project's repositories works from the project's folder.
+  if (repoList(a).length) return p.path
   const repo = str(a.repo)
   if (repo) {
     const r = p.repos.find((x) => x.rel === repo || path.basename(x.path) === repo || x.path === repo)
@@ -312,7 +323,7 @@ async function whereTo(request: Requester, a: any): Promise<string> {
   if (p.repos.length > 1 && !p.repos.some((r) => r.rel === "."))
     throw new ArcoError(
       "missing_argument",
-      `${p.name} holds ${p.repos.length} repositories; say which with repo: ${p.repos.map((r) => r.rel).join(", ")}.`,
+      `${p.name} holds ${p.repos.length} repositories (${p.repos.map((r) => r.rel).join(", ")}): say which with repo, or repos for work across several.`,
     )
   return p.repos.length === 1 ? p.repos[0]!.path : p.path
 }
@@ -383,6 +394,7 @@ export async function callAgentTool(request: Requester, me: string, name: string
         model: str(a.model),
         effort: str(a.effort),
         ...(typeof a.worktree === "boolean" ? { worktree: a.worktree } : {}),
+        ...(repoList(a).length ? { repos: repoList(a) } : {}),
       })
       return `Started ${s.id} · ${s.agent}${s.accountId ? ` on ${s.accountId}` : ""}${typeof s.meta.model === "string" ? ` (${s.meta.model})` : ""} · "${s.title}"${s.branch ? ` on branch ${s.branch}` : ""} in ${s.worktreePath}. It tells you when it finishes its turn or needs the user.`
     }

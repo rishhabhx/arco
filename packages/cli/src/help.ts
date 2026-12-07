@@ -4,6 +4,7 @@ export const VALUE_FLAGS = [
   "auto",
   "session",
   "agents",
+  "repos",
   "rm",
   "for",
   "until",
@@ -57,6 +58,9 @@ Usage
       --model <m>     model for this session (e.g. haiku, gpt-6-luna)
       --effort <e>    effort for this session (e.g. high; Claude and Codex)
       --title <text>  --base <ref>  --no-worktree  --open  --review
+      --repos a,b|all  in a folder of several repos (not one itself): a task across these, in a folder
+                      of its own there (.arco/tasks/<title>) with a worktree of each on one branch,
+                      env files copied; default: [workspace] repos in the folder's arco.toml
       --acp [--approve auto]   drive the agent over the Agent Client Protocol
                                (exact status; permission prompts answered in arco)
   arco ls [--no-external]       list sessions, including agents arco didn't start

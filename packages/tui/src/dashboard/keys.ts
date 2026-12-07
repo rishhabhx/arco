@@ -63,6 +63,7 @@ export function handleKey(d: DashboardState, key: KeyEvent) {
     submitDialog,
     switching,
     targets,
+    toggleAcross,
     turns,
     upsert,
     view,
@@ -126,6 +127,8 @@ export function handleKey(d: DashboardState, key: KeyEvent) {
       if (!effortChoices().includes(form.effort)) setForm("effort", "default")
     } else if (f === "effort" && effortChoices().length && (key.name === "left" || key.name === "right")) {
       setForm("effort", cycle(effortChoices(), form.effort, key.name === "left" ? -1 : 1))
+    } else if (f === "repo" && key.name === "space") {
+      toggleAcross()
     } else if (f === "repo" && (key.name === "left" || key.name === "right")) {
       setForm("target", (form.target + (key.name === "left" ? targets().length - 1 : 1)) % targets().length)
     } else if (f === "account" && (key.name === "left" || key.name === "right")) {

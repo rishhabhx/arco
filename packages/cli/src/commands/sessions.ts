@@ -38,6 +38,11 @@ async function lsCommand({ c, flags, json }: Ctx): Promise<number> {
 
 /** arco new */
 async function newCommand({ c, rest, flags, json }: Ctx): Promise<number> {
+  // in a folder of several repositories: the ones the task works across (law,law_backend, or all).
+  const repos = flagText(flags, "repos")
+    ?.split(",")
+    .map((x) => x.trim())
+    .filter(Boolean)
   const taskType = flags.type === undefined ? loadSettings().defaultType : String(flags.type)
   if (!isTaskType(taskType))
     throw new ArcoError(
@@ -83,6 +88,7 @@ async function newCommand({ c, rest, flags, json }: Ctx): Promise<number> {
           title: `${base} (${pk.agent}${pk.model ? ` ${pk.model}` : ""})`,
           cwd: process.cwd(),
           worktree: true,
+          repos,
           baseRef: flagText(flags, "base"),
           cols: process.stdout.columns,
           rows: process.stdout.rows,
@@ -114,6 +120,7 @@ async function newCommand({ c, rest, flags, json }: Ctx): Promise<number> {
     accountId: flagText(flags, "account"),
     cwd: process.cwd(),
     worktree: flags.worktree === undefined ? undefined : Boolean(flags.worktree),
+    repos,
     baseRef: flagText(flags, "base"),
     model: flagText(flags, "model", "m"),
     transport: flags.acp ? "acp" : undefined,
@@ -124,11 +131,12 @@ async function newCommand({ c, rest, flags, json }: Ctx): Promise<number> {
   if (flags.review) await c.request("session.update", { id: s.id, meta: { autoReview: true, autoApply: true } })
   if (flags.open) openInTerminal(s.id, s.title, s.worktreePath)
   const how = [s.meta.model, s.meta.effort && `effort ${s.meta.effort}`].filter(Boolean).join(", ")
+  const across = s.meta.workspace as { repos: { name: string; baseRef: string | null }[] } | undefined
   out(
     json,
     { session: s },
     () =>
-      `${s.id}  ${s.agent}${how ? ` (${how})` : ""} in ${s.worktreePath}${s.branch ? ` (${s.branch})` : ""}\n  attach: arco attach ${s.id}    new terminal: arco open ${s.id}`,
+      `${s.id}  ${s.agent}${how ? ` (${how})` : ""} in ${s.worktreePath}${s.branch ? ` (${s.branch})` : ""}${across ? `\n  worktrees of ${across.repos.map((x) => `${x.name} (from ${x.baseRef})`).join(", ")}` : ""}\n  attach: arco attach ${s.id}    new terminal: arco open ${s.id}`,
   )
   return 0
 }

@@ -9,10 +9,18 @@ import type { DashboardState } from "./state.ts"
 import { handleKey } from "./keys.ts"
 import { click, pressed } from "../ui/mouse.ts"
 
+/** the project's repos (its folder itself, when it's one, isn't among them for a task across several). */
+const repoCount = (d: DashboardState) => d.targets().filter((t) => t.repo).length
+
+/** a repo's folder in the project, as a task across several names it. */
+const repoRel = (d: DashboardState, p: string) =>
+  d.props.project.repos.find((r) => r.path === p)?.rel.replaceAll("\\", "/") ?? ""
+
 export function NewSession(p: { d: DashboardState }) {
   const { dims, form, setForm, modelCount, modelLabel, effortChoices, modelSetsEffort, accountChoices, formAccount } =
     p.d
-  const { target, targets } = p.d
+  const { target, targets, across } = p.d
+  const several = () => repoCount(p.d) > 1
   /** a click on a field's line focuses it; on the focused one, it steps to the next value (as → does). */
   const pick = (i: number) =>
     click(() => {
@@ -115,6 +123,18 @@ export function NewSession(p: { d: DashboardState }) {
         <span style={{ fg: C.faint }}>
           {targets().length > 1 ? `  ${Math.min(form.target, targets().length - 1) + 1} of ${targets().length}` : ""}
         </span>
+        <span style={{ fg: C.accent }}>
+          {target().repo && form.across.includes(repoRel(p.d, target().path)) ? "  + in the task" : ""}
+        </span>
+      </text>
+      <text fg={C.faint}>
+        {!several()
+          ? ""
+          : across()
+            ? `             across ${across()!.join(" + ")}: a worktree of each, on one branch (space adds or removes)`
+            : form.across.length
+              ? `             with ${form.across[0]}: space on another repo to work across both`
+              : "             space: work across several repos, a worktree of each on one branch"}
       </text>
       <text {...pick(field("account"))}>
         {label(field("account"), "account")}
@@ -140,13 +160,15 @@ export function NewSession(p: { d: DashboardState }) {
       </text>
       <text {...pick(field("worktree"))}>
         {label(field("worktree"), "worktree")}
-        <Show
-          when={target().repo}
-          fallback={<span style={{ fg: C.faint }}>n/a: several repos can't share one worktree</span>}
-        >
-          <span style={{ fg: C.text }}>
-            {form.worktree ? "[x] new branch + worktree" : "[ ] run in the current checkout"}
-          </span>
+        <Show when={!across()} fallback={<span style={{ fg: C.text }}>[x] new branch + a worktree of each repo</span>}>
+          <Show
+            when={target().repo}
+            fallback={<span style={{ fg: C.faint }}>n/a: pick repos with space on the repo row</span>}
+          >
+            <span style={{ fg: C.text }}>
+              {form.worktree ? "[x] new branch + worktree" : "[ ] run in the current checkout"}
+            </span>
+          </Show>
         </Show>
       </text>
       {/* inputs sit on their label's row, in the column every other value uses. */}
@@ -176,11 +198,13 @@ export function NewSession(p: { d: DashboardState }) {
       </box>
       <text fg={C.faint}>
         {"\n  " +
-          (!target().repo
-            ? "runs in the project folder, across its repos"
-            : form.worktree
-              ? `runs in a new worktree next to ${target().label}, on branch arco/<title>`
-              : `runs in ${target().label}'s own checkout`)}
+          (across()
+            ? `runs in its own folder in the project, with a worktree of ${across()!.join(", ")} on branch arco/<title>`
+            : !target().repo
+              ? "runs in the project folder, across its repos"
+              : form.worktree
+                ? `runs in a new worktree next to ${target().label}, on branch arco/<title>`
+                : `runs in ${target().label}'s own checkout`)}
       </text>
     </box>
   )

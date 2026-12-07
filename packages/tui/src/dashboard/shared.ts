@@ -38,7 +38,7 @@ export const PANE_MIN = 40
 
 /** the new-session form's size. */
 export const FORM_W = 72
-export const FORM_H = 19
+export const FORM_H = 20
 
 /** the new-session form's width less its border and padding. */
 export const FORM_INNER_W = FORM_W - 4
