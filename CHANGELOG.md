@@ -5,6 +5,8 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-08
+
 ### Changed
 
 - `arco agent` opens the arco agent's chat in the dashboard, instead of attaching to an agent's terminal. An arco

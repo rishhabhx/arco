@@ -7,7 +7,7 @@ members = ["crates/*"]
 
 [workspace.package]
 # kept equal to arco's version by `bun scripts/npm.ts version`.
-version = "0.2.5"
+version = "0.2.6"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
