@@ -125,6 +125,17 @@ export const MCP_TOOLS = [
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
   {
+    name: "list_agents",
+    description: "Your sub-agents and their states.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "stop_agent",
+    description:
+      "Stop a sub-agent you no longer need. Its session stays in arco; a build sub-agent's worktree is kept.",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
+  {
     name: "move_conversation",
     description:
       'Move this conversation to another agent, account or model when the user asks you to ("switch to codex", "go on with my work account", "use opus"). arco does it as soon as this turn ends, in this same worktree: on another account or model of your agent the conversation itself goes on; another agent gets the whole conversation so far, and this session closes. Give only what changes, then reply with one short line and end your turn.',
@@ -142,17 +153,6 @@ export const MCP_TOOLS = [
         message: { type: "string", description: "What the user asked, for whoever goes on." },
       },
     },
-  },
-  {
-    name: "list_agents",
-    description: "Your sub-agents and their states.",
-    inputSchema: { type: "object", properties: {} },
-  },
-  {
-    name: "stop_agent",
-    description:
-      "Stop a sub-agent you no longer need. Its session stays in arco; a build sub-agent's worktree is kept.",
-    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
 ]
 

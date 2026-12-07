@@ -227,6 +227,7 @@ test.skipIf(!canRun)(
       "pull_changes",
       "list_agents",
       "stop_agent",
+      "move_conversation",
     ])
     expect((await m.call("nope")).error.code).toBe(-32601)
 
