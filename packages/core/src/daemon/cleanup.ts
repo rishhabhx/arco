@@ -6,6 +6,7 @@ import * as G from "../git/git.ts"
 import { samePath } from "../coordination/projects.ts"
 import type { SessionInfo } from "../types.ts"
 import { chatFile } from "../chat/log.ts"
+import { removeTaskFolder, repoParts, workspaceOf } from "../coordination/workspace.ts"
 
 /** stops the session's agent, takes its views off it, and removes it (and its worktree, when arco made it). */
 export async function removeSession(d: Daemon, rt: Runtime, opts: { worktree: boolean; deleteBranch: boolean }) {
@@ -16,20 +17,24 @@ export async function removeSession(d: Daemon, rt: Runtime, opts: { worktree: bo
     d.send(ch.conn, { t: "evt", event: "session.exit", data: { id: rt.info.id, channel: ch.id, code: null } })
     d.dropChannel(ch)
   }
-  if (opts.worktree && rt.info.meta.ownsWorktree && rt.info.repoPath) {
+  const ws = workspaceOf(rt.info)
+  if (opts.worktree && rt.info.meta.ownsWorktree && (rt.info.repoPath || ws)) {
     await Bun.sleep(300)
-    await G.removeWorktree(rt.info.repoPath, rt.info.worktreePath, {
-      deleteBranch: opts.deleteBranch ? rt.info.branch : null,
-    })
-    await G.git(["update-ref", "-d", `refs/arco/snapshots/${rt.info.id}`], { cwd: rt.info.repoPath, allowFail: true })
+    if (ws) await removeTaskFolder(ws, rt.info.worktreePath, { deleteBranch: opts.deleteBranch })
+    else
+      await G.removeWorktree(rt.info.repoPath!, rt.info.worktreePath, {
+        deleteBranch: opts.deleteBranch ? rt.info.branch : null,
+      })
+    for (const part of repoParts(rt.info))
+      await G.git(["update-ref", "-d", `refs/arco/snapshots/${rt.info.id}`], { cwd: part.repoPath, allowFail: true })
   }
-  if (rt.info.repoPath) {
+  for (const part of repoParts(rt.info)) {
     const r = await G.git(["for-each-ref", "--format=%(refname)", `refs/arco/turns/${rt.info.id}/`], {
-      cwd: rt.info.repoPath,
+      cwd: part.repoPath,
       allowFail: true,
     })
     for (const ref of r.stdout.split("\n").filter(Boolean))
-      await G.git(["update-ref", "-d", ref], { cwd: rt.info.repoPath, allowFail: true })
+      await G.git(["update-ref", "-d", ref], { cwd: part.repoPath, allowFail: true })
   }
   rt.mirror.dispose()
   // its conversation stays where its agent keeps it: removed, it isn't listed again as an agent arco didn't start.
@@ -54,17 +59,32 @@ export async function cleanPlan(d: Daemon, repoPath: string | null) {
   const keep: { id: string; title: string; path: string; why: string }[] = []
   for (const rt of d.runtimes.values()) {
     const i = rt.info
+    const parts = repoParts(i)
     if (
       !["task", "shell", "review"].includes(i.kind) ||
       !i.meta.ownsWorktree ||
-      !i.repoPath ||
+      !parts.length ||
       !existsSync(i.worktreePath)
     )
       continue
-    if (repoPath && !samePath(i.repoPath, repoPath)) continue
+    if (repoPath && !parts.some((x) => samePath(x.repoPath, repoPath))) continue
     if ((rt.pty && !rt.pty.exited) || i.status === "queued") continue
     const prState = (i.meta.pr as PrWatch | undefined)?.snapshot?.state
-    const merged = i.branch && i.baseRef ? await branchLanded(i) : false
+    // a task across several repositories is merged once its branch is in every one.
+    let merged = parts.length > 0
+    for (const x of parts)
+      merged &&= Boolean(
+        x.branch &&
+          x.baseRef &&
+          (await branchLanded({
+            ...i,
+            repoPath: x.repoPath,
+            worktreePath: x.worktreePath,
+            branch: x.branch,
+            baseRef: x.baseRef,
+            meta: { ...i.meta, startCommit: x.startCommit },
+          })),
+      )
     const why = i.done
       ? "marked done"
       : prState === "MERGED"
@@ -77,9 +97,13 @@ export async function cleanPlan(d: Daemon, repoPath: string | null) {
               ? "a review that's over"
               : null
     if (!why) continue
-    const dirty = (await G.git(["status", "--porcelain"], { cwd: i.worktreePath, allowFail: true })).stdout
-      .split("\n")
-      .filter(Boolean)
+    const dirty: string[] = []
+    for (const x of parts)
+      dirty.push(
+        ...(await G.git(["status", "--porcelain"], { cwd: x.worktreePath, allowFail: true })).stdout
+          .split("\n")
+          .filter(Boolean),
+      )
     if (dirty.length) {
       keep.push({
         id: i.id,

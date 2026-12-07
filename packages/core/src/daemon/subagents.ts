@@ -26,7 +26,8 @@ import type { AgentKind, SessionInfo } from "../types.ts"
 import { AGENT_TOOLS_UNASKED } from "../agents/mcp/agent.ts"
 import { createSession, spawnAgent } from "./processes.ts"
 import { inject } from "./review.ts"
-import { scheduleConflictScan } from "./conflicts.ts"
+import { scanReposOf } from "./conflicts.ts"
+import { workspaceOf } from "../coordination/workspace.ts"
 
 /**
  * the arco tools (arco mcp) for an agent arco starts, unless it is as deep as sub-agents go. the arco agent gets its
@@ -124,7 +125,9 @@ export async function startSubagents(
     if (!pi.repoPath)
       throw new ArcoError(
         "not_a_repo",
-        `Build sub-agents work in their own git worktree, and ${pi.worktreePath} is not in a git repository. Use research sub-agents here.`,
+        workspaceOf(pi)
+          ? `Build sub-agents work in a worktree of one repository, and ${pi.id} works across several. Use research sub-agents here.`
+          : `Build sub-agents work in their own git worktree, and ${pi.worktreePath} is not in a git repository. Use research sub-agents here.`,
       )
     forkedAt = (await G.snapshot(pi.worktreePath, `refs/arco/snapshots/${pi.id}`)).commit
   }
@@ -317,6 +320,6 @@ export async function pullSubagent(d: Daemon, p: { parentId?: string; id: string
   }
   d.setMeta(child, { pulledCommit: theirs.commit, pulledAt: Date.now() })
   d.store.addEvent(parent.info.id, "subagent_pulled", { from: c.id, files: files.length, conflicts })
-  if (parent.info.repoPath) scheduleConflictScan(d, parent.info.repoPath, 0)
+  scanReposOf(d, parent.info, 0)
   return { status: conflicts.length ? "conflicts" : diff.stdout.trim() ? "applied" : "nothing", files, conflicts }
 }

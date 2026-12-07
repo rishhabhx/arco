@@ -201,7 +201,7 @@ export async function deliverPr(d: Daemon, rt: Runtime) {
     const adapter = adapterFor(i.agent)
     if (!existsSync(i.worktreePath) || !adapter.canResume(i)) return
     rt.mirror.write(`\x1b[2m[arco] news on its pull request: resuming its conversation\x1b[0m\r\n`)
-    launch(d, rt, { resume: true, setup: null, warm: [] })
+    launch(d, rt, { resume: true, setup: [], warm: [] })
     if (!(await untilReady(d, rt))) return
   }
   if (rt.info.meta.prPending !== text) return

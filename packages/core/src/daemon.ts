@@ -70,6 +70,7 @@ import {
 } from "./daemon/shared.ts"
 import { watchTick } from "./daemon/watching.ts"
 import { Forgotten } from "./daemon/forgotten.ts"
+import { repoParts } from "./coordination/workspace.ts"
 import { wakeSnoozed } from "./daemon/cleanup.ts"
 import { watchPrs } from "./daemon/prs.ts"
 import { runSchedules } from "./daemon/schedules.ts"
@@ -240,6 +241,7 @@ export class Daemon {
       codexEndedTurns: [],
       codexAskedTurns: [],
       pendingLaunch: null,
+      setupRest: [],
       restart: null,
       delivering: false,
       deliverMissed: false,
@@ -448,12 +450,14 @@ export class Daemon {
    */
   checkpoint(rt: Runtime, note?: string): Promise<number | null> {
     const i = rt.info
-    if (!i.repoPath || i.kind === "shell" || i.kind === "login" || i.kind === "external") return Promise.resolve(null)
+    const parts = repoParts(i)
+    if (!parts.length || i.kind === "shell" || i.kind === "login" || i.kind === "external") return Promise.resolve(null)
     const next = (this.turnChains.get(i.id) ?? Promise.resolve()).then(async () => {
       if (!existsSync(i.worktreePath) || !this.runtimes.has(i.id)) return null
       const last = rt.info.meta.lastTurn
       const n = typeof last === "number" ? last + 1 : 0
-      await recordTurn(i.worktreePath, i.id, n)
+      // in each repository at once (a task across several), so turn n is the same moment in all.
+      for (const part of parts) if (existsSync(part.worktreePath)) await recordTurn(part.worktreePath, i.id, n)
       const notes = (rt.info.meta.turnNotes as Record<string, string> | undefined) ?? {}
       this.setMeta(rt, { lastTurn: n, ...(note ? { turnNotes: { ...notes, [n]: note } } : {}) })
       return n

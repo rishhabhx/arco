@@ -170,10 +170,13 @@ export async function removeWorktree(repoRoot: string, dir: string, opts: { dele
 /** copy untracked-but-needed files (.env and friends) from the main checkout into a new worktree. */
 export function copyIntoWorktree(repoRoot: string, worktree: string, entries: string[]) {
   const copied: string[] = []
-  for (const entry of entries) {
+  for (const entry of new Set(entries.map((e) => e.replaceAll("\\", "/")))) {
     const src = path.join(repoRoot, entry)
     if (!existsSync(src)) continue
-    cpSync(src, path.join(worktree, entry), { recursive: true, errorOnExist: false })
+    const dest = path.join(worktree, entry)
+    // a nested one (apps/web/.env) goes into a folder that may not be checked out.
+    mkdirSync(path.dirname(dest), { recursive: true })
+    cpSync(src, dest, { recursive: true, errorOnExist: false })
     copied.push(entry)
   }
   return copied
@@ -271,13 +274,17 @@ export async function changedFiles(cwd: string, from: string, to: string): Promi
 
 const MAX_PATCH = 512 * 1024
 
+/** prefix: a folder the paths are shown under (a repository's, in a task across several). */
 export async function diffPatch(
   cwd: string,
   from: string,
   to: string,
   file?: string,
+  prefix?: string,
 ): Promise<{ patch: string; truncated: boolean }> {
-  const args = ["diff", "-M", "--no-color", from, to]
+  const args = ["diff", "-M", "--no-color"]
+  if (prefix) args.push(`--src-prefix=a/${prefix}/`, `--dst-prefix=b/${prefix}/`)
+  args.push(from, to)
   if (file) args.push("--", file)
   const patch = await out(args, cwd)
   return patch.length > MAX_PATCH ? { patch: patch.slice(0, MAX_PATCH), truncated: true } : { patch, truncated: false }

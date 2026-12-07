@@ -111,7 +111,7 @@ export async function resumeAfterLimit(d: Daemon, rt: Runtime) {
       )
     }
     rt.mirror.write(`\x1b[2m[arco] its usage limit has reset: resuming its conversation\x1b[0m\r\n`)
-    launch(d, rt, { resume: true, setup: null, warm: [] })
+    launch(d, rt, { resume: true, setup: [], warm: [] })
     if (!(await untilReady(d, rt))) return
   }
   await inject(d, rt, LIMIT_RESUME_PROMPT, true)

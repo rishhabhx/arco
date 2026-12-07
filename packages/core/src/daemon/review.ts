@@ -14,6 +14,7 @@ import { busyByAccount, needKey } from "./accounts.ts"
 import { launch } from "./queue.ts"
 import { cancelRetry } from "./hooks.ts"
 import { chatOf } from "./chat.ts"
+import { workspaceOf } from "../coordination/workspace.ts"
 
 export async function startReview(
   d: Daemon,
@@ -21,6 +22,8 @@ export async function startReview(
 ) {
   const author = d.rt(p.id)
   const a = author.info
+  if (workspaceOf(a))
+    throw new ArcoError("unsupported", `${a.id} works across several repositories, which arco doesn't review yet.`)
   if (!a.repoPath) throw new ArcoError("not_a_repo", "Only sessions inside a git repository can be reviewed.")
   const snap = await G.snapshot(a.worktreePath, `refs/arco/snapshots/${a.id}`)
   const base = (a.baseRef && (await G.mergeBase(a.worktreePath, a.baseRef, snap.commit))) ?? snap.head ?? snap.commit
@@ -100,7 +103,7 @@ export async function startReview(
     latestReview: id,
     autoApply: p.autoApply ?? author.info.meta.autoApply ?? false,
   })
-  launch(d, rt, { resume: false, setup: null })
+  launch(d, rt, { resume: false, setup: [] })
   return d.view(rt)
 }
 

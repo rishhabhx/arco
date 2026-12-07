@@ -4,6 +4,7 @@ import { log } from "./shared.ts"
 import * as G from "../git/git.ts"
 import { samePath } from "../coordination/projects.ts"
 import { roleOf } from "../coordination/subagents.ts"
+import { repoParts, workspaceOf } from "../coordination/workspace.ts"
 import { LIVE_STATUSES, type ConflictReport, type SessionInfo } from "../types.ts"
 
 export function scheduleConflictScan(d: Daemon, repoPath: string, delay = 1500) {
@@ -27,9 +28,15 @@ export function checkouts(
   for (const r of d.runtimes.values()) {
     const i = r.info
     // review worktrees are detached snapshots and never merge; logins have no code.
-    if (i.repoPath !== repoPath || (i.kind !== "task" && i.kind !== "shell") || !existsSync(i.worktreePath)) continue
-    if (roleOf(i) === "research") continue
-    all.push(d.view(r))
+    if ((i.kind !== "task" && i.kind !== "shell") || roleOf(i) === "research") continue
+    // a task across several repositories counts in each, with its worktree of that one.
+    const part = repoParts(i).find((x) => x.repoPath === repoPath)
+    if (!part || !existsSync(part.worktreePath)) continue
+    all.push(
+      part.name
+        ? { ...d.view(r), repoPath, worktreePath: part.worktreePath, branch: part.branch, baseRef: part.baseRef }
+        : d.view(r),
+    )
   }
   for (const i of d.external.values()) {
     if (i.repoPath === repoPath && i.status !== "idle" && existsSync(i.worktreePath)) all.push(i)
@@ -45,8 +52,25 @@ export function checkouts(
   return groups
 }
 
-export function setChanged(d: Daemon, id: string, changed: Record<string, unknown>) {
+/** a scan of each repository the session works in, a moment from now. */
+export function scanReposOf(d: Daemon, info: SessionInfo, delay?: number) {
+  for (const part of repoParts(info)) scheduleConflictScan(d, part.repoPath, delay)
+}
+
+type Changed = { files: number; plus: number; minus: number; at: number }
+
+/** what a session changed, as lists show it; a task across several repositories adds up what each scan of one found. */
+export function setChanged(d: Daemon, id: string, changed: Changed, repoPath?: string) {
   const rt = d.runtimes.get(id)
+  if (rt && repoPath && workspaceOf(rt.info)) {
+    const parts = { ...((rt.info.meta.changedParts as Record<string, Changed> | undefined) ?? {}), [repoPath]: changed }
+    const all = Object.values(parts)
+    const sum = (k: "files" | "plus" | "minus") => all.reduce((n, x) => n + x[k], 0)
+    return d.setMeta(rt, {
+      changedParts: parts,
+      changed: { files: sum("files"), plus: sum("plus"), minus: sum("minus"), at: changed.at },
+    })
+  }
   if (rt) return d.setMeta(rt, { changed })
   const ext = d.external.get(id)
   if (ext) {
@@ -83,7 +107,7 @@ export async function scanConflicts(d: Daemon, repoPath: string): Promise<Confli
       snaps.set(key, { commit: snap.commit, files: new Set(files.map((f) => f.path)), sessions: ids })
       const plus = files.reduce((n, f) => n + (f.additions ?? 0), 0)
       const minus = files.reduce((n, f) => n + (f.deletions ?? 0), 0)
-      for (const id of ids) setChanged(d, id, { files: files.length, plus, minus, at: Date.now() })
+      for (const id of ids) setChanged(d, id, { files: files.length, plus, minus, at: Date.now() }, repoPath)
       if (g.baseRef && files.length) {
         const tip = await G.resolveRef(repoPath, g.baseRef)
         if (tip) {

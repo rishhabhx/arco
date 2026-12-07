@@ -15,6 +15,10 @@ export interface RepoConfig {
   worktree: {
     /** untracked files to copy from the main checkout into each new worktree. */
     copy: string[]
+    /** also copy every untracked env file (.env, .env.local, apps/web/.env…) found in the main checkout. */
+    env: boolean
+    /** the branch new worktrees start from; null: the main checkout's current branch. */
+    base: string | null
     /** command run in a new worktree before the agent starts, e.g. "bun install". */
     setup: string | null
     /** ignored build state copied from the main checkout first (copy-on-write where available), e.g. ["node_modules"]. */
@@ -27,6 +31,11 @@ export interface RepoConfig {
     guidelines: string | null
     /** default reviewer: an agent kind, or "auto" to prefer a different provider than the author. */
     agent: AgentKind | "auto"
+  }
+  /** a folder of several repositories (not one itself): what a task in it works across. */
+  workspace: {
+    /** the repositories (their folders) a task gets a worktree of when none are named; empty: none, it runs in the folder. */
+    repos: string[]
   }
   naming: {
     /** how this repository names things, told to the model that names sessions ("feat/<x> or fix/<x>"). */
@@ -167,7 +176,8 @@ export interface UserConfig {
 }
 
 const REPO_DEFAULTS: RepoConfig = {
-  worktree: { copy: [".env", ".env.local"], setup: null, warm: [], location: null },
+  worktree: { copy: [".env", ".env.local"], env: true, base: null, setup: null, warm: [], location: null },
+  workspace: { repos: [] },
   review: { guidelines: null, agent: "auto" },
   scripts: {},
   schedules: [],

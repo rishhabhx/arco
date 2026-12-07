@@ -168,6 +168,7 @@ const opt = (name) => {
 }
 const settings = JSON.parse(fs.readFileSync(opt("--settings"), "utf8"))
 const sessionId = opt("--session-id") || opt("--resume") || "fake-session"
+if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify({ interactive: true, args, cwd: process.cwd() }) + "\n")
 
 // the conversation's record: found by id in any project folder, as Claude Code finds it.
 function findRecord() {

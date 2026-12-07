@@ -2,7 +2,16 @@
 import path from "node:path"
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
-import { type Runtime, BLOCKERS, MOVED_SCREEN_MS, TURN_PROMPTS, log, shortId, queueOf } from "./shared.ts"
+import {
+  type Runtime,
+  type SetupStep,
+  BLOCKERS,
+  MOVED_SCREEN_MS,
+  TURN_PROMPTS,
+  log,
+  shortId,
+  queueOf,
+} from "./shared.ts"
 import { ensureDir, hookCommand, paths, selfCommand, socketPath } from "../platform/paths.ts"
 import { ArcoError, encodeData } from "../protocol.ts"
 import { PtyProcess } from "../terminal/pty.ts"
@@ -18,13 +27,22 @@ import type { CreateSessionParams, SessionInfo } from "../types.ts"
 import { nextUp } from "./prs.ts"
 import { onLimit } from "./limits.ts"
 import { busyByAccount, limitedAccountIds, needKey } from "./accounts.ts"
-import { launch } from "./queue.ts"
+import { launch, preparation } from "./queue.ts"
 import { mcpFor } from "./subagents.ts"
 import { cancelRetry, releaseGrokSetup } from "./hooks.ts"
 import { checkReview } from "./review.ts"
 import { autoName } from "./naming.ts"
 import { untilReady } from "./restore.ts"
 import { chatCapable, chatOf } from "./chat.ts"
+import {
+  chooseRepos,
+  createTaskFolder,
+  workspaceOf,
+  workspaceRepos,
+  type Workspace,
+} from "../coordination/workspace.ts"
+import { samePath } from "../coordination/projects.ts"
+import { envFiles } from "../git/env.ts"
 
 export async function createSession(
   d: Daemon,
@@ -49,12 +67,28 @@ export async function createSession(
   const cwd = path.resolve(p.cwd)
   if (!existsSync(cwd)) throw new ArcoError("not_found", `Directory ${cwd} does not exist.`)
   const repoRoot = await G.mainRepoRoot(cwd)
+  // a folder of several repositories: a task across those named (or its arco.toml's), in a folder of its own.
+  const across =
+    !repoRoot && p.worktree !== false && agent !== "shell" && p.transport !== "chat" && (p.kind ?? "task") === "task"
+      ? chooseRepos(cwd, p.repos)
+      : null
+  if (p.repos?.length && !across)
+    throw new ArcoError(
+      "invalid_arguments",
+      repoRoot
+        ? `${cwd} is in a repository: --repos is for a folder of several.`
+        : p.worktree === false
+          ? "A task across repositories works in worktrees of them: drop --no-worktree."
+          : `${cwd} holds no git repositories.`,
+    )
   const wantWorktree = p.worktree ?? (repoRoot !== null && agent !== "shell")
-  if (wantWorktree && !repoRoot)
+  if (wantWorktree && !repoRoot && !across)
     throw new ArcoError(
       "not_a_repo",
-      `${cwd} is not inside a git repository, so arco can't create a worktree.`,
-      "git init",
+      workspaceRepos(cwd).length
+        ? `${cwd} holds several repositories: say which ones the task needs.`
+        : `${cwd} is not inside a git repository, so arco can't create a worktree.`,
+      workspaceRepos(cwd).length ? `arco new --repos ${workspaceRepos(cwd)[0]!.rel},…` : "git init",
     )
 
   // "auto" passes over accounts at their plan's limit.
@@ -89,18 +123,45 @@ export async function createSession(
   if (p.pipeline) meta.pipeline = p.pipeline
   if (opts.meta) Object.assign(meta, opts.meta)
   const repoCfg = loadRepoConfig(repoRoot)
-  if (wantWorktree && repoRoot) {
+  if (across) {
+    const t = await createTaskFolder({
+      root: cwd,
+      repos: across,
+      slug: G.slugify(title),
+      sessionId: id,
+      baseRef: p.baseRef,
+    })
+    worktreePath = t.path
+    branch = t.branch
+    // one base for all, when they share it; each part has its own.
+    baseRef = t.repos.every((r) => r.baseRef === t.repos[0]!.baseRef) ? t.repos[0]!.baseRef : null
+    meta.ownsWorktree = true
+    meta.workspace = { root: cwd, repos: t.repos } satisfies Workspace
+    meta.copied = t.copied
+  } else if (wantWorktree && repoRoot) {
     const location = repoCfg.worktree.location ?? loadUserConfig().worktree.location
-    const wt = await G.createWorktree({ repoRoot, slug: G.slugify(title), sessionId: id, baseRef: p.baseRef, location })
+    const wt = await G.createWorktree({
+      repoRoot,
+      slug: G.slugify(title),
+      sessionId: id,
+      baseRef: p.baseRef || repoCfg.worktree.base || undefined,
+      location,
+    })
     worktreePath = wt.path
     branch = wt.branch
     baseRef = wt.baseRef
     meta.ownsWorktree = true
     // where its branch started: what it made is what came after (arco clean's "merged").
     meta.startCommit = (await G.git(["rev-parse", "HEAD"], { cwd: wt.path, allowFail: true })).stdout.trim() || null
-    meta.copied = G.copyIntoWorktree(repoRoot, wt.path, repoCfg.worktree.copy)
+    meta.copied = G.copyIntoWorktree(repoRoot, wt.path, [
+      ...repoCfg.worktree.copy,
+      ...(repoCfg.worktree.env ? await envFiles(repoRoot) : []),
+    ])
   } else if (repoRoot && !baseRef) {
     baseRef = branch
+  } else if (workspaceOf({ meta })) {
+    // going on with a task across several repositories (a hand-off): its branch, in each of them.
+    branch = workspaceOf({ meta })!.repos[0]!.branch
   }
 
   const now = Date.now()
@@ -142,11 +203,7 @@ export async function createSession(
     if (p.prompt?.trim()) chatOf(d, rt).send(p.prompt)
     return d.view(rt)
   }
-  launch(d, rt, {
-    resume: Boolean(p.resumeAgentSessionId),
-    setup: wantWorktree ? repoCfg.worktree.setup : null,
-    warm: wantWorktree ? (repoCfg.worktree.warm ?? []) : [],
-  })
+  launch(d, rt, { resume: Boolean(p.resumeAgentSessionId), ...preparation(info) })
   // named by a cheap model, when the user asked for that, and it was given a task but no title.
   if (
     d.config().naming.auto &&
@@ -160,11 +217,16 @@ export async function createSession(
   return d.view(rt)
 }
 
-export function runSetup(d: Daemon, rt: Runtime, command: string) {
+/** runs the first setup command; the agent starts once the last one is done (onExit). */
+export function runSetup(d: Daemon, rt: Runtime, steps: SetupStep[]) {
+  const [step, ...rest] = steps
+  if (!step) return spawnAgent(d, rt, false)
   rt.phase = "setup"
-  rt.mirror.write(`\x1b[2m[arco] setup: ${command}\x1b[0m\r\n`)
-  const argv = process.platform === "win32" ? ["cmd.exe", "/d", "/c", command] : ["/bin/sh", "-lc", command]
-  startPty(d, rt, argv, {})
+  rt.setupRest = rest
+  const where = samePath(step.cwd, rt.info.worktreePath) ? "" : ` in ${path.relative(rt.info.worktreePath, step.cwd)}`
+  rt.mirror.write(`\x1b[2m[arco] setup${where}: ${step.command}\x1b[0m\r\n`)
+  const argv = process.platform === "win32" ? ["cmd.exe", "/d", "/c", step.command] : ["/bin/sh", "-lc", step.command]
+  startPty(d, rt, argv, {}, step.cwd)
   d.setMeta(rt, { phase: "setup" })
 }
 
@@ -227,6 +289,7 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
       model: typeof info.meta.model === "string" ? info.meta.model : null,
       effort: typeof info.meta.effort === "string" ? info.meta.effort : null,
       repoPath: info.repoPath,
+      addDirs: workspaceOf(info) ? [workspaceOf(info)!.root] : [],
       role: roleOf(info),
       mcp: mcpFor(info),
     })
@@ -287,7 +350,13 @@ export function spawnAgent(d: Daemon, rt: Runtime, resume: boolean) {
   }
 }
 
-export function startPty(d: Daemon, rt: Runtime, argv: string[], env: Record<string, string>): boolean {
+export function startPty(
+  d: Daemon,
+  rt: Runtime,
+  argv: string[],
+  env: Record<string, string>,
+  cwd = rt.info.worktreePath,
+): boolean {
   let resolved: string[]
   try {
     resolved = resolveArgv(argv)
@@ -301,7 +370,7 @@ export function startPty(d: Daemon, rt: Runtime, argv: string[], env: Record<str
   try {
     pty = rt.pty = new PtyProcess(rt.mirror, {
       argv: resolved,
-      cwd: info.worktreePath,
+      cwd,
       env: { ...env, ARCO_SESSION_ID: info.id, ARCO_SOCKET: socketPath(), ARCO_HOME: paths.home },
       cols: info.cols,
       rows: info.rows,
@@ -435,10 +504,12 @@ export function onExit(d: Daemon, rt: Runtime, code: number) {
   if (rt.info.agent === "grok") releaseGrokSetup(d)
   if (rt.phase === "setup") {
     if (code === 0 && !rt.stopRequested) {
+      if (rt.setupRest.length) return runSetup(d, rt, rt.setupRest)
       rt.mirror.write(`\x1b[2m[arco] setup finished\x1b[0m\r\n`)
       spawnAgent(d, rt, false)
       return
     }
+    rt.setupRest = []
     rt.mirror.write(`\r\n\x1b[31m[arco] setup exited with ${code}\x1b[0m\r\n`)
   }
   // a daemon shutdown is not the user stopping this session: keep it resumable as "detached".

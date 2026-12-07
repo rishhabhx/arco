@@ -43,6 +43,8 @@ import { createSession, spawnAgent } from "./processes.ts"
 import { busyByAccount, limitedAccountIds, needKey } from "./accounts.ts"
 import { scheduleLimitResume } from "./limits.ts"
 import { chatOf } from "./chat.ts"
+import { repoParts } from "../coordination/workspace.ts"
+import { partChanges } from "./parts.ts"
 
 /** where a session's conversation is written for the agent after it: in the worktree, kept out of git. */
 export const CONVERSATIONS_DIR = path.join(".arco", "conversations")
@@ -396,10 +398,10 @@ export async function handoff(
   const screen = from.mirror.screenText()
   let base: string | null = null
   let changes: string[] = []
-  if (a.repoPath) {
-    const snap = await G.snapshot(a.worktreePath, `refs/arco/snapshots/${a.id}`)
-    base = (a.baseRef && (await G.mergeBase(a.worktreePath, a.baseRef, snap.commit))) ?? snap.head
-    if (base) changes = (await G.changedFiles(a.worktreePath, base, snap.commit)).map((f) => `${f.status} ${f.path}`)
+  if (repoParts(a).length) {
+    const parts = await partChanges(a)
+    base = parts.find((x) => x.base)?.base ?? null
+    changes = parts.flatMap((x) => x.files.map((f) => `${f.status} ${f.path}`))
   }
   // a chain of hand-offs keeps the original task, not the previous hand-off prompt.
   const task = String(a.meta.task ?? a.prompt ?? a.title)
@@ -430,30 +432,36 @@ export async function handoff(
     ? (a.meta.conversationFiles as unknown[]).filter((f): f is string => typeof f === "string")
     : []
 
-  const next = await createSession(d, {
-    agent,
-    model: p.model,
-    effort: p.effort,
-    accountId: account?.id ?? null,
-    cwd: a.worktreePath,
-    worktree: false,
-    baseRef: a.baseRef ?? undefined,
-    parentId: a.id,
-    title: a.title,
-    transport: p.transport,
-    approve: p.approve,
-    prompt: handoffPrompt({
-      fromLabel: adapterFor(a.agent).label,
-      task,
-      reason,
-      base,
-      changes,
-      screen,
-      note: p.message ?? null,
-      conversation,
-      earlier,
-    }),
-  })
+  // a task across several repositories goes on across the same ones.
+  const across = a.meta.workspace ? { meta: { workspace: a.meta.workspace } } : {}
+  const next = await createSession(
+    d,
+    {
+      agent,
+      model: p.model,
+      effort: p.effort,
+      accountId: account?.id ?? null,
+      cwd: a.worktreePath,
+      worktree: false,
+      baseRef: a.baseRef ?? undefined,
+      parentId: a.id,
+      title: a.title,
+      transport: p.transport,
+      approve: p.approve,
+      prompt: handoffPrompt({
+        fromLabel: adapterFor(a.agent).label,
+        task,
+        reason,
+        base,
+        changes,
+        screen,
+        note: p.message ?? null,
+        conversation,
+        earlier,
+      }),
+    },
+    across,
+  )
   const to = d.rt(next.id)
   const owned = Boolean(a.meta.ownsWorktree)
   // the old one is done with: nothing resumes it when its limit resets.

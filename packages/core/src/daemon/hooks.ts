@@ -29,7 +29,7 @@ import { createSession, probeScreen, scheduleProbe } from "./processes.ts"
 import { codexAccounts, signingIn } from "./accounts.ts"
 import { inject, checkReview } from "./review.ts"
 import { hasAgentUpdates } from "./orchestrator.ts"
-import { scheduleConflictScan } from "./conflicts.ts"
+import { scanReposOf } from "./conflicts.ts"
 
 /** a hook from an agent arco did not start (installed globally with `arco hooks install`). */
 export function onExternalHook(d: Daemon, p: { agent: string; event: string; payload: any }) {
@@ -530,7 +530,7 @@ export function afterTurn(d: Daemon, rt: Runtime) {
   rescanSoon(d)
   // a turn can end because a plan limit was hit; only the screen says so.
   if (rt.pty && !rt.pty.exited) setTimeout(() => void probeScreen(d, rt).catch(() => {}), 600)
-  if (rt.info.repoPath) scheduleConflictScan(d, rt.info.repoPath)
+  scanReposOf(d, rt.info)
   if (rt.info.kind === "review") checkReview(d, rt)
   d.pipelines.onTurnEnd(rt.info.id)
 }

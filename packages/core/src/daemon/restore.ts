@@ -14,9 +14,9 @@ import {
 import { paths } from "../platform/paths.ts"
 import { Mirror } from "../terminal/pty.ts"
 import { adapterFor } from "../agents/adapters.ts"
-import { loadRepoConfig, loadUserConfig, sessionPref } from "../platform/config.ts"
+import { loadUserConfig, sessionPref } from "../platform/config.ts"
 import { LIVE_STATUSES } from "../types.ts"
-import { launch, scheduleDrain } from "./queue.ts"
+import { launch, preparation, scheduleDrain } from "./queue.ts"
 import { inject } from "./review.ts"
 
 /**
@@ -63,12 +63,7 @@ export function restoreSessions(d: Daemon) {
     mirror.write(`\r\n\x1b[0m\x1b[2m[arco] ${note}\x1b[0m\r\n`)
     const rt = d.newRuntime(info, mirror)
     if (info.status === "queued") {
-      const cfg = loadRepoConfig(info.repoPath)
-      rt.pendingLaunch = {
-        resume: false,
-        setup: info.meta.ownsWorktree ? cfg.worktree.setup : null,
-        warm: info.meta.ownsWorktree ? cfg.worktree.warm : [],
-      }
+      rt.pendingLaunch = { resume: false, ...preparation(info) }
     }
     d.runtimes.set(info.id, rt)
   }
@@ -134,14 +129,8 @@ export function continueSessions(d: Daemon) {
     rt.mirror.write(`\x1b[2m[arco] ${note}\x1b[0m\r\n`)
     d.store.addEvent(info.id, "continued", { from: c.from, cause: c.cause, turn })
     if (fresh) {
-      const cfg = loadRepoConfig(info.repoPath)
-      const own = Boolean(info.meta.ownsWorktree)
-      launch(d, rt, {
-        resume: false,
-        setup: own ? cfg.worktree.setup : null,
-        warm: own && !info.meta.warmed ? cfg.worktree.warm : [],
-      })
-    } else launch(d, rt, { resume: info.agent !== "shell", setup: null, warm: [] })
+      launch(d, rt, { resume: false, ...preparation(info, { warm: !info.meta.warmed }) })
+    } else launch(d, rt, { resume: info.agent !== "shell", setup: [], warm: [] })
     if (turn) void continueTurn(d, rt)
   }
 }

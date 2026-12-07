@@ -1,7 +1,12 @@
-/** the per-account queue: how many agents run at once on an account, and starting the next one. */
+/**
+ * the per-account queue: how many agents run at once on an account, and starting the next one, its new worktrees
+ * made ready first.
+ */
 import type { Daemon } from "../daemon.ts"
-import { type Runtime, type Launch, ACTIVE } from "./shared.ts"
-import { loadUserConfig } from "../platform/config.ts"
+import { type Runtime, type Launch, type SetupStep, type WarmStep, ACTIVE } from "./shared.ts"
+import { loadRepoConfig, loadUserConfig } from "../platform/config.ts"
+import { repoParts } from "../coordination/workspace.ts"
+import type { SessionInfo } from "../types.ts"
 import { warmWorktree } from "../git/warm.ts"
 import { runSetup, spawnAgent } from "./processes.ts"
 
@@ -34,15 +39,15 @@ export function launch(d: Daemon, rt: Runtime, how: Launch) {
     return
   }
   rt.pendingLaunch = null
-  if (how.warm?.length && rt.info.repoPath) {
+  const [warm, ...warmRest] = how.warm ?? []
+  if (warm) {
     if (rt.info.status === "queued") d.patch(rt, { status: "starting" })
     rt.phase = "setup"
-    rt.mirror.write(`[2m[arco] warming ${how.warm.join(", ")} from the main checkout…[0m
-`)
-    void warmWorktree(rt.info.repoPath, rt.info.worktreePath, how.warm)
+    rt.mirror.write(`\x1b[2m[arco] warming ${warm.entries.join(", ")} from the main checkout…\x1b[0m\r\n`)
+    void warmWorktree(warm.repoPath, warm.worktreePath, warm.entries)
       .catch((e) => [
         {
-          entry: how.warm!.join(","),
+          entry: warm.entries.join(","),
           status: "failed" as const,
           method: null,
           ms: 0,
@@ -53,19 +58,38 @@ export function launch(d: Daemon, rt: Runtime, how: Launch) {
         for (const r of results) {
           const what =
             r.status === "copied" ? `copied in ${(r.ms / 1000).toFixed(1)}s, ${r.method}` : `${r.status}: ${r.note}`
-          rt.mirror.write(`[2m[arco] ${r.entry}: ${what}[0m
-`)
+          rt.mirror.write(`\x1b[2m[arco] ${r.entry}: ${what}\x1b[0m\r\n`)
         }
-        d.setMeta(rt, { warmed: results })
+        d.setMeta(rt, { warmed: [...((rt.info.meta.warmed as unknown[] | undefined) ?? []), ...results] })
         if (rt.stopRequested || !d.runtimes.has(rt.info.id)) return
-        launch(d, rt, { ...how, warm: [] })
+        launch(d, rt, { ...how, warm: warmRest })
       })
     return
   }
-  if (how.setup) {
+  if (how.setup.length) {
     if (rt.info.status === "queued") d.patch(rt, { status: "starting" })
     runSetup(d, rt, how.setup)
   } else spawnAgent(d, rt, how.resume)
+}
+
+/**
+ * what makes a session's own new worktrees ready, from each repository's arco.toml: the ignored directories it warms
+ * them with (unless that's done) and its setup command.
+ */
+export function preparation(
+  info: SessionInfo,
+  opts: { warm?: boolean } = {},
+): { setup: SetupStep[]; warm: WarmStep[] } {
+  const setup: SetupStep[] = []
+  const warm: WarmStep[] = []
+  if (!info.meta.ownsWorktree) return { setup, warm }
+  for (const part of repoParts(info)) {
+    const cfg = loadRepoConfig(part.repoPath).worktree
+    if (opts.warm !== false && cfg.warm?.length)
+      warm.push({ repoPath: part.repoPath, worktreePath: part.worktreePath, entries: cfg.warm })
+    if (cfg.setup) setup.push({ cwd: part.worktreePath, command: cfg.setup })
+  }
+  return { setup, warm }
 }
 
 export function scheduleDrain(d: Daemon) {

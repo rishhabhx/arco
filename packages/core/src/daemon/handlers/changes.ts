@@ -8,19 +8,31 @@ import type { Handler } from "../shared.ts"
 import { ArcoError } from "../../protocol.ts"
 import * as G from "../../git/git.ts"
 import * as M from "../../git/merge.ts"
-import { listTurns, restoreFiles, turnChanges } from "../../records/turns.ts"
+import { restoreFiles } from "../../records/turns.ts"
+import { partPath, repoParts, workspaceOf } from "../../coordination/workspace.ts"
+import {
+  mergeParts,
+  partChanges,
+  partsOf,
+  partsPatch,
+  partTurns,
+  prParts,
+  syncParts,
+  turnPartChanges,
+} from "../parts.ts"
 import type { ConflictReport } from "../../types.ts"
 import { lookAtPr } from "../prs.ts"
 import { applyReview, inject, startReview } from "../review.ts"
-import { scanConflicts, scheduleConflictScan, setChanged } from "../conflicts.ts"
+import { scanConflicts, scanReposOf, scheduleConflictScan, setChanged } from "../conflicts.ts"
 
 export function changesHandlers(d: Daemon) {
   return {
     "session.turns": async (_c, p: { id: string }) => {
       const info = d.infoOf(p.id)
-      if (!info.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
+      partsOf(info)
       await d.turnChains.get(info.id)
-      const turns = await listTurns(info.repoPath, info.id)
+      const lists = await partTurns(info)
+      const turns = lists[0]!.turns
       const notes = (info.meta.turnNotes as Record<string, string> | undefined) ?? {}
       const out: {
         n: number
@@ -32,15 +44,16 @@ export function changesHandlers(d: Daemon) {
         minus: number | null
       }[] = []
       for (const t of turns) {
-        const ch = await turnChanges(info.repoPath, turns, t.n)
+        const ch = await turnPartChanges(lists, t.n)
+        const files = ch.flatMap((x) => x.files)
         out.push({
           n: t.n,
           at: t.at,
           commit: t.commit,
           note: notes[t.n] ?? (t.n === turns[0]?.n ? "as the agent found the files" : null),
-          files: ch ? ch.files.length : null,
-          plus: ch ? ch.files.reduce((s, f) => s + (f.additions ?? 0), 0) : null,
-          minus: ch ? ch.files.reduce((s, f) => s + (f.deletions ?? 0), 0) : null,
+          files: ch.length ? files.length : null,
+          plus: ch.length ? files.reduce((s, f) => s + (f.additions ?? 0), 0) : null,
+          minus: ch.length ? files.reduce((s, f) => s + (f.deletions ?? 0), 0) : null,
         })
       }
       return out
@@ -48,19 +61,17 @@ export function changesHandlers(d: Daemon) {
     // what one turn changed, as the diff view shows it.
     "session.turnDiff": async (_c, p: { id: string; n: number; file?: string }) => {
       const info = d.infoOf(p.id)
-      if (!info.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
-      const turns = await listTurns(info.repoPath, info.id)
-      const ch = await turnChanges(info.repoPath, turns, Number(p.n))
-      if (!ch)
+      const ch = await turnPartChanges(await partTurns(info), Number(p.n))
+      if (!ch.length)
         throw new ArcoError("not_found", `No turn ${p.n} with one before it to compare.`, `arco turns ${info.id}`)
-      const { patch, truncated } = await G.diffPatch(info.repoPath, ch.from, ch.to, p.file)
-      return { n: Number(p.n), from: ch.from, to: ch.to, files: ch.files, patch, truncated }
+      const { patch, truncated } = await partsPatch(ch, p.file)
+      return { n: Number(p.n), from: ch[0]!.from, to: ch[0]!.to, files: ch.flatMap((x) => x.files), patch, truncated }
     },
     // the files back as they were after turn n; what was there first becomes a checkpoint (undo).
     "session.rewind": async (_c, p: { id: string; n: number; tell?: boolean }) => {
       const rt = d.rt(p.id)
       const i = rt.info
-      if (!i.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
+      partsOf(i)
       if (rt.pty && !rt.pty.exited && (i.status === "working" || i.status === "starting")) {
         throw new ArcoError(
           "busy",
@@ -68,11 +79,17 @@ export function changesHandlers(d: Daemon) {
           `arco stop ${i.id}`,
         )
       }
-      const turns = await listTurns(i.repoPath, i.id)
-      const t = turns.find((x) => x.n === Number(p.n))
+      const at = (await partTurns(i)).map((x) => ({ part: x.part, turn: x.turns.find((t) => t.n === Number(p.n)) }))
+      const t = at[0]!.turn
       if (!t) throw new ArcoError("not_found", `${i.id} has no turn ${p.n}.`, `arco turns ${i.id}`)
       const saved = await d.checkpoint(rt, `before going back to turn ${t.n}`)
-      const r = await restoreFiles(i.worktreePath, t.commit)
+      const r = { restored: [] as string[], deleted: [] as string[] }
+      for (const { part, turn } of at) {
+        if (!turn) continue
+        const back = await restoreFiles(part.worktreePath, turn.commit)
+        r.restored.push(...back.restored.map((f) => partPath(part, f)))
+        r.deleted.push(...back.deleted.map((f) => partPath(part, f)))
+      }
       d.store.addEvent(i.id, "rewound", { to: t.n, saved, restored: r.restored.length, deleted: r.deleted.length })
       let told = false
       if (
@@ -97,17 +114,27 @@ export function changesHandlers(d: Daemon) {
     },
     "session.diff": async (_c, p: { id: string; file?: string }) => {
       const info = d.infoOf(p.id)
-      if (!info.repoPath) throw new ArcoError("not_a_repo", "This session is not in a git repository.")
-      const snap = await G.snapshot(info.worktreePath, `refs/arco/snapshots/${info.id}`)
-      const base = (info.baseRef && (await G.mergeBase(info.worktreePath, info.baseRef, snap.commit))) ?? snap.head
-      if (!base) return { base: null, files: [], patch: "", truncated: false }
-      const files = await G.changedFiles(info.worktreePath, base, snap.commit)
-      const { patch, truncated } = await G.diffPatch(info.worktreePath, base, snap.commit, p.file)
+      const changes = await partChanges(info)
+      const first = changes.find((x) => x.base)
+      if (!first) return { base: null, files: [], patch: "", truncated: false }
+      const files = changes.flatMap((x) => x.files)
+      const { patch, truncated } = await partsPatch(
+        changes.map((x) => ({ part: x.part, from: x.base, to: x.snapshot })),
+        p.file,
+      )
       const plus = files.reduce((n, f) => n + (f.additions ?? 0), 0)
       const minus = files.reduce((n, f) => n + (f.deletions ?? 0), 0)
       setChanged(d, info.id, { files: files.length, plus, minus, at: Date.now() })
       // files another program held just now show as git last had them: the view says which.
-      return { base, baseRef: info.baseRef, snapshot: snap.commit, files, patch, truncated, held: snap.held ?? [] }
+      return {
+        base: first.base,
+        baseRef: info.baseRef,
+        snapshot: first.snapshot,
+        files,
+        patch,
+        truncated,
+        held: changes.flatMap((x) => x.held),
+      }
     },
     /** reviews, verdicts, merges and pull requests since a time, for the activity graphs. */
     "session.merge": async (
@@ -116,6 +143,19 @@ export function changesHandlers(d: Daemon) {
     ) => {
       const rt = d.rt(p.id)
       const i = rt.info
+      if (workspaceOf(i)) {
+        if (i.status === "working" && !p.force)
+          throw new ArcoError("agent_busy", `${i.id} is in the middle of a turn.`, `arco merge ${i.id} --force`)
+        const strategy = (p.strategy ?? "merge") as M.MergeStrategy
+        if (!M.MERGE_STRATEGIES.includes(strategy))
+          throw new ArcoError("invalid_arguments", `Unknown strategy ${strategy}. Use merge, squash or ff.`)
+        const r = await mergeParts(i, { into: p.into, strategy, message: p.message })
+        d.store.addEvent(i.id, "merge", r)
+        if (r.status === "merged")
+          d.patch(rt, { done: true, meta: { ...rt.info.meta, mergedInto: r.target, mergeCommit: r.commit } }, "merged")
+        scanReposOf(d, i)
+        return r
+      }
       if (!i.repoPath || !i.branch)
         throw new ArcoError("no_branch", "Only sessions with their own branch can be merged.")
       if (i.status === "working" && !p.force)
@@ -157,6 +197,12 @@ export function changesHandlers(d: Daemon) {
       const repoRoot = rts[0]!.info.repoPath
       for (const rt of rts) {
         const i = rt.info
+        if (workspaceOf(i))
+          throw new ArcoError(
+            "unsupported",
+            `${i.id} works across several repositories, which arco doesn't stack yet: merge it on its own.`,
+            `arco merge ${i.id}`,
+          )
         if (!i.repoPath || !i.branch) throw new ArcoError("no_branch", `${i.id} has no branch of its own to stack.`)
         if (i.repoPath !== repoRoot)
           throw new ArcoError("invalid_arguments", `${i.id} is in another repository (${i.repoPath}).`)
@@ -229,6 +275,16 @@ export function changesHandlers(d: Daemon) {
     "session.sync": async (_c, p: { id: string; from?: string; send?: boolean; force?: boolean }) => {
       const rt = d.rt(p.id)
       const i = rt.info
+      if (workspaceOf(i)) {
+        if (i.status === "working" && !p.force)
+          throw new ArcoError("agent_busy", `${i.id} is in the middle of a turn.`, `arco sync ${i.id} --force`)
+        const r = await syncParts(i, p.from)
+        d.store.addEvent(i.id, "sync", r)
+        const send = r.status === "conflict" && p.send !== false && Boolean(rt.pty && !rt.pty.exited)
+        if (send) await inject(d, rt, M.conflictPrompt(p.from ?? i.baseRef ?? "its base", r.files), true)
+        scanReposOf(d, i)
+        return { ...r, sentToAgent: send }
+      }
       const base = p.from ?? i.baseRef
       if (!i.repoPath || !base) throw new ArcoError("no_branch", "This session has no base to bring in.")
       if (i.status === "working" && !p.force)
@@ -248,6 +304,11 @@ export function changesHandlers(d: Daemon) {
     ) => {
       const rt = d.rt(p.id)
       const i = rt.info
+      if (workspaceOf(i)) {
+        const r = await prParts(i, p)
+        if (!p.dryRun) d.store.addEvent(i.id, "pr", r)
+        return r
+      }
       if (!i.repoPath || !i.branch)
         throw new ArcoError("no_branch", "Only sessions with their own branch can become a pull request.")
       const base = p.base ?? (await M.localBranch(i.repoPath, i.baseRef)) ?? i.baseRef
@@ -274,6 +335,11 @@ export function changesHandlers(d: Daemon) {
     "session.watchPr": async (_c, p: { id: string; on: boolean }) => {
       const rt = d.rt(p.id)
       const i = rt.info
+      if (workspaceOf(i))
+        throw new ArcoError(
+          "unsupported",
+          `${i.id} works across several repositories: arco doesn't watch their pull requests yet.`,
+        )
       if (!i.branch || !i.repoPath)
         throw new ArcoError("no_branch", "Only sessions with their own branch have a pull request to watch.")
       const on = p.on !== false
@@ -300,8 +366,8 @@ export function changesHandlers(d: Daemon) {
             ...new Set(
               d
                 .allSessions()
-                .map((s) => s.repoPath)
-                .filter(Boolean) as string[],
+                .flatMap((s) => repoParts(s).map((x) => x.repoPath))
+                .filter(Boolean),
             ),
           ]
       const out: ConflictReport[] = []

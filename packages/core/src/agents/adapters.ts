@@ -51,6 +51,8 @@ export interface LaunchContext {
   effort: string | null
   /** main repository, when the session is in one (for carrying over folder trust). */
   repoPath: string | null
+  /** folders it works with besides its own: the folder a task across several repositories is in (its notes, documents). */
+  addDirs?: string[]
   /** a sub-agent's role: research agents get no file-editing tools. */
   role?: SubagentRole | null
   /**
@@ -121,7 +123,8 @@ const claude: AgentAdapter = {
     // the project's skills it wouldn't find in this checkout (git on Windows keeps no links): given
     // as an added folder. --add-dir takes several values, so a flag must follow it.
     const view = claudeSkillsView(ctx.cwd, ctx.sessionDir)
-    const argv = ["claude", ...(view ? ["--add-dir", view] : []), "--settings", settingsPath]
+    const added = [...(view ? [view] : []), ...(ctx.addDirs ?? [])]
+    const argv = ["claude", ...added.flatMap((d) => ["--add-dir", d]), "--settings", settingsPath]
     const files: LaunchSpec["files"] = []
     const permissions: Record<string, string[]> = {}
     if (ctx.mcp) {

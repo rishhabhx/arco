@@ -188,6 +188,11 @@ export interface CreateSessionParams {
   cwd: string
   /** true: new worktree + branch. false: run in cwd. */
   worktree?: boolean
+  /**
+   * in a folder of several repositories (not one itself): the ones a task works across, by folder ("all": every one).
+   * the task gets a folder of its own there with a worktree of each, all on one branch.
+   */
+  repos?: string[]
   baseRef?: string
   kind?: SessionKind
   parentId?: string | null

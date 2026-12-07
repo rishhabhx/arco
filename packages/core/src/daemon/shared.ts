@@ -72,6 +72,8 @@ export interface Runtime {
   codexAskedTurns: string[]
   /** how to start it once its account has a free slot (set while queued). */
   pendingLaunch: Launch | null
+  /** the setup commands still to run after the one running now. */
+  setupRest: SetupStep[]
   /** set while the agent is stopped to start again at once (a switch): its exit ends nothing. */
   restart: (() => void) | null
   /** set while arco types PR news or a queued message in: another waits for the turn this starts. */
@@ -175,11 +177,25 @@ export interface Continuation {
   cause: "stopped" | "lost"
 }
 
+/** a command that gets a new worktree ready, run in it before the agent starts ([worktree] setup). */
+export interface SetupStep {
+  cwd: string
+  command: string
+}
+
+/** ignored directories ([worktree] warm) copied from a repository's main checkout into its new worktree. */
+export interface WarmStep {
+  repoPath: string
+  worktreePath: string
+  entries: string[]
+}
+
 export interface Launch {
   resume: boolean
-  setup: string | null
-  /** ignored directories to copy from the main checkout first. */
-  warm?: string[]
+  /** in order: each repository's, in a task across several. */
+  setup: SetupStep[]
+  /** first of all. */
+  warm?: WarmStep[]
 }
 
 /**

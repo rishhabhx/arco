@@ -18,8 +18,9 @@ import { createSession, spawnAgent } from "../processes.ts"
 import { launch } from "../queue.ts"
 import { inject, startReview } from "../review.ts"
 import { handoff, moveSession, switchSession } from "../handoff.ts"
-import { scheduleConflictScan } from "../conflicts.ts"
+import { scanReposOf } from "../conflicts.ts"
 import { externalSession, forgetExternal } from "../watching.ts"
+import { repoParts } from "../../coordination/workspace.ts"
 import * as G from "../../git/git.ts"
 
 export function sessionsHandlers(d: Daemon) {
@@ -230,7 +231,7 @@ export function sessionsHandlers(d: Daemon) {
       )
       if (done && rt.info.meta.autoReview && rt.info.kind === "task")
         void startReview(d, { id: rt.info.id, autoApply: true }).catch((e) => log("auto review failed", String(e)))
-      if (rt.info.repoPath) scheduleConflictScan(d, rt.info.repoPath, 0)
+      scanReposOf(d, rt.info, 0)
       return d.view(rt)
     },
     "session.update": (_c, p: { id: string; title?: string; meta?: Record<string, unknown> }) => {
@@ -342,9 +343,13 @@ async function refuseUnfinished(i: SessionInfo) {
   if (["starting", "working", "queued"].includes(i.status))
     throw new ArcoError("agent_busy", `${i.id} is at work: wait for it to finish, or stop it first.`)
   if (!i.meta.ownsWorktree || !existsSync(i.worktreePath)) return
-  const dirty = (await G.git(["status", "--porcelain"], { cwd: i.worktreePath, allowFail: true })).stdout
-    .split("\n")
-    .filter(Boolean)
+  const dirty: string[] = []
+  for (const part of repoParts(i))
+    dirty.push(
+      ...(await G.git(["status", "--porcelain"], { cwd: part.worktreePath, allowFail: true })).stdout
+        .split("\n")
+        .filter(Boolean),
+    )
   if (dirty.length)
     throw new ArcoError(
       "uncommitted_changes",

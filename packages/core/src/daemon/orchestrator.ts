@@ -13,7 +13,6 @@ import { ArcoError } from "../protocol.ts"
 import { adapterFor } from "../agents/adapters.ts"
 import { loadSettings } from "../accounts/profiles.ts"
 import { loadUserConfig } from "../platform/config.ts"
-import * as G from "../git/git.ts"
 import type { NotifyKind } from "../platform/notify.ts"
 import { childState, childView, type ChildState } from "../coordination/subagents.ts"
 import {
@@ -28,6 +27,8 @@ import { chatCapable, chatOf } from "./chat.ts"
 import { subagentMessage } from "./subagents.ts"
 import { inject } from "./review.ts"
 import { delivered } from "./prs.ts"
+import { repoParts } from "../coordination/workspace.ts"
+import { partChanges } from "./parts.ts"
 
 /** agents that can run the arco agent: the ones that take arco's tools over MCP. */
 export const AGENT_CAPABLE: AgentKind[] = ["claude", "codex", "opencode", "antigravity", "grok"]
@@ -149,11 +150,9 @@ export async function sessionReport(d: Daemon, rt: Runtime): Promise<SessionRepo
   const settled = v.state !== "running"
   const message = settled ? await subagentMessage(d, rt).catch(() => null) : null
   let changes: SessionReport["changes"] = null
-  if (i.repoPath && existsSync(i.worktreePath)) {
+  if (repoParts(i).length && existsSync(i.worktreePath)) {
     try {
-      const snap = await G.snapshot(i.worktreePath, `refs/arco/snapshots/${i.id}`)
-      const base = (i.baseRef && (await G.mergeBase(i.worktreePath, i.baseRef, snap.commit))) ?? snap.head
-      if (base) changes = await G.changedFiles(i.worktreePath, base, snap.commit)
+      changes = (await partChanges(i)).flatMap((x) => x.files)
     } catch {}
   }
   return {

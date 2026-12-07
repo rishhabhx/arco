@@ -157,14 +157,14 @@ async function mergeCommand({ c, rest, flags, json }: Ctx): Promise<number> {
   }
   const conflict = results.find((r) => r.status === "conflict")
   const done = results.filter((r) => r.status !== "conflict")
+  const line = (id: string, r: any) =>
+    r.status === "merged"
+      ? `${id} merged into ${r.target} (${r.fastForward ? "fast-forward" : String(r.commit).slice(0, 10)})`
+      : `${id} is already in ${r.target}`
   if (done.length || !conflict) {
     out(json, { results: done }, () =>
       done
-        .map((r) =>
-          r.status === "merged"
-            ? `${r.id} merged into ${r.target} (${r.fastForward ? "fast-forward" : r.commit.slice(0, 10)})`
-            : `${r.id} is already in ${r.target}`,
-        )
+        .flatMap((r) => (r.repos?.length ? r.repos.map((x: any) => line(`${r.id} ${x.repo}`, x)) : [line(r.id, r)]))
         .join("\n"),
     )
   }
@@ -226,7 +226,14 @@ async function syncCommand({ c, rest, flags, json }: Ctx): Promise<number> {
     r.status === "conflict"
       ? `Conflicts in ${r.files.join(", ")}; ${r.sentToAgent ? "sent to the agent to resolve" : `resolve them in the session: arco attach ${rest[0]}`}`
       : r.status === "merged"
-        ? `Brought the base into ${rest[0]} (${r.commit.slice(0, 10)})`
+        ? `Brought the base into ${rest[0]}${
+            "repos" in r
+              ? ` (${r.repos
+                  .filter((x) => x.status === "merged")
+                  .map((x) => x.repo)
+                  .join(", ")})`
+              : ` (${String(r.commit).slice(0, 10)})`
+          }`
         : `${rest[0]} is up to date`,
   )
   return 0
@@ -255,11 +262,14 @@ async function prCommand({ c, rest, flags, json }: Ctx): Promise<number> {
     draft: Boolean(flags.draft),
     dryRun: Boolean(flags["dry-run"]),
   })
-  out(json, r, () =>
-    r.via === "dry-run"
-      ? r.commands.map((x: string[]) => x.join(" ")).join("\n")
-      : (r.url ?? `Pushed ${r.branch} to ${r.remote}; open a pull request into ${r.base} from there.`),
-  )
+  const said = (x: any) =>
+    "skipped" in x
+      ? `nothing to send: ${x.skipped}`
+      : x.via === "dry-run"
+        ? x.commands.map((c: string[]) => c.join(" ")).join("\n")
+        : (x.url ?? `Pushed ${x.branch} to ${x.remote}; open a pull request into ${x.base} from there.`)
+  // a task across several repositories: a pull request in each one it changed.
+  out(json, r, () => ("repos" in r ? r.repos.map((x) => `${x.repo}: ${said(x)}`).join("\n") : said(r)))
   return 0
 }
 
