@@ -73,3 +73,4 @@ case ":$PATH:" in
     ;;
 esac
 echo "Next: arco doctor"
+echo "Its font and icons (OpenMono Nerd, about 11 MB, for you only): arco font install"

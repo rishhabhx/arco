@@ -56,6 +56,7 @@ try {
     Write-Host "  then open a new terminal."
   }
   Write-Host "Next: arco doctor"
+  Write-Host "Its font and icons (OpenMono Nerd, about 11 MB, for you only): arco font install"
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

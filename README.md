@@ -42,6 +42,10 @@ To try it once, run `npx arcocode`. Update any install with `arco update`.
 arco needs git and at least one coding agent installed and signed in. `arco doctor` checks
 everything. It runs on Windows, macOS and Linux (x64 and arm64).
 
+arco looks its best in its own font, [OpenMono Nerd](https://openmono.com) (by Anomaly, on Iosevka, SIL Open Font
+License): `arco font install` downloads it for you only and switches arco to Nerd Font icons, and `arco font use`
+makes it Windows Terminal's font. In other terminals, choose it in their settings.
+
 ## Quick start
 
 ```sh
@@ -116,4 +120,5 @@ bun run build        # single executable in dist/
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). arco's font, OpenMono Nerd, isn't part of arco: it's downloaded from its own release, under the
+[SIL Open Font License 1.1](https://github.com/anomalyco/openmono/blob/HEAD/OFL.txt).
