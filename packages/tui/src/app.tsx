@@ -22,6 +22,7 @@ import { C, sessionCounts } from "./ui/theme.ts"
 import { sessionsLine, Splash, type Step } from "./splash.tsx"
 import { accountsLine } from "./ui/accounts.ts"
 import { copyText, selectedText } from "./ui/clipboard.ts"
+import { fontStatus } from "@arco/core/platform/font"
 import { Projects } from "./home/projects.tsx"
 import { Settings } from "./home/settings.tsx"
 import type { HomeTab } from "./home/tabs.tsx"
@@ -154,6 +155,12 @@ function Root(props: {
     await look("opening projects", async () => {
       const n = (await c.request("project.list")).length
       return n ? `${n} project${n === 1 ? "" : "s"} saved` : "no projects saved yet"
+    })
+    await look("checking the font", async () => {
+      const f = fontStatus()
+      if (!f.installed) return `font: ${f.family} isn't installed (5 Settings: F gets it)`
+      if (f.inUse) return `font: ${f.family}, in ${f.terminal}`
+      return `font: ${f.family} installed${f.terminal ? ` (5 Settings: U makes it ${f.terminal}'s)` : ""}`
     })
     await look("waking the arco agent", async () => {
       const a: SessionInfo | null = await c.request("agent.get")

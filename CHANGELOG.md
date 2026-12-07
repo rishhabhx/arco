@@ -7,6 +7,11 @@ What changed in each release of arco, newest first. The format follows
 
 ### Added
 
+- arco's own font, OpenMono Nerd (by Anomaly, SIL Open Font License): `arco font install` downloads it from its
+  release (checksum checked) and installs it for you only, no administrator needed, then switches arco to Nerd Font
+  icons; `arco font use` makes it Windows Terminal's font, keeping a copy of its settings. Settings (Display) shows
+  whether it's installed and in use, with F and U for the same; the start screen says so too, and the install
+  scripts mention it.
 - The arco agent: a chat with one of your agents that runs arco for you (the Agent tab, `6`, or `arco agent` in a
   terminal). Ask it what's going on, to start work in your projects on a chosen agent, account and model, to wait on
   sessions, send them more, review, hand off or merge them. It's told in its chat when a session it started finishes
@@ -26,6 +31,8 @@ What changed in each release of arco, newest first. The format follows
 
 ### Changed
 
+- The Settings tab scrolls (the wheel, or PageUp and PageDown), with room between its cards, so the Display card
+  (icons and font) is in reach again; a profile's choices open right under its table.
 - arco's line is now "parallel coding agents, orchestrated": on the start screen, in `arco help`, the README and npm.
 - The start screen boots like a terminal: each step types out with when it happened (the daemon, sessions, accounts,
   agents installed, projects, the arco agent), then Enter starts.

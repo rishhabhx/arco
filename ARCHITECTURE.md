@@ -63,7 +63,8 @@ Everything arco can do. The CLI and the dashboard stay thin.
 - `git/`: worktrees, diffs, merges. `coordination/`: reviews, handoffs (with `conversation.ts`, which reads each
   agent's record into the conversation the next agent gets), sub-agents, the arco agent (`orchestrator.ts`: the chat
   that runs arco for the user), pipelines, schedules, pull requests, projects. `skills/`: skills and plugins. `terminal/`: PTYs, Windows' ConPTY, answers to terminal
-  queries. `platform/`: paths, config, the store, notifications, releases and updates.
+  queries. `platform/`: paths, config, the store, notifications, releases and updates, and arco's font (`font.ts`,
+  with `zip.ts` to unpack its download).
 
 ### packages/cli
 

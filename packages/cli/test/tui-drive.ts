@@ -19,6 +19,9 @@ installFake(fakeBin, "claude", "fake-claude.cjs")
 const env: Record<string, string> = {
   ...envWithBin(fakeBin),
   ARCO_FRESH_PATH: "0",
+  // arco's font: looked for in a folder of the test's own, and no real terminal's settings.
+  ARCO_FONT_DIR: path.join(tmp, "fonts"),
+  ARCO_TERMINAL_SETTINGS: "",
   // what's copied goes to a file the checks read, not to this machine's clipboard.
   ARCO_CLIPBOARD_FILE: path.join(tmp, "copied.txt"),
   ARCO_HOME: path.join(tmp, "home"),
@@ -392,12 +395,22 @@ try {
       "tell you when it needs you",
     ].every((t) => screenText().includes(t)),
   )
+  // the tab scrolls: PageDown shows what's below, arco's font among it.
+  await key("\x1b[6~", 600)
+  await show("settings, further down")
   check(
-    "and how arco tells you, and keeps the computer awake",
+    "PageDown scrolls to how arco tells you, and keeps the computer awake",
     ["Notifications and power", "desktop notification", "keep the computer awake"].every((t) =>
       screenText().includes(t),
     ),
   )
+  check(
+    "and to the display: icons, and arco's font with how to get it",
+    ["─ Display", "Nerd Font icons", "OpenMono Nerd", "not installed · F gets it", "SIL Open Font License"].every((t) =>
+      screenText().includes(t),
+    ),
+  )
+  await key("\x1b[5~", 600)
   check(
     "and where a session at its usage limit goes on",
     ["At its usage limit", "go on elsewhere by itself", "No accounts yet"].every((t) => screenText().includes(t)),

@@ -3,7 +3,7 @@
  * gets; every session's defaults; notifications and keeping the computer awake; and the icons.
  * changes are saved to config.toml at once.
  */
-import type { KeyEvent, MouseEvent } from "@opentui/core"
+import type { KeyEvent, MouseEvent, ScrollBoxRenderable } from "@opentui/core"
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid"
 import { createMemo, createSignal, For, onMount, Show } from "solid-js"
 import { createStore } from "solid-js/store"
@@ -38,6 +38,7 @@ import { whoIs, type AccountRow } from "../ui/accounts.ts"
 import { PREF_TEXT } from "../ui/prefs.ts"
 import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
 import { ContinueCard } from "./settings/continue.tsx"
+import { ARCO_FONT, fontHowTo, fontStatus, installFont, useFontInWindowsTerminal } from "@arco/core/platform/font"
 import { click, onClick } from "../ui/mouse.ts"
 
 type Col = "agent" | "account" | "model" | "effort"
@@ -66,6 +67,8 @@ export function Settings(props: {
   const [typing, setTyping] = createSignal<string | null>(null)
   const [models, setModels] = createStore<Partial<Record<AgentKind, AgentModels>>>({})
   const [toast, setToast] = createSignal<{ text: string; error?: boolean } | null>(null)
+  /** the tab's cards, in a box that scrolls (the wheel, or PageUp and PageDown). */
+  let scroll: ScrollBoxRenderable | undefined
   /** the usage-limit card's list is being edited: it reads the keys. */
   const [editingContinue, setEditingContinue] = createSignal(false)
   const [accounts, setAccounts] = createSignal<AccountRow[]>([])
@@ -117,6 +120,60 @@ export function Settings(props: {
     } catch (e: any) {
       flash(`sessions: ${e?.message ?? e}`, true)
     }
+  }
+
+  /** arco's font: installed, and what the terminal uses (core's platform/font.ts). */
+  const [font, setFont] = createSignal(fontStatus())
+  const [fontBusy, setFontBusy] = createSignal(false)
+  let useArmed = false
+  const getFont = () => {
+    if (fontBusy()) return
+    if (font().installed) return flash(`${ARCO_FONT.family} is installed already.`)
+    setFontBusy(true)
+    flash(`Downloading ${ARCO_FONT.family} (about ${ARCO_FONT.megabytes} MB) from ${ARCO_FONT.home}…`)
+    void installFont()
+      .then(
+        () => {
+          setIconStyle("nerd")
+          setFont(fontStatus())
+          flash(
+            font().terminal
+              ? `${ARCO_FONT.family} is installed, and arco draws Nerd Font icons. U makes it ${font().terminal}'s font.`
+              : `${ARCO_FONT.family} is installed, and arco draws Nerd Font icons. ${fontHowTo()}`,
+          )
+        },
+        (e: any) => flash(`font: ${e?.message ?? e}`, true),
+      )
+      .finally(() => setFontBusy(false))
+  }
+  const useFont = () => {
+    const f = font()
+    if (!f.installed) return flash(`${ARCO_FONT.family} isn't installed yet: F gets it.`, true)
+    if (!f.terminal) return flash(fontHowTo())
+    if (f.inUse) return flash(`${f.terminal} uses ${ARCO_FONT.family} already.`)
+    if (!useArmed) {
+      useArmed = true
+      setTimeout(() => (useArmed = false), 4000)
+      return flash(`U again makes ${ARCO_FONT.family} ${f.terminal}'s font (its settings are kept in a copy first).`)
+    }
+    useArmed = false
+    try {
+      const r = useFontInWindowsTerminal()
+      setFont(fontStatus())
+      flash(`${f.terminal} now uses ${ARCO_FONT.family}${r.before ? ` (it used ${r.before})` : ""}.`)
+    } catch (e: any) {
+      flash(`font: ${e?.message ?? e}`, true)
+    }
+  }
+  const fontLine = () => {
+    const f = font()
+    if (fontBusy()) return { text: "downloading…", fg: C.cyan }
+    if (!f.installed)
+      return { text: `not installed · F gets it (about ${ARCO_FONT.megabytes} MB, for you only)`, fg: C.yellow }
+    if (f.inUse) return { text: `installed · ${f.terminal} uses it`, fg: C.green }
+    if (f.terminal)
+      return { text: `installed · ${f.terminal} uses ${f.terminalFace ?? "its default"} · U switches it`, fg: C.text }
+    return { text: `installed · ${fontHowTo()}`, fg: C.text }
   }
 
   const toggleIcons = () => {
@@ -294,6 +351,9 @@ export function Settings(props: {
       return
     }
     if (tabKey(key, props.tab, props.onTab)) return
+    // F gets arco's font, U makes it the terminal's (f and u switch notifications and resuming).
+    if (key.shift && key.name === "f") return getFont()
+    if (key.shift && key.name === "u") return useFont()
     switch (key.name) {
       case "up":
       case "k":
@@ -336,6 +396,9 @@ export function Settings(props: {
         return toggleAwake()
       case "i":
         return toggleIcons()
+      case "pageup":
+      case "pagedown":
+        return scroll?.scrollBy((key.name === "pageup" ? -1 : 1) * Math.max(3, dims().height - 6))
       case "escape":
         return props.onBack()
       case "q":
@@ -418,217 +481,238 @@ export function Settings(props: {
       ? "⏎ save  esc cancel"
       : picker()
         ? "↑↓ choose  ⏎ pick  esc cancel"
-        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  c u n p sessions  w W at the limit  o b f a notify/power  i icons  ${TAB_KEYS}  esc back  q quit`
+        : `↑↓ type  ←→ agent/account/model/effort  ⏎ change  x default  d new agents start as this type  c u n p sessions  w W at the limit  o b f a notify/power  i icons  PgUp PgDn scroll  ${TAB_KEYS}  esc back  q quit`
 
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={C.bg}>
       <HomeHeader onTab={props.onTab} tab="settings" right={shortPath(paths.config, 60)} />
-      <box flexGrow={1} flexDirection="column" alignItems="center" paddingTop={1}>
-        <box flexDirection="column" width={width()}>
-          <Card
-            title="Profiles · the agent, account, model and effort for each type of task"
-            icon="settings"
-            width={width()}
-          >
-            <text>
-              <span style={{ fg: C.faint }}>{" TASK TYPE".padEnd(NAME_W + 3)}</span>
-              <span style={{ fg: C.faint }}>{" AGENT".padEnd(AGENT_W)}</span>
-              <span style={{ fg: C.faint }}>{" ACCOUNT".padEnd(ACCOUNT_W)}</span>
-              <span style={{ fg: C.faint }}>{" MODEL".padEnd(MODEL_W)}</span>
-              <span style={{ fg: C.faint }}>{" EFFORT".padEnd(EFFORT_W)}</span>
-            </text>
-            <For each={PROFILE_IDS}>
-              {(pid, i) => (
-                <>
-                  <Show when={pid === "review"}>
-                    <text> </text>
-                  </Show>
-                  <Row pid={pid} i={i()} />
-                </>
-              )}
-            </For>
-          </Card>
-          <text fg={C.dim}>
-            {` · New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, account, model and effort, and each stays changeable.`.slice(
-              0,
-              width(),
-            )}
-          </text>
-          <text fg={C.faint}>
-            {` · "default" is the agent's own choice. A profile's account, model and effort only apply to the agent they were set for.`.slice(
-              0,
-              width(),
-            )}
-          </text>
-
-          <Card
-            title="Sessions · what every session does, unless set for it (e in the dashboard)"
-            icon="sessions"
-            hint="c u n p switch"
-            width={width()}
-          >
-            <For each={SESSION_PREFS.filter((k) => k !== "autoContinue")}>
-              {(k) => (
-                <text wrapMode="none" {...click(() => toggleDefault(k))}>
-                  <span style={{ fg: C.dim }}>{`${PREF_KEY_OF[k]}  ${PREF_TEXT[k].name}`.padEnd(NAME_W + 12)}</span>
-                  <For each={[true, false]}>
-                    {(o) => (
-                      <span
-                        style={{
-                          fg: defaults()[k] === o ? C.bg : C.text,
-                          bg: defaults()[k] === o ? C.accent : undefined,
-                        }}
-                      >
-                        {o ? " on " : " off "}
-                      </span>
-                    )}
-                  </For>
-                  <span style={{ fg: C.faint }}>
-                    {`  ${PREF_TEXT[k].hint}`.slice(0, Math.max(0, width() - NAME_W - 26))}
-                  </span>
-                </text>
-              )}
-            </For>
-          </Card>
-
-          <ContinueCard
-            client={props.client}
-            width={width()}
-            accounts={accounts}
-            models={models}
-            loadModels={(a) => loadModels(a)}
-            on={() => defaults().autoContinue}
-            onToggle={() => toggleDefault("autoContinue")}
-            editing={editingContinue}
-            setEditing={setEditingContinue}
-            flash={flash}
-          />
-
-          <Card title="Notifications and power" icon="alert" hint="o b f a switch" width={width()}>
-            <For
-              each={[
-                {
-                  key: "o",
-                  name: "desktop notification",
-                  on: () => notify().desktop,
-                  hint: "when an agent needs you: approval, input, a failure, its usage limit",
-                },
-                {
-                  key: "b",
-                  name: "the dashboard's bell",
-                  on: () => notify().bell,
-                  hint: "rings in the terminal the dashboard runs in",
-                },
-                {
-                  key: "f",
-                  name: "when a turn finishes too",
-                  on: () => notify().finished,
-                  hint: "not only when it needs you",
-                },
-                {
-                  key: "a",
-                  name: "keep the computer awake",
-                  on: () => power().keepAwake,
-                  hint: "while any agent works; the screen may still turn off",
-                },
-              ]}
+      <scrollbox ref={(r: ScrollBoxRenderable) => (scroll = r)} flexGrow={1}>
+        <box flexDirection="column" alignItems="center" paddingTop={1} paddingBottom={1}>
+          <box flexDirection="column" width={width()}>
+            <Card
+              title="Profiles · the agent, account, model and effort for each type of task"
+              icon="settings"
+              width={width()}
             >
-              {(r) => (
-                <text
-                  wrapMode="none"
-                  {...click(() =>
-                    r.key === "a" ? toggleAwake() : toggleNotify(NOTIFY_KEYS[r.key as "o" | "b" | "f"]),
+              <text>
+                <span style={{ fg: C.faint }}>{" TASK TYPE".padEnd(NAME_W + 3)}</span>
+                <span style={{ fg: C.faint }}>{" AGENT".padEnd(AGENT_W)}</span>
+                <span style={{ fg: C.faint }}>{" ACCOUNT".padEnd(ACCOUNT_W)}</span>
+                <span style={{ fg: C.faint }}>{" MODEL".padEnd(MODEL_W)}</span>
+                <span style={{ fg: C.faint }}>{" EFFORT".padEnd(EFFORT_W)}</span>
+              </text>
+              <For each={PROFILE_IDS}>
+                {(pid, i) => (
+                  <>
+                    <Show when={pid === "review"}>
+                      <text> </text>
+                    </Show>
+                    <Row pid={pid} i={i()} />
+                  </>
+                )}
+              </For>
+            </Card>
+            <text fg={C.dim}>
+              {` · New agents start as ${PROFILE_LABELS[settings().defaultType]}; the new-agent form fills in its agent, account, model and effort, and each stays changeable.`.slice(
+                0,
+                width(),
+              )}
+            </text>
+            <text fg={C.faint}>
+              {` · "default" is the agent's own choice. A profile's account, model and effort only apply to the agent they were set for.`.slice(
+                0,
+                width(),
+              )}
+            </text>
+
+            <Show when={picker()}>
+              <Card
+                title={`${PROFILE_LABELS[id()]} · ${picker()!.col}`}
+                hint="↑↓ choose  ⏎ pick  esc cancel"
+                width={width()}
+                accent
+              >
+                <For each={pickerRows()}>
+                  {({ c, i }) => (
+                    <box
+                      backgroundColor={i === picker()!.sel ? C.selection : undefined}
+                      paddingLeft={1}
+                      {...click(() => pick(c))}
+                    >
+                      <text>
+                        <span style={{ fg: i === picker()!.sel ? C.accent : C.faint }}>
+                          {i === picker()!.sel ? "› " : "  "}
+                        </span>
+                        <span style={{ fg: c.value === "\u0000type" ? C.accent : C.text }}>{c.label.padEnd(26)}</span>
+                        <span style={{ fg: C.faint }}>{c.hint ?? ""}</span>
+                      </text>
+                    </box>
                   )}
-                >
-                  <span style={{ fg: C.dim }}>{`${r.key}  ${r.name}`.padEnd(NAME_W + 12)}</span>
-                  <For each={[true, false]}>
-                    {(o) => (
-                      <span style={{ fg: r.on() === o ? C.bg : C.text, bg: r.on() === o ? C.accent : undefined }}>
-                        {o ? " on " : " off "}
-                      </span>
+                </For>
+              </Card>
+            </Show>
+
+            <Show when={typing() !== null}>
+              <Card
+                title={`Model for ${PROFILE_LABELS[id()]} (${agentOf()})`}
+                hint="⏎ save  esc cancel"
+                width={width()}
+                accent
+              >
+                <input
+                  focused
+                  value={typing()!}
+                  onInput={(v: string) => setTyping(v)}
+                  backgroundColor={C.panel}
+                  textColor={C.text}
+                />
+              </Card>
+            </Show>
+
+            <box height={1} />
+            <Card
+              title="Sessions · what every session does, unless set for it (e in the dashboard)"
+              icon="sessions"
+              hint="c u n p switch"
+              width={width()}
+            >
+              <For each={SESSION_PREFS.filter((k) => k !== "autoContinue")}>
+                {(k) => (
+                  <text wrapMode="none" {...click(() => toggleDefault(k))}>
+                    <span style={{ fg: C.dim }}>{`${PREF_KEY_OF[k]}  ${PREF_TEXT[k].name}`.padEnd(NAME_W + 12)}</span>
+                    <For each={[true, false]}>
+                      {(o) => (
+                        <span
+                          style={{
+                            fg: defaults()[k] === o ? C.bg : C.text,
+                            bg: defaults()[k] === o ? C.accent : undefined,
+                          }}
+                        >
+                          {o ? " on " : " off "}
+                        </span>
+                      )}
+                    </For>
+                    <span style={{ fg: C.faint }}>
+                      {`  ${PREF_TEXT[k].hint}`.slice(0, Math.max(0, width() - NAME_W - 26))}
+                    </span>
+                  </text>
+                )}
+              </For>
+            </Card>
+
+            <box height={1} />
+            <ContinueCard
+              client={props.client}
+              width={width()}
+              accounts={accounts}
+              models={models}
+              loadModels={(a) => loadModels(a)}
+              on={() => defaults().autoContinue}
+              onToggle={() => toggleDefault("autoContinue")}
+              editing={editingContinue}
+              setEditing={setEditingContinue}
+              flash={flash}
+            />
+
+            <box height={1} />
+            <Card title="Notifications and power" icon="alert" hint="o b f a switch" width={width()}>
+              <For
+                each={[
+                  {
+                    key: "o",
+                    name: "desktop notification",
+                    on: () => notify().desktop,
+                    hint: "when an agent needs you: approval, input, a failure, its usage limit",
+                  },
+                  {
+                    key: "b",
+                    name: "the dashboard's bell",
+                    on: () => notify().bell,
+                    hint: "rings in the terminal the dashboard runs in",
+                  },
+                  {
+                    key: "f",
+                    name: "when a turn finishes too",
+                    on: () => notify().finished,
+                    hint: "not only when it needs you",
+                  },
+                  {
+                    key: "a",
+                    name: "keep the computer awake",
+                    on: () => power().keepAwake,
+                    hint: "while any agent works; the screen may still turn off",
+                  },
+                ]}
+              >
+                {(r) => (
+                  <text
+                    wrapMode="none"
+                    {...click(() =>
+                      r.key === "a" ? toggleAwake() : toggleNotify(NOTIFY_KEYS[r.key as "o" | "b" | "f"]),
                     )}
-                  </For>
-                  <span style={{ fg: C.faint }}>{`  ${r.hint}`.slice(0, Math.max(0, width() - NAME_W - 26))}</span>
-                </text>
-              )}
-            </For>
-            <text wrapMode="none" fg={C.faint}>
-              {(notify().ntfy
-                ? `   phone: ntfy ${notify().ntfy}`
-                : "   phone: not set. arco settings notify --ntfy https://ntfy.sh/<your topic>  (then --test)"
-              ).slice(0, width() - 4)}
-            </text>
-          </Card>
-
-          <Card title="Display" icon="views" hint="i switches" width={width()}>
-            <text wrapMode="none" {...click(toggleIcons)}>
-              <span style={{ fg: C.dim }}>{"icons".padEnd(NAME_W + 2)}</span>
-              <For each={["plain", "nerd"] as const}>
-                {(o) => (
-                  <span style={{ fg: iconStyle() === o ? C.bg : C.text, bg: iconStyle() === o ? C.accent : undefined }}>
-                    {o === "plain" ? " plain symbols " : " Nerd Font icons "}
-                  </span>
-                )}
-              </For>
-              <span style={{ fg: C.faint }}>{"  Nerd Font icons need a Nerd Font as the terminal's font"}</span>
-            </text>
-            <text wrapMode="none">
-              <span style={{ fg: C.dim }}>{"looks like".padEnd(NAME_W + 2)}</span>
-              <span style={{ fg: C.green }}>{icon("check") + " "}</span>
-              <span style={{ fg: C.red }}>{icon("cross") + " "}</span>
-              <span style={{ fg: C.yellow }}>{icon("alert") + " " + icon("waiting") + " "}</span>
-              <span
-                style={{ fg: C.accent }}
-              >{` ${lead("group")}demo  ${lead("branch")}arco/fix-login  ${fileLead("app.ts")}app.ts`}</span>
-              <span style={{ fg: C.purple }}>{`  ${icon("views")}2  ${lead("external")}VS Code`}</span>
-            </text>
-          </Card>
-
-          <Show when={picker()}>
-            <Card
-              title={`${PROFILE_LABELS[id()]} · ${picker()!.col}`}
-              hint="↑↓ choose  ⏎ pick  esc cancel"
-              width={width()}
-              accent
-            >
-              <For each={pickerRows()}>
-                {({ c, i }) => (
-                  <box
-                    backgroundColor={i === picker()!.sel ? C.selection : undefined}
-                    paddingLeft={1}
-                    {...click(() => pick(c))}
                   >
-                    <text>
-                      <span style={{ fg: i === picker()!.sel ? C.accent : C.faint }}>
-                        {i === picker()!.sel ? "› " : "  "}
-                      </span>
-                      <span style={{ fg: c.value === "\u0000type" ? C.accent : C.text }}>{c.label.padEnd(26)}</span>
-                      <span style={{ fg: C.faint }}>{c.hint ?? ""}</span>
-                    </text>
-                  </box>
+                    <span style={{ fg: C.dim }}>{`${r.key}  ${r.name}`.padEnd(NAME_W + 12)}</span>
+                    <For each={[true, false]}>
+                      {(o) => (
+                        <span style={{ fg: r.on() === o ? C.bg : C.text, bg: r.on() === o ? C.accent : undefined }}>
+                          {o ? " on " : " off "}
+                        </span>
+                      )}
+                    </For>
+                    <span style={{ fg: C.faint }}>{`  ${r.hint}`.slice(0, Math.max(0, width() - NAME_W - 26))}</span>
+                  </text>
                 )}
               </For>
+              <text wrapMode="none" fg={C.faint}>
+                {(notify().ntfy
+                  ? `   phone: ntfy ${notify().ntfy}`
+                  : "   phone: not set. arco settings notify --ntfy https://ntfy.sh/<your topic>  (then --test)"
+                ).slice(0, width() - 4)}
+              </text>
             </Card>
-          </Show>
 
-          <Show when={typing() !== null}>
-            <Card
-              title={`Model for ${PROFILE_LABELS[id()]} (${agentOf()})`}
-              hint="⏎ save  esc cancel"
-              width={width()}
-              accent
-            >
-              <input
-                focused
-                value={typing()!}
-                onInput={(v: string) => setTyping(v)}
-                backgroundColor={C.panel}
-                textColor={C.text}
-              />
+            <box height={1} />
+            <Card title="Display" icon="views" hint="i icons  F get the font  U use it" width={width()}>
+              <text wrapMode="none" {...click(toggleIcons)}>
+                <span style={{ fg: C.dim }}>{"icons".padEnd(NAME_W + 2)}</span>
+                <For each={["plain", "nerd"] as const}>
+                  {(o) => (
+                    <span
+                      style={{ fg: iconStyle() === o ? C.bg : C.text, bg: iconStyle() === o ? C.accent : undefined }}
+                    >
+                      {o === "plain" ? " plain symbols " : " Nerd Font icons "}
+                    </span>
+                  )}
+                </For>
+                <span style={{ fg: C.faint }}>{"  Nerd Font icons need a Nerd Font as the terminal's font"}</span>
+              </text>
+              <text wrapMode="none" {...click(() => (font().installed ? useFont() : getFont()))}>
+                <span style={{ fg: C.dim }}>{"font".padEnd(NAME_W + 2)}</span>
+                <span style={{ fg: C.text }}>{` ${ARCO_FONT.family}  `}</span>
+                <span style={{ fg: fontLine().fg }}>
+                  {fontLine().text.slice(0, Math.max(0, width() - NAME_W - 24))}
+                </span>
+              </text>
+              <text wrapMode="none" fg={C.faint}>
+                {`${"".padEnd(NAME_W + 3)}arco's font: by Anomaly, on Iosevka; ${ARCO_FONT.license} (${ARCO_FONT.home})`.slice(
+                  0,
+                  width() - 4,
+                )}
+              </text>
+              <text wrapMode="none">
+                <span style={{ fg: C.dim }}>{"looks like".padEnd(NAME_W + 2)}</span>
+                <span style={{ fg: C.green }}>{icon("check") + " "}</span>
+                <span style={{ fg: C.red }}>{icon("cross") + " "}</span>
+                <span style={{ fg: C.yellow }}>{icon("alert") + " " + icon("waiting") + " "}</span>
+                <span
+                  style={{ fg: C.accent }}
+                >{` ${lead("group")}demo  ${lead("branch")}arco/fix-login  ${fileLead("app.ts")}app.ts`}</span>
+                <span style={{ fg: C.purple }}>{`  ${icon("views")}2  ${lead("external")}VS Code`}</span>
+              </text>
             </Card>
-          </Show>
+          </box>
         </box>
-      </box>
+      </scrollbox>
       <box height={1} flexDirection="row" backgroundColor={C.panelAlt} paddingLeft={1}>
         <Show
           when={toast()}
