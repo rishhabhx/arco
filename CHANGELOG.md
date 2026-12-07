@@ -16,6 +16,10 @@ What changed in each release of arco, newest first. The format follows
 
 - `x` (and `arco rm`) on an agent arco didn't start takes it off the list instead of refusing. arco doesn't stop or
   delete it: it's listed again if its conversation goes on. One still at work stays listed.
+- The arco agent goes on in the session a request follows on from (commit what it made, fix what it left) instead of
+  starting a new one each time, and asks when it can't tell. Once work is over it offers to remove those sessions,
+  with its new `remove_session` tool, which never removes one at work or with uncommitted changes. Its lists say which
+  repository each session works in.
 
 ## [0.2.6] - 2026-12-08
 

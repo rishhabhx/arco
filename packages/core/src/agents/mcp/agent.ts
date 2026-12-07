@@ -55,7 +55,7 @@ export const AGENT_TOOLS = [
   {
     name: "start_session",
     description:
-      "Start a coding session on a task, in a project, usually in its own git worktree and branch. Returns its id at once; it reports back to you when it finishes its turn or needs the user. The prompt must stand on its own: the agent doesn't see this conversation.",
+      "Start a coding session on a task, in a project, usually in its own git worktree and branch. Returns its id at once; it reports back to you when it finishes its turn or needs the user. The prompt must stand on its own: the agent doesn't see this conversation. Work that follows on from a session's own goes to that session instead (send_message).",
     inputSchema: {
       type: "object",
       properties: {
@@ -155,6 +155,12 @@ export const AGENT_TOOLS = [
     name: "merge_session",
     description:
       "Merge a session's branch into its base (its uncommitted work is committed first). Only when the user asked for it.",
+    inputSchema: { type: "object", properties: { id }, required: ["id"] },
+  },
+  {
+    name: "remove_session",
+    description:
+      "Take a finished session out of arco, once the user agreed: its agent stops and the worktree arco made for it goes; its branch and commits stay. Refused while it works or its worktree has uncommitted changes.",
     inputSchema: { type: "object", properties: { id }, required: ["id"] },
   },
   {
@@ -440,6 +446,12 @@ export async function callAgentTool(request: Requester, me: string, name: string
       if (r.status === "conflict")
         return `${a.id} conflicts with ${r.target} in ${(r.files ?? []).join(", ")}; nothing changed. The user can bring ${r.target} into the session for its agent to resolve (M on the dashboard).`
       return r.status === "merged" ? `Merged ${a.id} into ${r.target}.` : `${a.id} is already in ${r.target}.`
+    }
+    case "remove_session": {
+      const r = await request("session.remove", { id: needId(a), worktree: true, deleteBranch: false, safe: true })
+      return r.external
+        ? `${r.id} is off the list (arco didn't start it; it's listed again if it goes on).`
+        : `Removed ${r.id}; its branch and commits stay.`
     }
     case "mark_done": {
       const s: SessionInfo = await request("session.done", { id: needId(a), done: a.done !== false })

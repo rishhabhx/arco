@@ -20,6 +20,7 @@ import { inject, startReview } from "../review.ts"
 import { handoff, moveSession, switchSession } from "../handoff.ts"
 import { scheduleConflictScan } from "../conflicts.ts"
 import { externalSession, forgetExternal } from "../watching.ts"
+import * as G from "../../git/git.ts"
 
 export function sessionsHandlers(d: Daemon) {
   return {
@@ -240,14 +241,16 @@ export function sessionsHandlers(d: Daemon) {
       d.patch(rt, patch)
       return d.view(rt)
     },
-    // external: it was an agent arco didn't start, taken off the list (and listed again once it goes on).
-    "session.remove": async (_c, p: { id: string; worktree?: boolean; deleteBranch?: boolean }) => {
+    // external: it was an agent arco didn't start, taken off the list (and listed again once it goes on). safe: refused
+    // while it's at work or its worktree holds work that isn't committed (the arco agent removes only finished work).
+    "session.remove": async (_c, p: { id: string; worktree?: boolean; deleteBranch?: boolean; safe?: boolean }) => {
       const ext = externalSession(d, p.id)
       if (ext) {
         forgetExternal(d, ext)
         return { ok: true, id: ext.id, external: true }
       }
       const rt = d.rt(p.id)
+      if (p.safe) await refuseUnfinished(rt.info)
       await removeSession(d, rt, { worktree: p.worktree !== false, deleteBranch: Boolean(p.deleteBranch) })
       return { ok: true, id: rt.info.id, external: false }
     },
@@ -332,4 +335,19 @@ export function sessionsHandlers(d: Daemon) {
     /** a session's own agent moves its conversation once its turn ends (move_conversation, asked in its chat). */
     "session.move": (_c, p: Parameters<typeof moveSession>[1]) => moveSession(d, p),
   } satisfies Record<string, Handler>
+}
+
+/** a session still at work, or with work in its own worktree that isn't committed: removing it would lose that. */
+async function refuseUnfinished(i: SessionInfo) {
+  if (["starting", "working", "queued"].includes(i.status))
+    throw new ArcoError("agent_busy", `${i.id} is at work: wait for it to finish, or stop it first.`)
+  if (!i.meta.ownsWorktree || !existsSync(i.worktreePath)) return
+  const dirty = (await G.git(["status", "--porcelain"], { cwd: i.worktreePath, allowFail: true })).stdout
+    .split("\n")
+    .filter(Boolean)
+  if (dirty.length)
+    throw new ArcoError(
+      "uncommitted_changes",
+      `${i.id}'s worktree has ${dirty.length} ${dirty.length === 1 ? "file" : "files"} with uncommitted changes, which removing it would lose: merge it, or have it commit them, first.`,
+    )
 }

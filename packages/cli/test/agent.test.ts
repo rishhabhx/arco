@@ -204,8 +204,22 @@ test.skipIf(!canRun)(
     expect([refused.isError, refused.text]).toEqual([true, expect.stringContaining("isn't for the arco agent")])
     const nowhere = await m.tool("start_session", { project: "nope", prompt: "x" })
     expect(nowhere.text).toContain("No project nope")
+
+    // its lists say which repository each session works in: a project can hold several.
+    expect((await m.tool("list_sessions", { project: "proj" })).text).toContain(`${id} · "one" · claude`)
+    expect((await m.tool("list_sessions", { project: "proj" })).text).toContain("· in proj")
+    // taken out of arco once its work is over, never while its worktree holds work that isn't committed.
+    const kept = await m.tool("remove_session", { id })
+    expect([kept.isError, kept.text]).toEqual([true, expect.stringContaining("uncommitted changes")])
+    expect(await session(id)).toBeDefined()
+    git(s.worktreePath, "add", "-A")
+    git(s.worktreePath, "commit", "-qm", "one")
+    const removed = await m.tool("remove_session", { id })
+    expect([removed.isError, removed.text]).toEqual([false, `Removed ${id}; its branch and commits stay.`])
+    expect(await session(id)).toBeUndefined()
+    expect(existsSync(s.worktreePath)).toBe(false)
+    expect(git(repo, "branch", "--list", s.branch)).toContain(s.branch)
     m.close()
-    await arco("stop", id)
   },
   90000,
 )

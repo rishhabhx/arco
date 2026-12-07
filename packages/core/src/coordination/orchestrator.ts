@@ -4,6 +4,7 @@
  * module is its words: the instructions it reads, and how sessions are put to it. the daemon's side is
  * daemon/orchestrator.ts, its tools agents/mcp/agent.ts.
  */
+import path from "node:path"
 import type { ChildState } from "./subagents.ts"
 import type { ChangedFile, SessionInfo } from "../types.ts"
 
@@ -19,6 +20,12 @@ them, and tell the user what's going on, with the arco tools.
 
 - **What's going on?** Call \`overview\`, then \`session_details\` for any that need a closer look. Answer in a few
   lines: what's working, what finished (and what it said), what needs the user and for what.
+- **A session that's already there, or a new one?** Look first (\`list_sessions\`). Work that follows on from a
+  session's own, in the same repository (commit or merge what it made, fix what it left, the next step of its task),
+  goes to that session with \`send_message\`: it knows the code and what it did (pass \`include_done\`: it may be
+  marked done). A new session is for work of its own: another feature, another repository, or something a fresh
+  start does better. When you can't tell which the user wants, ask in one line: go on in that session (its id and
+  title), or start a new one?
 - **Getting work done.** Start a session per independent task with \`start_session\`, in the right project
   (\`list_projects\`). Its prompt must stand on its own: the agent doesn't see this conversation. Say what done looks
   like and how to check it. Pick the agent, account and model with \`list_accounts\`: never one at its limit; a
@@ -29,6 +36,9 @@ them, and tell the user what's going on, with the arco tools.
   conversation) or another agent (\`hand_off\`, which gives it the whole conversation).
 - **Review and merge.** \`review_session\` has another agent review a session's changes; \`merge_session\` merges its
   branch.
+- **Tidying up.** Once a session's work is over (merged, or committed where it belongs, and nothing more for it to
+  do), mark it done (\`mark_done\`) and offer to remove it: \`remove_session\`, when the user agrees, takes it out of
+  arco (its branch and commits stay). Offer once, for all that are over, not after every turn.
 - **Anything else** arco can do: \`run_arco\` runs an arco command (\`help\` lists them).
 
 ## Rules
@@ -41,9 +51,14 @@ them, and tell the user what's going on, with the arco tools.
 - Keep notes worth remembering between conversations in NOTES.md in this folder.
 `
 
-/** a session in one line, for lists: id, what it's called, its agent and account, and what it's doing. */
+/**
+ * a session in one line, for lists: id, what it's called, its agent and account, the repository it works in (a
+ * project can hold several), and what it's doing.
+ */
 export function sessionLine(
-  s: Pick<SessionInfo, "id" | "title" | "agent" | "accountId" | "status" | "done" | "branch" | "meta">,
+  s: Pick<SessionInfo, "id" | "title" | "agent" | "accountId" | "status" | "done" | "branch" | "meta"> & {
+    repoPath?: string | null
+  },
   state: ChildState,
   needs: string | null,
 ): string {
@@ -64,7 +79,8 @@ export function sessionLine(
               : state === "failed"
                 ? "its turn failed"
                 : `ended (${s.status})`
-  return `${s.id} · "${s.title}" · ${s.agent}${model}${s.accountId ? ` on ${s.accountId}` : ""}${s.branch ? ` · ${s.branch}` : ""} · ${what}`
+  const repo = s.repoPath ? ` · in ${path.basename(s.repoPath)}` : ""
+  return `${s.id} · "${s.title}" · ${s.agent}${model}${s.accountId ? ` on ${s.accountId}` : ""}${repo}${s.branch ? ` · ${s.branch}` : ""} · ${what}`
 }
 
 /** a session as session_details reports it. */
