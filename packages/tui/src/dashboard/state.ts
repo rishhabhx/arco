@@ -47,6 +47,30 @@ export function createDashboard(props: DashboardProps) {
     void sessions.refreshAccounts()
     void client.request("conflicts.scan", {}).catch(() => {})
   })
+  // the session shown is handed off while it's shown (by w, or by its own agent when the user asked it in its chat):
+  // the view goes with the work to the session that took it over, typing into it if it was typing into the old one.
+  // an old session handed off long ago, opened later, stays open.
+  let seen: { id: string | null; to: unknown } = { id: null, to: undefined }
+  createEffect(() => {
+    const s = selected()
+    const to = s?.meta.handedOffTo
+    const was = seen
+    seen = { id: s?.id ?? null, to }
+    if (!s || was.id !== s.id || was.to || typeof to !== "string") return
+    const typing = mode() === "terminal"
+    const follow = (n: number) => {
+      if (selectedId() !== s.id) return // the user went elsewhere meanwhile
+      if (!state.sessions.some((x) => x.id === to)) return void (n > 0 && setTimeout(() => follow(n - 1), 250))
+      setSelectedId(to)
+      if (!typing) return
+      const tryEnter = (k: number) =>
+        terminal.hasTerminal() && selected()?.id === to
+          ? terminal.enterTerminal()
+          : k > 0 && setTimeout(() => tryEnter(k - 1), 200)
+      setTimeout(() => tryEnter(20), 200)
+    }
+    follow(20)
+  })
   // another session or view: its terminal attached, or its diff or events loaded.
   createEffect(
     on([selectedId, view], ([id, v]) => {

@@ -54,6 +54,12 @@ export function statusLook(s: SessionInfo, tick: number): { glyph: string; color
   // snoozed and not at work: out of the way until then (something it needs you for ends it).
   if (isSnoozed(s) && s.status !== "working" && s.status !== "starting")
     return { glyph: "z", color: C.faint, label: `snoozed until ${clockAt(s.meta.snoozedUntil as number)}` }
+  // its work went on in another session: this one is closed.
+  if (s.meta.handedOffTo && !["working", "starting"].includes(s.status))
+    return { glyph: "→", color: C.faint, label: "handed off" }
+  // its own agent asked to move it (the user asked in its chat): it moves once this turn ends.
+  if (s.meta.moving && s.status === "working")
+    return { glyph: SPIN[tick % SPIN.length]!, color: C.cyan, label: "moving after this turn" }
   switch (s.status) {
     case "starting":
       return { glyph: SPIN[tick % SPIN.length]!, color: C.dim, label: "starting" }

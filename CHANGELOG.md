@@ -14,6 +14,12 @@ What changed in each release of arco, newest first. The format follows
   details (`3` on the dashboard) say whom its account is signed in as, and show its account's limits when the
   session's own record has none, as Claude Code's never do. Agents choosing an account (`--account auto`, a
   hand-off, auto-continue) see these limits too.
+- Ask an agent in its own chat to switch, and arco does it: "switch to codex", "use opus", "go on with my work
+  account". Every agent arco starts can move its conversation (a `move_conversation` tool), and does once the turn
+  that asked ends. Another model or account of the same agent goes on with the same conversation in the same
+  session; another agent takes the work over in a new session in the same worktree, given the whole conversation,
+  and the old session closes ("handed off" in the list). The dashboard follows the work to the new session, still
+  typing into it if you were.
 
 ## [0.2.5] - 2026-12-07
 
