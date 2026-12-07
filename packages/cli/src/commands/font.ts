@@ -1,17 +1,18 @@
-/** arco font: arco's font (OpenMono Nerd), whether it's installed and in use; installing it; using it. */
+/** arco font: arco's font (OpenMono Nerd), whether it's installed and in use; installing it; using it; putting back what it replaced. */
 import { ArcoError } from "@arco/core/protocol"
 import {
   ARCO_FONT,
   fontHowTo,
   fontStatus,
   installFont,
+  restoreFont,
   useFontInWindowsTerminal,
   windowsTerminalSettings,
 } from "@arco/core/platform/font"
 import { out } from "./shared.ts"
 import type { CommandModule, OfflineCtx } from "./shared.ts"
 
-/** arco font [install | use] */
+/** arco font [install | use | restore] */
 async function fontCommand({ rest, flags, json }: OfflineCtx): Promise<number> {
   const sub = rest[0] ?? "status"
   if (sub === "install") {
@@ -44,8 +45,21 @@ async function fontCommand({ rest, flags, json }: OfflineCtx): Promise<number> {
     )
     return 0
   }
+  if (sub === "restore") {
+    const r = restoreFont()
+    out(json, r, () =>
+      [
+        r.file ? `Windows Terminal uses ${r.face ?? "its own default font"} again.` : "",
+        r.icons ? `arco draws ${r.icons === "nerd" ? "Nerd Font icons" : "plain symbols"} again.` : "",
+        `${ARCO_FONT.family} stays installed.`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    )
+    return 0
+  }
   if (sub !== "status")
-    throw new ArcoError("invalid_arguments", `Unknown arco font command ${sub}: install or use.`, "arco font")
+    throw new ArcoError("invalid_arguments", `Unknown arco font command ${sub}: install, use or restore.`, "arco font")
   const s = fontStatus()
   out(json, s, () =>
     [
@@ -54,6 +68,9 @@ async function fontCommand({ rest, flags, json }: OfflineCtx): Promise<number> {
         ? `${s.terminal} uses ${s.terminalFace ?? "its own default font"}${s.inUse ? "" : s.installed ? " · arco font use switches it" : ""}`
         : fontHowTo(),
       s.installed ? "" : `arco font install gets it (about ${ARCO_FONT.megabytes} MB, for you only).`,
+      s.before
+        ? `arco font restore puts back ${s.before.file ? `${s.before.face ?? "the default font"}` : "the icons"} it replaced.`
+        : "",
     ]
       .filter(Boolean)
       .join("\n"),

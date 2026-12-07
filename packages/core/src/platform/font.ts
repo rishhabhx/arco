@@ -3,7 +3,8 @@
  * icons with it. `arco font install` downloads it from its own release (the checksum pinned here), installs it for
  * this user only, no administrator needed, with its license beside it, and turns arco's Nerd Font icons on.
  * `arco font use` makes it Windows Terminal's font (settings.json, a backup kept first); other terminals take it in
- * their own settings. nothing here runs unless asked.
+ * their own settings. nothing here runs unless asked: the dashboard offers it on a screen of its own, once, and the
+ * answer is kept in ~/.arco/font.json with the font and icons it replaced, which `arco font restore` puts back.
  */
 import path from "node:path"
 import os from "node:os"
@@ -86,7 +87,7 @@ export async function installFont(
   // there already (a terminal may hold its files open): nothing to download.
   const there = fontInstalled(opts.dir ? [opts.dir] : undefined)
   if (there && !opts.force) {
-    if (opts.icons !== false) saveDisplay({ ...loadUserConfig().display, icons: "nerd" })
+    if (opts.icons !== false) useNerdIcons()
     return { dir: path.dirname(there), files: [], already: true }
   }
   const url = opts.url ?? ARCO_FONT.url
@@ -142,8 +143,77 @@ export async function installFont(
   }
   if (register && process.platform === "linux" && Bun.which("fc-cache"))
     Bun.spawnSync(["fc-cache", "-f", dir], { stdout: "ignore", stderr: "ignore", timeout: 30_000 })
-  if (opts.icons !== false) saveDisplay({ ...loadUserConfig().display, icons: "nerd" })
+  if (opts.icons !== false) useNerdIcons()
   return { dir, files, already: false }
+}
+
+/** arco's icons become Nerd Font ones; the set they were is remembered, to put back. */
+function useNerdIcons() {
+  const display = loadUserConfig().display
+  if (display.icons === "nerd") return
+  const memo = readMemo()
+  saveMemo({ before: { ...memo.before, icons: display.icons } })
+  saveDisplay({ ...display, icons: "nerd" })
+}
+
+// ---------------------------------------------------------------- what arco remembers about its font
+
+interface FontMemo {
+  /** the answer to the dashboard's offer of the font: not now (asked again in a week), or never. */
+  offer?: { answer: "later" | "never"; at: number }
+  /** what arco's font replaced: Windows Terminal's font (in that settings file) and arco's icons. */
+  before?: { file?: string; face?: string | null; icons?: "plain" | "nerd" }
+}
+
+/** "not now": the dashboard offers the font again after this long. */
+export const FONT_LATER_MS = 7 * 24 * 3600_000
+
+const memoFile = () => path.join(paths.home, "font.json")
+
+function readMemo(): FontMemo {
+  try {
+    const m = JSON.parse(readFileSync(memoFile(), "utf8"))
+    return m && typeof m === "object" ? m : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveMemo(patch: FontMemo) {
+  mkdirSync(paths.home, { recursive: true })
+  writeFileSync(memoFile(), JSON.stringify({ ...readMemo(), ...patch }, null, 2))
+}
+
+/** whether the dashboard offers the font on its own: it isn't installed, and wasn't turned down (lately, or for good). */
+export function fontOfferDue(now = Date.now(), installed = fontInstalled() !== null): boolean {
+  if (installed) return false
+  const o = readMemo().offer
+  if (o?.answer === "never") return false
+  return !(o?.answer === "later" && now - o.at < FONT_LATER_MS)
+}
+
+/** the answer to the dashboard's offer of the font. */
+export function answerFontOffer(answer: "later" | "never", now = Date.now()) {
+  saveMemo({ offer: { answer, at: now } })
+}
+
+/** what arco's font replaced, while it can be put back. */
+export function fontBefore(): FontMemo["before"] | null {
+  const b = readMemo().before
+  return b && (b.icons || b.file) ? b : null
+}
+
+/**
+ * puts back what arco's font replaced: Windows Terminal's font (only that setting: anything else changed in its
+ * settings since stays) and arco's icons. the font stays installed.
+ */
+export function restoreFont(): { face: string | null | undefined; icons: "plain" | "nerd" | undefined; file?: string } {
+  const b = fontBefore()
+  if (!b) throw new ArcoError("nothing_to_restore", "arco hasn't changed your terminal's font or its icons.")
+  if (b.file && existsSync(b.file)) setTerminalFace(b.file, b.face ?? null)
+  if (b.icons) saveDisplay({ ...loadUserConfig().display, icons: b.icons })
+  saveMemo({ before: undefined })
+  return { face: b.face, icons: b.icons, file: b.file }
 }
 
 /** where the font's license is kept on Windows, whose fonts folder holds fonts only. */
@@ -226,6 +296,17 @@ export function useFontInWindowsTerminal(file = windowsTerminalSettings()[0]): {
       "no_terminal_settings",
       `arco can set the font only in Windows Terminal. Set ${ARCO_FONT.family} as your terminal's font in its own settings.`,
     )
+  const before = terminalFontFace(file)
+  const backup = setTerminalFace(file, ARCO_FONT.family)
+  if (before !== ARCO_FONT.family) saveMemo({ before: { ...readMemo().before, file, face: before } })
+  return { file, backup, before }
+}
+
+/**
+ * sets Windows Terminal's default font face (null: none, its own default), keeping a copy of its settings first;
+ * returns where the copy is. a settings file with comments is left alone: rewriting it would lose them.
+ */
+function setTerminalFace(file: string, face: string | null): string {
   const text = readFileSync(file, "utf8")
   let settings: any
   try {
@@ -233,20 +314,23 @@ export function useFontInWindowsTerminal(file = windowsTerminalSettings()[0]): {
   } catch {
     throw new ArcoError(
       "unsupported",
-      `${file} has comments, which rewriting it would lose. Set it yourself: profiles → defaults → font → face = "${ARCO_FONT.family}".`,
+      `${file} has comments, which rewriting it would lose. Set it yourself: profiles → defaults → font → face = "${face ?? "Cascadia Mono"}".`,
     )
   }
-  const before = terminalFontFace(file)
   const backup = `${file}.arco-backup`
   writeFileSync(backup, text)
   settings.profiles ??= {}
   if (Array.isArray(settings.profiles)) settings.profiles = { defaults: {}, list: settings.profiles }
   settings.profiles.defaults ??= {}
   const d = settings.profiles.defaults
-  d.font = { ...(typeof d.font === "object" && d.font ? d.font : {}), face: ARCO_FONT.family }
+  const font = { ...(typeof d.font === "object" && d.font ? d.font : {}) }
+  if (face) font.face = face
+  else delete font.face
+  if (Object.keys(font).length) d.font = font
+  else delete d.font
   delete d.fontFace
   writeFileSync(file, `${JSON.stringify(settings, null, 4)}\n`)
-  return { file, backup, before }
+  return backup
 }
 
 /** what to tell someone whose terminal arco can't set: where their terminal keeps its font. */
@@ -272,5 +356,9 @@ export function fontStatus() {
     terminal: term?.terminal ?? null,
     terminalFace: term?.face ?? null,
     inUse: term ? term.face === ARCO_FONT.family : null,
+    /** arco runs inside Windows Terminal, so a change to its font shows at once. */
+    here: Boolean(term && process.env.WT_SESSION),
+    /** what arco's font replaced, while it can be put back. */
+    before: fontBefore(),
   }
 }
