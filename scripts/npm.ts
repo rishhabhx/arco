@@ -260,6 +260,7 @@ function publish(tag: string, dryRun: boolean, direct: boolean) {
   // registry refuses shows before eight platform packages are staged.
   const version = readVersion()
   const platforms = TARGETS.filter((t) => !missing.includes(t)).map(platformPackage)
+  const held: string[] = []
   for (const dir of direct ? [...platforms, NPM_PACKAGE] : [NPM_PACKAGE, ...platforms]) {
     // a run that stopped part way is run again: what it published stays (npm never takes a version twice).
     const published = Bun.spawnSync(["npm", "view", `${dir}@${version}`, "version"], {
@@ -283,6 +284,12 @@ function publish(tag: string, dryRun: boolean, direct: boolean) {
     const r = Bun.spawnSync(args, { cwd: path.join(out, dir), stdout: "inherit", stderr: "pipe" })
     const err = r.stderr.toString()
     process.stderr.write(err)
+    // already staged (waiting on approval, or failed npm's check): a run again leaves it to whoever approves.
+    if (r.exitCode !== 0 && !direct && err.includes("Cannot stage previously published version")) {
+      console.log(`${dir}@${version} is already staged on npm`)
+      held.push(dir)
+      continue
+    }
     if (r.exitCode !== 0) {
       // staging answers a refused package name with this generic 400; publishing says what it is.
       if (err.includes("Version uniqueness check failed"))
@@ -292,10 +299,16 @@ function publish(tag: string, dryRun: boolean, direct: boolean) {
       process.exit(r.exitCode || 1)
     }
   }
-  if (!direct && !dryRun)
+  if (!direct && !dryRun) {
     console.log(
-      `\nStaged. Approve each with 2FA: npmjs.com → your packages → Staged Packages, or npm stage list, then npm stage approve <id>.`,
+      `\nStaged. Approve each with 2FA: npmjs.com → your packages → Staged Packages, or npm stage list, then npm stage approve <id>.` +
+        `\nApprove the platform packages first, then ${NPM_PACKAGE}, which depends on them: a stage that fails npm's check holds its version.`,
     )
+    if (held.length)
+      console.log(
+        `${held.join(", ")} ${held.length === 1 ? "was" : "were"} staged before. One that failed npm's check holds ${version} until it's rejected there; then run this again.`,
+      )
+  }
 }
 
 const [cmd, ...rest] = process.argv.slice(2)

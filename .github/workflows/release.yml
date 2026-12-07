@@ -189,4 +189,9 @@ jobs:
           NOTES
           prerelease=""
           [ "${{ needs.version.outputs.tag }}" = "next" ] && prerelease="--prerelease"
-          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "arco ${{ needs.version.outputs.version }}" --notes-file notes.md --generate-notes $prerelease
+          # a run again (after a publish that stopped part way) finds its release there: its files are put back.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "arco ${{ needs.version.outputs.version }}" --notes-file notes.md --generate-notes $prerelease
+          fi
