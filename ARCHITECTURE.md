@@ -81,7 +81,9 @@ Everything arco can do. The CLI and the dashboard stay thin.
   (`workspace.ts`: in a folder that isn't a repository, `.arco/tasks/<name>` with a worktree of each repository the
   task needs, on one branch). A session's repositories are its parts (`repoParts`: its one, or each of such a
   task's); `daemon/parts.ts` reads and acts on its changes part by part (diffs with each repository's folder before
-  the paths, checkpoints in each at once, merges all-or-none, a pull request per repository that changed). `skills/`: skills and plugins. `terminal/`: PTYs, Windows' ConPTY, answers to terminal
+  the paths, checkpoints in each at once, merges all-or-none, a pull request per repository that changed, stacks
+  that take a session into every repository or none). A review of such a task works in a folder like it, a detached
+  worktree of each at its snapshot; its pull requests are watched one per repository (`meta.prs`, by folder). `skills/`: skills and plugins. `terminal/`: PTYs, Windows' ConPTY, answers to terminal
   queries. `platform/`: paths, config, the store, notifications, releases and updates (`update-check.ts`: whether a
   newer arco is out, asked of the registry at most every six hours), and arco's font (`font.ts`, with `zip.ts` to
   unpack its download). Both downloads go through `download.ts`: into arco's home as they arrive, the rest asked

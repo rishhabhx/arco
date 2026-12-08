@@ -115,8 +115,8 @@ its own `arco.toml` can name the ones a task works across by default:
 repos = ["fe", "be"]     # arco new there: a worktree of each, on one branch, in .arco/tasks/<title>
 ```
 
-The task's agent works in that folder as it would in the folder itself; diffs, merges and pull requests go
-repository by repository.
+The task's agent works in that folder as it would in the folder itself; diffs, merges, stacks, pull requests and
+their watching go repository by repository, and a review covers all of them at once.
 
 Pipelines (build, review, fix, land, best-of-N), project scripts and schedules (a prompt or pipeline every night, say) live there too; `arco pipelines`, `arco scripts` and `arco schedules` list them.
 Personal settings are in `~/.arco/config.toml`, and `arco settings` picks the agent, model and

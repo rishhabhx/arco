@@ -15,8 +15,11 @@ What changed in each release of arco, newest first. The format follows
   Each repository's setup runs in its worktree. Diffs show each repository's folder before its paths; checkpoints
   and rewinds cover all of them; `arco merge` merges all of them or, on a conflict in any, none; `arco pr` opens a
   pull request in each one that changed; removing it takes every worktree and the folder, and keeps the branches.
-  `[workspace] repos` in the folder's `arco.toml` names the default ones. Reviews, stacking and watching the pull
-  requests of such a task aren't there yet.
+  `[workspace] repos` in the folder's `arco.toml` names the default ones. `arco review` gives the reviewer a folder
+  like the task's, a snapshot of each repository, and asks it to check that their changes fit together. `arco stack`
+  builds the integration branch in each repository the sessions changed; a task that conflicts in any of them is
+  left out of all. arco watches the task's pull request in each repository (`arco pr --watch`): news names the
+  repository, and the task is done once each one is merged.
 - A new worktree gets every untracked env file of the main checkout (`.env`, `.env.local`, `apps/web/.env`…), not
   only the ones `[worktree] copy` names; `[worktree] env = false` turns that off. `[worktree] base` sets the branch
   new worktrees start from.
