@@ -189,15 +189,24 @@ async function stackCommand({ c, rest, flags, json }: Ctx): Promise<number> {
   })
   out(json, r, () => {
     const lines: string[] = []
-    if (r.created) lines.push(`${r.dryRun ? "Would create" : "Created"} ${r.target} at ${r.created}`)
+    // with a task across several repositories, an integration branch in each repository they changed.
+    const repos: { repo: string; created: string | null }[] | undefined = "repos" in r ? r.repos : undefined
+    if (repos)
+      lines.push(
+        ...repos
+          .filter((x) => x.created)
+          .map((x) => `${r.dryRun ? "Would create" : "Created"} ${r.target} in ${x.repo} at ${x.created}`),
+      )
+    else if (r.created) lines.push(`${r.dryRun ? "Would create" : "Created"} ${r.target} at ${r.created}`)
     if (r.dryRun) lines.push(...r.order.map((id: string, n: number) => `${n + 1}. ${id} merges cleanly`))
     else
       lines.push(
-        ...r.merged.map((m: any) =>
-          m.status === "merged"
-            ? `${m.id} merged into ${m.target} (${m.fastForward ? "fast-forward" : m.commit.slice(0, 10)})`
-            : `${m.id} is already in ${m.target}`,
-        ),
+        ...r.merged.map((m: any) => {
+          const where = m.repo ? ` in ${m.repo}` : ""
+          return m.status === "merged"
+            ? `${m.id} merged into ${m.target}${where} (${m.fastForward ? "fast-forward" : m.commit.slice(0, 10)})`
+            : `${m.id} is already in ${m.target}${where}`
+        }),
       )
     lines.push(...r.conflicts.map((x: any) => `${x.id} conflicts in ${x.files.join(", ")}`))
     return lines.join("\n") || "Nothing to stack"

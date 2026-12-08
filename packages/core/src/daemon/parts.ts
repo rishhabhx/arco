@@ -3,12 +3,14 @@
  * workspace.ts), and what's done with them repository by repository: diffs, turns, merges, syncs and pull requests.
  * paths are the session's own: in a task across several, prefixed with the repository's folder (law/src/x.ts).
  */
+import path from "node:path"
 import { existsSync } from "node:fs"
 import { ArcoError } from "../protocol.ts"
 import * as G from "../git/git.ts"
 import * as M from "../git/merge.ts"
 import { listTurns, turnChanges, type Turn } from "../records/turns.ts"
 import { partOfPath, partPath, repoParts, type RepoPart } from "../coordination/workspace.ts"
+import { samePath } from "../coordination/projects.ts"
 import type { ChangedFile, SessionInfo } from "../types.ts"
 
 export const snapshotRef = (id: string) => `refs/arco/snapshots/${id}`
@@ -169,9 +171,13 @@ export async function mergeParts(i: SessionInfo, p: { into?: string; strategy: M
 /** brings each repository's base (or `from`) into its branch; conflicts stay for the agent to resolve. */
 export async function syncParts(i: SessionInfo, from: string | undefined) {
   const repos: ({ repo: string } & M.SyncResult)[] = []
-  for (const part of partsOf(i)) {
+  // a branch named (an integration branch stacking made) may be only in the repositories the work changed.
+  const named = from ? await Promise.all(partsOf(i).map((x) => G.resolveRef(x.worktreePath, from))) : []
+  if (from && !named.some(Boolean))
+    throw new ArcoError("invalid_arguments", `None of ${i.id}'s repositories has ${from}.`)
+  for (const [n, part] of partsOf(i).entries()) {
     const base = from ?? part.baseRef
-    if (!base) continue
+    if (!base || (from && !named[n])) continue
     await M.commitPending(part.worktreePath, `${i.title} (work in progress)`)
     repos.push({
       repo: part.name,
@@ -232,4 +238,95 @@ export async function prParts(
     })
   }
   return { repos }
+}
+
+/**
+ * stacks sessions onto one integration branch (`into`) in each repository they changed: each one's own, and each of
+ * a task's across several. a session goes in everywhere or nowhere: one that conflicts in any repository is left out
+ * of all of them, and the rest is planned again without it. planned on snapshots (nothing in a worktree changes),
+ * then, unless trying it out, done.
+ */
+export async function stackParts(sessions: SessionInfo[], p: { into: string; base?: string; dryRun?: boolean }) {
+  type Item = { info: SessionInfo; part: RepoPart; commit: string }
+  type Repo = { repoPath: string; label: string; items: Item[]; tip: string; created: string | null; order: string[] }
+  const repos: Repo[] = []
+  for (const info of sessions)
+    for (const part of partsOf(info)) {
+      if (!part.branch) throw new ArcoError("no_branch", `${info.id} has no branch of its own to stack.`)
+      const snap = await G.snapshot(part.worktreePath, snapshotRef(info.id))
+      // a repository it changed nothing in has nothing to stack there.
+      const base = part.baseRef && (await G.mergeBase(part.worktreePath, part.baseRef, snap.commit))
+      if (base && !(await G.changedFiles(part.worktreePath, base, snap.commit)).length) continue
+      let r = repos.find((x) => samePath(x.repoPath, part.repoPath))
+      if (!r) {
+        r = { repoPath: part.repoPath, label: "", items: [], tip: "", created: null, order: [] }
+        repos.push(r)
+      }
+      // named as a task across several names it, else by its folder.
+      r.label = r.label && !part.name ? r.label : part.name || path.basename(part.repoPath)
+      r.items.push({ info, part, commit: snap.commit })
+    }
+  const ids = sessions.map((s) => s.id).join(" ")
+  for (const r of repos) {
+    const tip = await G.resolveRef(r.repoPath, `refs/heads/${p.into}`)
+    if (tip) {
+      r.tip = tip
+      continue
+    }
+    const from = p.base ?? r.items[0]!.part.baseRef
+    const at = from ? await G.resolveRef(r.repoPath, from) : null
+    if (!at)
+      throw new ArcoError(
+        "invalid_arguments",
+        `${p.into} doesn't exist in ${r.label} yet; say where to start it.`,
+        `arco stack ${ids} --into ${p.into} --base main`,
+      )
+    await M.checkNewBranch(r.repoPath, p.into)
+    r.created = from
+    r.tip = at
+  }
+  const left = new Map<string, string[]>()
+  for (;;) {
+    const fresh: { id: string; files: string[] }[] = []
+    for (const r of repos) {
+      const plan = await M.planStack(
+        r.repoPath,
+        r.tip,
+        r.items.filter((x) => !left.has(x.info.id)).map((x) => ({ id: x.info.id, commit: x.commit })),
+      )
+      r.order = plan.order
+      for (const c of plan.conflicts) {
+        const part = r.items.find((x) => x.info.id === c.id)!.part
+        fresh.push({ id: c.id, files: c.files.map((f) => partPath(part, f)) })
+      }
+    }
+    if (!fresh.length) break
+    for (const c of fresh) left.set(c.id, [...new Set([...(left.get(c.id) ?? []), ...c.files])])
+  }
+  const order = sessions.map((s) => s.id).filter((id) => repos.some((r) => r.order.includes(id)))
+  const conflicts = [...left].map(([id, files]) => ({ id, files }))
+  const created = [...new Set(repos.map((r) => r.created).filter(Boolean))].join(", ") || null
+  const summary = () => repos.map((r) => ({ repo: r.label, created: r.created, order: r.order }))
+  if (p.dryRun) return { target: p.into, created, dryRun: true, order, merged: [], conflicts, repos: summary() }
+
+  const merged: ({ id: string; repo: string; committedPending: boolean } & M.MergeResult)[] = []
+  for (const r of repos) {
+    if (!r.order.length) continue
+    if (r.created) await M.createBranch(r.repoPath, p.into, r.tip)
+    for (const id of r.order) {
+      const { info, part } = r.items.find((x) => x.info.id === id)!
+      const pending = await M.commitPending(part.worktreePath, info.title)
+      const m = await M.mergeInto({
+        repoRoot: r.repoPath,
+        source: pending.head,
+        target: p.into,
+        strategy: "merge",
+        message: `Merge ${part.branch}: ${info.title}`,
+      })
+      // the plan said it would merge but git disagrees (something moved meanwhile): a conflict changes nothing.
+      if (m.status === "conflict") conflicts.push({ id, files: m.files.map((f) => partPath(part, f)) })
+      else merged.push({ id, repo: r.label, committedPending: pending.committed, ...m })
+    }
+  }
+  return { target: p.into, created, dryRun: false, order, merged, conflicts, repos: summary() }
 }

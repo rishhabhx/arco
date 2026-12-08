@@ -17,6 +17,7 @@ import {
   partsPatch,
   partTurns,
   prParts,
+  stackParts,
   syncParts,
   turnPartChanges,
 } from "../parts.ts"
@@ -194,15 +195,42 @@ export function changesHandlers(d: Daemon) {
           `arco stack ${ids.join(" ")} --into integration`,
         )
       const rts = ids.map((id) => d.rt(id))
+      if (new Set(rts.map((r) => r.info.id)).size !== rts.length)
+        throw new ArcoError("invalid_arguments", "A session is listed twice.")
+      // with a task across several repositories: an integration branch in each repository they changed.
+      if (rts.some((rt) => workspaceOf(rt.info))) {
+        for (const { info: i } of rts) {
+          if (i.status === "working" && !p.force)
+            throw new ArcoError(
+              "agent_busy",
+              `${i.id} is in the middle of a turn.`,
+              `arco stack ${ids.join(" ")} --into ${p.into} --force`,
+            )
+          for (const part of partsOf(i))
+            if (await M.mergeInProgress(part.worktreePath))
+              throw new ArcoError(
+                "merge_in_progress",
+                `${i.id} is still resolving a merge${part.name ? ` in ${part.name}` : ""}.`,
+                `arco attach ${i.id}`,
+              )
+        }
+        const r = await stackParts(
+          rts.map((rt) => rt.info),
+          { into: String(p.into), base: p.base, dryRun: p.dryRun },
+        )
+        if (p.dryRun) return r
+        for (const rt of rts) {
+          const mine = r.merged.filter((m) => m.id === rt.info.id)
+          if (!mine.length) continue
+          d.store.addEvent(rt.info.id, "stack", { target: r.target, repos: mine })
+          d.setMeta(rt, { stackedInto: r.target })
+        }
+        for (const rt of rts) scanReposOf(d, rt.info)
+        return r
+      }
       const repoRoot = rts[0]!.info.repoPath
       for (const rt of rts) {
         const i = rt.info
-        if (workspaceOf(i))
-          throw new ArcoError(
-            "unsupported",
-            `${i.id} works across several repositories, which arco doesn't stack yet: merge it on its own.`,
-            `arco merge ${i.id}`,
-          )
         if (!i.repoPath || !i.branch) throw new ArcoError("no_branch", `${i.id} has no branch of its own to stack.`)
         if (i.repoPath !== repoRoot)
           throw new ArcoError("invalid_arguments", `${i.id} is in another repository (${i.repoPath}).`)
@@ -215,8 +243,6 @@ export function changesHandlers(d: Daemon) {
         if (await M.mergeInProgress(i.worktreePath))
           throw new ArcoError("merge_in_progress", `${i.id} is still resolving a merge.`, `arco attach ${i.id}`)
       }
-      if (new Set(rts.map((r) => r.info.id)).size !== rts.length)
-        throw new ArcoError("invalid_arguments", "A session is listed twice.")
       const root = repoRoot!
       const target = String(p.into)
       let tip = await G.resolveRef(root, `refs/heads/${target}`)
