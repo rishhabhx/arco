@@ -253,9 +253,24 @@ async function prCommand({ c, rest, flags, json }: Ctx): Promise<number> {
   if (flags.watch || flags.unwatch) {
     if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
     const s: SessionInfo = await c.request("session.watchPr", { id: rest[0], on: !flags.unwatch })
-    const w = s.meta.pr as {
-      snapshot: { number: number; url: string; state: string; checks: Record<string, string> } | null
-    } | null
+    type W = { snapshot: { number: number; url: string; state: string; checks: Record<string, string> } | null }
+    // a task across several repositories: its pull request in each one, by the repository's folder.
+    const prs = s.meta.prs as Record<string, W> | null | undefined
+    if (s.meta.workspace) {
+      const seen = Object.entries(prs ?? {}).filter(([, x]) => x.snapshot)
+      out(json, { session: s.id, prs: prs ?? null }, () =>
+        flags.unwatch || !seen.length
+          ? `${s.id}: not watching its pull requests.`
+          : [
+              ...seen.map(
+                ([repo, x]) => `Watching ${repo} #${x.snapshot!.number} (${x.snapshot!.url}): ${prState(x.snapshot!)}.`,
+              ),
+              `A failed check, a conflict or a reviewer's comment on any of them wakes ${s.agent}.`,
+            ].join("\n"),
+      )
+      return 0
+    }
+    const w = s.meta.pr as W | null
     out(json, { session: s.id, pr: w ?? null }, () =>
       flags.unwatch || !w?.snapshot
         ? `${s.id}: not watching its pull request.`

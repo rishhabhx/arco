@@ -84,15 +84,20 @@ export function handleKey(d: DashboardState, key: KeyEvent) {
     const all = [...state.sessions].sort(
       (x, y) => (y.lastActivityAt ?? y.updatedAt) - (x.lastActivityAt ?? x.updatedAt),
     )
-    const pr = (s: SessionInfo) => (s.meta.pr as { snapshot?: { number: number } | null } | undefined)?.snapshot?.number
+    type W = { snapshot?: { number: number } | null } | null | undefined
+    // a task across several repositories has one in each.
+    const pr = (s: SessionInfo) =>
+      (s.meta.prs ? Object.values(s.meta.prs as Record<string, W>) : [s.meta.pr as W])
+        .map((w) => w?.snapshot?.number)
+        .filter(Boolean)
+        .map((n) => `#${n}`)
+        .join(" ")
     return setPicking({
       title: "Find a session",
       empty: "No session matches.",
       items: all.map((s) => ({
         label: s.title,
-        hint: [s.agent, path.basename(sessionHome(s) ?? ""), s.branch, pr(s) ? `#${pr(s)}` : null, s.id]
-          .filter(Boolean)
-          .join(" · "),
+        hint: [s.agent, path.basename(sessionHome(s) ?? ""), s.branch, pr(s) || null, s.id].filter(Boolean).join(" · "),
         words: `${s.worktreePath} ${s.status}`,
         fg: AGENT_COLOR[s.agent],
       })),

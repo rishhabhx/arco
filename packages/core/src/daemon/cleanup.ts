@@ -1,6 +1,6 @@
 import { existsSync, rmSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
-import { type Runtime, type PrWatch, dirSize } from "./shared.ts"
+import { type Runtime, dirSize, prsState } from "./shared.ts"
 import { paths } from "../platform/paths.ts"
 import * as G from "../git/git.ts"
 import { samePath } from "../coordination/projects.ts"
@@ -69,7 +69,8 @@ export async function cleanPlan(d: Daemon, repoPath: string | null) {
       continue
     if (repoPath && !parts.some((x) => samePath(x.repoPath, repoPath))) continue
     if ((rt.pty && !rt.pty.exited) || i.status === "queued") continue
-    const prState = (i.meta.pr as PrWatch | undefined)?.snapshot?.state
+    // a task across several repositories: once each of its pull requests is.
+    const prState = prsState(i)
     // a task across several repositories is merged once its branch is in every one.
     let merged = parts.length > 0
     for (const x of parts)

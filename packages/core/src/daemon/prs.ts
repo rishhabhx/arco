@@ -1,7 +1,19 @@
-/** watching a session's pull request, and handing its news and queued messages to the agent between turns. */
+/**
+ * watching a session's pull requests (its one, or one in each repository of a task across several), and handing their
+ * news and queued messages to the agent between turns.
+ */
 import { existsSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
-import { type Runtime, type PrWatch, PR_MAX_COMMENT_WAKES, PR_MAX_FAILURES, log, queueOf } from "./shared.ts"
+import {
+  type Runtime,
+  type PrWatch,
+  PR_MAX_COMMENT_WAKES,
+  PR_MAX_FAILURES,
+  log,
+  prWatches,
+  prsState,
+  queueOf,
+} from "./shared.ts"
 import { adapterFor, resolveArgv } from "../agents/adapters.ts"
 import * as G from "../git/git.ts"
 import { sessionPref } from "../platform/config.ts"
@@ -9,7 +21,7 @@ import {
   mergePrNews,
   prNews,
   prNotice,
-  prPrompt,
+  prsPrompt,
   PR_FIELDS,
   readPr,
   wakesAgent,
@@ -17,13 +29,65 @@ import {
   type PrSnapshot,
 } from "../coordination/prwatch.ts"
 import { roleOf } from "../coordination/subagents.ts"
+import { workspaceOf } from "../coordination/workspace.ts"
+import type { SessionInfo } from "../types.ts"
 import { notice } from "./notices.ts"
 import { launch } from "./queue.ts"
 import { inject } from "./review.ts"
 import { untilReady } from "./restore.ts"
 import { deliverAgentUpdates, hasAgentUpdates } from "./orchestrator.ts"
 
-/** looks at each watched session's pull request, and passes on what changed. */
+/** a branch whose pull request arco can watch, in one of a session's repositories ("" for a session in one). */
+export interface PrTarget {
+  repo: string
+  worktreePath: string
+  branch: string
+}
+
+/** the branches a session's pull requests would be on: its own, or each of a task's across several repositories. */
+export function prTargets(i: SessionInfo): PrTarget[] {
+  const ws = workspaceOf(i)
+  if (ws)
+    return ws.repos
+      .filter((p) => p.branch && existsSync(p.worktreePath))
+      .map((p) => ({ repo: p.name, worktreePath: p.worktreePath, branch: p.branch! }))
+  return i.branch && i.repoPath && existsSync(i.worktreePath)
+    ? [{ repo: "", worktreePath: i.worktreePath, branch: i.branch }]
+    : []
+}
+
+const watchOf = (i: SessionInfo, repo: string) => prWatches(i).find((x) => x.repo === repo)?.watch ?? null
+
+function setWatch(d: Daemon, rt: Runtime, repo: string, w: PrWatch) {
+  if (!repo) return d.setMeta(rt, { pr: w })
+  d.setMeta(rt, { prs: { ...((rt.info.meta.prs as Record<string, PrWatch> | null | undefined) ?? {}), [repo]: w } })
+}
+
+/** news held for the agent (it was mid-turn), by repository. */
+function heldNews(i: SessionInfo): Record<string, PrNews[]> {
+  if (typeof i.meta.prPending !== "string") return {}
+  const n = i.meta.prPendingNews
+  if (Array.isArray(n)) return { "": n as PrNews[] }
+  return n && typeof n === "object" ? (n as Record<string, PrNews[]>) : {}
+}
+
+/** holds news for the agent, with the words it'll be told in; false: nothing to hold. */
+function holdNews(d: Daemon, rt: Runtime, byRepo: Record<string, PrNews[]>): boolean {
+  const list = Object.entries(byRepo)
+    .map(([repo, news]) => ({ repo, news, pr: watchOf(rt.info, repo)?.snapshot }))
+    .filter((x) => x.news.length && x.pr)
+  if (!list.length) {
+    d.setMeta(rt, { prPending: null, prPendingNews: null })
+    return false
+  }
+  d.setMeta(rt, {
+    prPending: prsPrompt(list.map((x) => ({ repo: x.repo, pr: x.pr!, news: x.news }))),
+    prPendingNews: workspaceOf(rt.info) ? Object.fromEntries(list.map((x) => [x.repo, x.news])) : list[0]!.news,
+  })
+  return true
+}
+
+/** looks at each watched session's pull requests, and passes on what changed. */
 export async function watchPrs(d: Daemon) {
   if (d.prPolling || d.stopping || !Bun.which("gh")) return
   d.prPolling = true
@@ -31,19 +95,23 @@ export async function watchPrs(d: Daemon) {
     const cfg = d.config()
     for (const rt of [...d.runtimes.values()]) {
       const i = rt.info
-      if (i.kind !== "task" || !i.branch || !i.repoPath || roleOf(i) || !existsSync(i.worktreePath)) continue
+      if (i.kind !== "task" || roleOf(i) || !existsSync(i.worktreePath)) continue
       if (!sessionPref(i.meta, "watchPr", cfg)) continue
-      const pr = i.meta.pr as PrWatch | undefined
-      if (pr && !pr.watching) continue
-      // without a PR seen yet, only a branch pushed somewhere can have one.
-      if (
-        !pr &&
-        !(
-          await G.git(["config", "--get", `branch.${i.branch}.remote`], { cwd: i.worktreePath, allowFail: true })
-        ).stdout.trim()
-      )
-        continue
-      await lookAtPr(d, rt).catch((e) => log(`session ${i.id}: looking at its pull request: ${(e as Error).message}`))
+      for (const t of prTargets(i)) {
+        const pr = watchOf(rt.info, t.repo)
+        if (pr && !pr.watching) continue
+        // without a PR seen yet, only a branch pushed somewhere can have one.
+        if (
+          !pr &&
+          !(
+            await G.git(["config", "--get", `branch.${t.branch}.remote`], { cwd: t.worktreePath, allowFail: true })
+          ).stdout.trim()
+        )
+          continue
+        await lookAtPr(d, rt, t).catch((e) =>
+          log(`session ${i.id}: looking at its pull request${t.repo ? ` in ${t.repo}` : ""}: ${(e as Error).message}`),
+        )
+      }
     }
   } finally {
     d.prPolling = false
@@ -64,10 +132,12 @@ export async function gh(cwd: string, args: string[]) {
 }
 
 /** one look at a session's pull request: news goes to the user, and what the agent should act on to it. */
-export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> {
+export async function lookAtPr(d: Daemon, rt: Runtime, t: PrTarget): Promise<PrWatch | null> {
   const i = rt.info
-  const prev = (i.meta.pr as PrWatch | undefined) ?? null
-  const v = await gh(i.worktreePath, ["pr", "view", i.branch!, "--json", PR_FIELDS])
+  const prev = watchOf(i, t.repo)
+  // in a task across several repositories, which one's pull request it is.
+  const named = (s: string) => (t.repo ? `${t.repo} ${s}` : s)
+  const v = await gh(t.worktreePath, ["pr", "view", t.branch, "--json", PR_FIELDS])
   if (v.code !== 0) {
     // no pull request for the branch: nothing to watch, and no failure.
     if (/no (open )?pull requests? found/i.test(v.err)) return prev
@@ -83,16 +153,16 @@ export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> 
         : prev.note,
       at: Date.now(),
     }
-    d.setMeta(rt, { pr: next })
-    if (stop && prev.snapshot) notice(d, rt, "pr", `PR #${prev.snapshot.number}: ${next.note}`)
+    setWatch(d, rt, t.repo, next)
+    if (stop && prev.snapshot) notice(d, rt, "pr", named(`PR #${prev.snapshot.number}: ${next.note}`))
     return next
   }
   const view = JSON.parse(v.out)
   if (!d.ghLogin || Date.now() - d.ghLogin.at > 3_600_000) {
-    const u = await gh(i.worktreePath, ["api", "user", "--jq", ".login"])
+    const u = await gh(t.worktreePath, ["api", "user", "--jq", ".login"])
     d.ghLogin = { at: Date.now(), login: u.code === 0 ? u.out.trim() || null : null }
   }
-  const l = await gh(i.worktreePath, ["api", `repos/{owner}/{repo}/pulls/${view.number}/comments`])
+  const l = await gh(t.worktreePath, ["api", `repos/{owner}/{repo}/pulls/${view.number}/comments`])
   let lines: any[] = []
   try {
     lines = l.code === 0 ? JSON.parse(l.out) : []
@@ -114,29 +184,27 @@ export async function lookAtPr(d: Daemon, rt: Runtime): Promise<PrWatch | null> 
     note = `stopped watching: ${PR_MAX_COMMENT_WAKES} wakes for comments in a row without a push`
   }
   const next: PrWatch = { snapshot, watching, wakes, failures: 0, note, at: Date.now() }
-  d.setMeta(rt, { pr: next })
+  setWatch(d, rt, t.repo, next)
   if (!news.length) return next
-  d.store.addEvent(i.id, "pr_news", { number: snapshot.number, news: news.map((n) => n.type) })
+  d.store.addEvent(i.id, "pr_news", {
+    number: snapshot.number,
+    news: news.map((n) => n.type),
+    ...(t.repo ? { repo: t.repo } : {}),
+  })
   notice(
     d,
     rt,
     "pr",
-    prNotice(snapshot, news) +
+    named(prNotice(snapshot, news)) +
       (note && !news.some((n) => n.type === "merged" || n.type === "closed") ? `; ${note}` : ""),
   )
-  // merged: the work landed.
-  if (news.some((n) => n.type === "merged") && !rt.info.done) d.patch(rt, { done: true }, "done")
+  // merged: the work landed (a task across several repositories: once each of its pull requests is in).
+  if (news.some((n) => n.type === "merged") && prsState(rt.info) === "MERGED" && !rt.info.done)
+    d.patch(rt, { done: true }, "done")
   // news not typed in yet (it was mid-turn) is kept, with this look's added to it.
-  const held =
-    typeof rt.info.meta.prPending === "string" && Array.isArray(rt.info.meta.prPendingNews)
-      ? (rt.info.meta.prPendingNews as PrNews[])
-      : []
-  if (watching && (wake.length || held.length)) {
-    const all = mergePrNews(held, news)
-    if (all.length) {
-      d.setMeta(rt, { prPending: prPrompt(snapshot, all), prPendingNews: all })
-      void deliverPr(d, rt)
-    } else d.setMeta(rt, { prPending: null, prPendingNews: null })
+  const held = heldNews(rt.info)
+  if (watching && (wake.length || held[t.repo]?.length)) {
+    if (holdNews(d, rt, { ...held, [t.repo]: mergePrNews(held[t.repo] ?? [], news) })) void deliverPr(d, rt)
   }
   return next
 }
@@ -207,6 +275,7 @@ export async function deliverPr(d: Daemon, rt: Runtime) {
   if (rt.info.meta.prPending !== text) return
   if (rt.delivering) return void (rt.deliverMissed = true)
   const news = rt.info.meta.prPendingNews ?? null
+  const taken = heldNews(rt.info)
   d.setMeta(rt, { prPending: null, prPendingNews: null })
   rt.delivering = true
   try {
@@ -215,15 +284,11 @@ export async function deliverPr(d: Daemon, rt: Runtime) {
     d.store.addEvent(i.id, "pr_woke", {})
   } catch (e) {
     // a dialog is up: keep it for later, with anything that came meanwhile.
-    const since = Array.isArray(rt.info.meta.prPendingNews) ? (rt.info.meta.prPendingNews as PrNews[]) : []
-    const all = Array.isArray(news) ? mergePrNews(news as PrNews[], since) : since
-    const pr = (rt.info.meta.pr as PrWatch | undefined)?.snapshot
-    d.setMeta(
-      rt,
-      all.length && pr
-        ? { prPending: prPrompt(pr, all), prPendingNews: all }
-        : { prPending: text, prPendingNews: news },
-    )
+    const since = heldNews(rt.info)
+    const all: Record<string, PrNews[]> = {}
+    for (const repo of new Set([...Object.keys(taken), ...Object.keys(since)]))
+      all[repo] = mergePrNews(taken[repo] ?? [], since[repo] ?? [])
+    if (!holdNews(d, rt, all)) d.setMeta(rt, { prPending: text, prPendingNews: news })
     log(`session ${i.id}: pull request news not typed: ${(e as Error).message}`)
   } finally {
     delivered(d, rt)

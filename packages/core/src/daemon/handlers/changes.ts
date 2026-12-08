@@ -22,7 +22,7 @@ import {
   turnPartChanges,
 } from "../parts.ts"
 import type { ConflictReport } from "../../types.ts"
-import { lookAtPr } from "../prs.ts"
+import { lookAtPr, prTargets } from "../prs.ts"
 import { applyReview, inject, startReview } from "../review.ts"
 import { scanConflicts, scanReposOf, scheduleConflictScan, setChanged } from "../conflicts.ts"
 
@@ -361,24 +361,25 @@ export function changesHandlers(d: Daemon) {
     "session.watchPr": async (_c, p: { id: string; on: boolean }) => {
       const rt = d.rt(p.id)
       const i = rt.info
-      if (workspaceOf(i))
-        throw new ArcoError(
-          "unsupported",
-          `${i.id} works across several repositories: arco doesn't watch their pull requests yet.`,
-        )
-      if (!i.branch || !i.repoPath)
+      // a task across several repositories has one in each repository it sent.
+      const across = Boolean(workspaceOf(i))
+      const targets = prTargets(i)
+      if (!targets.length)
         throw new ArcoError("no_branch", "Only sessions with their own branch have a pull request to watch.")
       const on = p.on !== false
       const prefs = { ...((i.meta.prefs as Record<string, boolean> | undefined) ?? {}), watchPr: on }
-      d.setMeta(rt, { prefs, ...(on ? { pr: null } : {}) })
+      d.setMeta(rt, { prefs, ...(on ? (across ? { prs: null } : { pr: null }) : {}) })
       if (!on) return d.view(rt)
       if (!Bun.which("gh"))
         throw new ArcoError("no_gh", "Watching a pull request needs GitHub's gh, signed in.", "gh auth login")
-      const w = await lookAtPr(d, rt)
-      if (!w?.snapshot)
+      let seen = false
+      for (const t of targets) if ((await lookAtPr(d, rt, t))?.snapshot) seen = true
+      if (!seen)
         throw new ArcoError(
           "no_pr",
-          `No pull request for ${i.branch} yet: arco watches it once there is one.`,
+          across
+            ? `No pull request for ${i.branch} in any of its repositories yet: arco watches them once there are.`
+            : `No pull request for ${i.branch} yet: arco watches it once there is one.`,
           `arco pr ${i.id}`,
         )
       return d.view(rt)

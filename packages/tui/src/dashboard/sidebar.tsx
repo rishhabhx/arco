@@ -8,14 +8,28 @@ import { icon, lead, type IconName } from "../ui/icons.ts"
 import type { DashboardState } from "./state.ts"
 import { rowClick } from "../ui/mouse.ts"
 
-/** its pull request at a glance: #12 ✓ passing, ✗ a check failed, ! conflicts, … running. */
+type PrSnap = { number: number; state: string; mergeable: string; checks: Record<string, string> }
+
+/**
+ * its pull request at a glance: #12 ✓ passing, ✗ a check failed, ! conflicts, … running. a task across several
+ * repositories has one in each: each one's number and mark, in the colour of the one that most needs a look.
+ */
 function prBadge(s: SessionInfo): { text: string; fg: string } | null {
-  const snap = (
-    s.meta.pr as
-      | { snapshot?: { number: number; state: string; mergeable: string; checks: Record<string, string> } | null }
-      | undefined
-  )?.snapshot
-  if (!snap) return null
+  type W = { snapshot?: PrSnap | null } | null | undefined
+  const prs = s.meta.prs as Record<string, W> | null | undefined
+  const all = (prs ? Object.values(prs) : [s.meta.pr as W])
+    .map((w) => w?.snapshot)
+    .filter((x): x is PrSnap => Boolean(x))
+  const each = all.map(oneBadge)
+  if (each.length < 2) return each[0] ?? null
+  const urgent = [C.red, C.yellow, C.dim, C.green, C.purple, C.faint]
+  return {
+    text: each.map((b) => b.text.replace(" merged", ` ${icon("check")}`).replace(" closed", "")).join(" "),
+    fg: urgent.find((c) => each.some((b) => b.fg === c)) ?? C.dim,
+  }
+}
+
+function oneBadge(snap: PrSnap): { text: string; fg: string } {
   if (snap.state === "MERGED") return { text: `#${snap.number} merged`, fg: C.purple }
   if (snap.state === "CLOSED") return { text: `#${snap.number} closed`, fg: C.faint }
   const c = Object.values(snap.checks)

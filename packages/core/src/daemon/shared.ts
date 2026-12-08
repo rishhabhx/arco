@@ -145,7 +145,10 @@ export const PR_MAX_COMMENT_WAKES = 10
 /** looks that failed in a row after which arco stops watching. */
 export const PR_MAX_FAILURES = 8
 
-/** a session's pull request as arco watches it (meta.pr). */
+/**
+ * a session's pull request as arco watches it: meta.pr, or (a task across several repositories) meta.prs, one for
+ * each repository's, by its folder there.
+ */
 export interface PrWatch {
   snapshot: PrSnapshot | null
   watching: boolean
@@ -155,6 +158,23 @@ export interface PrWatch {
   /** why watching stopped, when it did by itself. */
   note: string | null
   at: number
+}
+
+/** a session's watched pull requests, each by its repository's folder ("" for a session in one repository). */
+export function prWatches(info: Pick<SessionInfo, "meta">): { repo: string; watch: PrWatch }[] {
+  const prs = info.meta.prs as Record<string, PrWatch> | null | undefined
+  if (prs && typeof prs === "object") return Object.entries(prs).map(([repo, watch]) => ({ repo, watch }))
+  const pr = info.meta.pr as PrWatch | null | undefined
+  return pr ? [{ repo: "", watch: pr }] : []
+}
+
+/** where its pull requests stand together: merged once each one is, closed once each is merged or closed. */
+export function prsState(info: Pick<SessionInfo, "meta">): "MERGED" | "CLOSED" | null {
+  const states = prWatches(info)
+    .map((x) => x.watch.snapshot?.state)
+    .filter(Boolean)
+  if (!states.length || states.some((s) => s === "OPEN")) return null
+  return states.every((s) => s === "MERGED") ? "MERGED" : "CLOSED"
 }
 
 /** how often schedules are checked. ARCO_SCHEDULE_TICK_MS changes it for tests. */

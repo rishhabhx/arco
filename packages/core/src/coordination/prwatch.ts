@@ -166,7 +166,28 @@ export function mergePrNews(pending: PrNews[], fresh: PrNews[]): PrNews[] {
 
 /** what arco types into the agent about its PR's news. */
 export function prPrompt(pr: Pick<PrSnapshot, "number" | "url">, news: PrNews[]): string {
-  const lines: string[] = [`Your pull request #${pr.number} (${pr.url}) has news:`]
+  return prsPrompt([{ repo: "", pr, news }])
+}
+
+/**
+ * what arco types into the agent about news on its pull requests: one, or (a task across several repositories) one
+ * in each repository, named by its folder there.
+ */
+export function prsPrompt(list: { repo: string; pr: Pick<PrSnapshot, "number" | "url">; news: PrNews[] }[]): string {
+  const lines: string[] = []
+  for (const { repo, pr, news } of list) {
+    lines.push(...newsLines(pr, news, repo))
+    if (repo && news.some((n) => n.type === "checks_failed" || n.type === "conflict"))
+      lines.push(`  (run git and gh for it in ${repo}/: it's that repository's pull request.)`)
+  }
+  lines.push(
+    "Fix what's actionable, run the relevant tests, commit and push. Reply on the pull request where a reviewer asked something. If a point needs the user's decision, or you disagree with it, say so instead of changing the code.",
+  )
+  return lines.join("\n")
+}
+
+function newsLines(pr: Pick<PrSnapshot, "number" | "url">, news: PrNews[], repo: string): string[] {
+  const lines: string[] = [`Your pull request #${pr.number}${repo ? ` in ${repo}` : ""} (${pr.url}) has news:`]
   for (const n of news) {
     if (n.type === "checks_failed")
       lines.push(
@@ -189,10 +210,7 @@ export function prPrompt(pr: Pick<PrSnapshot, "number" | "url">, news: PrNews[])
       if (n.items.length > 8) lines.push(`- and ${n.items.length - 8} more: gh pr view ${pr.number} --comments`)
     }
   }
-  lines.push(
-    "Fix what's actionable, run the relevant tests, commit and push. Reply on the pull request where a reviewer asked something. If a point needs the user's decision, or you disagree with it, say so instead of changing the code.",
-  )
-  return lines.join("\n")
+  return lines
 }
 
 /** one line for the user: "PR #12: 2 checks failed". */
