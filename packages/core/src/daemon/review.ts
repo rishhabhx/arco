@@ -14,7 +14,8 @@ import { busyByAccount, needKey } from "./accounts.ts"
 import { launch } from "./queue.ts"
 import { cancelRetry } from "./hooks.ts"
 import { chatOf } from "./chat.ts"
-import { workspaceOf } from "../coordination/workspace.ts"
+import { createReviewFolder, repoParts, workspaceOf, type RepoPart, type Workspace } from "../coordination/workspace.ts"
+import { snapshotRef } from "./parts.ts"
 
 export async function startReview(
   d: Daemon,
@@ -22,15 +23,36 @@ export async function startReview(
 ) {
   const author = d.rt(p.id)
   const a = author.info
-  if (workspaceOf(a))
-    throw new ArcoError("unsupported", `${a.id} works across several repositories, which arco doesn't review yet.`)
-  if (!a.repoPath) throw new ArcoError("not_a_repo", "Only sessions inside a git repository can be reviewed.")
-  const snap = await G.snapshot(a.worktreePath, `refs/arco/snapshots/${a.id}`)
-  const base = (a.baseRef && (await G.mergeBase(a.worktreePath, a.baseRef, snap.commit))) ?? snap.head ?? snap.commit
+  const ws = workspaceOf(a)
+  if (!a.repoPath && !ws) throw new ArcoError("not_a_repo", "Only sessions inside a git repository can be reviewed.")
+  // in each repository it works in: a snapshot of the author's files (committed or not), and where its branch left
+  // its base.
+  const looks: { part: RepoPart; snapshot: string; base: string; changed: boolean }[] = []
+  for (const part of repoParts(a)) {
+    const snap = await G.snapshot(part.worktreePath, snapshotRef(a.id))
+    const base =
+      (part.baseRef && (await G.mergeBase(part.worktreePath, part.baseRef, snap.commit))) ?? snap.head ?? snap.commit
+    const changed = !ws || (await G.changedFiles(part.worktreePath, base, snap.commit)).length > 0
+    looks.push({ part, snapshot: snap.commit, base, changed })
+  }
+  if (ws && !looks.some((x) => x.changed))
+    throw new ArcoError("nothing_to_review", `${a.id} hasn't changed anything in its repositories yet.`)
   const installed = Object.entries(await detectAgents())
     .filter(([k, v]) => v.installed && k !== "shell")
     .map(([k]) => k as AgentKind)
-  const cfg = loadRepoConfig(a.repoPath)
+  // a task across several: the folder's arco.toml picks the reviewer; each repository's guidelines count.
+  const cfg = loadRepoConfig(ws ? ws.root : a.repoPath!)
+  const guidelines = ws
+    ? [
+        cfg.review.guidelines,
+        ...ws.repos.map((r) => {
+          const g = loadRepoConfig(r.repoPath).review.guidelines
+          return g ? `In ${r.name}:\n${g}` : null
+        }),
+      ]
+        .filter(Boolean)
+        .join("\n\n") || null
+    : cfg.review.guidelines
   // an explicit reviewer, then the repo's arco.toml, then the user's review profile, then auto.
   const prof = loadSettings().profiles.review
   const profAgent = prof.agent && prof.agent !== "auto" ? prof.agent : null
@@ -50,15 +72,27 @@ export async function startReview(
   const round = ((a.meta.reviewRounds as number) ?? 0) + 1
 
   const id = shortId()
-  const location = cfg.worktree.location ?? loadUserConfig().worktree.location
-  const wt = await G.createWorktree({
-    repoRoot: a.repoPath,
-    slug: `review-${a.id}-${round}`,
-    sessionId: id,
-    detachAt: snap.commit,
-    location,
+  const slug = `review-${a.id}-${round}`
+  // a task across several repositories is reviewed in a folder like its own: a snapshot of each repository.
+  const where = ws
+    ? await createReviewFolder({ root: ws.root, slug, sessionId: id, parts: looks }).then((f) => ({
+        path: f.path,
+        repoPath: null,
+        baseRef: null,
+        workspace: { root: ws.root, repos: f.repos } satisfies Workspace,
+      }))
+    : await G.createWorktree({
+        repoRoot: a.repoPath!,
+        slug,
+        sessionId: id,
+        detachAt: looks[0]!.snapshot,
+        location: cfg.worktree.location ?? loadUserConfig().worktree.location,
+      }).then((wt) => ({ path: wt.path, repoPath: a.repoPath, baseRef: looks[0]!.base, workspace: null }))
+  const prompt = reviewPrompt({
+    author: a,
+    repos: looks.map((x) => ({ name: x.part.name, mergeBase: x.base, changed: x.changed })),
+    guidelines,
   })
-  const prompt = reviewPrompt({ author: a, mergeBase: base, snapshot: snap.commit, guidelines: cfg.review.guidelines })
   const now = Date.now()
   const info: SessionInfo = {
     id,
@@ -66,10 +100,10 @@ export async function startReview(
     kind: "review",
     agent,
     accountId: account?.id ?? null,
-    repoPath: a.repoPath,
-    worktreePath: wt.path,
+    repoPath: where.repoPath,
+    worktreePath: where.path,
     branch: null,
-    baseRef: base,
+    baseRef: where.baseRef,
     status: "starting",
     attention: null,
     done: false,
@@ -88,7 +122,7 @@ export async function startReview(
       statusSource: adapterFor(agent).statusSource,
       ownsWorktree: true,
       reviewOf: a.id,
-      snapshot: snap.commit,
+      ...(where.workspace ? { workspace: where.workspace } : { snapshot: looks[0]!.snapshot }),
       round,
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),

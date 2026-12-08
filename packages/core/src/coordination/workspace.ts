@@ -172,6 +172,60 @@ export async function createTaskFolder(o: {
   return { path: dir, branch, repos: made, copied }
 }
 
+/**
+ * a folder for reviewing a task across several repositories, laid out as the task's own: a detached worktree of each
+ * at its snapshot (what the task had, committed or not), so the reviewer reads, builds and tests it without touching
+ * the author's files. each part's baseRef is where the task's branch left its base, so its diff is what's reviewed.
+ */
+export async function createReviewFolder(o: {
+  root: string
+  slug: string
+  sessionId: string
+  parts: { part: RepoPart; snapshot: string; base: string }[]
+}): Promise<{ path: string; repos: RepoPart[] }> {
+  const base = tasksFolder(o.root)
+  let dir = path.join(base, o.slug)
+  if (existsSync(dir)) dir = path.join(base, `${o.slug}-${o.sessionId}`)
+  mkdirSync(dir, { recursive: true })
+  const made: RepoPart[] = []
+  try {
+    for (const x of o.parts) {
+      const wt = path.join(dir, x.part.name)
+      await G.git(["worktree", "add", "--detach", wt, x.snapshot], { cwd: x.part.repoPath })
+      made.push({
+        name: x.part.name,
+        repoPath: x.part.repoPath,
+        worktreePath: wt,
+        branch: null,
+        baseRef: x.base,
+        startCommit: x.snapshot,
+        copied: [],
+      })
+    }
+  } catch (e) {
+    await removeTaskFolder({ root: o.root, repos: made }, dir, { deleteBranch: false })
+    throw e
+  }
+  const name = path.basename(o.root)
+  writeFileSync(
+    path.join(dir, "AGENTS.md"),
+    [
+      `# A review of a task across ${name}'s repositories`,
+      "",
+      `This folder is a snapshot of one task's work across ${name} (${o.root}), for review: a git worktree of each`,
+      "repository the task works in, checked out at what it had, committed or not.",
+      "",
+      ...made.map((p) => `- \`${p.name}/\`: ${p.name}; its changes are \`git -C ${p.name} diff ${p.baseRef} HEAD\``),
+      "",
+      `Read, build and test here as you need; don't change the files. ${name}'s own folders of these repositories (in`,
+      `${o.root}) are their main checkouts, shared with other work: never change them.`,
+      "",
+    ].join("\n"),
+  )
+  writeFileSync(path.join(dir, "CLAUDE.md"), "@AGENTS.md\n")
+  return { path: dir, repos: made }
+}
+
 /** takes a task's worktrees away (their branches too, when asked), then its folder. */
 export async function removeTaskFolder(w: Workspace, dir: string, opts: { deleteBranch: boolean }) {
   for (const part of w.repos)

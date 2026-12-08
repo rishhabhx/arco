@@ -9,25 +9,47 @@ import type { AgentKind, SessionInfo } from "../types.ts"
 
 export const REVIEW_FILE = "ARCO_REVIEW.md"
 
+/**
+ * `repos`: where the author's branch left its base in each repository it works in: one, named "", for a session in
+ * one repository; one per repository, by its folder, for a task across several (the reviewer's checkout is then a
+ * folder holding a snapshot of each).
+ */
 export function reviewPrompt(opts: {
   author: SessionInfo
-  mergeBase: string
-  snapshot: string
+  repos: { name: string; mergeBase: string; changed: boolean }[]
   guidelines: string | null
 }) {
   const { author } = opts
   const task = author.prompt ? `\nThe author was asked to do this:\n"""\n${author.prompt}\n"""\n` : ""
+  const across = opts.repos.some((r) => r.name)
+  const where = across
+    ? [
+        `The work spans several repositories, each its own git history. This folder holds a snapshot of each one's branch`,
+        `including uncommitted changes, in a folder named after it. See each one's change with:`,
+        ...opts.repos.map(
+          (r) =>
+            `  git -C ${r.name} diff ${r.mergeBase.slice(0, 12)} HEAD${r.changed ? "" : "   (no changes here; it's there to read)"}`,
+        ),
+        `Check that the repositories' changes fit together (an API one changes and another calls, shared names and`,
+        `formats), not only each on its own.`,
+      ]
+    : [
+        `This checkout is a snapshot of their branch including uncommitted changes. See the full change with:`,
+        `  git diff ${opts.repos[0]!.mergeBase.slice(0, 12)} HEAD`,
+      ]
   return [
     `You are reviewing another coding agent's work (${author.agent}, task "${author.title}").`,
-    `This checkout is a snapshot of their branch including uncommitted changes. See the full change with:`,
-    `  git diff ${opts.mergeBase.slice(0, 12)} HEAD`,
+    ...where,
     task,
     `Review for correctness bugs first, then missed requirements, then risky or unclear code. Verify claims by`,
     `reading code and running tests where that is cheap. Do not edit project files.`,
     opts.guidelines ? `\nProject review guidelines:\n${opts.guidelines}\n` : "",
-    `When finished, write your review to ${REVIEW_FILE} in the repository root, in this format:`,
+    across
+      ? `When finished, write your review to ${REVIEW_FILE} in this folder (the one holding the repositories, not inside one), in this format:`
+      : `When finished, write your review to ${REVIEW_FILE} in the repository root, in this format:`,
     `  VERDICT: approve | changes_requested`,
     `  then one finding per item: "- [severity] path:line - what is wrong and why", severity in {high, medium, low}.`,
+    across ? `  Paths start with the repository's folder (${opts.repos[0]!.name}/…).` : "",
     `Keep it specific; skip praise and style nits.`,
   ]
     .filter((l) => l !== "")
