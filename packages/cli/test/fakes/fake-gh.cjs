@@ -1,10 +1,12 @@
 // a stand-in for GitHub's gh in tests: it answers from a JSON file the test writes (FAKE_GH_STATE):
 //   { "user": "me", "prs": { "<branch>": <gh pr view JSON> }, "lines": { "<number>": [<review comment>] } }
-// gh pr view <branch> --json …   the branch's PR, or "no pull requests found" (exit 1)
+// gh pr view <branch> --json …   the branch's PR, or "no pull requests found" (exit 1). "<folder>:<branch>" is the
+//                                PR of the branch in a checkout in that folder (one branch in several repositories).
 // gh api user --jq .login        the signed-in user
 // gh api repos/{owner}/{repo}/pulls/<n>/comments   its line comments
 // every call is appended to FAKE_GH_STATE + ".calls".
 const fs = require("node:fs")
+const path = require("node:path")
 const args = process.argv.slice(2)
 const file = process.env.FAKE_GH_STATE
 fs.appendFileSync(file + ".calls", JSON.stringify(args) + "\n")
@@ -14,7 +16,7 @@ if (args[0] === "--version") {
   process.exit(0)
 }
 if (args[0] === "pr" && args[1] === "view") {
-  const pr = state.prs?.[args[2]]
+  const pr = state.prs?.[`${path.basename(process.cwd())}:${args[2]}`] ?? state.prs?.[args[2]]
   if (!pr) {
     process.stderr.write(`no pull requests found for branch "${args[2]}"\n`)
     process.exit(1)
