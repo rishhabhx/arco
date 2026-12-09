@@ -56,7 +56,7 @@ const git = (cwd: string, ...a: string[]) =>
 /** `arco mcp` as the arco agent runs it. */
 function mcp(sessionId: string) {
   const p = Bun.spawn([process.execPath, MAIN, "mcp"], {
-    env: { ...env, ARCO_SESSION_ID: sessionId, ARCO_MCP_TOOLS: "agent" },
+    env: { ...env, ARCO_SESSION_ID: sessionId, ARCO_MCP_TOOLS: "agent,chat" },
     cwd: repo,
     stdin: "pipe",
     stdout: "pipe",
@@ -131,10 +131,13 @@ test.skipIf(!canRun)(
     expect(readFileSync(arg("--append-system-prompt-file"), "utf8")).toContain("You are the arco agent")
     // its tools: the arco agent's set; the ones that only read or start work need no one's approval.
     const allowed = String(arg("--allowedTools")).split(",")
-    expect(allowed).toEqual(expect.arrayContaining(["mcp__arco__overview", "mcp__arco__start_session"]))
+    expect(allowed).toEqual(
+      expect.arrayContaining(["mcp__arco__overview", "mcp__arco__start_session", "mcp__arco__read_conversation"]),
+    )
     expect(allowed).not.toContain("mcp__arco__merge_session")
     expect(allowed).not.toContain("mcp__arco")
-    expect(JSON.parse(arg("--mcp-config")).mcpServers.arco.env.ARCO_MCP_TOOLS).toBe("agent")
+    // it's a chat: it reads the chat too (read_conversation).
+    expect(JSON.parse(arg("--mcp-config")).mcpServers.arco.env.ARCO_MCP_TOOLS).toBe("agent,chat")
     // lean: arco's tools, reading files and its notes; none of the user's plugins, skills or other MCP servers.
     expect(started.args).toEqual(expect.arrayContaining(["--strict-mcp-config", "--setting-sources", "project,local"]))
     expect(arg("--tools")).toBe("Read,Grep,Glob,Edit,Write")
@@ -160,8 +163,15 @@ test.skipIf(!canRun)(
     })
     expect(init.result.instructions).toContain("run arco for the user")
     const tools = (await m.call("tools/list")).result.tools.map((t: any) => t.name)
-    expect(tools).toEqual(expect.arrayContaining(["overview", "start_session", "wait_for_sessions", "run_arco"]))
+    expect(tools).toEqual(
+      expect.arrayContaining(["overview", "start_session", "wait_for_sessions", "run_arco", "read_conversation"]),
+    )
     expect(tools).not.toContain("start_agents")
+    expect(init.result.instructions).toContain("read_conversation")
+    // what was said in its chat, as it reads it.
+    const read = await m.tool("read_conversation", { query: "HELLO" })
+    expect(read.isError).toBe(false)
+    expect(read.text).toContain("#1 [user] hello there")
 
     const started = await m.tool("start_session", {
       project: "proj",

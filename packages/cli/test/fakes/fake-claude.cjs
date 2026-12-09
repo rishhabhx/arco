@@ -48,6 +48,15 @@ if (args[args.indexOf("--input-format") + 1] === "stream-json") {
   const iso = (ms) => new Date(Date.now() + ms).toISOString()
   const log = (entry) => process.env.FAKE_CLAUDE_LOG && fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify(entry) + "\n")
   log({ stream: true, args, session })
+  // FAKE_CLAUDE_LOST names a file of conversation ids that are gone: --resume of one ends as Claude Code does, a
+  // result that says nothing and "No conversation found" before it answers anything.
+  const lost = process.env.FAKE_CLAUDE_LOST
+  if (valueOf("--resume") && lost && fs.existsSync(lost) && fs.readFileSync(lost, "utf8").split(/\s+/).includes(session)) {
+    send({ type: "result", subtype: "error_during_execution", is_error: true, num_turns: 0, session_id: session, usage: { input_tokens: 0, output_tokens: 0 } })
+    process.stderr.write(`No conversation found with session ID: ${session}\n`)
+    process.exitCode = 1
+    return
+  }
   async function turn(text) {
     log({ turn: text.slice(0, 4000), model })
     if (!started) {

@@ -2,15 +2,17 @@
  * arco's own chat, end to end through the daemon, with stand-ins for Claude Code (stream-json) and Codex
  * (app-server): a chat session runs its agent without a terminal, its turns' items reach clients as events and are
  * kept on disk, an approval the agent asks for is answered in the chat, and the conversation moves to another agent
- * (given the conversation so far), another model (the same conversation, the model set for the turn), and back. a
- * stopped chat's agent starts again with its own conversation on the next message.
+ * (given the conversation so far), another model (the same conversation, the model set for the turn), and back (its
+ * own conversation, given only what it missed). a stopped chat's agent starts again with its own conversation on the
+ * next message; one whose conversation is gone is given the whole chat. the agent reads what it wasn't given with
+ * read_conversation (chat.read).
  */
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import path from "node:path"
 import os from "node:os"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
-import { takeoverPrompt } from "../../core/src/chat/context.ts"
+import { catchUpPrompt, readConversation, takeoverPrompt } from "../../core/src/chat/context.ts"
 import { cli, installFake, isolatedEnv } from "./harness.ts"
 
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-chat-")))
@@ -18,10 +20,12 @@ const proj = path.join(tmp, "proj")
 const fakeBin = path.join(tmp, "bin")
 const claudeLog = path.join(tmp, "claude.log")
 const codexLog = path.join(tmp, "codex.log")
+const lostFile = path.join(tmp, "lost-conversations.txt")
+const fakeAcp = path.resolve(import.meta.dir, "fakes", "fake-acp-agent.cjs")
 const canRun = Boolean(Bun.which("node"))
 const env = isolatedEnv(tmp, "chat", {
   bin: fakeBin,
-  extra: { FAKE_CLAUDE_LOG: claudeLog, FAKE_CODEX_LOG: codexLog },
+  extra: { FAKE_CLAUDE_LOG: claudeLog, FAKE_CODEX_LOG: codexLog, FAKE_CLAUDE_LOST: lostFile, FAKE_ACP_HOME: tmp },
 })
 const { run, arco } = cli(env, () => proj)
 
@@ -62,6 +66,9 @@ beforeAll(async () => {
   writeFileSync(path.join(tmp, "claude", "fake-login.json"), JSON.stringify({ email: "me@example.com" }), {
     flag: "w",
   })
+  // OpenCode's chat: a stand-in ACP agent, which replays a conversation it reopens.
+  mkdirSync(env.ARCO_HOME!, { recursive: true })
+  writeFileSync(path.join(env.ARCO_HOME!, "config.toml"), `[acp.commands]\nopencode = ['node', '${fakeAcp}']\n`)
 })
 afterAll(async () => {
   c?.close()
@@ -71,7 +78,7 @@ afterAll(async () => {
 }, 30000)
 setDefaultTimeout(60_000)
 
-test("a conversation handed to another agent keeps its first message and the latest that fit", () => {
+test("a conversation handed to another agent keeps its first message and the latest that fit; the rest is said by number", () => {
   const at = 1
   const said = [
     { kind: "user", id: "u0", at, text: "the first thing" },
@@ -89,8 +96,54 @@ test("a conversation handed to another agent keeps its first message and the lat
   expect(p).toContain("[user] the first thing")
   expect(p).toContain("reply 29")
   expect(p).not.toContain("reply 0 ")
-  expect(p).toMatch(/\[\d+ earlier messages left out\]/)
+  expect(p).toMatch(/\[\d+ earlier messages left out \(#2 to #\d+ of this chat\): read_conversation reads them\]/)
   expect(p.trim().endsWith("and now?")).toBe(true)
+})
+
+test("an agent back in its own conversation is given only what it missed; read_conversation reads the chat", () => {
+  const at = 1
+  const mine = "claude|claude:default"
+  const reply = (id: string, agent: string, text: string) => ({
+    kind: "assistant",
+    id,
+    at,
+    by: `${agent}|${agent}:default`,
+    text,
+    streaming: false,
+    agent,
+    model: null,
+  })
+  const said = [
+    { kind: "user", id: "u0", at, text: "first, to claude" },
+    reply("a0", "claude", "claude's answer"),
+    { kind: "notice", id: "n0", at, tone: "switch", text: "now on Codex", session: null },
+    { kind: "user", id: "u1", at, text: "then to codex" },
+    reply("a1", "codex", "codex's answer"),
+    { kind: "notice", id: "n1", at, tone: "switch", text: "now on Claude Code", session: null },
+  ] as any[]
+  // it saw #1 and #2 (its own turn): it's given what came after, and the new message.
+  const p = catchUpPrompt(said, 2, mine, "back to you")!
+  expect(p).toContain("[user] then to codex")
+  expect(p).toContain("[Codex] codex's answer")
+  expect(p).not.toContain("first, to claude")
+  expect(p.trim().endsWith("back to you")).toBe(true)
+  // what its own turns said isn't given back to it, even from before what it saw.
+  expect(catchUpPrompt(said, 0, mine, "x")).not.toContain("claude's answer")
+  // only arco's notes since: the message goes as it is.
+  expect(catchUpPrompt(said.slice(0, 3), 2, mine, "x")).toBeNull()
+  // too long: the latest that fit, and the numbers of what's left out.
+  expect(catchUpPrompt(said, 2, mine, "x", 45)).toContain(
+    "left out (#3 to #4 of this chat): read_conversation reads them",
+  )
+
+  expect(readConversation(said, { from: 1, to: 2 })).toContain(
+    "#1 [user] first, to claude\n\n#2 [Claude Code] claude's answer",
+  )
+  const found = readConversation(said, { query: "CODEX'S" })
+  expect(found).toContain("#5 [Codex] codex's answer")
+  expect(found).not.toContain("#4")
+  expect(readConversation(said, { query: "nothing like it" })).toBe('Nothing in #1 to #6 mentions "nothing like it".')
+  expect(readConversation(said, {}, 30)).toContain("[there's more: read_conversation from 2]")
 })
 
 test.skipIf(!canRun)(
@@ -174,14 +227,20 @@ test.skipIf(!canRun)(
       effort: "high",
     })
 
-    // back to Claude Code: it's given what Codex said too.
+    // back to Claude Code: it goes on in its own conversation, given only what it missed, from the move to Codex on.
     await c.request("chat.target", { id, agent: "claude" })
     await c.request("chat.send", { id, text: "back again" })
     await afterTurn(id, 5)
+    const starts = lines(claudeLog).filter((l) => l.stream)
+    expect(starts.at(-1).args).toEqual(expect.arrayContaining(["--resume", starts[0].session]))
     const back = lines(claudeLog)
       .filter((l) => l.turn !== undefined)
       .at(-1)
-    expect(back.turn).toContain("taking over a conversation")
+    expect(back.turn.startsWith("While you were away")).toBe(true)
+    expect(back.turn).toContain("<since-your-last-turn>\n\n[now on Codex")
+    expect(back.turn).toContain("[user] go on please")
+    expect(back.turn).toContain("[Codex · gpt-other] ok: and with the other model?")
+    expect(back.turn.trim().endsWith("back again")).toBe(true)
   },
 )
 
@@ -221,5 +280,73 @@ test.skipIf(!canRun)(
     const switches = (await items(id)).filter((i) => i.kind === "notice" && i.tone === "switch").map((i) => i.text)
     expect(switches.at(-2)).toContain("Codex · gpt-moved")
     expect(switches.at(-1)).toContain("Claude Code")
+  },
+)
+
+test.skipIf(!canRun)(
+  "an agent whose own conversation is gone is given the whole chat; another goes on in its own, given what it missed",
+  async () => {
+    const id = (globalThis as any).chat as string
+    const gone = (await c.request("session.get", { id })).agentSessionId
+    await c.request("session.stop", { id })
+    await until("stopped", async () => (await c.request("session.get", { id })).status === "stopped")
+    // Claude Code no longer has it (deleted, or another machine's): it ends without answering.
+    writeFileSync(lostFile, `${gone}\n`)
+    await c.request("chat.send", { id, text: "do you know me?" })
+    const after = await afterTurn(id, 7)
+    expect(after.some((i) => i.kind === "notice" && i.text.includes("couldn't go on with its own conversation"))).toBe(
+      true,
+    )
+    const starts = lines(claudeLog).filter((l) => l.stream)
+    expect(starts.at(-2).args).toEqual(expect.arrayContaining(["--resume", gone]))
+    expect(starts.at(-1).args).not.toContain("--resume")
+    const given = lines(claudeLog)
+      .filter((l) => l.turn !== undefined)
+      .at(-1)
+    expect(given.turn).toContain("taking over a conversation")
+    expect(given.turn).toContain("[user] hello there")
+    expect(after.at(-1)).toMatchObject({ kind: "turn", end: "completed", tokens: { input: 10, output: 5 } })
+    expect((await c.request("session.get", { id })).agentSessionId).not.toBe(gone)
+    // its agent has the chat's own tools, besides the sub-agent ones.
+    const config = JSON.parse(starts.at(-1).args[starts.at(-1).args.indexOf("--mcp-config") + 1])
+    expect(config.mcpServers.arco.env.ARCO_MCP_TOOLS).toBe("subagents,chat")
+
+    // Codex again: its own thread, given what was said since it last answered (not what it was given before).
+    const thread = lines(codexLog).filter((l) => l.appServer)[0].thread
+    await c.request("chat.target", { id, agent: "codex" })
+    await c.request("chat.send", { id, text: "codex again" })
+    await afterTurn(id, 8)
+    expect(
+      lines(codexLog)
+        .filter((l) => l.appServer)
+        .at(-1),
+    ).toMatchObject({ appServer: "thread/resume", thread })
+    const caught = lines(codexLog)
+      .filter((l) => l.turn !== undefined)
+      .at(-1).turn
+    expect(caught.startsWith("While you were away")).toBe(true)
+    expect(caught).toContain("<since-your-last-turn>\n\n[now on Claude Code")
+    expect(caught).toContain("[user] back again")
+
+    // what it wasn't given, it reads: by number, or what mentions something.
+    expect((await c.request("chat.read", { id, from: 1, to: 2 })).text).toContain("#1 [user] hello there")
+    expect((await c.request("chat.read", { id, query: "DO YOU KNOW" })).text).toContain("[user] do you know me?")
+  },
+)
+
+test.skipIf(!canRun)(
+  "a chat over ACP goes on in its own conversation, without showing the agent's replay of it",
+  async () => {
+    const s = await c.request("chat.start", { cwd: proj, agent: "opencode", title: "acp chat" })
+    await c.request("chat.send", { id: s.id, text: "first" })
+    await afterTurn(s.id, 1)
+    await c.request("session.stop", { id: s.id })
+    await until("stopped", async () => (await c.request("session.get", { id: s.id })).status === "stopped")
+    await c.request("chat.send", { id: s.id, text: "second" })
+    const all = await afterTurn(s.id, 2)
+    expect(all.filter((i) => i.kind === "assistant").map((i) => i.text)).toEqual([
+      "you said: first (model small, 1 prompts so far)",
+      "you said: second (model small, 2 prompts so far)",
+    ])
   },
 )
