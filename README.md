@@ -132,6 +132,7 @@ bun run lint         # formatting and lint rules (bun run format fixes them)
 bun run build        # single executable in dist/
 ```
 
+arco has a team of active maintainers, and high-value pull requests are always welcome.
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to send a change, and [ARCHITECTURE.md](ARCHITECTURE.md) how arco is put together.
 
 ## License

@@ -1,7 +1,8 @@
 # Contributing to arco
 
-Thanks for helping. arco has one maintainer, so reviews can take a few days. A small, focused change with a test
-lands fastest.
+Thanks for helping. arco is looked after by a team of maintainers who are active every day: pull requests get read
+quickly, and high-value ones are very much appreciated: a fix for a real bug, support for an agent's new release, a
+measured speedup, or a feature agreed in an issue. A small, focused change with a test lands fastest.
 
 ## What gets merged, and what doesn't
 
@@ -110,7 +111,7 @@ Using AI tools is fine. What matters is that you understand the change and stand
 
 ## Releases and the changelog
 
-The maintainer releases from a `vX.Y.Z` tag; the release workflow builds every platform and publishes to npm.
+The maintainers release from a `vX.Y.Z` tag, often; the release workflow builds every platform and publishes to npm.
 Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for anything a user would notice.
 
 ## Security
