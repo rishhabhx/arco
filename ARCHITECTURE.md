@@ -62,6 +62,9 @@ Everything arco can do. The CLI and the dashboard stay thin.
   app-server); `claude-stream.ts` speaks Claude Code's stream-json; `mcp.ts` serves arco's own tools over MCP: the sub-agent
   tools every agent gets (`mcp/subagents.ts`, with `move_conversation`, which moves the agent's own conversation
   once its turn ends: `daemon/handoff.ts` `moveSession`), and the arco agent's, for running arco (`mcp/agent.ts`).
+  Every set but a chat's alone has the pull request tools (`mcp/prs.ts`, `daemon/prtools.ts`): status, failed
+  checks' logs, rerun, update and merge, the merge only at the head the agent last read (`meta.prSeenHead`, and
+  `gh pr merge --match-head-commit`).
   `arco mcp --outside` serves the arco agent's tools to agents arco didn't start, from an `arcocode` entry that
   `outside.ts` puts in each agent's own user-level config (a separate name, so it never shadows the per-session
   `arco` server; inside an arco session it lists no tools).

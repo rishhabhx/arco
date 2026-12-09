@@ -7,6 +7,12 @@ What changed in each release of arco, newest first. The format follows
 
 ### Added
 
+- Agents act on their pull request themselves, with new tools every agent arco starts has: `pr_status` (open,
+  mergeable, review, auto-merge and each check that hasn't passed), `ci_logs` (the end of each failed GitHub Actions
+  job's failed steps), `ci_rerun` (run the failed jobs again), `pr_update_branch` (bring the base in, by merge or
+  rebase) and `pr_merge`. A merge takes only the head the agent last looked at: if anything was pushed since, it's
+  refused and nothing is merged, and Claude Code asks you before every merge. The arco agent has them for any session,
+  and from the command line they're `arco pr status|logs|rerun|update|merge <id>`.
 - arco for agents it didn't start: `arco mcp install` adds an `arcocode` MCP server to the user-level config of
   Claude Code and Codex (each account's), OpenCode, agy and grok. A Claude Code or Codex you open anywhere then has
   the arco agent's tools (overview, start_session, wait_for_sessions, review_session, merge_session…), so it can run
