@@ -5,6 +5,8 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-09
+
 ### Added
 
 - Tasks across several repositories. In a folder that holds several (a frontend, a backend and an admin, each with
