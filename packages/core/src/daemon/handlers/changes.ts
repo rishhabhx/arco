@@ -23,6 +23,7 @@ import {
 } from "../parts.ts"
 import type { ConflictReport } from "../../types.ts"
 import { lookAtPr, prTargets } from "../prs.ts"
+import { prLogs, prMerge, prRerun, prStatus, prUpdate } from "../prtools.ts"
 import { applyReview, inject, startReview } from "../review.ts"
 import { scanConflicts, scanReposOf, scheduleConflictScan, setChanged } from "../conflicts.ts"
 
@@ -324,6 +325,12 @@ export function changesHandlers(d: Daemon) {
       scheduleConflictScan(d, i.repoPath)
       return { ...r, sentToAgent: send }
     },
+    // a session's pull request, for its agent: how it stands, failed checks' logs, run them again, merge, update.
+    "pr.status": (_c, p: { id: string; repo?: string | null }) => prStatus(d, p),
+    "pr.logs": (_c, p: { id: string; repo?: string | null; check?: string | null }) => prLogs(d, p),
+    "pr.rerun": (_c, p: { id: string; repo?: string | null }) => prRerun(d, p),
+    "pr.update": (_c, p: { id: string; repo?: string | null; rebase?: boolean }) => prUpdate(d, p),
+    "pr.merge": (_c, p: { id: string; repo?: string | null; method?: string | null; auto?: boolean }) => prMerge(d, p),
     "session.pr": async (
       _c,
       p: { id: string; base?: string; title?: string; body?: string; draft?: boolean; dryRun?: boolean },
