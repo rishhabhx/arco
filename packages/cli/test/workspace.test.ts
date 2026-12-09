@@ -94,6 +94,21 @@ afterAll(async () => {
   await removeWhenFree(tmp)
 }, 30000)
 
+const session = async (sid: string) => (await arco("ls")).sessions.find((s: any) => s.id === sid)
+/** done with its turn: what's checked before stacking or typing into it. */
+const settled = (sid: string) =>
+  waitFor(async () => {
+    const s = await session(sid)
+    return s && !["starting", "working", "queued"].includes(s.status) ? s : null
+  })
+const started = (): any[] =>
+  existsSync(claudeLog)
+    ? readFileSync(claudeLog, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+        .filter((l) => l.interactive)
+    : []
 let id = ""
 let folder = ""
 
@@ -172,6 +187,8 @@ test.skipIf(!canRun)(
     write(path.join(fe, "README.md"), "fe moved on\n")
     git(fe, "commit", "-qam", "moved on")
     const beMain = git(be, "rev-parse", "main")
+    // arco doesn't merge a task in the middle of a turn: its first one ends first.
+    await settled(id)
     const conflict = await run("merge", id)
     expect(conflict.code).toBe(1)
     expect(conflict.err.message).toContain("fe/README.md")
@@ -226,21 +243,6 @@ test.skipIf(!canRun)(
   60000,
 )
 
-const session = async (sid: string) => (await arco("ls")).sessions.find((s: any) => s.id === sid)
-/** done with its turn: what's checked before stacking or typing into it. */
-const settled = (sid: string) =>
-  waitFor(async () => {
-    const s = await session(sid)
-    return s && !["starting", "working", "queued"].includes(s.status) ? s : null
-  })
-const started = (): any[] =>
-  existsSync(claudeLog)
-    ? readFileSync(claudeLog, "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((l) => JSON.parse(l))
-        .filter((l) => l.interactive)
-    : []
 /** what arco typed into a stand-in, from its conversation's record. */
 function asked(agentSessionId: string): string {
   const out: string[] = []
