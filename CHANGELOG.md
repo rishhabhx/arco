@@ -7,6 +7,12 @@ What changed in each release of arco, newest first. The format follows
 
 ### Added
 
+- arco for agents it didn't start: `arco mcp install` adds an `arcocode` MCP server to the user-level config of
+  Claude Code and Codex (each account's), OpenCode, agy and grok. A Claude Code or Codex you open anywhere then has
+  the arco agent's tools (overview, start_session, wait_for_sessions, review_session, merge_session…), so it can run
+  arco's sessions for you; the sessions it starts are yours, in the dashboard as any other. `arco mcp status` and
+  `arco mcp uninstall` show and take out only that entry. Inside an arco session the server lists no tools, as the
+  session has arco's own.
 - A chat's agent reads the chat itself with a new tool, `read_conversation`: messages by number, or the ones that
   mention something. When a chat comes to an agent that wasn't given all of it, a note says by number what was left
   out to save room, so nothing in a long conversation is lost. Every chat's agent has the tool, even with sub-agents

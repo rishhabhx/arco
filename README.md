@@ -21,6 +21,7 @@ each in its own git worktree, from one terminal.
 - **Your subscriptions, every account.** Keep several logins per provider and move a conversation to another account or model mid-task. An agent that hits its plan's limit picks up again when the limit resets, or, with auto-continue on, goes on right away with the next account or agent in your list, given the whole conversation. Usage numbers say where they came from.
 - **Agents that delegate.** Any agent can start sub-agents of any other kind, on any of your accounts, through arco's built-in tools.
 - **The arco agent.** A chat that runs arco for you, drawn by arco itself: ask what's going on, have it start work on the agent, account and model you name, and it tells you when that work finishes or needs you. Every project has its own, first in its dashboard; the sessions it starts show up as it makes them. Change the agent, account, model or effort it runs on mid-conversation (`w`), and the conversation goes with it.
+- **Run arco from any agent.** `arco mcp install` gives the Claude Code, Codex or OpenCode you already use arco's tools, so it can start, watch, review and merge arco's sessions for you.
 - **Agent-ready projects.** `arco init` sets up AGENTS.md, shared skills and MCP servers for every agent, and skills and plugins install from one place.
 - **Local and private.** Everything runs on your machine: no account, no telemetry.
 
