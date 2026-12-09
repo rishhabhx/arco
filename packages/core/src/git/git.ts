@@ -23,6 +23,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { ArcoError } from "../protocol.ts"
+import { removeRetrying } from "../platform/fsretry.ts"
 import type { ChangedFile } from "../types.ts"
 
 export interface GitResult {
@@ -162,7 +163,8 @@ export async function createWorktree(opts: {
 
 export async function removeWorktree(repoRoot: string, dir: string, opts: { deleteBranch?: string | null } = {}) {
   await git(["worktree", "remove", "--force", dir], { cwd: repoRoot, allowFail: true })
-  if (existsSync(dir)) rmSync(dir, { recursive: true, force: true })
+  // on Windows an agent that just stopped, or git, can hold it a moment longer.
+  if (existsSync(dir)) await removeRetrying(dir)
   await git(["worktree", "prune"], { cwd: repoRoot, allowFail: true })
   if (opts.deleteBranch) await git(["branch", "-D", opts.deleteBranch], { cwd: repoRoot, allowFail: true })
 }

@@ -31,6 +31,8 @@ What changed in each release of arco, newest first. The format follows
   keeps it, so a session that worked in a folder that's still there (not a worktree of its own) was listed again,
   for up to 12 hours, as an outside agent that `x` couldn't remove. The same goes for a conversation a session left
   behind (Claude Code's `/clear`, a chat moved to another agent).
+- On Windows, removing a session no longer fails with "EBUSY: resource busy or locked" when its agent, or git, still
+  holds its worktree for a moment after stopping: arco tries again for a few seconds.
 
 ### Changed
 

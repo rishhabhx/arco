@@ -9,11 +9,12 @@
  * a session's repositories are its parts: one for a session in a repository, one per repository for a task like this.
  */
 import path from "node:path"
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
 import { ArcoError } from "../protocol.ts"
 import * as G from "../git/git.ts"
 import { envFiles } from "../git/env.ts"
 import { loadRepoConfig } from "../platform/config.ts"
+import { removeRetrying } from "../platform/fsretry.ts"
 import { findRepos, isInside } from "./projects.ts"
 import type { ProjectRepo, SessionInfo } from "../types.ts"
 
@@ -230,7 +231,7 @@ export async function createReviewFolder(o: {
 export async function removeTaskFolder(w: Workspace, dir: string, opts: { deleteBranch: boolean }) {
   for (const part of w.repos)
     await G.removeWorktree(part.repoPath, part.worktreePath, { deleteBranch: opts.deleteBranch ? part.branch : null })
-  if (isInside(tasksFolder(w.root), dir)) rmSync(dir, { recursive: true, force: true })
+  if (isInside(tasksFolder(w.root), dir)) await removeRetrying(dir)
 }
 
 /**
