@@ -72,8 +72,12 @@ Everything arco can do. The CLI and the dashboard stay thin.
 - `chat/`: what a chat is (`types.ts`: its items) and how it's kept (`log.ts`: `~/.arco/chats/<id>.jsonl`), the
   agents behind it, each in its own structured protocol (`driver.ts`; `claude.ts` over stream-json, its permissions
   asked of arco; `codex.ts` over Codex's app-server, its approvals asked of arco; `acp.ts` for the rest), and what an
-  agent taking a chat over from another is given (`context.ts`). The arco agent is a chat: arco's own, and one per
-  project (`daemon/orchestrator.ts`, its project in `meta.project`).
+  agent is given of a chat it didn't see all of (`context.ts`). Each agent and account keeps its own conversation in a
+  chat (`meta.chatThreads`: its id and how many of the chat's items it has seen; items its turns made carry `by`):
+  coming back, it goes on in it and is given only what it missed; one new to the chat, or whose conversation can't
+  be opened, is given the conversation so far. What's left out to save room is said by number, and the agent reads it
+  with `read_conversation` (`chat.read`; every chat's agent has it, `agents/mcp/chat.ts`). The arco agent is a chat:
+  arco's own, and one per project (`daemon/orchestrator.ts`, its project in `meta.project`).
 - `git/`: worktrees, diffs, merges, and the env files a new worktree gets (`env.ts`: every untracked `.env*` in the
   main checkout, nested ones too). `coordination/`: reviews, handoffs (with `conversation.ts`, which reads each
   agent's record into the conversation the next agent gets), sub-agents, the arco agent (`orchestrator.ts`: the chat

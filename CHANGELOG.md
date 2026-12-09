@@ -5,6 +5,27 @@ What changed in each release of arco, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A chat's agent reads the chat itself with a new tool, `read_conversation`: messages by number, or the ones that
+  mention something. When a chat comes to an agent that wasn't given all of it, a note says by number what was left
+  out to save room, so nothing in a long conversation is lost. Every chat's agent has the tool, even with sub-agents
+  turned off.
+
+### Changed
+
+- A chat that comes back to an agent goes on in that agent's own conversation, and the agent is given only what it
+  missed: what was said and done with the other agents since its last turn. Before, it was given the whole
+  conversation again in a new one (up to about 15k tokens each time). Each agent and account keeps its own
+  conversation in the chat. One that can't be opened any more (deleted, or an agent that can't reopen one) is given
+  the whole conversation instead, as before, and the chat says so.
+
+### Fixed
+
+- A chat's replies after a switch to another model of the same agent are labelled with that model, not the one before.
+- A chat on an agent over ACP no longer shows the agent's earlier messages again when it reopens its conversation
+  (ACP agents replay it while loading).
+
 ## [0.2.7] - 2026-12-09
 
 ### Added
