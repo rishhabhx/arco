@@ -1,5 +1,6 @@
 /** commands for what sessions changed: diffs, turns, conflicts, merging, pull requests, clean-up. */
 import { ArcoError } from "@arco/core/protocol"
+import { formatStatus } from "@arco/core/coordination/prstatus"
 import type { SessionInfo } from "@arco/core/types"
 import { flagText, out, prState, ago, boxTable } from "./shared.ts"
 import type { Ctx, CommandModule } from "./shared.ts"
@@ -248,8 +249,64 @@ async function syncCommand({ c, rest, flags, json }: Ctx): Promise<number> {
   return 0
 }
 
+/** arco pr status|logs|rerun|update|merge <id>: a session's pull request on GitHub. */
+async function prActionCommand(sub: string, { c, rest, flags, json }: Ctx): Promise<number> {
+  const id = rest[0]
+  if (!id) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
+  const base = { id, repo: flagText(flags, "repo") ?? null }
+  switch (sub) {
+    case "status": {
+      const s = await c.request("pr.status", base)
+      out(json, s, () => formatStatus(s))
+      return 0
+    }
+    case "logs": {
+      const r = await c.request("pr.logs", { ...base, check: flagText(flags, "job") ?? null })
+      out(json, r, () =>
+        [
+          formatStatus(r.status),
+          ...(r.logs.length
+            ? r.logs.map((l) => `\n## ${l.check}${l.url ? ` (${l.url})` : ""}\n${l.log ?? `(${l.note ?? "no log"})`}`)
+            : ["", "No failed checks."]),
+        ].join("\n"),
+      )
+      return 0
+    }
+    case "rerun": {
+      const r = await c.request("pr.rerun", base)
+      out(json, r, () => `Running the failed jobs of run ${r.runs.join(", ")} again on #${r.status.number}.`)
+      return 0
+    }
+    case "update": {
+      const r = await c.request("pr.update", { ...base, rebase: Boolean(flags.rebase) })
+      out(json, r, () => `Brought ${r.status.base} into #${r.status.number} (${r.how}).`)
+      return 0
+    }
+    case "merge": {
+      // from the command line, the person running it has looked: arco looks again and merges that head.
+      await c.request("pr.status", base)
+      const r = await c.request("pr.merge", {
+        ...base,
+        method: flagText(flags, "method") ?? null,
+        auto: Boolean(flags.auto),
+      })
+      out(json, r, () =>
+        r.auto && r.status.state !== "MERGED"
+          ? `#${r.status.number} merges (${r.method}) once its required checks pass.`
+          : `Merged #${r.status.number} into ${r.status.base} (${r.method}).`,
+      )
+      return 0
+    }
+  }
+  return 0
+}
+
+const PR_ACTIONS = ["status", "logs", "rerun", "update", "merge"]
+
 /** arco pr */
-async function prCommand({ c, rest, flags, json }: Ctx): Promise<number> {
+async function prCommand(ctx: Ctx): Promise<number> {
+  const { c, rest, flags, json } = ctx
+  if (rest[0] && PR_ACTIONS.includes(rest[0])) return prActionCommand(rest[0], { ...ctx, rest: rest.slice(1) })
   if (flags.watch || flags.unwatch) {
     if (!rest[0]) throw new ArcoError("missing_argument", "Which session? Pass its id.", "arco ls")
     const s: SessionInfo = await c.request("session.watchPr", { id: rest[0], on: !flags.unwatch })

@@ -4,6 +4,12 @@
 //                                PR of the branch in a checkout in that folder (one branch in several repositories).
 // gh api user --jq .login        the signed-in user
 // gh api repos/{owner}/{repo}/pulls/<n>/comments   its line comments
+// gh run view <run> --log-failed [--job <job>]   state.logs["<run>"] or state.logs["<run>/<job>"]
+// gh run rerun <run> --failed    ok (the call is logged)
+// gh pr merge <n> --<method> --match-head-commit <sha> [--auto]   fails unless sha is that PR's headRefOid; marks it
+//                                MERGED (OPEN with auto-merge on, with --auto)
+// gh pr update-branch <n> [--rebase]   moves that PR's headRefOid to "<old>-updated"
+// gh repo view --json …          state.repo, else squash allowed
 // every call is appended to FAKE_GH_STATE + ".calls".
 const fs = require("node:fs")
 const path = require("node:path")
@@ -31,6 +37,42 @@ if (args[0] === "api" && args[1] === "user") {
 const m = args[0] === "api" ? /pulls\/(\d+)\/comments/.exec(args[1] ?? "") : null
 if (m) {
   process.stdout.write(JSON.stringify(state.lines?.[m[1]] ?? []) + "\n")
+  process.exit(0)
+}
+const save = () => fs.writeFileSync(file, JSON.stringify(state))
+const byNumber = (n) => Object.values(state.prs ?? {}).filter((p) => String(p.number) === String(n))
+if (args[0] === "run" && args[1] === "view") {
+  const job = args.includes("--job") ? args[args.indexOf("--job") + 1] : null
+  const log = state.logs?.[job ? `${args[2]}/${job}` : args[2]] ?? state.logs?.[args[2]]
+  if (log === undefined) {
+    process.stderr.write(`run ${args[2]} not found\n`)
+    process.exit(1)
+  }
+  process.stdout.write(log + "\n")
+  process.exit(0)
+}
+if (args[0] === "run" && args[1] === "rerun") process.exit(0)
+if (args[0] === "repo" && args[1] === "view") {
+  process.stdout.write(JSON.stringify(state.repo ?? { squashMergeAllowed: true, mergeCommitAllowed: true }) + "\n")
+  process.exit(0)
+}
+if (args[0] === "pr" && args[1] === "merge") {
+  const sha = args[args.indexOf("--match-head-commit") + 1]
+  const prs = byNumber(args[2])
+  if (!prs.length || prs[0].headRefOid !== sha) {
+    process.stderr.write("GraphQL: Head branch was modified. Review and try the merge again.\n")
+    process.exit(1)
+  }
+  for (const p of prs) {
+    if (args.includes("--auto")) p.autoMergeRequest = { enabledAt: "now" }
+    else p.state = "MERGED"
+  }
+  save()
+  process.exit(0)
+}
+if (args[0] === "pr" && args[1] === "update-branch") {
+  for (const p of byNumber(args[2])) p.headRefOid = `${p.headRefOid}-updated`
+  save()
   process.exit(0)
 }
 process.stderr.write(`fake gh: unsupported ${args.join(" ")}\n`)

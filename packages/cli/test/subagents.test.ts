@@ -130,9 +130,13 @@ test.skipIf(!canRun)(
     const cfg = JSON.parse(readFileSync(sessionFile(parent.id, "arco-mcp.json"), "utf8"))
     expect(cfg.mcpServers.arco.args.at(-1)).toBe("mcp")
     expect(cfg.mcpServers.arco.env.ARCO_SESSION_ID).toBe(parent.id)
-    expect(
-      JSON.parse(readFileSync(sessionFile(parent.id, "claude-settings.json"), "utf8")).permissions.allow,
-    ).toContain("mcp__arco")
+    // all of arco's tools are allowed but merging a pull request, which Claude Code asks the user about.
+    const allow = JSON.parse(readFileSync(sessionFile(parent.id, "claude-settings.json"), "utf8")).permissions.allow
+    expect(allow).toEqual(
+      expect.arrayContaining(["mcp__arco__start_agents", "mcp__arco__pr_status", "mcp__arco__ci_logs"]),
+    )
+    expect(allow).not.toContain("mcp__arco__pr_merge")
+    expect(allow).not.toContain("mcp__arco")
 
     // an uncommitted change in the parent's checkout: build sub-agents start from it.
     writeFileSync(path.join(parent.worktreePath, "draft.txt"), "draft\n")
@@ -228,6 +232,11 @@ test.skipIf(!canRun)(
       "list_agents",
       "stop_agent",
       "move_conversation",
+      "pr_status",
+      "ci_logs",
+      "ci_rerun",
+      "pr_update_branch",
+      "pr_merge",
     ])
     expect((await m.call("nope")).error.code).toBe(-32601)
 

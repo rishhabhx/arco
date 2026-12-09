@@ -31,6 +31,8 @@ export const VALUE_FLAGS = [
   "file",
   "model",
   "repo",
+  "job",
+  "method",
   "into",
   "message",
   "from",
@@ -103,6 +105,10 @@ Usage
                                 watches it: a failed check, a conflict or a reviewer's comment wakes
                                 the agent, and a merge marks it done
   arco pr <id> --watch | --unwatch   watch the pull request of its branch (made elsewhere), or stop
+  arco pr status|logs|rerun|update|merge <id> [--repo r]
+                                its pull request on GitHub: how it stands; the failed checks' logs (--job
+                                name); run them again; bring the base in (--rebase); merge the head it's at
+                                (--method squash|merge|rebase, --auto: once required checks pass)
   arco review <id> [--agent a] [--account x] [--auto-apply]
   arco review apply <review-id> send a finished review back to the author
   arco handoff <id> [--agent a|auto] [--account x] [--model m] [--effort e] [--acp] [--message note]
