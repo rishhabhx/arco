@@ -19,6 +19,10 @@ import { formatAccounts } from "./accounts.ts"
 export const AGENT_MCP_INSTRUCTIONS =
   "These tools run arco for the user: its projects, the coding sessions in them, the user's accounts. Start with overview to see what's going on. Sessions you start report back to you as [arco] messages."
 
+/** for an agent arco didn't start (arco mcp --outside): nothing is typed into it, so it hears back by waiting. */
+export const OUTSIDE_MCP_INSTRUCTIONS =
+  "arco runs coding agents (Claude Code, Codex, OpenCode and others) side by side for the user, each in its own git worktree, and these tools drive it: its projects, the sessions in them, the user's accounts. Start with overview to see what's going on. A session you start works on its own; wait_for_sessions tells you when it finishes its turn or needs the user, and session_details has its work. Merge, stop or remove a session only when the user asked."
+
 const AGENTS = ["claude", "codex", "opencode", "antigravity", "grok", "fx"]
 const id = { type: "string", description: "The session's id, as overview or list_sessions give it." }
 
@@ -214,6 +218,11 @@ export const AGENT_TOOLS = [
 ]
 
 /** the tools the agent may call without asking the user, where its agent asks per tool: they read, or start work. */
+/** the tools an agent arco didn't start gets: the arco agent's, but for moving a chat it isn't. */
+export function outsideTools() {
+  return AGENT_TOOLS.filter((t) => t.name !== "move_conversation")
+}
+
 export const AGENT_TOOLS_UNASKED = [
   "overview",
   "list_projects",
@@ -258,16 +267,16 @@ function inProject(s: SessionInfo, p: ProjectView): boolean {
 }
 
 /** the accounts, without counting the arco agent's own session as one of the agents running on its account. */
-async function accountsBut(request: Requester, me: string, models: boolean) {
+async function accountsBut(request: Requester, me: string | null, models: boolean) {
   const [rows, mine] = await Promise.all([
     request("account.overview", { models }),
-    request("session.get", { id: me }).catch(() => null) as Promise<SessionInfo | null>,
+    (me ? request("session.get", { id: me }).catch(() => null) : Promise.resolve(null)) as Promise<SessionInfo | null>,
   ])
   const live = mine && ["starting", "working", "waiting"].includes(mine.status)
   return rows.map((r) => (live && r.id === mine.accountId ? { ...r, running: Math.max(0, r.running - 1) } : r))
 }
 
-async function overview(request: Requester, me: string): Promise<string> {
+async function overview(request: Requester, me: string | null): Promise<string> {
   const [projects, all, accounts] = await Promise.all([
     request("project.list") as Promise<ProjectView[]>,
     sessions(request),
@@ -345,8 +354,11 @@ async function runArco(args: unknown): Promise<string> {
   return cut(r.out.trim() || "(done, no output)")
 }
 
-/** one of the arco agent's tools: the text for it, or an ArcoError. `me` is the arco agent's own session. */
-export async function callAgentTool(request: Requester, me: string, name: string, args: any): Promise<string> {
+/**
+ * one of the arco agent's tools: the text for it, or an ArcoError. `me` is the arco agent's own session, null for an
+ * agent arco didn't start (arco mcp --outside).
+ */
+export async function callAgentTool(request: Requester, me: string | null, name: string, args: any): Promise<string> {
   const a = args && typeof args === "object" ? args : {}
   switch (name) {
     case "overview":
@@ -397,7 +409,10 @@ export async function callAgentTool(request: Requester, me: string, name: string
         ...(typeof a.worktree === "boolean" ? { worktree: a.worktree } : {}),
         ...(repoList(a).length ? { repos: repoList(a) } : {}),
       })
-      return `Started ${s.id} · ${s.agent}${s.accountId ? ` on ${s.accountId}` : ""}${typeof s.meta.model === "string" ? ` (${s.meta.model})` : ""} · "${s.title}"${s.branch ? ` on branch ${s.branch}` : ""} in ${s.worktreePath}. It tells you when it finishes its turn or needs the user.`
+      const back = me
+        ? "It tells you when it finishes its turn or needs the user."
+        : `wait_for_sessions ["${s.id}"] tells you when it finishes its turn or needs the user.`
+      return `Started ${s.id} · ${s.agent}${s.accountId ? ` on ${s.accountId}` : ""}${typeof s.meta.model === "string" ? ` (${s.meta.model})` : ""} · "${s.title}"${s.branch ? ` on branch ${s.branch}` : ""} in ${s.worktreePath}. ${back}`
     }
     case "send_message": {
       const text = str(a.message)
@@ -484,6 +499,7 @@ export async function callAgentTool(request: Requester, me: string, name: string
       ].join("\n")
     }
     case "move_conversation": {
+      if (!me) throw new ArcoError("unknown_tool", "No tool move_conversation.")
       const plan = await request("session.move", {
         id: me,
         agent: (str(a.agent) as AgentKind | undefined) ?? null,

@@ -6,6 +6,14 @@ import { hookCommand, paths, selfCommand } from "../../platform/paths.ts"
 import { ArcoError } from "../../protocol.ts"
 import { detectAgents } from "../../agents/adapters.ts"
 import { codexHome, codexHooksTrust } from "../../agents/codexhooks.ts"
+import {
+  installOutside,
+  isOutsideAgent,
+  OUTSIDE_AGENTS,
+  outsideStatus,
+  uninstallOutside,
+  type OutsideAgent,
+} from "../../agents/outside.ts"
 import * as G from "../../git/git.ts"
 import {
   developerMode,
@@ -321,5 +329,49 @@ export function skillsHandlers(d: Daemon) {
         error: f.error,
       }))
     },
+    // arco in the config of agents it didn't start (arco mcp --outside): one entry per file, per agent and account.
+    "outside.status": async (_c, p: { agent?: string | null }) => {
+      const agent = outsideAgent(p?.agent)
+      const rows = outsideStatus({ agent, accounts: d.store.listAccounts(), selfArgv: selfCommand() })
+      if (agent) return rows
+      // all of them: the agents installed here, and any other that has arco's entry.
+      const found = await detectAgents()
+      return rows.filter((r) => found[r.agent]?.installed || r.state !== "missing")
+    },
+    "outside.install": async (_c, p: { agent?: string | null }) => {
+      const agents = await outsideAgents(p?.agent)
+      return agents.flatMap((agent) =>
+        installOutside({ agent, accounts: d.store.listAccounts(), selfArgv: selfCommand() }),
+      )
+    },
+    "outside.uninstall": (_c, p: { agent?: string | null }) =>
+      uninstallOutside({ agent: outsideAgent(p?.agent), accounts: d.store.listAccounts(), selfArgv: selfCommand() }),
   } satisfies Record<string, Handler>
+}
+
+/** the agent named, checked; none: all of them (null). */
+function outsideAgent(agent: string | null | undefined): OutsideAgent | null {
+  if (!agent) return null
+  if (!isOutsideAgent(agent))
+    throw new ArcoError(
+      "invalid_arguments",
+      `arco can add itself to ${OUTSIDE_AGENTS.join(", ")}; not ${agent}.`,
+      "arco mcp install --agent claude",
+    )
+  return agent
+}
+
+/** the agents to add arco to: the one named, else every one of them installed on this machine. */
+async function outsideAgents(agent: string | null | undefined): Promise<OutsideAgent[]> {
+  const named = outsideAgent(agent)
+  if (named) return [named]
+  const found = await detectAgents()
+  const list = OUTSIDE_AGENTS.filter((a) => found[a]?.installed)
+  if (!list.length)
+    throw new ArcoError(
+      "not_found",
+      `None of ${OUTSIDE_AGENTS.join(", ")} is installed here; name one to add arco to its config anyway.`,
+      "arco mcp install --agent claude",
+    )
+  return list
 }

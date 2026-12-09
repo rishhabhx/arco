@@ -206,14 +206,22 @@ export async function waitSessions(
   return { timedOut, sessions }
 }
 
-/** a new session the arco agent starts: one of the user's sessions, marked as the agent's so it hears about it. */
-export async function startForAgent(d: Daemon, p: CreateSessionParams & { from: string }): Promise<SessionInfo> {
-  const from = d.rt(String(p.from ?? ""))
-  if (from.info.meta.orchestrator !== true)
+/**
+ * a new session the arco agent starts: one of the user's sessions, marked as the agent's so it hears about it. from
+ * null: an agent arco didn't start asked for it (arco mcp --outside); it hears back only by waiting.
+ */
+export async function startForAgent(d: Daemon, p: CreateSessionParams & { from: string | null }): Promise<SessionInfo> {
+  const { from: fromId, ...params } = p
+  const from = fromId === null ? null : d.rt(String(fromId ?? ""))
+  if (from && from.info.meta.orchestrator !== true)
     throw new ArcoError("invalid_arguments", `${from.info.id} isn't the arco agent.`)
-  const { from: _, ...params } = p
   if (!params.prompt?.trim()) throw new ArcoError("missing_argument", "Give the session its task (prompt).")
-  const s = await createSession(d, { ...params, kind: "task" }, { meta: { startedBy: from.info.id } })
+  const s = await createSession(
+    d,
+    { ...params, kind: "task" },
+    { meta: from ? { startedBy: from.info.id } : { startedVia: "outside" } },
+  )
+  if (!from) return s
   // the chat shows it, to open from there.
   if (from.info.meta.transport === "chat")
     chatOf(d, from).notice(

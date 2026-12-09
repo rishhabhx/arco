@@ -25,7 +25,7 @@ export function agentHandlers(d: Daemon) {
       },
     ) => startAgent(d, p ?? {}),
     // a session the arco agent starts: it hears when that one finishes or needs the user.
-    "agent.session": (_c, p: CreateSessionParams & { from: string }) => startForAgent(d, p),
+    "agent.session": (_c, p: CreateSessionParams & { from: string | null }) => startForAgent(d, p),
     // one session as the arco agent reads it: state, last message, changes, the end of its screen.
     "session.report": async (_c, p: { id: string }) => sessionReport(d, d.rt(String(p.id ?? ""))),
     // until sessions finish their turn or need the user, or the timeout.
