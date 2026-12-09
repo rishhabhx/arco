@@ -36,11 +36,14 @@ import { workspaceOf } from "../coordination/workspace.ts"
 export function mcpFor(info: SessionInfo): LaunchContext["mcp"] {
   if (info.kind !== "task" || info.agent === "shell") return null
   const env = { ARCO_SESSION_ID: info.id, ARCO_SOCKET: socketPath(), ARCO_HOME: paths.home }
+  const argv = [...selfCommand(), "mcp"]
+  // a chat's agent reads the chat (read_conversation), whatever else it has.
+  const chat = info.meta.transport === "chat"
   if (info.meta.orchestrator === true)
-    return { argv: [...selfCommand(), "mcp"], env: { ...env, ARCO_MCP_TOOLS: "agent" }, allow: AGENT_TOOLS_UNASKED }
-  if (!loadUserConfig().subagents.enabled) return null
-  if (Number(info.meta.depth ?? 0) >= SUBAGENT_LIMITS.depth) return null
-  return { argv: [...selfCommand(), "mcp"], env }
+    return { argv, env: { ...env, ARCO_MCP_TOOLS: chat ? "agent,chat" : "agent" }, allow: AGENT_TOOLS_UNASKED }
+  if (!loadUserConfig().subagents.enabled || Number(info.meta.depth ?? 0) >= SUBAGENT_LIMITS.depth)
+    return chat ? { argv, env: { ...env, ARCO_MCP_TOOLS: "chat" } } : null
+  return { argv, env: chat ? { ...env, ARCO_MCP_TOOLS: "subagents,chat" } : env }
 }
 
 /** an account by id (claude:work) or, with the agent given, by label. */

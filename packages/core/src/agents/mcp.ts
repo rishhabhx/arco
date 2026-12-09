@@ -2,7 +2,8 @@
  * `arco mcp`: the arco tools, as a Model Context Protocol server on stdio (newline-delimited
  * JSON-RPC). arco gives it to every agent it starts, so Claude Code, Codex and OpenCode can start
  * sub-agents of any kind, wait for them, read what they found, and pull in what they built
- * (mcp/subagents.ts). the arco agent gets its own set, for running arco itself (mcp/agent.ts).
+ * (mcp/subagents.ts). the arco agent gets its own set, for running arco itself (mcp/agent.ts). a chat's agent also
+ * gets the chat's own (mcp/chat.ts): reading the chat, across the agents it ran on.
  *
  * the parent is the session the agent runs in (ARCO_SESSION_ID); the work goes through the daemon,
  * so every sub-agent is a real session the user sees nested under its parent. nothing but protocol
@@ -13,6 +14,7 @@ import { VERSION } from "../version.ts"
 import type { Method, ParamsArg, Result } from "../api.ts"
 import { callTool, INSTRUCTIONS, MCP_TOOLS } from "./mcp/subagents.ts"
 import { AGENT_MCP_INSTRUCTIONS, AGENT_TOOLS, callAgentTool } from "./mcp/agent.ts"
+import { CHAT_INSTRUCTIONS, CHAT_ONLY_INSTRUCTIONS, CHAT_TOOLS, callChatTool } from "./mcp/chat.ts"
 
 export { callTool, MCP_TOOLS } from "./mcp/subagents.ts"
 export { formatAccounts, untilText } from "./mcp/accounts.ts"
@@ -36,12 +38,27 @@ export async function serveMcp(opts: {
   request: Requester
   input: ReadableStream<Uint8Array>
   write: (line: string) => void
-  /** "agent": the arco agent's tools, for running arco; else the sub-agent tools every agent gets. */
-  tools?: "subagents" | "agent"
+  /**
+   * which tools (ARCO_MCP_TOOLS, a list): "agent", the arco agent's, for running arco; "subagents" (the default), the
+   * sub-agent tools every agent gets; "chat", a chat's own, besides those (alone: with move_conversation).
+   */
+  tools?: string
 }) {
-  const agent = opts.tools === "agent"
-  const tools = agent ? AGENT_TOOLS : MCP_TOOLS
-  const call = agent ? callAgentTool : callTool
+  const set = new Set((opts.tools || "subagents").split(",").map((s) => s.trim()))
+  const agent = set.has("agent")
+  const chat = set.has("chat")
+  const subagents = !agent && (set.has("subagents") || !chat)
+  const base: object[] = agent
+    ? AGENT_TOOLS
+    : subagents
+      ? MCP_TOOLS
+      : MCP_TOOLS.filter((t) => t.name === "move_conversation")
+  const tools = chat ? [...base, ...CHAT_TOOLS] : base
+  const instructions = agent ? AGENT_MCP_INSTRUCTIONS : subagents ? INSTRUCTIONS : CHAT_ONLY_INSTRUCTIONS
+  const said = chat && (agent || subagents) ? `${instructions}\n\n${CHAT_INSTRUCTIONS}` : instructions
+  const call: typeof callTool = async (request, parentId, name, args) =>
+    (chat ? await callChatTool(request, parentId, name, args) : null) ??
+    (agent ? callAgentTool(request, parentId, name, args) : callTool(request, parentId, name, args))
   const send = (msg: unknown) => opts.write(JSON.stringify(msg) + "\n")
   const reply = (id: RpcMessage["id"], result: unknown) => send({ jsonrpc: "2.0", id, result })
   const fail = (id: RpcMessage["id"], code: number, message: string) =>
@@ -57,7 +74,7 @@ export async function serveMcp(opts: {
           protocolVersion: typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : "2025-06-18",
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "arco", version: VERSION },
-          ...(opts.parentId ? { instructions: agent ? AGENT_MCP_INSTRUCTIONS : INSTRUCTIONS } : {}),
+          ...(opts.parentId ? { instructions: said } : {}),
         })
       case "ping":
         return reply(m.id, {})

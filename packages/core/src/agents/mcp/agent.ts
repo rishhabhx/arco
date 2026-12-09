@@ -228,6 +228,7 @@ export const AGENT_TOOLS_UNASKED = [
   "list_accounts",
   "usage",
   "move_conversation",
+  "read_conversation",
 ]
 
 /** arco commands run_arco won't run: the daemon, updates, sign-ins and keys, and what only a person can drive. */

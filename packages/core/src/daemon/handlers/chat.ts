@@ -1,7 +1,7 @@
 /**
  * the daemon's requests about chats (daemon/chat.ts): a chat's items so far, a message, an answer to what its agent
  * asked, stopping its turn, and what its next turn runs on. clients follow a chat with the chat.item and chat.delta
- * events after reading its items.
+ * events after reading its items. its agent reads what it wasn't given of the chat with chat.read (read_conversation).
  */
 import path from "node:path"
 import type { Daemon } from "../../daemon.ts"
@@ -9,6 +9,7 @@ import type { Handler } from "../shared.ts"
 import type { AgentKind, SessionInfo } from "../../types.ts"
 import type { ChatItem, ChatTarget } from "../../chat/types.ts"
 import { chatOf } from "../chat.ts"
+import { readConversation } from "../../chat/context.ts"
 import { createSession } from "../processes.ts"
 
 export interface ChatState {
@@ -24,6 +25,11 @@ export function chatHandlers(d: Daemon) {
       const chat = chatOf(d, d.rt(String(p?.id ?? "")))
       return { items: chat.items, target: chat.target, running: chat.running }
     },
+    // the chat as its agent reads it (read_conversation): items by number, or those that mention something.
+    "chat.read": (
+      _c,
+      p: { id: string; from?: number | null; to?: number | null; query?: string | null },
+    ): { text: string } => ({ text: readConversation(chatOf(d, d.rt(String(p?.id ?? ""))).items, p ?? {}) }),
     "chat.send": (_c, p: { id: string; text: string }) => {
       chatOf(d, d.rt(String(p?.id ?? ""))).send(String(p?.text ?? ""))
       return { ok: true }
