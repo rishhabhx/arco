@@ -16,6 +16,7 @@ import {
 
 export class ClaudeChat implements ChatDriver {
   readonly agent = "claude" as const
+  resumed = false
   private c: ClaudeStream | null = null
   private model: string | null
   /** the turn under way: resolves when its result comes. */
@@ -70,8 +71,10 @@ export class ClaudeChat implements ChatDriver {
         this.end("failed")
       }
     })
-    // it answers once it's ready: the account it runs on, and its models.
+    // it answers once it's ready: the account it runs on, and its models. a conversation it can't find ends it first
+    // ("No conversation found with session ID"), which this throws.
     await c.control({ subtype: "initialize" }, 60_000)
+    this.resumed = Boolean(o.resumeId)
   }
 
   private end(how: string) {

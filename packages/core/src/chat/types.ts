@@ -17,6 +17,11 @@ interface Base {
   /** unique within the chat; an item said again with the same id replaces the one before. */
   id: string
   at: number
+  /**
+   * the agent's conversation whose turn made it (chat/context.ts conversationKey): what an agent coming back to its
+   * own conversation is given leaves out what it said and did itself. on what an agent's turns make.
+   */
+  by?: string
 }
 
 export type ChatItem =

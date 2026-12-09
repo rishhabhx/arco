@@ -66,8 +66,10 @@ export interface TurnResult {
 
 export interface ChatDriver {
   readonly agent: AgentKind
-  /** starts the agent and its conversation (a new one, or resumeId). */
+  /** starts the agent and its conversation (a new one, or resumeId); throws when it can't open resumeId's. */
   start(): Promise<void>
+  /** once started: it went on with resumeId's conversation (an agent that can't open one starts a new one). */
+  readonly resumed: boolean
   /** one turn: resolves when the agent has finished answering. */
   turn(text: string, opts: { model: string | null; effort: string | null }): Promise<TurnResult>
   /** stops the turn under way. */

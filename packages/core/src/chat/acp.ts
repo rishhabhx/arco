@@ -26,6 +26,9 @@ export function chatCapable(agent: string): boolean {
 }
 
 export class AcpChat implements ChatDriver {
+  resumed = false
+  /** loading a conversation: the agent replays it as updates, which the chat already has. */
+  private loading = false
   private c: AcpConnection | null = null
   private session: string | null = null
   private model: string | null = null
@@ -80,8 +83,14 @@ export class AcpChat implements ChatDriver {
         ]
       : []
     if (o.resumeId && init?.agentCapabilities?.loadSession) {
-      await c.request("session/load", { sessionId: o.resumeId, cwd: o.cwd, mcpServers })
+      this.loading = true
+      try {
+        await c.request("session/load", { sessionId: o.resumeId, cwd: o.cwd, mcpServers })
+      } finally {
+        this.loading = false
+      }
       this.session = o.resumeId
+      this.resumed = true
     } else {
       const r = await c.request("session/new", { cwd: o.cwd, mcpServers })
       this.session = String(r?.sessionId ?? "")
@@ -146,7 +155,7 @@ export class AcpChat implements ChatDriver {
   }
 
   private onNotify(method: string, p: any) {
-    if (method !== "session/update") return
+    if (method !== "session/update" || this.loading) return
     const u = p?.update ?? {}
     const text = u.content?.type === "text" ? String(u.content.text ?? "") : ""
     switch (u.sessionUpdate) {

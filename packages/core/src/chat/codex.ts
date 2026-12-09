@@ -17,6 +17,7 @@ import {
 
 export class CodexChat implements ChatDriver {
   readonly agent = "codex" as const
+  resumed = false
   private c: AcpConnection | null = null
   private thread: string | null = null
   private turnId: string | null = null
@@ -67,6 +68,7 @@ export class CodexChat implements ChatDriver {
     const r = o.resumeId
       ? await c.request("thread/resume", { threadId: o.resumeId, ...common })
       : await c.request("thread/start", common)
+    this.resumed = Boolean(o.resumeId)
     this.thread = String(r?.thread?.id ?? o.resumeId ?? "")
     if (this.thread) this.ev.session(this.thread)
     if (typeof r?.model === "string") this.ev.model(r.model)

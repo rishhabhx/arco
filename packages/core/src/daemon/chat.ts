@@ -1,10 +1,11 @@
 /**
  * a chat session: one whose agent runs behind arco's own chat instead of its terminal UI (meta.transport "chat"). the
  * engine keeps the conversation (chat/log.ts) and runs one turn at a time on the agent, account, model and effort
- * chosen for the next turn. when those change, the conversation goes on: the same agent and account keep their own
- * conversation (another model is set for the turn), and another agent or account is given the conversation so far
- * (chat/context.ts). the session's status follows: working during a turn, waiting between, needing the user while an
- * approval is asked.
+ * chosen for the next turn. when those change, the conversation goes on: each agent and account keeps its own
+ * conversation (meta.chatThreads: its id, and how much of the chat it has seen), so another model or effort goes on in
+ * it, and an agent coming back to the chat goes on in it, given only what it missed. one new to the chat, or whose
+ * conversation can't be opened any more, is given the conversation so far (chat/context.ts). the session's status
+ * follows: working during a turn, waiting between, needing the user while an approval is asked.
  */
 import path from "node:path"
 import { mkdirSync, writeFileSync } from "node:fs"
@@ -20,7 +21,7 @@ import type { ChatDriver, DriverEvents, DriverOptions } from "../chat/driver.ts"
 import { ClaudeChat } from "../chat/claude.ts"
 import { CodexChat } from "../chat/codex.ts"
 import { AcpChat, chatCapable } from "../chat/acp.ts"
-import { takeoverPrompt } from "../chat/context.ts"
+import { catchUpPrompt, conversationKey, takeoverPrompt } from "../chat/context.ts"
 import { chatFile, readChat, writeChatItem } from "../chat/log.ts"
 import type { ChatItem, ChatTarget } from "../chat/types.ts"
 import type { Runtime } from "./shared.ts"
@@ -34,6 +35,14 @@ interface Queued {
   text: string
   /** the user's message in the chat, when the user typed it: what came before it is what a new agent is given. */
   item: string | null
+  /** arco's own message: where it stands in the chat (after the notice that shows it). */
+  after: number
+}
+
+/** an agent's own conversation in the chat: its id, and how many of the chat's items it has seen. */
+interface Thread {
+  id: string | null
+  seen: number
 }
 
 export class ChatEngine {
@@ -48,10 +57,13 @@ export class ChatEngine {
   private asks = new Map<string, (a: { allow: boolean; always: boolean }) => void>()
   private turn: {
     usage: { input: number; output: number; cached: number | null; costUSD: number | null } | null
+    /** the model the agent says it runs, else the one the turn asked for. */
     model: string | null
+    asked: string | null
   } = {
     usage: null,
     model: null,
+    asked: null,
   }
   private seq = 0
   /** stopped (by the user, or the daemon going): the turn under way ends without saying so in the status. */
@@ -118,7 +130,7 @@ export class ChatEngine {
       item = this.nextId("u")
       this.put({ kind: "user", id: item, at: Date.now(), text: t })
     } else this.notice(from.shown, "info")
-    this.queue.push({ text: t, item })
+    this.queue.push({ text: t, item, after: this.items.length })
     void this.pump()
   }
 
@@ -187,6 +199,57 @@ export class ChatEngine {
     this.on = null
   }
 
+  private threads(): Record<string, Thread> {
+    const v = this.rt.info.meta.chatThreads
+    return v && typeof v === "object" ? (v as Record<string, Thread>) : {}
+  }
+
+  /** the target's own conversation in this chat, if it has one; `at`: where the message it's about to get stands. */
+  private threadOf(t: ChatTarget, at: number): Thread | null {
+    const own = this.threads()[conversationKey(t.agent, t.accountId)]
+    if (own?.id) return own
+    // a chat from before arco kept each one's: the agent and account of its last turn have theirs, and saw it all.
+    const last = this.rt.info.meta.chatLast as { agent: AgentKind; accountId: string | null } | undefined
+    if (last?.agent === t.agent && last.accountId === t.accountId && this.rt.info.agentSessionId)
+      return { id: this.rt.info.agentSessionId, seen: at }
+    return null
+  }
+
+  private setThread(key: string, p: Partial<Thread>) {
+    const all = this.threads()
+    const was = all[key] ?? { id: null, seen: 0 }
+    const next = { ...was, ...p }
+    if (next.id === was.id && next.seen === was.seen && all[key]) return
+    this.d.setMeta(this.rt, { chatThreads: { ...all, [key]: next } })
+  }
+
+  /** a driver started on the target: in its own conversation when there's one, else a new one. */
+  private async startDriver(t: ChatTarget, own: Thread | null): Promise<ChatDriver> {
+    if (own?.id) {
+      const driver = this.makeDriver(t, own.id)
+      try {
+        await driver.start()
+        return driver
+      } catch (e) {
+        driver.stop()
+        this.turn.usage = null
+        // gone from this machine, or its agent can't find it: the agent is given the chat instead.
+        this.notice(
+          `${adapterFor(t.agent).label} couldn't go on with its own conversation (${(e as Error)?.message ?? e}); it's given this one instead.`,
+          "info",
+        )
+      }
+    }
+    const driver = this.makeDriver(t, null)
+    try {
+      await driver.start()
+    } catch (e) {
+      driver.stop()
+      throw e
+    }
+    return driver
+  }
+
   private makeDriver(t: ChatTarget, resumeId: string | null): ChatDriver {
     const i = this.rt.info
     const account = t.accountId ? this.d.store.getAccount(t.accountId) : null
@@ -244,13 +307,24 @@ export class ChatEngine {
 
   private events(t: ChatTarget): DriverEvents {
     const sid = this.rt.info.id
+    // what this conversation's turns say and do is marked as its own.
+    const by = conversationKey(t.agent, t.accountId)
     const stream = (kind: "assistant" | "thinking", id: string, delta: string) => {
       let it = this.get(id)
       if (!it) {
         it =
           kind === "assistant"
-            ? { kind, id, at: Date.now(), text: "", streaming: true, agent: t.agent, model: this.turn.model ?? t.model }
-            : { kind, id, at: Date.now(), text: "", streaming: true }
+            ? {
+                kind,
+                id,
+                at: Date.now(),
+                by,
+                text: "",
+                streaming: true,
+                agent: t.agent,
+                model: this.turn.model ?? this.turn.asked,
+              }
+            : { kind, id, at: Date.now(), by, text: "", streaming: true }
         this.put(it)
       }
       if (it.kind === "assistant" || it.kind === "thinking") it.text += delta
@@ -264,10 +338,11 @@ export class ChatEngine {
           kind: "assistant",
           id,
           at: was?.at ?? Date.now(),
+          by,
           text,
           streaming: false,
           agent: t.agent,
-          model: this.turn.model ?? t.model,
+          model: this.turn.model ?? this.turn.asked,
         })
       },
       thinking: (id, text, done) => {
@@ -279,6 +354,7 @@ export class ChatEngine {
           kind: "thinking",
           id,
           at: was?.at ?? Date.now(),
+          by,
           text: text || (was?.kind === "thinking" ? was.text : ""),
           streaming: false,
         })
@@ -290,6 +366,7 @@ export class ChatEngine {
           kind: "tool",
           id: x.id,
           at: before?.at ?? Date.now(),
+          by,
           name: x.name || before?.name || "tool",
           title: x.title || before?.title || "",
           status: x.status,
@@ -302,6 +379,7 @@ export class ChatEngine {
           kind: "approval",
           id,
           at: Date.now(),
+          by,
           tool: a.tool,
           detail: a.detail,
           status: "pending",
@@ -319,6 +397,7 @@ export class ChatEngine {
       },
       session: (id) => {
         if (this.rt.info.agentSessionId !== id) this.d.patch(this.rt, { agentSessionId: id })
+        this.setThread(by, { id })
       },
       model: (m) => {
         this.turn.model = m
@@ -335,7 +414,7 @@ export class ChatEngine {
     const t = this.target
     const label = adapterFor(t.agent).label
     const started = Date.now()
-    this.turn = { usage: null, model: null }
+    this.turn = { usage: null, model: null, asked: t.model }
     this.d.patch(this.rt, {
       status: "working",
       attention: null,
@@ -343,6 +422,9 @@ export class ChatEngine {
     })
     let prompt = q.text
     let end = "completed"
+    const key = conversationKey(t.agent, t.accountId)
+    // where the message stands: what came before it is what this conversation is given, if it missed it.
+    const at = q.item ? (this.at.get(q.item) ?? this.items.length) : q.after
     try {
       const fresh =
         !this.driver?.alive ||
@@ -350,21 +432,23 @@ export class ChatEngine {
         this.on.agent !== t.agent ||
         this.on.accountId !== t.accountId ||
         (t.agent === "claude" && this.on.effort !== t.effort)
+      const before = this.items.slice(0, at)
+      // how much of the chat its conversation has seen; null: a new conversation, given the chat so far.
+      let seen: number | null = this.threads()[key]?.seen ?? at
       if (fresh) {
         this.driver?.stop()
-        const last = this.rt.info.meta.chatLast as { agent: AgentKind; accountId: string | null } | undefined
-        // the same agent and account go on with their own conversation; another is given this one.
-        const same = Boolean(last && last.agent === t.agent && last.accountId === t.accountId)
-        const resumeId = same ? this.rt.info.agentSessionId : null
-        const upTo = q.item ? (this.at.get(q.item) ?? this.items.length) : this.items.length
-        const before = this.items.slice(0, upTo)
-        const takeover = !resumeId && before.some((x) => x.kind === "assistant")
-        this.driver = this.makeDriver(t, resumeId)
+        this.driver = null
+        this.on = null
+        const own = this.threadOf(t, at)
+        this.driver = await this.startDriver(t, own)
         this.on = { agent: t.agent, accountId: t.accountId, effort: t.effort }
-        await this.driver.start()
-        if (takeover) prompt = takeoverPrompt(before, q.text)
-        this.d.setMeta(this.rt, { chatLast: { agent: t.agent, accountId: t.accountId } })
+        seen = this.driver.resumed && own ? own.seen : null
+        if (seen === null && before.some((x) => x.kind === "assistant")) prompt = takeoverPrompt(before, q.text)
       }
+      // what it missed since: from the other agents, or (said while its last turn was under way) after its message.
+      if (seen !== null) prompt = catchUpPrompt(before, seen, key, q.text) ?? q.text
+      // it has seen the chat up to this message, and the message.
+      this.setThread(key, { seen: q.item ? at + 1 : at })
       end = (await this.driver!.turn(prompt, { model: t.model, effort: t.effort })).end
     } catch (e) {
       end = "failed"
