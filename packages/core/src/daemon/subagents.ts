@@ -24,6 +24,9 @@ import {
 } from "../coordination/subagents.ts"
 import type { AgentKind, SessionInfo } from "../types.ts"
 import { AGENT_TOOLS_UNASKED } from "../agents/mcp/agent.ts"
+import { MCP_TOOLS } from "../agents/mcp/subagents.ts"
+import { CHAT_TOOLS } from "../agents/mcp/chat.ts"
+import { PR_TOOLS_ASKED, prTools } from "../agents/mcp/prs.ts"
 import { createSession, spawnAgent } from "./processes.ts"
 import { inject } from "./review.ts"
 import { scanReposOf } from "./conflicts.ts"
@@ -43,7 +46,11 @@ export function mcpFor(info: SessionInfo): LaunchContext["mcp"] {
     return { argv, env: { ...env, ARCO_MCP_TOOLS: chat ? "agent,chat" : "agent" }, allow: AGENT_TOOLS_UNASKED }
   if (!loadUserConfig().subagents.enabled || Number(info.meta.depth ?? 0) >= SUBAGENT_LIMITS.depth)
     return chat ? { argv, env: { ...env, ARCO_MCP_TOOLS: "chat" } } : null
-  return { argv, env: chat ? { ...env, ARCO_MCP_TOOLS: "subagents,chat" } : env }
+  // all of arco's tools but merging a pull request, which its agent asks the user about first.
+  const allow = [...MCP_TOOLS, ...prTools(false), ...(chat ? CHAT_TOOLS : [])]
+    .map((t) => (t as { name: string }).name)
+    .filter((n) => !PR_TOOLS_ASKED.includes(n))
+  return { argv, env: chat ? { ...env, ARCO_MCP_TOOLS: "subagents,chat" } : env, allow }
 }
 
 /** an account by id (claude:work) or, with the agent given, by label. */

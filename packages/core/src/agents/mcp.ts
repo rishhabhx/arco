@@ -22,6 +22,7 @@ import {
   outsideTools,
 } from "./mcp/agent.ts"
 import { CHAT_INSTRUCTIONS, CHAT_ONLY_INSTRUCTIONS, CHAT_TOOLS, callChatTool } from "./mcp/chat.ts"
+import { callPrTool, prTools } from "./mcp/prs.ts"
 
 export { callTool, MCP_TOOLS } from "./mcp/subagents.ts"
 export { formatAccounts, untilText } from "./mcp/accounts.ts"
@@ -61,16 +62,18 @@ export async function serveMcp(opts: {
   const agent = set.has("agent")
   const chat = set.has("chat")
   const subagents = !agent && (set.has("subagents") || !chat)
+  // the pull request tools: the session's own, or (the arco agent's) any session's.
   const base: object[] = agent
-    ? AGENT_TOOLS
+    ? [...AGENT_TOOLS, ...prTools(true)]
     : subagents
-      ? MCP_TOOLS
+      ? [...MCP_TOOLS, ...prTools(false)]
       : MCP_TOOLS.filter((t) => t.name === "move_conversation")
   const tools = chat ? [...base, ...CHAT_TOOLS] : base
   const instructions = agent ? AGENT_MCP_INSTRUCTIONS : subagents ? INSTRUCTIONS : CHAT_ONLY_INSTRUCTIONS
   const said = chat && (agent || subagents) ? `${instructions}\n\n${CHAT_INSTRUCTIONS}` : instructions
   const call: typeof callTool = async (request, parentId, name, args) =>
     (chat ? await callChatTool(request, parentId, name, args) : null) ??
+    (agent || subagents ? await callPrTool(request, agent ? String(args?.id ?? "") : parentId, name, args) : null) ??
     (agent ? callAgentTool(request, parentId, name, args) : callTool(request, parentId, name, args))
   const send = (msg: unknown) => opts.write(JSON.stringify(msg) + "\n")
   const reply = (id: RpcMessage["id"], result: unknown) => send({ jsonrpc: "2.0", id, result })
@@ -181,7 +184,7 @@ async function serveOutside(opts: {
 }) {
   // inside an arco session: that session's own arco server has the tools.
   const inSession = Boolean(opts.parentId)
-  const tools = inSession ? [] : outsideTools()
+  const tools = inSession ? [] : [...outsideTools(), ...prTools(true)]
   const send = (msg: unknown) => opts.write(JSON.stringify(msg) + "\n")
   const reply = (id: RpcMessage["id"], result: unknown) => send({ jsonrpc: "2.0", id, result })
   const fail = (id: RpcMessage["id"], code: number, message: string) =>
@@ -206,8 +209,12 @@ async function serveOutside(opts: {
         try {
           if (inSession)
             throw new ArcoError("in_session", "This agent runs in an arco session: its arco server has the tools.")
-          if (!tools.some((t) => t.name === name)) throw new ArcoError("unknown_tool", `No tool ${name}.`)
-          const text = await callAgentTool(opts.request, null, name, m.params?.arguments)
+          if (!tools.some((t) => (t as { name: string }).name === name))
+            throw new ArcoError("unknown_tool", `No tool ${name}.`)
+          const args = m.params?.arguments
+          const text =
+            (await callPrTool(opts.request, String(args?.id ?? ""), name, args)) ??
+            (await callAgentTool(opts.request, null, name, args))
           return reply(m.id, { content: [{ type: "text", text }], isError: false })
         } catch (e) {
           return reply(m.id, { content: [{ type: "text", text: toolError(e) }], isError: true })
