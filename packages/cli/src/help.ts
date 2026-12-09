@@ -125,6 +125,9 @@ Usage
   arco result <id>              a sub-agent's full final message and changed files
   arco pull <id>                merge a build sub-agent's changes into the parent's checkout (uncommitted)
   arco mcp                      the arco tools over MCP on stdio (every agent arco starts gets them)
+  arco mcp install|status|uninstall [--agent a]
+                                add arco to the agents' own config (an "arcocode" MCP server), so a Claude
+                                Code, Codex, OpenCode, agy or grok you start anywhere can run arco's sessions
   arco pipelines                pipelines from arco.toml plus the built-in ones (review, compare)
   arco schedules [run <name>]   prompts and pipelines on a schedule ([[schedules]] in arco.toml), in
                                 saved projects: when each runs next; run starts one now

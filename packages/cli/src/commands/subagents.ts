@@ -15,24 +15,71 @@ import { serveMcp, type Requester } from "@arco/core/agents/mcp"
 import { flagText, flagAgent, flagTaskType, out } from "./shared.ts"
 import type { Ctx, OfflineCtx, CommandModule } from "./shared.ts"
 
+/** what each state of arco's entry in an agent's config means. */
+const OUTSIDE_WORDS: Record<string, string> = {
+  installed: "✓ added",
+  stale: "runs another arco (arco mcp install)",
+  missing: "not added",
+  invalid: "✗",
+}
+
+/** arco mcp install|status|uninstall: arco in the config of agents it didn't start. */
+async function outsideCommand(sub: string, { flags, json }: OfflineCtx): Promise<number> {
+  const c = await ArcoClient.connect({ client: "cli" })
+  try {
+    const agent = flagAgent(flags, "agent", "a") ?? null
+    const rows: any[] = await c.request(`outside.${sub}` as "outside.status", { agent })
+    out(json, { server: "arcocode", entries: rows }, () => {
+      if (!rows.length) return "No agents to add arco to."
+      const lines = rows.map(
+        (r) =>
+          `${r.agent}${r.account ? ` (${r.account})` : ""}: ${OUTSIDE_WORDS[r.state] ?? r.state}${r.error ? ` ${r.error}` : ""}${r.changed ? " (changed)" : ""}\n  ${r.file}`,
+      )
+      if (sub === "install" && rows.some((r) => r.changed))
+        lines.push(
+          "",
+          "Start a new session of the agent: its arcocode tools run arco (ask it for an overview of what arco is doing).",
+        )
+      return lines.join("\n")
+    })
+    return rows.some((r) => r.state === "invalid") ? 1 : 0
+  } finally {
+    c.close()
+  }
+}
+
 /** arco mcp */
-async function mcpCommand(_: OfflineCtx): Promise<number> {
+async function mcpCommand(ctx: OfflineCtx): Promise<number> {
+  const sub = ctx.rest[0]
+  if (sub) {
+    if (!["install", "status", "uninstall"].includes(sub))
+      throw new ArcoError("unknown_command", `Unknown command arco mcp ${sub}.`, "arco mcp status")
+    return outsideCommand(sub, ctx)
+  }
+  // --outside: run by an agent arco didn't start, which has arco in its own config; it may start the daemon.
+  const outside = Boolean(ctx.flags.outside)
   let client: ArcoClient | null = null
   const request: Requester = async (method, ...params) => {
     if (!client) {
-      client = await ArcoClient.connect({ autostart: false, client: "mcp" })
+      client = await ArcoClient.connect({ autostart: outside, client: "mcp" })
       client.onClose = () => (client = null)
     }
     return client.request(method, ...params)
   }
-  // ARCO_TOOLS=0: an agent whose MCP servers are global (agy, grok) runs this in sessions without the tools.
-  const parentId = process.env.ARCO_TOOLS === "0" ? null : process.env.ARCO_SESSION_ID || null
+  // ARCO_TOOLS=0: an agent whose MCP servers are global (agy, grok) runs this in sessions without the tools. the
+  // outside server only needs to know it runs in an arco session at all.
+  const parentId = outside
+    ? process.env.ARCO_SESSION_ID || null
+    : process.env.ARCO_TOOLS === "0"
+      ? null
+      : process.env.ARCO_SESSION_ID || null
   // ARCO_MCP_TOOLS: which tools (agent: the arco agent's, for running arco; chat: a chat's own), else the sub-agent ones.
   const tools = process.env.ARCO_MCP_TOOLS || "subagents"
   await serveMcp({
     parentId,
     request,
     tools,
+    outside,
     input: Bun.stdin.stream(),
     write: (line) => void process.stdout.write(line),
   })
