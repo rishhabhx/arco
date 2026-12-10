@@ -3,7 +3,7 @@ import type { HostView } from "@arco/client"
 import type { Method, ParamsArg, Result } from "@arco/core/api"
 import { MonitorSmartphone } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useState } from "react"
-import { useHosts, useObservable } from "../../state.ts"
+import { useHosts, useLive, useObservable } from "../../state.ts"
 import { cn } from "../../ui/cn.ts"
 import { Menu, MenuItem } from "../../ui/menu.tsx"
 import { Spinner } from "../../ui/misc.tsx"
@@ -63,15 +63,13 @@ export function Note({ children }: { children: ReactNode }) {
 }
 
 /** a request to the host, asked when the page opens and again on reload(); null data until it answers. */
-const IDLE_STATE = { phase: "idle" }
-const IDLE = { get: () => IDLE_STATE, subscribe: () => () => {} } as any
 
 export function useAsk<M extends Method>(host: HostView | undefined, method: M, ...[params]: ParamsArg<M>) {
   const [data, setData] = useState<Result<M> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const key = JSON.stringify(params ?? {})
-  const live = (useObservable(host?.conn.state ?? IDLE) as { phase: string }).phase === "live"
+  const live = useLive(host)
   // biome-ignore lint/correctness/useExhaustiveDependencies: params are compared by value
   const reload = useCallback(() => {
     if (!host || !live) return

@@ -8,6 +8,7 @@ import { navigate, useRoute } from "./router.ts"
 import { AddHost, PairFromLink } from "./screens/Pair.tsx"
 import { NewThread } from "./screens/NewThread.tsx"
 import { Activity } from "./screens/Activity.tsx"
+import { Issues } from "./screens/Issues.tsx"
 import { Pulls } from "./screens/Pulls.tsx"
 import { Runs } from "./screens/Runs.tsx"
 import { Settings } from "./screens/settings/Settings.tsx"
@@ -87,6 +88,9 @@ export function App() {
       break
     case "runs":
       page = <Runs onMenu={openMenu} />
+      break
+    case "issues":
+      page = <Issues onMenu={openMenu} />
       break
     case "activity":
       page = <Activity onMenu={openMenu} />

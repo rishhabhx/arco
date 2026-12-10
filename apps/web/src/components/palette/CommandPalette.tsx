@@ -2,6 +2,7 @@
 import { Dialog as D } from "@base-ui/react/dialog"
 import {
   ChartColumn,
+  CircleDot,
   FolderGit2,
   GitPullRequest,
   History,
@@ -113,6 +114,14 @@ export function CommandPalette() {
         icon: <GitPullRequest />,
         run: go(() => navigate("/pulls")),
         words: "pull requests pr inbox checks",
+      },
+      {
+        id: "issues",
+        group: "Go to",
+        label: "Issues",
+        icon: <CircleDot />,
+        run: go(() => navigate("/issues")),
+        words: "issues github bugs tickets",
       },
       {
         id: "runs",

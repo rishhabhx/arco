@@ -24,6 +24,14 @@ export function useObservable<T>(o: Observable<T>): T {
 
 export const useHosts = () => useObservable(catalog.hosts)
 
+const NO_HOST = { get: () => null, subscribe: () => () => {} } as unknown as Observable<{ phase: string } | null>
+
+/** whether a host's connection is live now; false with no host. */
+export function useLive(host: HostView | undefined | null): boolean {
+  const state = (host?.conn.state as Observable<{ phase: string } | null> | undefined) ?? NO_HOST
+  return useObservable(state)?.phase === "live"
+}
+
 /** several observables read together, as one array that changes only when one of them does. */
 function useMany<T>(list: Observable<T>[]): T[] {
   const cache = useRef<T[] | null>(null)

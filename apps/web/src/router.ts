@@ -9,6 +9,7 @@ export type Route =
   | { name: "pulls" }
   | { name: "runs" }
   | { name: "activity" }
+  | { name: "issues" }
   | { name: "thread"; hostId: string; sessionId: string }
 
 function parse(): Route {
@@ -23,6 +24,7 @@ function parse(): Route {
   if (p === "/pulls") return { name: "pulls" }
   if (p === "/runs") return { name: "runs" }
   if (p === "/activity") return { name: "activity" }
+  if (p === "/issues") return { name: "issues" }
   const s = p.match(/^\/settings(?:\/([a-z-]+))?\/?$/)
   if (s) return { name: "settings", section: s[1] ?? "general" }
   return { name: "home" }

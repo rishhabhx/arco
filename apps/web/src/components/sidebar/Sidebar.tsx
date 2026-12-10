@@ -14,6 +14,7 @@ import {
   PinOff,
   Plus,
   Search,
+  CircleDot,
   GitPullRequest,
   Workflow,
   History,
@@ -210,6 +211,7 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
         {(
           [
             ["pulls", "Pull requests", GitPullRequest],
+            ["issues", "Issues", CircleDot],
             ["runs", "Runs", Workflow],
             ["activity", "Activity", History],
           ] as const
