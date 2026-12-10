@@ -5,6 +5,7 @@
  */
 import path from "node:path"
 import { existsSync, statSync } from "node:fs"
+import { WEB_HEADERS } from "./web-headers.ts"
 
 const DIR = "arco-web"
 const SOURCE = path.resolve(import.meta.dir, "../../../../apps/web/dist", DIR)
@@ -22,23 +23,7 @@ const TYPES: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
 }
 
-/**
- * what the app's pages may do: load only what arco serves, talk to any host (a device's hosts are on other
- * addresses), never be framed. xterm sets inline styles.
- */
-export const CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self' data:",
-  "connect-src 'self' http: https: ws: wss:",
-  "worker-src 'self'",
-  "manifest-src 'self'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join("; ")
+export { CSP, WEB_HEADERS } from "./web-headers.ts"
 
 let embedded: Map<string, Blob> | null = null
 function embeddedFiles(): Map<string, Blob> {
@@ -52,9 +37,11 @@ function embeddedFiles(): Map<string, Blob> {
   return embedded
 }
 
-function find(rel: string, dir: string): Blob | null {
+function find(rel: string, folder: string): Blob | null {
   const e = embeddedFiles()
   if (e.size) return e.get(rel) ?? null
+  // resolved, so a folder given as a/b/c is compared in the platform's own separators.
+  const dir = path.resolve(folder)
   const file = path.join(dir, rel)
   if (!file.startsWith(dir + path.sep)) return null
   return existsSync(file) && statSync(file).isFile() ? Bun.file(file) : null
@@ -90,9 +77,7 @@ export function webAppResponse(pathname: string, dir = SOURCE): Response | null 
     headers: {
       "content-type": TYPES[path.extname(name)] ?? "application/octet-stream",
       "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
-      "content-security-policy": CSP,
-      "x-content-type-options": "nosniff",
-      "referrer-policy": "no-referrer",
+      ...WEB_HEADERS,
     },
   })
 }
