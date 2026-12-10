@@ -131,7 +131,9 @@ setting `ARCO_DAEMON_COMMAND`.
 A daemon with remote access on (`[remote] enabled`, `arco serve on`, or a device being paired) also listens on
 HTTP at `[remote] bind`:`[remote] port` (default `127.0.0.1:7178`; `ARCO_REMOTE_PORT` overrides the port, `0` for
 any free one). Reaching it from elsewhere (Tailscale, an SSH tunnel, a relay) is outside this protocol: those
-carry the bytes, and the device signs in the same way over each.
+carry the bytes, and the device signs in the same way over each. `[remote] publicUrl`, the address a proxy in front
+of it serves (`tailscale serve`'s `https://<machine>.<tailnet>.ts.net`, or one of the user's own), comes first in
+pairing links, and a page served from it may open a socket (Origin check).
 
 ### HTTP
 

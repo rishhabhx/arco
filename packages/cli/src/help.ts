@@ -210,9 +210,11 @@ Usage
                                 agent plugins through each agent's own plugin command (Claude Code, Codex,
                                 Antigravity, Grok), for every account; --project records it in arco.toml
                                 for the team, and sync installs a project's plugins here
-  arco serve [on|off]           whether paired devices (phones, browsers, other machines) can reach this
-                                one; it listens on this machine only, reached through tailscale serve,
-                                an SSH tunnel or arco's relay, and every device signs in with its own key
+  arco serve [on [--tailscale | --url <address>] | off]
+                                whether paired devices (phones, browsers, other machines) can reach this
+                                one; it listens on this machine only: --tailscale gives it an HTTPS
+                                address on your tailnet, --url names a tunnel of your own; every device
+                                signs in with its own key
   arco pair [--scope read|operate|full] [--label phone] [--minutes 5]
                                 a one-time link a device pairs with; operate (the default) can run and
                                 answer agents but not type into terminals; full can do everything

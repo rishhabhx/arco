@@ -8,6 +8,7 @@ import { startRemote } from "../../remote/server.ts"
 import { type Handler, log } from "../shared.ts"
 import { cleanLabel } from "../../remote/devices.ts"
 import { onDrain } from "../flow.ts"
+import { tailscaleServe, tailscaleUnserve } from "../../remote/tailscale.ts"
 import os from "node:os"
 
 const AUTH_FAILURES = 3
@@ -27,6 +28,7 @@ export function startListening(d: Daemon) {
       {
         devices: d.devices,
         label: () => os.hostname(),
+        publicUrl: () => d.config().remote.publicUrl,
         connect: (socket, nonce) => {
           const conn = d.addConn(socket, { kind: "pending", nonce, failures: 0 })
           d.send(conn, {
@@ -68,7 +70,9 @@ export function stopListening(d: Daemon) {
 function urlsOf(d: Daemon): string[] {
   if (!d.remote) return []
   const host = d.remote.hostname === "0.0.0.0" || d.remote.hostname === "::" ? "127.0.0.1" : d.remote.hostname
-  return [`http://${host.includes(":") ? `[${host}]` : host}:${d.remote.port}`]
+  const here = `http://${host.includes(":") ? `[${host}]` : host}:${d.remote.port}`
+  const pub = d.config().remote.publicUrl
+  return pub ? [pub, here] : [here]
 }
 
 function status(d: Daemon) {
@@ -77,6 +81,8 @@ function status(d: Daemon) {
     listening: Boolean(d.remote),
     port: d.remote?.port ?? null,
     bind: d.config().remote.bind,
+    publicUrl: d.config().remote.publicUrl || null,
+    tailscale: d.config().remote.tailscale,
     urls: urlsOf(d),
     error: d.remoteError,
     hostId: d.devices.hostId(),
@@ -121,13 +127,46 @@ export function remoteHandlers(d: Daemon) {
       return { hostId: d.devices.hostId(), deviceId: device.id, label: device.label, scopes: device.scopes }
     },
     "remote.status": () => status(d),
-    // turn the listener on or off (and keep that in config.toml).
-    "remote.set": (_c, p: { enabled?: boolean }) => {
-      if (typeof p.enabled !== "boolean") throw new ArcoError("invalid_arguments", "Say enabled: true or false.")
-      saveRemote({ enabled: p.enabled })
+    /**
+     * turn the listener on or off (kept in config.toml), and say where devices reach it from elsewhere: tailscale
+     * (arco sets up tailscale serve, and takes it down when it's turned off) or an address of your own.
+     */
+    "remote.set": async (_c, p: { enabled?: boolean; tailscale?: boolean; publicUrl?: string | null }) => {
+      if (p.enabled === undefined && p.tailscale === undefined && p.publicUrl === undefined)
+        throw new ArcoError("invalid_arguments", "Say enabled, tailscale or publicUrl.")
+      if (p.publicUrl) {
+        let u: URL
+        try {
+          u = new URL(p.publicUrl)
+        } catch {
+          throw new ArcoError("invalid_arguments", `${p.publicUrl} isn't an address (https://…).`)
+        }
+        if (u.protocol !== "https:" && u.protocol !== "http:")
+          throw new ArcoError("invalid_arguments", "The address is http(s)://…")
+      }
+      const was = d.config().remote
+      const enabled = p.enabled ?? (p.tailscale || p.publicUrl ? true : was.enabled)
+      if (enabled) {
+        saveRemote({ enabled: true })
+        d.cfg.at = 0
+        startListening(d)
+      }
+      if (p.tailscale === true) {
+        if (!d.remote) throw new ArcoError("remote_unavailable", `arco couldn't listen: ${d.remoteError}`)
+        saveRemote({ publicUrl: await tailscaleServe(d.remote.port), tailscale: true })
+      } else if (p.publicUrl !== undefined) {
+        if (was.tailscale) await tailscaleUnserve()
+        saveRemote({ publicUrl: (p.publicUrl ?? "").replace(/\/+$/, ""), tailscale: false })
+      } else if (p.tailscale === false && was.tailscale) {
+        await tailscaleUnserve()
+        saveRemote({ publicUrl: "", tailscale: false })
+      }
+      if (!enabled) {
+        if (was.tailscale) await tailscaleUnserve()
+        saveRemote({ enabled: false, ...(was.tailscale ? { publicUrl: "", tailscale: false } : {}) })
+        stopListening(d)
+      }
       d.cfg.at = 0
-      if (p.enabled) startListening(d)
-      else stopListening(d)
       return status(d)
     },
     "devices.list": () => {

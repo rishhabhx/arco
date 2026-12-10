@@ -12,14 +12,24 @@ const ago = (t: number | null) => {
   return `${Math.round(s / 86400)}d ago`
 }
 
-/** arco serve [on|off]: whether paired devices can reach this machine, and where. */
-const serveCommand: Command = async ({ c, rest, json }) => {
+/**
+ * arco serve [on [--tailscale | --url <address>] | off]: whether paired devices can reach this machine, and the
+ * address they reach it by from elsewhere.
+ */
+const serveCommand: Command = async ({ c, rest, flags, json }) => {
   const want = rest[0]
   if (want !== undefined && want !== "on" && want !== "off" && want !== "status")
     throw new ArcoError("invalid_arguments", "arco serve takes on, off or status.", "arco serve on")
+  const url = flagText(flags, "url")
+  const tailscale = flags.tailscale === true ? true : flags.tailscale === false ? false : undefined
+  if (url !== undefined && tailscale) throw new ArcoError("invalid_arguments", "Give --tailscale or --url, not both.")
   const st =
-    want === "on" || want === "off"
-      ? await c.request("remote.set", { enabled: want === "on" })
+    want === "on" || want === "off" || url !== undefined || tailscale !== undefined
+      ? await c.request("remote.set", {
+          enabled: want === undefined ? undefined : want === "on",
+          tailscale,
+          publicUrl: url,
+        })
       : await c.request("remote.status")
   out(json, st, () => {
     if (st.error) return `✗ Not listening: ${st.error}`
@@ -28,7 +38,9 @@ const serveCommand: Command = async ({ c, rest, json }) => {
     return [
       `Listening on ${st.urls.join(", ")} (host ${st.hostId}).`,
       `${st.connected.length} device${st.connected.length === 1 ? "" : "s"} connected.`,
-      "It listens on this machine only: reach it through tailscale serve, an SSH tunnel (ssh -L), or arco's relay.",
+      st.publicUrl
+        ? `Devices elsewhere reach it at ${st.publicUrl}${st.tailscale ? " (tailscale serve, on your tailnet)" : ""}.`
+        : "It listens on this machine only: arco serve on --tailscale gives it an HTTPS address on your tailnet, or --url names a tunnel of your own.",
       "Devices sign in with their own keys, whichever way they come. Pair one: arco pair",
     ].join("\n")
   })

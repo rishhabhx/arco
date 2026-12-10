@@ -15,8 +15,9 @@ What changed in each release of arco, newest first. The format follows
     can do everything; `read` only watches.
   - `arco devices` lists them, and `arco devices rm` cuts one off at once. `arco serve on|off` says whether this
     machine listens at all.
-  - It listens on this machine only (`[remote]` in config.toml). Reach it through `tailscale serve`, an SSH tunnel
-    or, later, arco's relay.
+  - It listens on this machine only (`[remote]` in config.toml). `arco serve on --tailscale` gives it an HTTPS
+    address on your tailnet (it sets up `tailscale serve`, and `arco serve off` takes it down); `--url` names a
+    tunnel or domain of your own. Pairing links use that address first.
   - A device on a slow connection never slows the others: its terminals catch up with a fresh screen.
 - Each release comes with a Homebrew formula, a Scoop manifest, WinGet manifests and an AUR package
   (`arcocode-bin`), made from its archives and their checksums, so arco can be installed through those package

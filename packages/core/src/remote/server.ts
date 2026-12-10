@@ -14,6 +14,8 @@ import { randomId } from "./keys.ts"
 export interface RemoteHost {
   devices: Devices
   label(): string
+  /** the address devices reach the listener by from elsewhere (a page served there may open a socket). */
+  publicUrl(): string
   /** a new connection from a device, pending until it signs in; its bytes go to `onBytes`, its end to `onClose`. */
   connect(socket: ConnSocket, nonce: string): Conn
   onBytes(conn: Conn, bytes: Uint8Array): void
@@ -39,12 +41,17 @@ export function health(host: RemoteHost) {
   }
 }
 
-/** a browser's page may only open a socket to the host that served it; programs send no Origin. */
-export function originAllowed(req: Request): boolean {
+/**
+ * a browser's page may only open a socket to the host that served it (its own Host, or the public address a proxy
+ * like tailscale serve forwards from); programs send no Origin.
+ */
+export function originAllowed(req: Request, publicUrl = ""): boolean {
   const origin = req.headers.get("origin")
   if (!origin) return true
   try {
-    return new URL(origin).host === req.headers.get("host")
+    const o = new URL(origin)
+    if (o.host === req.headers.get("host")) return true
+    return publicUrl !== "" && o.origin === new URL(publicUrl).origin
   } catch {
     return false
   }
@@ -64,7 +71,7 @@ export function startRemote(host: RemoteHost, opts: { hostname: string; port: nu
     async fetch(req, server) {
       const url = new URL(req.url)
       if (url.pathname === "/ws") {
-        if (!originAllowed(req)) return json(403, { reason: "origin_refused" })
+        if (!originAllowed(req, host.publicUrl())) return json(403, { reason: "origin_refused" })
         if (server.upgrade(req, { data: { conn: null, nonce: randomId(24) } })) return undefined
         return json(400, { reason: "websocket_expected" })
       }

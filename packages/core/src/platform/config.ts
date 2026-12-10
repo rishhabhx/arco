@@ -193,6 +193,13 @@ export interface UserConfig {
      * which carry it encrypted. devices sign in with their keys whichever way they come.
      */
     bind: string
+    /**
+     * the address devices reach it by, put first in pairing links: https://<machine>.<tailnet>.ts.net with
+     * tailscale (arco serve on --tailscale), or a tunnel's or domain's of your own (--url). "" when only here.
+     */
+    publicUrl: string
+    /** publicUrl is tailscale serve's, set up by arco (and taken down by arco serve off). */
+    tailscale: boolean
   }
 }
 
@@ -225,7 +232,7 @@ const USER_DEFAULTS: UserConfig = {
   display: { icons: "plain" },
   updates: { check: true, auto: false },
   skills: { refresh: true, catalogs: [], hide: [], scout: "off" },
-  remote: { enabled: false, port: 7178, bind: "127.0.0.1" },
+  remote: { enabled: false, port: 7178, bind: "127.0.0.1", publicUrl: "", tailscale: false },
 }
 
 function readToml(file: string): Record<string, any> {
