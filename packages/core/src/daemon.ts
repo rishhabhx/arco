@@ -321,6 +321,18 @@ export class Daemon {
       (method === "session.resize" && params.claim)
     if (typing && !p.scopes.includes("terminal"))
       return "This device can't type into terminals: it needs the terminal scope. It can watch them."
+    if (!p.scopes.includes("terminal")) {
+      // a plain shell is a terminal: running it, or writing to it, is the terminal scope's.
+      if (method === "session.create" && params.agent === "shell")
+        return "This device can't start a shell: it needs the terminal scope."
+      if (method === "session.send") {
+        const rt = typeof params.id === "string" ? this.runtimes.get(params.id) : undefined
+        if (rt?.info.agent === "shell") return "This device can't write to a shell: it needs the terminal scope."
+        // exact keys answer the prompt an agent waits on ("1⏎", esc); anything more is typing.
+        if (typeof params.raw === "string" && !(rt?.info.status === "waiting" && params.raw.length <= MAX_ANSWER_KEYS))
+          return "This device can only answer a prompt an agent is waiting on with a few keys: typing needs the terminal scope."
+      }
+    }
     return null
   }
 
@@ -687,6 +699,9 @@ export class Daemon {
     setTimeout(() => process.exit(0), 300)
   }
 }
+
+/** the most keys a device without the terminal scope may send at once, answering a prompt ("1⏎", "y", esc). */
+const MAX_ANSWER_KEYS = 8
 
 export async function runDaemon() {
   const d = new Daemon()

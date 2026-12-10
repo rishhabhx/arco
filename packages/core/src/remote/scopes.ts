@@ -4,7 +4,8 @@
  *
  * - read: see sessions, chats, diffs, usage, screens.
  * - operate: start, steer and stop agents, chat, answer them, review, merge and open pull requests.
- * - terminal: raw keys into an agent's terminal, and project scripts. that is a shell as the OS user.
+ * - terminal: raw keys into an agent's terminal, plain shells, and project scripts. that is a shell as the OS user
+ *   (without it, a device answers the prompt an agent waits on with a few keys, daemon.ts refused).
  * - admin: pair and revoke devices, accounts, settings, hooks, skills, plugins, stopping the daemon.
  * - local: only over the local socket (agents' hooks).
  *

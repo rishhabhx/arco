@@ -176,6 +176,10 @@ pairing links, and a page served from it may open a socket (Origin check).
 - **Typing needs `terminal`:** DATA frames into a terminal, `session.attach` with `interactive`, `session.claim`
   and `session.resize` with `claim`. Without it, a device can watch terminals without typing into them or changing
   their size.
+- **Shells and raw keys need `terminal` too:**
+  - `session.create` of a `shell` session, and `session.send` to one;
+  - `session.send` with `raw`, except a few keys (at most 8) to a session that's `waiting`: that answers the prompt
+    an agent waits on.
 - A revoked device's connections close at once, and it can't sign in again.
 
 ### Flow control

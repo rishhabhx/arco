@@ -191,6 +191,10 @@ test("without the terminal scope a device watches terminals but can't type into 
     "forbidden",
   )
   expect((await s.request("script.run", {})).error.reason).toBe("forbidden")
+  // a plain shell is a terminal; exact keys go only to a prompt an agent waits on, a few at a time.
+  expect((await s.request("session.create", { agent: "shell", cwd: tmp })).error.reason).toBe("forbidden")
+  expect((await s.request("session.send", { id: "nope", raw: "rm -rf ~\r" })).error.reason).toBe("forbidden")
+  expect((await s.request("session.send", { id: "nope", raw: "1\r" })).error.reason).toBe("forbidden")
   // watching is reading: it reaches the handler, which finds no such session.
   expect((await s.request("session.attach", { id: "nope", cols: 80, rows: 24 })).error.reason).toBe("not_found")
   s.ws.close()
