@@ -24,6 +24,13 @@
         "@xterm/headless": "^5.5.0",
       },
     },
+    "packages/client": {
+      "name": "@arco/client",
+      "version": "0.2.7",
+      "dependencies": {
+        "@arco/core": "workspace:*",
+      },
+    },
     "packages/core": {
       "name": "@arco/core",
       "version": "0.2.7",
@@ -46,6 +53,8 @@
   },
   "packages": {
     "@arco/cli": ["@arco/cli@workspace:packages/cli"],
+
+    "@arco/client": ["@arco/client@workspace:packages/client"],
 
     "@arco/core": ["@arco/core@workspace:packages/core"],
 
