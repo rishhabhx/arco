@@ -2,11 +2,11 @@
 import type { Daemon } from "../../daemon.ts"
 import { ArcoError } from "../../protocol.ts"
 import { saveRemote } from "../../platform/config.ts"
-import { challengeText, verify } from "../../remote/keys.ts"
+import { challengeText, thumbprint, verify } from "../../remote/keys.ts"
 import { GRANTS, parseScopes, type Scope } from "../../remote/scopes.ts"
 import { RelayLink } from "../../remote/relay.ts"
 import { relayBase } from "../../remote/relay-wire.ts"
-import { startRemote } from "../../remote/server.ts"
+import { redeemPairing, startRemote } from "../../remote/server.ts"
 import { type Conn, type Handler, log } from "../shared.ts"
 import { fromB64url, sendPush, validEndpoint, vapidKey } from "../../remote/push.ts"
 import { cleanLabel } from "../../remote/devices.ts"
@@ -75,6 +75,15 @@ export function syncRelay(d: Daemon) {
     hostId: () => d.devices.hostId(),
     identity: () => d.devices.identity(),
     deviceKey: (id) => d.devices.active(id)?.publicKey ?? null,
+    pair: async (secret, publicKey, o) => {
+      const relay = () => d.config().remote.relay || null
+      const a = await redeemPairing(
+        { devices: d.devices, relay, log, label: () => os.hostname() },
+        { secret, publicKey, ...o },
+        "relay",
+      )
+      return a.status === 200 ? { ok: true, ...a.body } : { ok: false, ...a.body }
+    },
     connect: (socket, deviceId) => {
       const device = d.devices.active(deviceId)!
       const conn = d.addConn(socket, {
@@ -251,12 +260,18 @@ export function remoteHandlers(d: Daemon) {
       const label = p.label === undefined ? null : cleanLabel(p.label, "device")
       const { secret, expiresAt } = await d.devices.createPairing(scopes, label, ttl ? ttl * 60_000 : undefined)
       const hostId = d.devices.hostId()
+      // with a relay, a device that can't reach these addresses pairs through it, checking the host's key by its
+      // thumbprint. all of it in the fragment: never sent to a server.
+      const relay = d.config().remote.relay
+      const via = relay
+        ? `&relay=${encodeURIComponent(relay)}&key=${await thumbprint((await d.devices.identity()).publicJwk)}`
+        : ""
       return {
         secret,
         expiresAt,
         hostId,
         scopes,
-        urls: urlsOf(d).map((u) => `${u}/#pair=${secret}&host=${hostId}`),
+        urls: urlsOf(d).map((u) => `${u}/#pair=${secret}&host=${hostId}${via}`),
       }
     },
     // a revoked device can't sign in again, and its connections close now.

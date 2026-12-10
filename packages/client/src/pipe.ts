@@ -9,8 +9,8 @@
  *
  * frames are a byte stream (FrameDecoder), so the host may send one in pieces.
  */
-import { deviceHandshake, type E2eChannel } from "@arco/core/remote/e2e"
-import { type PublicJwk, thumbprint } from "@arco/core/remote/keys"
+import { deviceHandshake, type E2eChannel, type E2eReply } from "@arco/core/remote/e2e"
+import { isPublicJwk, type PublicJwk, thumbprint } from "@arco/core/remote/keys"
 import { CLOSE, relayBase } from "@arco/core/remote/relay-wire"
 import type { DeviceKey } from "./storage.ts"
 
@@ -120,13 +120,15 @@ export function relayPipe(
     s.onopen = () => s.send(JSON.stringify(hs.hello))
     s.onerror = () => {}
     s.onclose = (e) =>
-      fail(
-        e.code === CLOSE.hostOffline
-          ? "The host isn't connected to its relay."
-          : e.code === CLOSE.refused
-            ? e.reason || "The host turned this device away."
-            : e.reason || "The relay connection closed.",
-        e.code === CLOSE.refused,
+      void inbound.then(() =>
+        fail(
+          e.code === CLOSE.hostOffline
+            ? "The host isn't connected to its relay."
+            : e.code === CLOSE.refused
+              ? e.reason || "The host turned this device away."
+              : e.reason || "The relay connection closed.",
+          e.code === CLOSE.refused,
+        ),
       )
     const handle = async (data: unknown) => {
       if (closed) return
@@ -154,8 +156,75 @@ export function relayPipe(
       pipe.onbytes?.(plain)
     }
     s.onmessage = (e) => {
-      inbound = inbound.then(() => handle(e.data))
+      inbound = inbound.then(() => handle(e.data)).catch((err) => fail((err as Error).message))
     }
   })()
   return pipe
+}
+
+/**
+ * pair through a relay, for a device that can't reach the host's address: the host's key is checked against the
+ * thumbprint in the link (the room's name) before the secret goes, and the secret goes sealed. what the host
+ * answers is what /pair answers.
+ */
+export function relayPair(
+  Ws: typeof WebSocket,
+  o: { relay: string; room: string; hostId: string; key: DeviceKey; request: Record<string, unknown> },
+): Promise<{ hostKey: PublicJwk; answer: Record<string, any> }> {
+  return new Promise((resolve, reject) => {
+    let ws: WebSocket | null = null
+    let settled = false
+    const done = (e: Error | null, v?: { hostKey: PublicJwk; answer: Record<string, any> }) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try {
+        ws?.close()
+      } catch {}
+      e ? reject(e) : resolve(v!)
+    }
+    const timer = setTimeout(() => done(new Error("The host didn't answer through its relay.")), 20_000)
+    void (async () => {
+      const hs = await deviceHandshake({ hostId: o.hostId, deviceId: "", pairKey: o.key.publicJwk })
+      let channel: E2eChannel | null = null
+      let hostKey: PublicJwk | null = null
+      let inbound = Promise.resolve()
+      const s = new Ws(`${relayBase(o.relay)}/connect?room=${encodeURIComponent(o.room)}`)
+      ws = s
+      s.binaryType = "arraybuffer"
+      s.onopen = () => s.send(JSON.stringify(hs.hello))
+      s.onerror = () => {}
+      // after what came before it: the answer is often followed at once by the close.
+      s.onclose = (e) =>
+        void inbound.then(() =>
+          done(
+            new Error(
+              e.code === CLOSE.hostOffline
+                ? "The host isn't connected to its relay. Is arco running there?"
+                : e.reason || "The relay connection closed before the host answered.",
+            ),
+          ),
+        )
+      const handle = async (data: unknown) => {
+        if (!channel) {
+          const reply = JSON.parse(String(data)) as E2eReply
+          // the key answering must be the one the link names: otherwise it isn't that host.
+          if (!isPublicJwk(reply.hostKey) || (await thumbprint(reply.hostKey)) !== o.room)
+            throw new Error("Whoever answered through the relay isn't the host the link names. Nothing was sent.")
+          const fin = await hs.finish(reply, reply.hostKey, o.key.privateKey)
+          hostKey = reply.hostKey
+          channel = fin.channel
+          s.send(JSON.stringify(fin.auth))
+          s.send(await channel.seal(new TextEncoder().encode(JSON.stringify(o.request))))
+          return
+        }
+        if (!(data instanceof ArrayBuffer)) throw new Error("The host sent something that isn't sealed.")
+        const answer = JSON.parse(new TextDecoder().decode(await channel.open(new Uint8Array(data))))
+        done(null, { hostKey: hostKey!, answer })
+      }
+      s.onmessage = (e) => {
+        inbound = inbound.then(() => handle(e.data)).catch((err) => done(err as Error))
+      }
+    })().catch((e) => done(e as Error))
+  })
 }

@@ -126,6 +126,8 @@ Everything arco can do. The CLI and the dashboard stay thin.
   identity key (`devices.ts` `identity()`, which devices learn when they pair), and a connection per device that
   comes through it. `e2e.ts` makes those end to end: the device signs in by the handshake itself, so its `Conn`
   starts as the device's, and the relay forwards sealed bytes it can't read (`relay-wire.ts` is what both agree on).
+  A device can pair through it too: it signs the handshake with the key it pairs, checks the host's key against the
+  thumbprint in the pairing link, and sends the secret sealed (`server.ts` `redeemPairing` answers both ways).
 
 ### packages/client and apps/web
 

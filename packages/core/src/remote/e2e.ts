@@ -11,7 +11,7 @@
  *
  * WebCrypto only: the browser and the daemon run the same code.
  */
-import { b64url, fromB64url, type PublicJwk, sign, verify } from "./keys.ts"
+import { b64url, fromB64url, isPublicJwk, type PublicJwk, sign, verify } from "./keys.ts"
 
 export const E2E_VERSION = "arco-e2e/1"
 
@@ -22,13 +22,20 @@ export interface E2eHello {
   deviceId: string
   eph: string
   nonce: string
+  /** a device pairing (deviceId PAIRING): the key it pairs with, which signs its side of this handshake. */
+  pairKey?: PublicJwk
 }
 export interface E2eReply {
   t: "e2e.reply"
   eph: string
   nonce: string
   sig: string
+  /** the host's identity key: a pairing device checks it against the thumbprint in its link. */
+  hostKey?: PublicJwk
 }
+
+/** the deviceId of a device that isn't paired yet: its first sealed message is the pairing secret. */
+export const PAIRING = "pairing"
 export interface E2eAuth {
   t: "e2e.auth"
   sig: string
@@ -92,15 +99,16 @@ const EPH = /^[A-Za-z0-9_-]{87}$/
 const NONCE = /^[A-Za-z0-9_-]{22}$/
 
 /** the device's side: what to send first, then how to finish once the host replies. */
-export async function deviceHandshake(o: { hostId: string; deviceId: string }) {
+export async function deviceHandshake(o: { hostId: string; deviceId: string; pairKey?: PublicJwk }) {
   const eph = await ephemeral()
   const hello: E2eHello = {
     t: "e2e.hello",
     v: E2E_VERSION,
     hostId: o.hostId,
-    deviceId: o.deviceId,
+    deviceId: o.pairKey ? PAIRING : o.deviceId,
     eph: eph.pub,
     nonce: nonce(),
+    ...(o.pairKey ? { pairKey: o.pairKey } : {}),
   }
   return {
     hello,
@@ -112,7 +120,7 @@ export async function deviceHandshake(o: { hostId: string; deviceId: string }) {
     ): Promise<{ auth: E2eAuth; channel: E2eChannel }> {
       if (reply?.t !== "e2e.reply" || !EPH.test(reply.eph) || !NONCE.test(reply.nonce))
         throw new Error("the host's answer isn't an arco handshake")
-      const script = transcript(o.hostId, o.deviceId, hello.eph, reply.eph, hello.nonce, reply.nonce)
+      const script = transcript(o.hostId, hello.deviceId, hello.eph, reply.eph, hello.nonce, reply.nonce)
       if (!(await verify(hostKey, `host\n${script}`, reply.sig)))
         throw new Error("this isn't the host this device paired with: its key doesn't match")
       const auth: E2eAuth = { t: "e2e.auth", sig: await sign(deviceKey, `device\n${script}`) }
@@ -122,18 +130,32 @@ export async function deviceHandshake(o: { hostId: string; deviceId: string }) {
 }
 
 /** the host's side: its reply to a device's hello, then the device's proof, checked against its paired key. */
-export async function hostHandshake(hello: E2eHello, o: { hostId: string; hostKey: CryptoKey }) {
+export async function hostHandshake(
+  hello: E2eHello,
+  o: { hostId: string; hostKey: CryptoKey; hostPublic?: PublicJwk },
+) {
   if (hello?.t !== "e2e.hello" || hello.v !== E2E_VERSION) throw new Error(`not an ${E2E_VERSION} handshake`)
   if (hello.hostId !== o.hostId) throw new Error("that handshake is for another host")
   if (typeof hello.deviceId !== "string" || !EPH.test(hello.eph) || !NONCE.test(hello.nonce))
     throw new Error("a malformed handshake")
+  const pairing = hello.deviceId === PAIRING
+  if (pairing !== (hello.pairKey !== undefined) || (pairing && !isPublicJwk(hello.pairKey)))
+    throw new Error("a malformed handshake")
   const eph = await ephemeral()
   const n = nonce()
   const script = transcript(o.hostId, hello.deviceId, hello.eph, eph.pub, hello.nonce, n)
-  const reply: E2eReply = { t: "e2e.reply", eph: eph.pub, nonce: n, sig: await sign(o.hostKey, `host\n${script}`) }
+  const reply: E2eReply = {
+    t: "e2e.reply",
+    eph: eph.pub,
+    nonce: n,
+    sig: await sign(o.hostKey, `host\n${script}`),
+    ...(o.hostPublic ? { hostKey: o.hostPublic } : {}),
+  }
   return {
     reply,
     deviceId: hello.deviceId,
+    /** a device pairing: the key it signs with, which the secret it sends next pairs. */
+    pairKey: pairing ? hello.pairKey! : null,
     /** null when the device's signature doesn't check out: it isn't who it says. */
     async finish(auth: E2eAuth, deviceKey: PublicJwk): Promise<E2eChannel | null> {
       if (auth?.t !== "e2e.auth" || typeof auth.sig !== "string") return null

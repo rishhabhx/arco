@@ -179,6 +179,39 @@ test("a device's app falls back to the relay when the host's address doesn't ans
   }
 }, 30_000)
 
+test("a device that can't reach the host pairs through its relay, the host's key checked before the secret goes", async () => {
+  const p = await host.arco("pair", "--label", "far phone")
+  const link = new URL(p.urls[0])
+  const frag = new URLSearchParams(link.hash.slice(1))
+  expect(frag.get("relay")).toBe(relay.url)
+  expect(frag.get("key")).toBe(await thumbprint(hostKey))
+  // the address in the link out of reach.
+  const away = `http://127.0.0.1:9/${link.hash}`
+
+  // a link whose key isn't the host's: whoever answers is refused, and the secret never goes.
+  const storage = memoryStorage()
+  const catalog = new Catalog(storage, { label: "far phone", platform: "test" })
+  await catalog.open()
+  try {
+    const forged = away.replace(`key=${frag.get("key")}`, `key=${"A".repeat(43)}`)
+    await expect(catalog.pair(forged)).rejects.toThrow(/isn't connected|closed/)
+
+    const view = await catalog.pair(away)
+    expect(view.host).toMatchObject({ relay: relay.url, hostKey, label: os.hostname(), scopes: ["read", "operate"] })
+    const devices = await host.arco("devices")
+    expect(devices.find((x: any) => x.id === view.host.deviceId)).toMatchObject({
+      label: "far phone",
+      pairedVia: "relay",
+    })
+    // the link worked once.
+    await expect(new Catalog(memoryStorage()).pair(away)).rejects.toThrow(/unknown, used or expired/)
+    await until(() => view.conn.phase === "live", 15_000)
+    expect(view.conn.state.get().route).toBe("relay")
+  } finally {
+    catalog.close()
+  }
+}, 30_000)
+
 test("--no-relay leaves the relay; the host's room goes with it", async () => {
   const st = await host.arco("serve", "--no-relay")
   expect(st.relay).toBeNull()

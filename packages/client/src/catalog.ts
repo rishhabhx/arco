@@ -41,7 +41,12 @@ export class Catalog {
 
   /** pair with a host from its link, and connect to it. */
   async pair(link: string, opts: { url?: string } = {}): Promise<HostView> {
-    const host = await pair(link, this.storage, { label: this.opts.label, platform: this.opts.platform, ...opts })
+    const host = await pair(link, this.storage, {
+      label: this.opts.label,
+      platform: this.opts.platform,
+      WebSocket: this.opts.WebSocket,
+      ...opts,
+    })
     this.key = await ensureKey(this.storage)
     this.remove(host.hostId)
     return this.add(host)

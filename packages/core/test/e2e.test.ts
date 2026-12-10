@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { deviceHandshake, hostHandshake } from "../src/remote/e2e.ts"
+import { deviceHandshake, hostHandshake, PAIRING } from "../src/remote/e2e.ts"
 import { exportPublic, newKeyPair } from "../src/remote/keys.ts"
 
 const text = (b: Uint8Array) => new TextDecoder().decode(b)
@@ -62,4 +62,22 @@ test("a hello for another host, or not a handshake at all, is refused", async ()
   await expect(
     hostHandshake({ ...d.hello, hostId: "h_1", eph: "short" }, { hostId: "h_1", hostKey: p.host.privateKey }),
   ).rejects.toThrow(/malformed/)
+})
+
+test("a device pairing signs with the key it pairs, and learns the host's key from the reply", async () => {
+  const p = await parties()
+  const d = await deviceHandshake({ hostId: "h_1", deviceId: "", pairKey: p.devicePub })
+  expect(d.hello.deviceId).toBe(PAIRING)
+  const h = await hostHandshake(d.hello, { hostId: "h_1", hostKey: p.host.privateKey, hostPublic: p.hostPub })
+  expect(h.pairKey).toEqual(p.devicePub)
+  expect(h.reply.hostKey).toEqual(p.hostPub)
+  const { auth, channel } = await d.finish(h.reply, h.reply.hostKey!, p.device.privateKey)
+  // signed by another key than the one it says it pairs: refused.
+  const other = await newKeyPair(false)
+  expect(await h.finish(auth, await exportPublic(other.publicKey))).toBeNull()
+  const hc = (await h.finish(auth, h.pairKey!))!
+  expect(text(await hc.open(await channel.seal(bytes("secret"))))).toBe("secret")
+  // a pairing hello without its key, or a paired one with a key, isn't a handshake.
+  const { pairKey: _, ...bare } = d.hello
+  await expect(hostHandshake(bare, { hostId: "h_1", hostKey: p.host.privateKey })).rejects.toThrow(/malformed/)
 })

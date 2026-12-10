@@ -16,6 +16,15 @@ export interface RelayHost {
   identity(): Promise<{ privateKey: CryptoKey; publicJwk: PublicJwk }>
   /** a paired device's key, null when it isn't paired or was revoked. */
   deviceKey(deviceId: string): PublicJwk | null
+  /**
+   * a device pairing through the relay, its secret sent sealed: what /pair answers ({ok:true, hostId, deviceId,
+   * …} or {ok:false, reason, message}).
+   */
+  pair(
+    secret: unknown,
+    publicKey: PublicJwk,
+    o: { label?: unknown; platform?: unknown },
+  ): Promise<Record<string, unknown>>
   /** a device signed in through the relay: its connection. */
   connect(socket: ConnSocket, deviceId: string): Conn
   onBytes(conn: Conn, bytes: Uint8Array): void
@@ -36,6 +45,7 @@ const CHUNK = 256 * 1024
 const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000, 60_000]
 /** how long a device has to finish the handshake. */
 const HANDSHAKE_MS = 15_000
+const PAIR_FAILURES_PER_MINUTE = 20
 
 export class RelayLink {
   private control: WebSocket | null = null
@@ -45,6 +55,7 @@ export class RelayLink {
   private streams = new Set<WebSocket>()
   private connected = false
   private error: string | null = null
+  private pairFailures: number[] = []
 
   constructor(
     readonly url: string,
@@ -135,6 +146,7 @@ export class RelayLink {
     let channel: E2eChannel | null = null
     let handshake: Awaited<ReturnType<typeof hostHandshake>> | null = null
     let closed = false
+    let answered = false
     // messages are handled one at a time, in order: opening is async and the counters must match.
     let inbound = Promise.resolve()
     let outbound = Promise.resolve()
@@ -176,7 +188,7 @@ export class RelayLink {
 
     const handle = async (data: string | ArrayBuffer) => {
       if (closed) return
-      if (channel && conn) {
+      if (channel) {
         if (typeof data === "string") return end(1003, "sealed frames only")
         let plain: Uint8Array
         try {
@@ -184,7 +196,14 @@ export class RelayLink {
         } catch {
           return end(CLOSE.refused, "a message didn't open")
         }
-        return this.host.onBytes(conn, plain)
+        if (conn) return this.host.onBytes(conn, plain)
+        // a device pairing: one message, its secret; the answer goes out, then the stream ends.
+        if (handshake?.pairKey && !answered) {
+          answered = true
+          socket.write(await this.pairAnswer(plain, handshake.pairKey))
+          outbound = outbound.then(() => end(1000, "paired"))
+        }
+        return
       }
       if (typeof data !== "string") return end(CLOSE.refused, "the handshake comes first")
       let m: any
@@ -196,14 +215,18 @@ export class RelayLink {
       if (!handshake) {
         try {
           const key = await this.host.identity()
-          handshake = await hostHandshake(m as E2eHello, { hostId: this.host.hostId(), hostKey: key.privateKey })
+          handshake = await hostHandshake(m as E2eHello, {
+            hostId: this.host.hostId(),
+            hostKey: key.privateKey,
+            hostPublic: key.publicJwk,
+          })
         } catch (e) {
           return end(CLOSE.refused, (e as Error).message)
         }
         ws.send(JSON.stringify(handshake.reply))
         return
       }
-      const deviceKey = this.host.deviceKey(handshake.deviceId)
+      const deviceKey = handshake.pairKey ?? this.host.deviceKey(handshake.deviceId)
       const ch = deviceKey ? await handshake.finish(m, deviceKey) : null
       if (!ch) {
         this.host.log("relay", `refused ${handshake.deviceId}: not a paired device, or its key didn't sign`)
@@ -211,12 +234,31 @@ export class RelayLink {
       }
       channel = ch
       clearTimeout(deadline)
-      conn = this.host.connect(socket, handshake.deviceId)
+      // a device pairing has no connection yet: its next message is the secret.
+      if (!handshake.pairKey) conn = this.host.connect(socket, handshake.deviceId)
     }
     ws.onmessage = (e) => {
       inbound = inbound.then(() => handle(e.data as string | ArrayBuffer)).catch(() => end(1011))
     }
     ws.onerror = () => {}
     ws.onclose = () => end()
+  }
+
+  /** a pairing device's sealed secret, redeemed as /pair would: the answer, to seal back. */
+  private async pairAnswer(plain: Uint8Array, pairKey: PublicJwk): Promise<Uint8Array> {
+    const now = Date.now()
+    this.pairFailures = this.pairFailures.filter((t) => now - t < 60_000)
+    let answer: Record<string, unknown>
+    if (this.pairFailures.length >= PAIR_FAILURES_PER_MINUTE)
+      answer = { ok: false, reason: "too_many_attempts", message: "Too many pairing attempts. Wait a minute." }
+    else {
+      let m: any = null
+      try {
+        m = JSON.parse(new TextDecoder().decode(plain))
+      } catch {}
+      answer = await this.host.pair(m?.secret, pairKey, { label: m?.label, platform: m?.platform })
+      if (!answer.ok) this.pairFailures.push(now)
+    }
+    return new TextEncoder().encode(JSON.stringify(answer))
   }
 }

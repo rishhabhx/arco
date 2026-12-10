@@ -50,6 +50,52 @@ export function health(host: RemoteHost) {
   }
 }
 
+/**
+ * a device's pairing request (its secret, its key's public half, what it calls itself) redeemed: what it's told,
+ * the same over /pair and through a relay.
+ */
+export async function redeemPairing(
+  host: Pick<RemoteHost, "devices" | "relay" | "log" | "label">,
+  body: Record<string, unknown>,
+  via: string,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const device = await host.devices.redeem(body.secret, body.publicKey, {
+    label: body.label,
+    platform: body.platform,
+    via,
+  })
+  if (device === "key_in_use")
+    return {
+      status: 409,
+      body: { reason: "key_in_use", message: "This device's key is already paired with this host." },
+    }
+  if (!device)
+    return {
+      status: 401,
+      body: {
+        reason: "pairing_invalid",
+        message: "That pairing is unknown, used or expired. Make a new one on the host: arco pair",
+      },
+    }
+  host.log(
+    "remote",
+    `paired ${device.id} (${device.label}) with ${device.scopes.join(",")}${via === "relay" ? " through the relay" : ""}`,
+  )
+  return {
+    status: 200,
+    body: {
+      hostId: host.devices.hostId(),
+      hostKey: (await host.devices.identity()).publicJwk,
+      /** what the host calls itself, for a device that couldn't ask /health (pairing through a relay). */
+      hostLabel: host.label(),
+      relay: host.relay(),
+      deviceId: device.id,
+      label: device.label,
+      scopes: device.scopes,
+    },
+  }
+}
+
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST",
@@ -96,29 +142,9 @@ export function startRemote(host: RemoteHost, opts: { hostname: string; port: nu
           failures.push(now)
           return json(400, { reason: "invalid_arguments", message: "Send JSON: secret, publicKey, label." })
         }
-        const device = await host.devices.redeem(body.secret, body.publicKey, {
-          label: body.label,
-          platform: body.platform,
-          via: "pairing",
-        })
-        if (device === "key_in_use")
-          return json(409, { reason: "key_in_use", message: "This device's key is already paired with this host." })
-        if (!device) {
-          failures.push(now)
-          return json(401, {
-            reason: "pairing_invalid",
-            message: "That pairing is unknown, used or expired. Make a new one on the host: arco pair",
-          })
-        }
-        host.log("remote", `paired ${device.id} (${device.label}) with ${device.scopes.join(",")}`)
-        return json(200, {
-          hostId: host.devices.hostId(),
-          hostKey: (await host.devices.identity()).publicJwk,
-          relay: host.relay(),
-          deviceId: device.id,
-          label: device.label,
-          scopes: device.scopes,
-        })
+        const answer = await redeemPairing(host, body, "pairing")
+        if (answer.status === 401) failures.push(now)
+        return json(answer.status, answer.body)
       }
       if (req.method === "GET") {
         const page = webAppResponse(url.pathname)
