@@ -8,6 +8,7 @@ import { cn } from "../../ui/cn.ts"
 import { RelativeTime } from "../../ui/misc.tsx"
 import { toastError } from "../../ui/toast.tsx"
 import { Loading, Note, Row, Section, useAsk } from "./parts.tsx"
+import { compactCount } from "../../lib/format.ts"
 
 function Bar({ pct }: { pct: number }) {
   return (
@@ -21,9 +22,8 @@ function Bar({ pct }: { pct: number }) {
 }
 
 const money = (n: number | null) => (n == null ? "unknown" : `$${n.toFixed(n < 10 ? 2 : 0)}`)
-const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 })
 const tokens = (t: { input: number; output: number; cacheRead: number } | null) =>
-  t ? `${compact.format(t.input + t.output + t.cacheRead)} tokens` : "tokens unknown"
+  t ? `${compactCount(t.input + t.output + t.cacheRead)} tokens` : "tokens unknown"
 
 export function Usage({ host }: { host: HostView }) {
   const accounts = useAsk(host, "account.list", {})

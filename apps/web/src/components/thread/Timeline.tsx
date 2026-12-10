@@ -12,6 +12,7 @@ import { CopyButton } from "./CodeBlock.tsx"
 import { FindBar } from "./FindBar.tsx"
 import { Markdown } from "./Markdown.tsx"
 import { WorkGroup } from "./WorkGroup.tsx"
+import { compactCount } from "../../lib/format.ts"
 
 type Step = Extract<ChatItem, { kind: "tool" | "thinking" }>
 type Row = { kind: "item"; item: ChatItem } | { kind: "work"; id: string; steps: Step[] }
@@ -138,7 +139,7 @@ function seconds(ms: number) {
 
 function TurnRow({ it, onChanges }: { it: Extract<ChatItem, { kind: "turn" }>; onChanges?: (at: number) => void }) {
   const parts = [it.model ?? it.agent, seconds(it.durationMs)]
-  if (it.tokens) parts.push(`${Math.round((it.tokens.input + it.tokens.output) / 1000)}k tokens`)
+  if (it.tokens) parts.push(`${compactCount(it.tokens.input + it.tokens.output)} tokens`)
   if (it.costUSD != null) parts.push(`$${it.costUSD.toFixed(it.costUSD < 1 ? 3 : 2)}`)
   return (
     <div className="flex items-center gap-2 text-[11px] text-muted-foreground/80">
