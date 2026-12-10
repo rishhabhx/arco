@@ -7,6 +7,19 @@ What changed in each release of arco, newest first. The format follows
 
 ### Added
 
+- arco's chat (the arco agent's, and any chat session) does more with what you write:
+  - A message written while the agent works waits for its turn to end, shown as queued: ctrl+e writes the last one
+    again, and picking one (ctrl+↑) sends it now or takes it back. alt+⏎ steers instead: the turn ends and your
+    message goes in at once. `[chat] followUp = "steer"` in config.toml swaps the two.
+  - ↑ brings back your earlier messages, and ctrl+s puts what you're writing aside for later (ctrl+s with nothing
+    written brings it back). What you were writing stays with its chat when you look elsewhere.
+  - `@` offers the folder's files and arco's sessions, `#` the repository's open pull requests; the agent is told
+    what each one is (the file's path, the session's state and folder, the pull request's title and branch).
+  - Pick a message (ctrl+↑): edit one of yours, and the chat goes on from there with what came after set aside;
+    fork a new chat from a reply; copy any of them.
+  - Tool calls in a row fold into one line (⏎ or a click opens them), ctrl+t hides tool calls and thinking
+    altogether, and ctrl+f finds what the chat said.
+  - Replies being written draw smoothly: only the part still being written is drawn again.
 - Agents act on their pull request themselves, with new tools every agent arco starts has: `pr_status` (open,
   mergeable, review, auto-merge and each check that hasn't passed), `ci_logs` (the end of each failed GitHub Actions
   job's failed steps), `ci_rerun` (run the failed jobs again), `pr_update_branch` (bring the base in, by merge or
@@ -34,6 +47,8 @@ What changed in each release of arco, newest first. The format follows
 
 ### Fixed
 
+- A chat no longer loses a reply when its agent starts a new conversation and names a reply the way an earlier one
+  was named (some agents count their ids from 1 in each process).
 - A chat's replies after a switch to another model of the same agent are labelled with that model, not the one before.
 - A chat on an agent over ACP no longer shows the agent's earlier messages again when it reopens its conversation
   (ACP agents replay it while loading).

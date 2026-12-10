@@ -83,7 +83,14 @@ Everything arco can do. The CLI and the dashboard stay thin.
   coming back, it goes on in it and is given only what it missed; one new to the chat, or whose conversation can't
   be opened, is given the conversation so far. What's left out to save room is said by number, and the agent reads it
   with `read_conversation` (`chat.read`; every chat's agent has it, `agents/mcp/chat.ts`). The arco agent is a chat:
-  arco's own, and one per project (`daemon/orchestrator.ts`, its project in `meta.project`).
+  arco's own, and one per project (`daemon/orchestrator.ts`, its project in `meta.project`). A message written while
+  a turn runs waits in the engine's queue (its item `queued`); it can be taken back (`withdrawn`), or sent now, which
+  ends the turn, as a steer does. An edit from an earlier message marks it and what follows `rewound`, clears
+  `meta.chatThreads`, and the next conversation is given the chat before it; a fork is a new chat with the items up to
+  a reply (`meta.forkedFrom`). Nothing is deleted from the log, and `context.ts` leaves set-aside items out. Items an
+  agent's process names are prefixed with that driver's run, since some agents count their ids from 1 in each
+  process. `@` and `#` in a message (`chat/mentions.ts`, `daemon/mentions.ts`) are offered while writing
+  (`chat.mentions`) and explained to the agent with the message.
 - `git/`: worktrees, diffs, merges, and the env files a new worktree gets (`env.ts`: every untracked `.env*` in the
   main checkout, nested ones too). `coordination/`: reviews, handoffs (with `conversation.ts`, which reads each
   agent's record into the conversation the next agent gets), sub-agents, the arco agent (`orchestrator.ts`: the chat
@@ -126,8 +133,12 @@ agent is mid-turn, and quits asking the CLI to run the dashboard again after an 
 - `ui/`: what every screen uses: colours and status looks (`theme.ts`), icons, cards, meters and charts, the
   picker, the wordmark and the shuffling pixel field behind it (`art.ts`, `field.ts`), what an embedded terminal
   needs (`terminal.ts`), the mouse (`mouse.ts`: a click selects or opens, the wheel scrolls, a drag copies), the
-  clipboard (`clipboard.ts`), and a chat (`chat/`: `view.tsx` draws one, for the Agent tab and a chat session in a
-  dashboard; `state.ts` follows its items; `picker.tsx` chooses what it runs on).
+  clipboard (`clipboard.ts`), what's remembered of how screens were left (`uistate.ts`), and a chat (`chat/`:
+  `view.tsx` draws one, for the Agent tab and a chat session in a dashboard, with find and the message cursor;
+  `items.tsx` its rows, a reply drawn block by block so only the one being written changes; `composer.tsx` the box,
+  with earlier messages, what's put aside (`stash.ts`), mentions and edits; `logic.ts` what's worked out apart from
+  drawing; `state.ts` follows its items, putting a stream's pieces in once a frame; `picker.tsx` chooses what it runs
+  on).
 
 A screen with parts follows the daemon's pattern: `x.tsx` is its entry and `x/` holds its parts, each given the
 screen's state and doing one thing. The home tabs and the dashboard share code only through `ui/`.
