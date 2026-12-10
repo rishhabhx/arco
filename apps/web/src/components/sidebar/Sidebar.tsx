@@ -20,7 +20,7 @@ import {
   Settings,
   SquarePen,
 } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useLocal } from "../../lib/local.ts"
 import { navigate, newPath, type Route } from "../../router.ts"
 import { type ProjectGroup, useObservable, useWorkspace } from "../../state.ts"
@@ -29,7 +29,9 @@ import { cn } from "../../ui/cn.ts"
 import { Kbd, MOD } from "../../ui/misc.tsx"
 import { Tip } from "../../ui/tooltip.tsx"
 import { openPalette } from "../palette/CommandPalette.tsx"
+import { SelectionBar } from "./SelectionBar.tsx"
 import { ThreadRow } from "./ThreadRow.tsx"
+import { type Picked, selection } from "../../lib/selection.ts"
 
 const FIRST = 6
 
@@ -66,12 +68,14 @@ function Group({
   hideDone,
   pinned,
   onPin,
+  order,
 }: {
   g: ProjectGroup
   route: Route
   hideDone: boolean
   pinned: boolean
   onPin: () => void
+  order: Picked[]
 }) {
   const key = `${g.host.host.hostId}:${g.path}`
   const [folded, setFolded] = useLocal<boolean>(`fold.${key}`, false)
@@ -116,6 +120,7 @@ function Group({
               host={g.host}
               s={s}
               active={route.name === "thread" && route.sessionId === s.id && route.hostId === g.host.host.hostId}
+              shown={order}
             />
           ))}
           {threads.length === 0 && <p className="px-2 py-1.5 text-xs text-muted-foreground">No threads</p>}
@@ -149,6 +154,14 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
     .map((g, i) => ({ g, i }))
     .sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i)
     .map((x) => x.g)
+  const shown: Picked[] = sorted.flatMap((g) =>
+    (hideDone ? g.threads.filter((t) => !t.done) : g.threads).map((t) => ({ host: g.host, s: t })),
+  )
+  // a selected thread follows its host's updates, and leaves the selection when it's gone.
+  useEffect(() => {
+    const live = new Map(shown.map((p) => [`${p.host.host.hostId}\u0000${p.s.id}`, p.s]))
+    selection.keep((p) => live.get(`${p.host.host.hostId}\u0000${p.s.id}`) ?? null)
+  })
   let lastHost = ""
   return (
     <aside className="flex h-full w-full flex-col bg-sidebar">
@@ -227,6 +240,7 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
                 route={route}
                 hideDone={hideDone}
                 pinned={pins.includes(keyOf(g))}
+                order={shown}
                 onPin={() =>
                   setPins(pins.includes(keyOf(g)) ? pins.filter((k) => k !== keyOf(g)) : [...pins, keyOf(g)])
                 }
@@ -240,6 +254,7 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
           </p>
         )}
       </nav>
+      <SelectionBar />
       <div className="safe-bottom flex shrink-0 items-center gap-1 border-t px-2 py-2">
         <button
           type="button"

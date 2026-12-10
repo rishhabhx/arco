@@ -2,6 +2,7 @@
 import type { HostView } from "@arco/client"
 import type { SessionInfo } from "@arco/core/types"
 import { Archive, BellOff, Check, GitPullRequest, MoreHorizontal, Pencil, Square, Trash2, Undo2 } from "lucide-react"
+import { type Picked, selection, useSelection } from "../../lib/selection.ts"
 import { changedOf, prsOf, titleOf } from "../../lib/session.ts"
 import { navigate, threadPath } from "../../router.ts"
 import { cn } from "../../ui/cn.ts"
@@ -10,7 +11,20 @@ import { RelativeTime } from "../../ui/misc.tsx"
 import { DiffStatLabel, StatusIcon } from "../StatusIcon.tsx"
 import { threadActions } from "../thread/actions.ts"
 
-export function ThreadRow({ host, s, active }: { host: HostView; s: SessionInfo; active: boolean }) {
+export function ThreadRow({
+  host,
+  s,
+  active,
+  shown,
+}: {
+  host: HostView
+  s: SessionInfo
+  active: boolean
+  /** the threads as the sidebar shows them, for a shift+click range. */
+  shown: Picked[]
+}) {
+  const picked = useSelection()
+  const isPicked = picked.has(`${host.host.hostId}\u0000${s.id}`)
   const changed = changedOf(s)
   const pr = prsOf(s)[0]
   const act = threadActions(host, s)
@@ -18,12 +32,21 @@ export function ThreadRow({ host, s, active }: { host: HostView; s: SessionInfo;
     <div
       className={cn(
         "group relative flex h-8 items-center gap-2 rounded-md pl-2 pr-1 text-[13px] transition-colors",
-        active ? "bg-accent text-foreground" : "text-foreground/85 hover:bg-accent/60",
+        isPicked
+          ? "bg-primary/12 text-foreground ring-1 ring-primary/30 ring-inset"
+          : active
+            ? "bg-accent text-foreground"
+            : "text-foreground/85 hover:bg-accent/60",
       )}
     >
       <button
         type="button"
-        onClick={() => navigate(threadPath(host.host.hostId, s.id))}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey) return selection.toggle(host, s)
+          if (e.shiftKey) return selection.range(host, s, shown)
+          selection.clear()
+          navigate(threadPath(host.host.hostId, s.id))
+        }}
         className="absolute inset-0 rounded-md"
         aria-label={titleOf(s)}
       />
