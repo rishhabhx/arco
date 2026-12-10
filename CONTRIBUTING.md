@@ -114,6 +114,14 @@ Using AI tools is fine. What matters is that you understand the change and stand
 The maintainers release from a `vX.Y.Z` tag, often; the release workflow builds every platform and publishes to npm.
 Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for anything a user would notice.
 
+Each release also gets the other package managers' files, from its archives' checksums (`scripts/packages.ts`): a
+Homebrew formula and a Scoop manifest (attached to the release, and pushed to `rishhabhx/homebrew-tap` and
+`rishhabhx/scoop-bucket` when the repository has a `PACKAGES_TOKEN` secret that can push to them), WinGet manifests
+and the AUR's `arcocode-bin` (in `arcocode-packages-<version>.zip` on the release). WinGet: a pull request adding
+`winget/manifests/…` to microsoft/winget-pkgs (`winget validate --manifest <folder>` checks it first). AUR: the
+`aur/arcocode-bin` folder pushed to `ssh://aur@aur.archlinux.org/arcocode-bin.git`. An install through any of them is
+left to its package manager by `arco update`, which says that package manager's command.
+
 ## Security
 
 Please don't report a vulnerability in a public issue: see [SECURITY.md](SECURITY.md).

@@ -7,6 +7,9 @@ What changed in each release of arco, newest first. The format follows
 
 ### Added
 
+- Each release comes with a Homebrew formula, a Scoop manifest, WinGet manifests and an AUR package
+  (`arcocode-bin`), made from its archives and their checksums, so arco can be installed through those package
+  managers once they're published.
 - Your own keys: `~/.arco/keybindings.json` moves any of the dashboard's and the chat's keys by name, e.g.
   `{ "session.merge": "M", "chat.find": "ctrl+g", "dashboard.findSession": ["ctrl+k", "ctrl+p"] }` (null takes a key
   away). `arco keys` lists every name with its keys and what it does, and says what's wrong in the file; the
@@ -51,6 +54,9 @@ What changed in each release of arco, newest first. The format follows
 
 ### Fixed
 
+- `arco update` no longer takes an arco installed by a Linux distribution's package (the AUR's `arcocode-bin`) or by
+  Nix for one of its own: it leaves it to that package manager, as it does Homebrew's, Scoop's and WinGet's, and says
+  the command to update with (`brew upgrade arcocode`, `scoop update arcocode`, `winget upgrade rishhabhx.arcocode`).
 - A chat no longer loses a reply when its agent starts a new conversation and names a reply the way an earlier one
   was named (some agents count their ids from 1 in each process).
 - A chat's replies after a switch to another model of the same agent are labelled with that model, not the one before.
