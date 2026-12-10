@@ -12,6 +12,7 @@
 // gh repo view --json …          state.repo, else squash allowed
 // gh issue list --json … --state <s> [--search <q>]   state.issues (matching state; title containing the search)
 // gh issue view <n> --json …     that issue from state.issues, or "Could not resolve" (exit 1)
+// state.noRemote: every pr and issue command fails as gh does in a repository with no GitHub remote.
 // every call is appended to FAKE_GH_STATE + ".calls".
 const fs = require("node:fs")
 const path = require("node:path")
@@ -22,6 +23,10 @@ const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : 
 if (args[0] === "--version") {
   process.stdout.write("gh version 0.0.0 (stand-in)\n")
   process.exit(0)
+}
+if (state.noRemote && (args[0] === "pr" || args[0] === "issue")) {
+  process.stderr.write("no git remotes found\n")
+  process.exit(1)
 }
 if (args[0] === "pr" && args[1] === "view") {
   const pr = state.prs?.[`${path.basename(process.cwd())}:${args[2]}`] ?? state.prs?.[args[2]]

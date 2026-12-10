@@ -294,3 +294,6 @@ export async function deliverPr(d: Daemon, rt: Runtime) {
     delivered(d, rt)
   }
 }
+
+/** gh's way of saying the repository isn't on GitHub (no remote, or none GitHub knows). */
+export const NO_GITHUB_REMOTE = /no git remotes found|none of the git remotes .* point to a known GitHub host/i

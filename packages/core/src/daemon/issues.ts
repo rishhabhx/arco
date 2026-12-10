@@ -4,7 +4,7 @@
  */
 import path from "node:path"
 import { ArcoError } from "../protocol.ts"
-import { gh } from "./prs.ts"
+import { gh, NO_GITHUB_REMOTE } from "./prs.ts"
 
 export interface IssueRow {
   number: number
@@ -32,6 +32,8 @@ function needGh() {
 
 function failed(r: { err: string; out: string }): ArcoError {
   const said = (r.err.trim() || r.out.trim()).split("\n").slice(-3).join(" ").trim() || "no output"
+  if (NO_GITHUB_REMOTE.test(said))
+    return new ArcoError("no_github_remote", "This repository has no GitHub remote, so it has no issues.")
   if (/auth login|not logged/i.test(said))
     return new ArcoError("gh_signed_out", `gh isn't signed in: ${said}`, "gh auth login")
   return new ArcoError("gh_failed", `gh couldn't read the issues: ${said}`)

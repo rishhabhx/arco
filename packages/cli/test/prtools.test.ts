@@ -217,6 +217,11 @@ test.skipIf(!canRun)(
     const none = await run("pr", "status", s.id)
     expect(none.code).toBe(1)
     expect(none.err).toContain("no_pr")
+    // not on GitHub at all: said plainly.
+    setGh({ noRemote: true })
+    const off = await run("pr", "status", s.id)
+    expect(off.err).toContain("no_github_remote")
+    expect(off.err).not.toContain("gh pr view failed")
     const m = mcp(s.id)
     setGh({
       prs: {

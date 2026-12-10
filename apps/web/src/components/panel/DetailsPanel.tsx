@@ -106,12 +106,14 @@ function PrSection({ host, s }: { host: HostView; s: SessionInfo }) {
   }
 
   if (!st) {
-    if (error?.reason === "no_pr" || error?.reason === "no_branch")
-      return (
-        <p className="text-sm text-muted-foreground">
-          {error.reason === "no_pr" ? "No pull request yet." : "This thread works without a branch of its own."}
-        </p>
-      )
+    const plain: Record<string, string> = {
+      no_pr: "No pull request yet.",
+      no_branch: "This thread works without a branch of its own.",
+      no_github_remote: "No GitHub remote: this repository isn't on GitHub.",
+      gh_missing: "GitHub's gh isn't installed on the host.",
+      gh_signed_out: "gh isn't signed in on the host (gh auth login).",
+    }
+    if (error && plain[error.reason]) return <p className="text-sm text-muted-foreground">{plain[error.reason]}</p>
     if (error) return <p className="text-sm text-muted-foreground">{error.message}</p>
     return <Spinner />
   }

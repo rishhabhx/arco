@@ -85,4 +85,8 @@ test.skipIf(!canRun)("issues are listed by state and search, and one is read wit
 
   expect(await inChild("return I.getIssue(cwd, 99)")).toEqual({ error: "not_found" })
   expect(await inChild("return I.getIssue(cwd, 0)")).toEqual({ error: "invalid_arguments" })
+
+  // a repository that isn't on GitHub says so in plain words, not in gh's.
+  writeFileSync(state, JSON.stringify({ noRemote: true }))
+  expect(await inChild("return I.listIssues(cwd)")).toEqual({ error: "no_github_remote" })
 })

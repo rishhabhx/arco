@@ -11,7 +11,7 @@ import type { Daemon } from "../daemon.ts"
 import type { Runtime } from "./shared.ts"
 import { ArcoError } from "../protocol.ts"
 import { formatStatus, readStatus, STATUS_FIELDS, type PrStatus } from "../coordination/prstatus.ts"
-import { gh, prTargets, type PrTarget } from "./prs.ts"
+import { gh, NO_GITHUB_REMOTE, prTargets, type PrTarget } from "./prs.ts"
 
 export type { PrStatus } from "../coordination/prstatus.ts"
 
@@ -49,6 +49,8 @@ async function view(t: PrTarget): Promise<PrStatus> {
   if (r.code !== 0) {
     if (/no pull requests found/i.test(r.err))
       throw new ArcoError("no_pr", `There's no pull request for ${t.branch} yet.`, "arco pr <id>")
+    if (NO_GITHUB_REMOTE.test(r.err))
+      throw new ArcoError("no_github_remote", "This repository has no GitHub remote, so it has no pull requests.")
     throw new ArcoError("gh_failed", `gh pr view failed: ${ghFailure(r)}`)
   }
   return readStatus(t.repo, JSON.parse(r.out))
