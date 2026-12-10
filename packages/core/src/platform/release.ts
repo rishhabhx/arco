@@ -68,7 +68,8 @@ export function currentTarget(): Target | null {
  *   npm / bun / pnpm / yarn  a global install by that package manager
  *   npx                      a one-off run from npx's or bunx's cache (nothing to update)
  *   project                  a package in some project's node_modules (that project pins it)
- *   managed                  another package manager's folder (Homebrew, Scoop, WinGet)
+ *   managed                  another package manager's folder (Homebrew, Scoop, WinGet, a Linux distribution's
+ *                            package such as the AUR's, Nix)
  *   standalone               a single executable (the install scripts, `bun run install:local`)
  *   source                   running from a checkout with bun
  */
@@ -84,9 +85,7 @@ export function installKind(
   const p = exe.replace(/\\/g, "/").toLowerCase()
   if (p.includes("/_npx/") || p.includes("/.bun/install/cache/") || /\/bunx-[^/]*\//.test(p)) return "npx"
   if (!new RegExp(`/node_modules/${NPM_SCOPE}/[a-z0-9-]+/bin/arco(\\.exe)?$`).test(p)) {
-    return /\/(cellar|homebrew|linuxbrew)\/|\/scoop\/(apps|shims)\/|\/winget\/(packages|links)\//.test(p)
-      ? "managed"
-      : "standalone"
+    return managerOf(p) ? "managed" : "standalone"
   }
   if (p.includes("/.bun/install/global/")) return "bun"
   if (p.includes("/pnpm/global/")) return "pnpm"
@@ -98,6 +97,24 @@ export function installKind(
   // npm's global folder: <prefix>/lib/node_modules on Unix, %AppData%\npm\node_modules on Windows.
   return p.includes("/npm/node_modules/") || p.includes("/lib/node_modules/") ? "npm" : "project"
 }
+
+/**
+ * the package manager whose folder an executable is in: its name, and the exact command that updates arco through it
+ * (null when it depends on the system: a distribution's package, Nix).
+ */
+export function managerOf(exe: string): { name: string; command: string | null } | null {
+  const p = exe.replace(/\\/g, "/").toLowerCase()
+  if (/\/(cellar|homebrew|linuxbrew)\//.test(p)) return { name: "Homebrew", command: `brew upgrade ${NPM_PACKAGE}` }
+  if (/\/scoop\/(apps|shims)\//.test(p)) return { name: "Scoop", command: `scoop update ${NPM_PACKAGE}` }
+  if (/\/winget\/(packages|links)\//.test(p)) return { name: "WinGet", command: `winget upgrade ${WINGET_ID}` }
+  if (p.startsWith("/nix/store/")) return { name: "Nix", command: null }
+  // a distribution's package: the AUR's arcocode-bin (through an AUR helper), or another system package manager's.
+  if (/^\/usr\/(bin|lib|libexec|share)\//.test(p)) return { name: "your system's package manager", command: null }
+  return null
+}
+
+/** the WinGet package's id. */
+export const WINGET_ID = "rishhabhx.arcocode"
 
 /** running as the compiled single executable rather than from source. */
 export function isCompiled(): boolean {

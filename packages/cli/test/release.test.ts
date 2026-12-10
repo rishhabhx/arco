@@ -29,6 +29,7 @@ import {
   currentTarget,
   exeName,
   installKind,
+  managerOf,
   platformPackage,
 } from "../../core/src/platform/release.ts"
 import { cleanupMovedAside, replaceExecutable, untar, updateArco } from "../../core/src/platform/update.ts"
@@ -102,6 +103,23 @@ test("how arco was installed, from where its executable is", () => {
   expect(kind("/home/me/.bun/install/cache/@arcocode/linux-x64@1.0.0@@@1/bin/arco")).toBe("npx")
   expect(kind("/opt/homebrew/Cellar/arco/1.0.0/bin/arco")).toBe("managed")
   expect(kind("C:/Users/me/scoop/apps/arco/current/arco.exe")).toBe("managed")
+  expect(kind("C:/Users/me/AppData/Local/Microsoft/WinGet/Packages/rishhabhx.arcocode_x/arco.exe")).toBe("managed")
+  // a distribution's package (the AUR's arcocode-bin) and Nix own theirs; the install scripts' ~/.local/bin is arco's.
+  expect(kind("/usr/bin/arco")).toBe("managed")
+  expect(kind("/nix/store/abc-arcocode-1.0.0/bin/arco")).toBe("managed")
+  expect(kind("/usr/local/bin/arco")).toBe("standalone")
+  expect(kind("/home/me/.local/bin/arco")).toBe("standalone")
+  // each says how to update through it.
+  expect(managerOf("/opt/homebrew/Cellar/arcocode/1.0.0/bin/arco")).toEqual({
+    name: "Homebrew",
+    command: "brew upgrade arcocode",
+  })
+  expect(managerOf("C:\\Users\\me\\scoop\\apps\\arcocode\\current\\arco.exe")?.command).toBe("scoop update arcocode")
+  expect(managerOf("C:/Users/me/AppData/Local/Microsoft/WinGet/Links/arco.exe")?.command).toBe(
+    "winget upgrade rishhabhx.arcocode",
+  )
+  expect(managerOf("/usr/bin/arco")?.command).toBeNull()
+  expect(managerOf("/home/me/.local/bin/arco")).toBeNull()
   expect(kind("C:/Users/me/.local/bin/arco.exe")).toBe("standalone")
   expect(installKind("/x/bun", false)).toBe("source")
 })

@@ -26,6 +26,7 @@ import {
   currentTarget,
   exeName,
   installKind,
+  managerOf,
   isVersion,
   packageManagerCommand,
   platformPackage,
@@ -167,11 +168,14 @@ export async function updateArco(
       "This arco is a dependency of a project, which pins its version; update it there.",
       `npm install ${NPM_PACKAGE}@${to}`,
     )
-  if (install === "managed")
+  if (install === "managed") {
+    const m = managerOf(exe)
     throw new ArcoError(
       "managed_install",
-      `This arco (${exe}) was installed by another package manager; update it with that one.`,
+      `This arco (${exe}) was installed by ${m?.name ?? "another package manager"}; update it with that one${m?.name === "your system's package manager" ? ` (the AUR's ${NPM_PACKAGE}-bin: your AUR helper, e.g. yay -Syu)` : ""}.`,
+      m?.command ?? undefined,
     )
+  }
 
   cleanupMovedAside(exe)
   const command = packageManagerCommand(install, to)
