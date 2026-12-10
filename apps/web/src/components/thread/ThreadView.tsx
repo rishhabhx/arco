@@ -78,12 +78,14 @@ function ChatThread({
   zen,
   finding,
   setFinding,
+  onTurnChanges,
 }: {
   host: HostView
   s: SessionInfo
   zen: boolean
   finding: boolean
   setFinding: (v: boolean) => void
+  onTurnChanges: (at: number) => void
 }) {
   const store = useMemo(() => chatStore(host.conn, s.id), [host, s.id])
   useEffect(() => () => store.close(), [store])
@@ -138,6 +140,7 @@ function ChatThread({
           seen={seen}
           finding={finding}
           onCloseFind={() => setFinding(false)}
+          onTurnChanges={onTurnChanges}
           onQuote={
             canWrite
               ? (text) => {
@@ -291,6 +294,7 @@ export function ThreadView({ host, s, onMenu }: { host: HostView; s: SessionInfo
   const panel = wide ? kept : sheet
   const setPanel = wide ? setKept : setSheet
   const [width, setWidth] = useLocal<number>("panelWidth", 520)
+  const [focusAt, setFocusAt] = useState<number | null>(null)
   const dragging = useRef(false)
 
   useEffect(() => {
@@ -338,7 +342,17 @@ export function ThreadView({ host, s, onMenu }: { host: HostView; s: SessionInfo
           onFind={chat ? () => setFinding(true) : undefined}
         />
         {chat ? (
-          <ChatThread host={host} s={s} zen={zen} finding={finding} setFinding={setFinding} />
+          <ChatThread
+            host={host}
+            s={s}
+            zen={zen}
+            finding={finding}
+            setFinding={setFinding}
+            onTurnChanges={(at) => {
+              setFocusAt(at)
+              setPanel("diff")
+            }}
+          />
         ) : (
           <TerminalThread host={host} s={s} />
         )}
@@ -368,7 +382,7 @@ export function ThreadView({ host, s, onMenu }: { host: HostView; s: SessionInfo
               </Button>
             </div>
             {panel === "diff" ? (
-              <DiffPanel host={host} s={s} />
+              <DiffPanel host={host} s={s} focusAt={focusAt} />
             ) : panel === "details" ? (
               <DetailsPanel host={host} s={s} />
             ) : (

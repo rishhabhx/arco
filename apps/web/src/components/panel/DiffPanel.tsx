@@ -4,9 +4,10 @@
  */
 import type { HostView } from "@arco/client"
 import type { SessionInfo } from "@arco/core/types"
-import { ChevronDown, ChevronRight, FileDiff, RefreshCw } from "lucide-react"
+import { ChevronDown, ChevronRight, FileDiff, FlaskConical, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { type DiffFile, parseDiff } from "../../lib/diff.ts"
+import { useLocal } from "../../lib/local.ts"
 import { Button } from "../../ui/button.tsx"
 import { cn } from "../../ui/cn.ts"
 import { Empty, Spinner } from "../../ui/misc.tsx"
@@ -88,8 +89,16 @@ function FileBlock({ f, open, toggle, anchor }: { f: DiffFile; open: boolean; to
   )
 }
 
-export function DiffPanel({ host, s }: { host: HostView; s: SessionInfo }) {
+/** tests, by the usual names: a folder of them, or a file named as one. */
+export const isTestPath = (p: string) =>
+  /(^|\/)(__tests__|tests?|spec|specs|e2e)\//i.test(p) ||
+  /\.(test|spec)\.[a-z0-9]+$/i.test(p) ||
+  /(_test\.(go|py|rb|exs?)|Tests?\.(cs|java|kt|swift))$/.test(p) ||
+  /(^|\/)test_[^/]+\.py$/.test(p)
+
+export function DiffPanel({ host, s, focusAt }: { host: HostView; s: SessionInfo; focusAt?: number | null }) {
   const [turn, setTurn] = useState<number | null>(null)
+  const [hideTests, setHideTests] = useLocal("diff.hideTests", false)
   const [turns, setTurns] = useState<Turn[]>([])
   const [data, setData] = useState<{ patch: string; truncated: boolean; held?: string[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -121,7 +130,16 @@ export function DiffPanel({ host, s }: { host: HostView; s: SessionInfo }) {
       .catch(() => setTurns([]))
   }, [host, s.id, s.lastActivityAt])
 
-  const files = useMemo(() => (data ? parseDiff(data.patch) : []), [data])
+  // a turn asked for from the chat: the first whose changes were taken at or after it ended.
+  useEffect(() => {
+    const known = turns.filter((x) => x.files !== null)
+    if (!focusAt || !known.length) return
+    setTurn((known.find((x) => x.at >= focusAt - 2000) ?? known[known.length - 1]!).n)
+  }, [focusAt, turns])
+
+  const all = useMemo(() => (data ? parseDiff(data.patch) : []), [data])
+  const tests = all.filter((f) => isTestPath(f.path)).length
+  const files = hideTests ? all.filter((f) => !isTestPath(f.path)) : all
   const plus = files.reduce((n, f) => n + f.plus, 0)
   const minus = files.reduce((n, f) => n + f.minus, 0)
 
@@ -149,6 +167,13 @@ export function DiffPanel({ host, s }: { host: HostView; s: SessionInfo }) {
           </span>
         )}
         <span className="flex-1" />
+        {tests > 0 && (
+          <Tip content={hideTests ? `Show ${tests} test ${tests === 1 ? "file" : "files"}` : "Hide test files"}>
+            <Button variant={hideTests ? "outline" : "ghost"} size="icon-sm" onClick={() => setHideTests(!hideTests)}>
+              <FlaskConical />
+            </Button>
+          </Tip>
+        )}
         {loading && <Spinner className="size-3.5" />}
         <Tip content="Refresh">
           <Button variant="ghost" size="icon-sm" onClick={load}>
@@ -183,7 +208,12 @@ export function DiffPanel({ host, s }: { host: HostView; s: SessionInfo }) {
             Another program held {data.held.length} file(s); they show as git last had them.
           </p>
         )}
-        {!error && data && files.length === 0 && (
+        {hideTests && tests > 0 && (
+          <p className="border-b px-3 py-2 text-xs text-muted-foreground">
+            {tests} test {tests === 1 ? "file" : "files"} hidden.
+          </p>
+        )}
+        {!error && data && all.length === 0 && (
           <Empty icon={<FileDiff />} title="No changes yet">
             What the agent changes shows up here.
           </Empty>

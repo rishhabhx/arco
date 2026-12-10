@@ -10,6 +10,8 @@ import {
   FolderGit2,
   MonitorSmartphone,
   PanelLeftClose,
+  Pin,
+  PinOff,
   Plus,
   Search,
   GitPullRequest,
@@ -58,7 +60,19 @@ function HostHeader({ group }: { group: ProjectGroup }) {
   )
 }
 
-function Group({ g, route, hideDone }: { g: ProjectGroup; route: Route; hideDone: boolean }) {
+function Group({
+  g,
+  route,
+  hideDone,
+  pinned,
+  onPin,
+}: {
+  g: ProjectGroup
+  route: Route
+  hideDone: boolean
+  pinned: boolean
+  onPin: () => void
+}) {
   const key = `${g.host.host.hostId}:${g.path}`
   const [folded, setFolded] = useLocal<boolean>(`fold.${key}`, false)
   const [more, setMore] = useState(false)
@@ -73,7 +87,17 @@ function Group({ g, route, hideDone }: { g: ProjectGroup; route: Route; hideDone
           <FolderGit2 className="size-4 shrink-0" />
           <span className="truncate font-medium text-foreground/90">{g.name}</span>
           {folded && threads.length > 0 && <span className="text-[11px]">{threads.length}</span>}
+          {pinned && <Pin className="size-3 shrink-0 text-muted-foreground/70 group-hover:hidden" />}
         </button>
+        <Tip content={pinned ? "Unpin" : "Pin to the top"}>
+          <button
+            type="button"
+            onClick={onPin}
+            className="hidden size-6 items-center justify-center rounded hover:bg-accent hover:text-foreground group-hover:flex"
+          >
+            {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+          </button>
+        </Tip>
         <Tip content="New thread here">
           <button
             type="button"
@@ -113,6 +137,18 @@ function Group({ g, route, hideDone }: { g: ProjectGroup; route: Route; hideDone
 export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void }) {
   const { hosts, groups } = useWorkspace()
   const [hideDone, setHideDone] = useLocal("hideDone", false)
+  const [pins, setPins] = useLocal<string[]>("pinned", [])
+  const keyOf = (g: ProjectGroup) => `${g.host.host.hostId}:${g.path}`
+  // pinned projects lead their host's list, in the order they were pinned.
+  const order = new Map(hosts.map((h, i) => [h.host.hostId, i]))
+  const rank = (g: ProjectGroup) => {
+    const p = pins.indexOf(keyOf(g))
+    return (order.get(g.host.host.hostId) ?? 0) * 1e6 + (p >= 0 ? p : 1e5)
+  }
+  const sorted = groups
+    .map((g, i) => ({ g, i }))
+    .sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i)
+    .map((x) => x.g)
   let lastHost = ""
   return (
     <aside className="flex h-full w-full flex-col bg-sidebar">
@@ -180,13 +216,21 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
         ))}
       </div>
       <nav className="mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-        {groups.map((g) => {
+        {sorted.map((g) => {
           const header = hosts.length > 1 && g.host.host.hostId !== lastHost
           lastHost = g.host.host.hostId
           return (
             <div key={`${g.host.host.hostId}:${g.path}`}>
               {header && <HostHeader group={g} />}
-              <Group g={g} route={route} hideDone={hideDone} />
+              <Group
+                g={g}
+                route={route}
+                hideDone={hideDone}
+                pinned={pins.includes(keyOf(g))}
+                onPin={() =>
+                  setPins(pins.includes(keyOf(g)) ? pins.filter((k) => k !== keyOf(g)) : [...pins, keyOf(g)])
+                }
+              />
             </div>
           )
         })}

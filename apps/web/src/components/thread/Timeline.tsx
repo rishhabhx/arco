@@ -3,7 +3,7 @@
  * and where each turn ended. it follows the bottom while you're there, and offers a way back when you're not.
  */
 import type { ChatItem } from "@arco/core/chat/types"
-import { ArrowDown, GitFork, Pencil, Quote, ShieldAlert } from "lucide-react"
+import { ArrowDown, FileDiff, GitFork, Pencil, Quote, ShieldAlert } from "lucide-react"
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "../../ui/button.tsx"
 import { cn } from "../../ui/cn.ts"
@@ -136,7 +136,7 @@ function seconds(ms: number) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
 }
 
-function TurnRow({ it }: { it: Extract<ChatItem, { kind: "turn" }> }) {
+function TurnRow({ it, onChanges }: { it: Extract<ChatItem, { kind: "turn" }>; onChanges?: (at: number) => void }) {
   const parts = [it.model ?? it.agent, seconds(it.durationMs)]
   if (it.tokens) parts.push(`${Math.round((it.tokens.input + it.tokens.output) / 1000)}k tokens`)
   if (it.costUSD != null) parts.push(`$${it.costUSD.toFixed(it.costUSD < 1 ? 3 : 2)}`)
@@ -144,6 +144,15 @@ function TurnRow({ it }: { it: Extract<ChatItem, { kind: "turn" }> }) {
     <div className="flex items-center gap-2 text-[11px] text-muted-foreground/80">
       {it.end !== "completed" && <span className="rounded bg-muted px-1.5 py-0.5 text-foreground/70">{it.end}</span>}
       <span>{parts.join(" · ")}</span>
+      {onChanges && (
+        <button
+          type="button"
+          onClick={() => onChanges(it.at)}
+          className="inline-flex items-center gap-1 rounded px-1 hover:bg-accent hover:text-foreground"
+        >
+          <FileDiff className="size-3" /> Changes
+        </button>
+      )}
     </div>
   )
 }
@@ -168,6 +177,7 @@ export function Timeline({
   finding,
   onCloseFind,
   onQuote,
+  onTurnChanges,
 }: {
   items: ChatItem[]
   running: boolean
@@ -181,6 +191,8 @@ export function Timeline({
   onCloseFind?: () => void
   /** a selection in the agent's words, to quote in the composer. */
   onQuote?: (text: string) => void
+  /** a turn's "Changes": opens what that turn changed. */
+  onTurnChanges?: (at: number) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -237,7 +249,7 @@ export function Timeline({
       case "approval":
         return <ApprovalRow key={it.id} it={it} act={act} />
       case "turn":
-        return <TurnRow key={it.id} it={it} />
+        return <TurnRow key={it.id} it={it} onChanges={onTurnChanges} />
       case "notice":
         return <NoticeRow key={it.id} it={it} />
       default:
