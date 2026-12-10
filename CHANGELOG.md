@@ -32,6 +32,9 @@ What changed in each release of arco, newest first. The format follows
     thread needs you. Pages for pull requests, pipeline runs and this week's activity, and settings per host:
     accounts, usage and plan limits, projects with their scripts and schedules, devices (pairing with a QR code),
     skills and plugins, integrations, and arco doctor's checks.
+  - In the web app: select several threads in the sidebar (ctrl or cmd+click, shift+click) to mark done, snooze,
+    stop or remove them together; comment on lines in the changes panel and add the comments to your message for
+    the agent; and an issues page lists a project's GitHub issues (through `gh`) and starts a thread on one.
   - `arco pair` shows its link as a QR code too, for a phone to scan.
   - Web push: in the web app's settings, a host's notices (a thread needs you, failed, finished) reach that browser
     even while arco isn't open, encrypted for it alone. `arco settings notify --test` reaches them too.
