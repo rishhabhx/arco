@@ -33,6 +33,8 @@ What changed in each release of arco, newest first. The format follows
     accounts, usage and plan limits, projects with their scripts and schedules, devices (pairing with a QR code),
     skills and plugins, integrations, and arco doctor's checks.
   - `arco pair` shows its link as a QR code too, for a phone to scan.
+  - Web push: in the web app's settings, a host's notices (a thread needs you, failed, finished) reach that browser
+    even while arco isn't open, encrypted for it alone. `arco settings notify --test` reaches them too.
 - Each release comes with a Homebrew formula, a Scoop manifest, WinGet manifests and an AUR package
   (`arcocode-bin`), made from its archives and their checksums, so arco can be installed through those package
   managers once they're published.
