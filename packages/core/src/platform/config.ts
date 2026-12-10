@@ -91,6 +91,13 @@ export interface UserConfig {
     /** give every agent arco starts the arco tools (arco mcp), so it can start sub-agents. */
     enabled: boolean
   }
+  chat: {
+    /**
+     * what ⏎ does in arco's chat while the agent works: "queue" waits for its turn to end; "steer" ends the turn and
+     * goes in at once. alt+⏎ does the other.
+     */
+    followUp: "queue" | "steer"
+  }
   sessions: {
     /**
      * when the daemon starts again after it stopped (an update, a restart, a crash, a reboot), the
@@ -195,6 +202,7 @@ const USER_DEFAULTS: UserConfig = {
   acp: { commands: {} },
   keys: { detach: "ctrl+]" },
   subagents: { enabled: true },
+  chat: { followUp: "queue" },
   sessions: { continueAfterRestart: true, resumeAtLimitReset: true, notify: true, watchPr: true, autoContinue: false },
   continue: { to: [] },
   notify: { desktop: true, bell: true, finished: true, ntfy: "", webhook: "" },

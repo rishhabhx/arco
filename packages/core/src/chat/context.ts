@@ -47,7 +47,8 @@ function lines(items: ChatItem[], from: number, to: number, skip?: (i: ChatItem)
   const out: Line[] = []
   for (let i = Math.max(0, from); i < Math.min(items.length, to); i++) {
     const it = items[i]!
-    if (skip?.(it)) continue
+    // what an edit set aside, and messages taken back from the queue, were never part of it.
+    if (it.rewound || it.withdrawn || skip?.(it)) continue
     const text = itemLine(it)
     if (text) out.push({ n: i + 1, text, said: it.kind !== "notice" })
   }
@@ -74,10 +75,25 @@ function fit(all: Line[], budget: number, keepFirst: boolean): string {
   return out.join("\n\n")
 }
 
-/** the conversation so far and the new message, for an agent taking it over. */
-export function takeoverPrompt(items: ChatItem[], text: string, budget = TAKEOVER_BUDGET): string {
-  return [
+/** why an agent is given a conversation it hasn't seen in its own: what it's told first. */
+const TAKEOVER_INTRO = {
+  takeover:
     "You're taking over a conversation the user was having in arco with another agent (or on another account). arco kept it; here it is, oldest first. Go on from where it is: don't redo what's done, and answer the user's new message below.",
+  edit: "The user went back in this arco conversation and changed one of their earlier messages, so it goes on from there: here's the conversation before that message, oldest first (what came after it was set aside; don't rely on it). Answer the user's message below, which replaces the one they changed.",
+  fork: "This conversation was forked in arco from another of the user's chats, at one of its replies: here it is up to that reply, oldest first. The other chat goes on separately. Go on from here, and answer the user's new message below.",
+} as const
+
+export type TakeoverWhy = keyof typeof TAKEOVER_INTRO
+
+/** the conversation so far and the new message, for an agent taking it over (or going on after an edit or a fork). */
+export function takeoverPrompt(
+  items: ChatItem[],
+  text: string,
+  budget = TAKEOVER_BUDGET,
+  why: TakeoverWhy = "takeover",
+): string {
+  return [
+    TAKEOVER_INTRO[why],
     "<conversation>",
     fit(lines(items, 0, items.length), budget, true),
     "</conversation>",

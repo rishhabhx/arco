@@ -22,10 +22,19 @@ interface Base {
    * own conversation is given leaves out what it said and did itself. on what an agent's turns make.
    */
   by?: string
+  /** set aside by an edit from an earlier message: kept in the log, out of the conversation. */
+  rewound?: boolean
+  /** a queued message taken back before its turn: kept in the log, never sent. */
+  withdrawn?: boolean
 }
 
 export type ChatItem =
-  | (Base & { kind: "user"; text: string })
+  | (Base & {
+      kind: "user"
+      text: string
+      /** waiting for the turn under way to end. */
+      queued?: boolean
+    })
   | (Base & {
       kind: "assistant"
       text: string
