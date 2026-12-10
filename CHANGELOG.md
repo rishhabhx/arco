@@ -7,6 +7,17 @@ What changed in each release of arco, newest first. The format follows
 
 ### Added
 
+- Remote access, the first part: other machines (and soon phones and browsers) can run arco's sessions on this one.
+  - `arco pair` makes a one-time link (5 minutes). On another machine, `arco hosts add '<link>'` pairs it, and
+    `arco --host <name>` then runs any command, or the dashboard, on this machine.
+  - Each device signs in with its own key and never sends a password or token. What it may do is chosen when it's
+    paired: `--scope operate` (the default) runs, answers and merges agents but can't type into terminals; `full`
+    can do everything; `read` only watches.
+  - `arco devices` lists them, and `arco devices rm` cuts one off at once. `arco serve on|off` says whether this
+    machine listens at all.
+  - It listens on this machine only (`[remote]` in config.toml). Reach it through `tailscale serve`, an SSH tunnel
+    or, later, arco's relay.
+  - A device on a slow connection never slows the others: its terminals catch up with a fresh screen.
 - Each release comes with a Homebrew formula, a Scoop manifest, WinGet manifests and an AUR package
   (`arcocode-bin`), made from its archives and their checksums, so arco can be installed through those package
   managers once they're published.

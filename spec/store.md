@@ -17,6 +17,9 @@ left, so both follow this.
 ## Columns that hold JSON or flags
 
 - `sessions.meta` and `events.data`: a JSON object, `{}` when empty.
+- `devices.scopes` and `pairings.scopes`: a JSON array of scope names; `devices.public_key`: a P-256 public JWK
+  (`kty`, `crv`, `x`, `y`). `pairings.hash` is the SHA-256 (base64url) of a pairing's secret, which isn't kept.
+- `host`: key-value rows about this host; `id` is its host id, made once.
 - `sessions.done` and `accounts.is_default`: 0 or 1.
 - Times (`created_at`, `updated_at`, `ts`, ...): milliseconds since the Unix epoch.
 

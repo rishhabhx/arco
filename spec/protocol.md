@@ -20,6 +20,9 @@ One daemon per arco home (`ARCO_HOME`, default `~/.arco`), listening on a local 
     paths outside ASCII included.
 - **`ARCO_SOCKET`**, when set, is the endpoint instead (a socket path, or a pipe name on Windows). Tests use it.
 
+A daemon may also listen for **remote devices** (below: WebSocket transport). A client never starts a daemon on
+another machine.
+
 A client that finds nothing listening may start the daemon: it runs the daemon command (`arco daemon run`, or the
 JSON argv in `ARCO_DAEMON_COMMAND`) detached, in the arco home, with no console window on Windows, then tries to
 connect again for up to 8 seconds.
@@ -122,6 +125,64 @@ The daemon answers the methods listed in `methods.json` (generated from the daem
 params and result are TypeScript types, inferred from its handler in `packages/core/src/api.ts`. Every method's
 behaviour is fixed by the end-to-end tests in `packages/cli/test`, which an implementation of the daemon runs by
 setting `ARCO_DAEMON_COMMAND`.
+
+## WebSocket transport (remote devices)
+
+A daemon with remote access on (`[remote] enabled`, `arco serve on`, or a device being paired) also listens on
+HTTP at `[remote] bind`:`[remote] port` (default `127.0.0.1:7178`; `ARCO_REMOTE_PORT` overrides the port, `0` for
+any free one). Reaching it from elsewhere (Tailscale, an SSH tunnel, a relay) is outside this protocol: those
+carry the bytes, and the device signs in the same way over each.
+
+### HTTP
+
+| Request | Answer |
+| --- | --- |
+| `GET /health` | `{"app": "arco", "hostId", "label", "version", "protocol"}`: nothing private. A device checks `hostId` before it sends a secret or signs anything. |
+| `POST /pair` `{"secret", "publicKey", "label"?, "platform"?}` | `200 {"hostId", "deviceId", "label", "scopes"}`; `401 pairing_invalid` (unknown, used or expired); `409 key_in_use`; `429 too_many_attempts` (20 failures a minute). |
+| `GET /ws` | the WebSocket upgrade. A request with an `Origin` whose host isn't the request's `Host` is refused (`403`). |
+
+- **Pairing:** the host makes a one-time secret (32 random bytes, base64url), valid 5 minutes by default (1 to 60),
+  and keeps only its SHA-256. A pairing link is `<listener>/#pair=<secret>&host=<hostId>`: the secret is in the
+  fragment, so it never reaches a server that serves the page.
+- **`publicKey`** is the device's ECDSA P-256 public key as a JWK (`kty`, `crv`, `x`, `y`). The device keeps the
+  private half (a browser: non-extractable, in IndexedDB).
+- The label given when the pairing was made wins over the device's own.
+
+### Frames and signing in
+
+- Each binary WebSocket message carries whole frames, as on the local socket (one or more). Text messages are
+  refused (close 1003).
+- On open, the daemon sends the event **`auth.challenge`** `{"nonce", "hostId"}`.
+- The device answers with the request **`auth`** `{"deviceId", "signature"}`:
+  - the signature is ECDSA P-256 with SHA-256, IEEE P1363 (`r || s`), base64url;
+  - it is over the UTF-8 text `arco-auth/1\n<hostId>\n<nonce>\n<deviceId>`;
+  - the result is `{"hostId", "deviceId", "label", "scopes"}`.
+- **Before signing in:**
+  - every other request fails with `unauthorized`, and DATA frames are dropped;
+  - three failed `auth` requests close the connection.
+- **After signing in:** `hello` and the rest go as on the local socket. No token is ever sent; a device signs each
+  connection's own nonce.
+
+### Scopes
+
+- A device has some of `read`, `operate`, `terminal` and `admin`. `arco pair --scope` grants `read`, `operate`
+  (`read` + `operate`, the default) or `full` (all four).
+- **Every method declares the scope it needs** in `packages/core/src/remote/scopes.ts`. The type requires all of
+  them, and a test checks the table against `methods.json`. Some are `none` (`auth`, `hello`) or `local` (`hook`:
+  never remote).
+- A request beyond the device's scopes fails with `forbidden`.
+- **Typing needs `terminal`:** DATA frames into a terminal, `session.attach` with `interactive`, `session.claim`
+  and `session.resize` with `claim`. Without it, a device can watch terminals without typing into them or changing
+  their size.
+- A revoked device's connections close at once, and it can't sign in again.
+
+### Flow control
+
+- A connection with more than 1 MiB unsent is **behind** until it's under 256 KiB again. While behind:
+  - its terminals skip output, and each then gets the screen as it is (the same clear-and-snapshot an attach
+    gets);
+  - its `session.updated` events wait, only the latest per session kept, and are sent once it catches up.
+- Responses and other events always go.
 
 ## Changing the protocol
 

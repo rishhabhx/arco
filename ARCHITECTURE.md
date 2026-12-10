@@ -109,6 +109,16 @@ Everything arco can do. The CLI and the dashboard stay thin.
   key through `remap`, which turns a moved key into the default its code knows and drops a default moved away, so
   the dashboard's and the chat's handlers keep reading the defaults.
 
+- `remote/`: remote access. `server.ts` is the daemon's listener for paired devices (`arco serve`: HTTP for
+  `/health` and `/pair`, a WebSocket per connection carrying the same frames as the local socket); `devices.ts`
+  keeps the host's id, its devices and one-time pairings in the store; `keys.ts` is the P-256 signing a device
+  signs in with (WebCrypto, so it runs in a browser too); `scopes.ts` says what each request needs from a device
+  (`read`, `operate`, `terminal`, `admin`, or `local`: never remote). `identity.ts` and `connect.ts` are the other
+  side: this machine as a device of other hosts (its key, `~/.arco/hosts.json`, `arco --host`). A remote
+  connection's `Conn.principal` is pending until it answers the host's challenge (`daemon/handlers/remote.ts`
+  `auth`), then the device's. `daemon/flow.ts` keeps a connection that can't keep up from holding more than about a
+  megabyte: its terminals skip output and repaint once it catches up, its sessions' updates wait.
+
 ### packages/cli
 
 `main.ts` and `cli.ts` as above; `commands/<area>.ts` (sessions, changes, review, subagents, projects, accounts,
@@ -197,6 +207,10 @@ Rules the code keeps everywhere. Change one only on purpose, and update this fil
 - **Agents' own files are read, not rewritten.** When a conversation moves to another account, arco copies its
   record into that account's profile and edits only the copy. In an agent's configuration it adds and removes only
   its own entries (hooks, MCP servers, skill links).
+- **Every request says what a remote device needs to make it** (`remote/scopes.ts`, checked against
+  `spec/methods.json`). The local socket is the OS user and may do everything; a device may do what its scopes
+  allow, and nothing before it has signed in. No reusable secret (a token, a password) is ever sent: a device signs
+  each connection's challenge with its key.
 - **Tests are isolated.** No test uses the real `~/.arco`, the default socket, or an agent's real home.
 
 ## Cross-cutting concerns
