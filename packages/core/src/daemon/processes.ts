@@ -1,4 +1,5 @@
 /** sessions' processes: creating a session, starting its agent in a PTY, reading its screen, and its exit. */
+import { sendOutput } from "./flow.ts"
 import path from "node:path"
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
@@ -13,7 +14,7 @@ import {
   queueOf,
 } from "./shared.ts"
 import { ensureDir, hookCommand, paths, selfCommand, socketPath } from "../platform/paths.ts"
-import { ArcoError, encodeData } from "../protocol.ts"
+import { ArcoError } from "../protocol.ts"
 import { PtyProcess } from "../terminal/pty.ts"
 import { adapterFor, newAgentSessionId, resolveArgv } from "../agents/adapters.ts"
 import { accountEnv, resolveAccount } from "../accounts/accounts.ts"
@@ -398,7 +399,7 @@ export function onOutput(d: Daemon, rt: Runtime, data: Uint8Array) {
   if (rt.pty && !rt.pty.answersQueries) rt.replyGate.noteOutput(data)
   for (const ch of rt.channels) {
     if (ch.pending) ch.pending.push(data)
-    else if (!ch.conn.socket.destroyed) ch.conn.socket.write(encodeData(ch.id, data))
+    else sendOutput(ch, data)
   }
   rt.info.lastActivityAt = Date.now()
   rt.activityDirty = true

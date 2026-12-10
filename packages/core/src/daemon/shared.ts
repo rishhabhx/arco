@@ -1,23 +1,48 @@
 /** what the daemon's modules share: the session runtime, its limits and timings, and small helpers. */
-import type net from "node:net"
 import path from "node:path"
 import { existsSync, openSync, readdirSync, readFileSync, readSync, closeSync, statSync, appendFileSync } from "node:fs"
 import { paths } from "../platform/paths.ts"
-import { ArcoError, type FrameDecoder } from "../protocol.ts"
+import { ArcoError, type FrameDecoder, type Message } from "../protocol.ts"
 import type { Mirror, PtyProcess } from "../terminal/pty.ts"
 import { parseColors, type ReplyGate, type TerminalColors } from "../terminal/replies.ts"
 import type { PrSnapshot } from "../coordination/prwatch.ts"
 import type { ChatEngine } from "./chat.ts"
+import type { Scope } from "../remote/scopes.ts"
 import { antigravitySetupStatus, ensureAntigravitySetup, removeAntigravitySetup } from "../agents/antigravity.ts"
 import { ensureGrokSetup, grokSetupStatus, removeGrokSetup } from "../agents/grok.ts"
 import type { AccountStatus, AgentKind, SessionInfo, UsageInfo } from "../types.ts"
 
+/** what a connection writes to: the local socket or pipe, or a remote device's WebSocket (remote/server.ts). */
+export interface ConnSocket {
+  write(data: Uint8Array): unknown
+  readonly destroyed: boolean
+  destroy(): void
+  /** bytes written but not yet sent on (a WebSocket's buffer); the local socket doesn't say. */
+  buffered?(): number
+}
+
+/**
+ * who is on a connection. the local socket is the OS user and may do everything; a remote connection is pending
+ * until its device signs the host's challenge (the auth request), then may do what the device's scopes allow.
+ */
+export type Principal =
+  | { kind: "local" }
+  | { kind: "pending"; nonce: string; failures: number }
+  | { kind: "device"; deviceId: string; label: string; scopes: Scope[] }
+
 export interface Conn {
-  socket: net.Socket
+  socket: ConnSocket
   decoder: FrameDecoder
   channels: Map<number, Channel>
   subscribed: boolean
   client: string
+  principal: Principal
+  /**
+   * the connection can't keep up (a phone on a slow network): its terminals skip output and get the screen as it is
+   * once it catches up, and its sessions' updates wait, the latest of each kept (daemon/flow.ts).
+   */
+  behind: boolean
+  held: Map<string, Message>
 }
 
 export interface Channel {
@@ -30,6 +55,8 @@ export interface Channel {
   claimedAt: number
   /** live output buffered while the attach snapshot is in flight. */
   pending: Uint8Array[] | null
+  /** output was skipped while its connection was behind: it gets the screen again once it catches up. */
+  stale?: boolean
 }
 
 export interface Runtime {

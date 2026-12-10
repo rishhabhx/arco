@@ -180,6 +180,20 @@ export interface UserConfig {
     /** "weekly": a research agent looks for new skills and plugins for each saved project once a week (spends tokens). */
     scout: "off" | "weekly"
   }
+  remote: {
+    /**
+     * listen for paired devices (phones, browsers, other machines) over HTTP and WebSocket. off until you pair a
+     * device or turn it on: arco serve.
+     */
+    enabled: boolean
+    /** the port it listens on. */
+    port: number
+    /**
+     * the address it listens on: loopback by default, reached through tailscale serve, an SSH tunnel or a relay,
+     * which carry it encrypted. devices sign in with their keys whichever way they come.
+     */
+    bind: string
+  }
 }
 
 const REPO_DEFAULTS: RepoConfig = {
@@ -211,6 +225,7 @@ const USER_DEFAULTS: UserConfig = {
   display: { icons: "plain" },
   updates: { check: true, auto: false },
   skills: { refresh: true, catalogs: [], hide: [], scout: "off" },
+  remote: { enabled: false, port: 7178, bind: "127.0.0.1" },
 }
 
 function readToml(file: string): Record<string, any> {
@@ -331,6 +346,13 @@ export function saveNaming(patch: Partial<UserConfig["naming"]>, file = paths.co
 export function savePower(patch: Partial<UserConfig["power"]>, file = paths.config): UserConfig["power"] {
   const next = { ...loadUserConfig().power, ...patch }
   saveTable("power", next, file)
+  return next
+}
+
+/** change ~/.arco/config.toml's [remote] table, the rest of the file as it was. */
+export function saveRemote(patch: Partial<UserConfig["remote"]>, file = paths.config): UserConfig["remote"] {
+  const next = { ...loadUserConfig().remote, ...patch }
+  saveTable("remote", next, file)
   return next
 }
 

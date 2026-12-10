@@ -15,15 +15,7 @@ import net from "node:net"
 import { existsSync, mkdirSync, statSync, writeFileSync, rmSync } from "node:fs"
 import { Store } from "./platform/store.ts"
 import { ensureDir, paths, socketPath } from "./platform/paths.ts"
-import {
-  ArcoError,
-  encodeJson,
-  FRAME_DATA,
-  FrameDecoder,
-  type Message,
-  PROTOCOL_VERSION,
-  type Request,
-} from "./protocol.ts"
+import { ArcoError, FRAME_DATA, FrameDecoder, type Message, PROTOCOL_VERSION, type Request } from "./protocol.ts"
 import { VERSION } from "./version.ts"
 import { isCompiled } from "./platform/release.ts"
 import { cleanupMovedAside } from "./platform/update.ts"
@@ -46,6 +38,10 @@ import type { ProbeState } from "./daemon/probes.ts"
 import { skillsHandlers } from "./daemon/handlers/skills.ts"
 import { agentHandlers } from "./daemon/handlers/agent.ts"
 import { chatHandlers } from "./daemon/handlers/chat.ts"
+import { remoteHandlers, startListening } from "./daemon/handlers/remote.ts"
+import { Devices } from "./remote/devices.ts"
+import { refusal } from "./remote/scopes.ts"
+import { sendMessage } from "./daemon/flow.ts"
 import {
   LIVE_STATUSES,
   type AccountStatus,
@@ -57,6 +53,8 @@ import {
 } from "./types.ts"
 import {
   type Conn,
+  type ConnSocket,
+  type Principal,
   type Channel,
   type Runtime,
   type Continuation,
@@ -88,6 +86,10 @@ import { updateAwake } from "./daemon/awake.ts"
 
 export class Daemon {
   readonly store = new Store()
+  readonly devices = new Devices(this.store.db)
+  /** the listener for paired devices (arco serve), when it runs. */
+  remote: { stop(closeActive?: boolean): void; port: number; hostname: string } | null = null
+  remoteError: string | null = null
   pipelines: PipelineEngine = new PipelineEngine({
     startTask: (run, step, agent, prompt) =>
       createSession(this, {
@@ -208,6 +210,7 @@ export class Daemon {
     // executables an update moved aside (Windows can't replace a running one) go once nothing runs them.
     if (isCompiled()) cleanupMovedAside()
     log(`arcod ${VERSION} listening on ${sock} (pid ${process.pid})`)
+    if (this.config().remote.enabled) startListening(this)
     // only once it answers: agents starting again never hold up the clients waiting for it.
     continueSessions(this)
     scheduleLimitResume(this)
@@ -259,39 +262,70 @@ export class Daemon {
   // ---------------------------------------------------------------- connections
 
   onConnection(socket: net.Socket) {
+    const conn = this.addConn(socket, { kind: "local" })
+    socket.on("data", (chunk: Buffer) =>
+      this.onBytes(conn, new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)),
+    )
+    socket.on("close", () => this.closeConn(conn))
+    socket.on("error", () => this.closeConn(conn))
+  }
+
+  addConn(socket: ConnSocket, principal: Principal): Conn {
     const conn: Conn = {
       socket,
       decoder: new FrameDecoder(),
       channels: new Map(),
       subscribed: false,
       client: "unknown",
+      principal,
+      behind: false,
+      held: new Map(),
     }
     this.conns.add(conn)
-    socket.on("data", (chunk: Buffer) => {
-      let frames: ReturnType<FrameDecoder["push"]>
-      try {
-        frames = conn.decoder.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))
-      } catch (e) {
-        log("protocol error", String(e))
-        socket.destroy()
-        return
-      }
-      for (const f of frames) {
-        if (f.type === FRAME_DATA) this.onInput(conn, f.channel, f.data)
-        else if (f.msg.t === "req") void this.onRequest(conn, f.msg)
-      }
-    })
-    const cleanup = () => {
-      if (!this.conns.has(conn)) return
-      this.conns.delete(conn)
-      for (const ch of conn.channels.values()) this.dropChannel(ch)
+    return conn
+  }
+
+  onBytes(conn: Conn, bytes: Uint8Array) {
+    let frames: ReturnType<FrameDecoder["push"]>
+    try {
+      frames = conn.decoder.push(bytes)
+    } catch (e) {
+      log("protocol error", String(e))
+      conn.socket.destroy()
+      return
     }
-    socket.on("close", cleanup)
-    socket.on("error", cleanup)
+    for (const f of frames) {
+      if (f.type === FRAME_DATA) this.onInput(conn, f.channel, f.data)
+      else if (f.msg.t === "req") void this.onRequest(conn, f.msg)
+    }
+  }
+
+  closeConn(conn: Conn) {
+    if (!this.conns.has(conn)) return
+    this.conns.delete(conn)
+    for (const ch of conn.channels.values()) this.dropChannel(ch)
+  }
+
+  /** what a connection's principal may do: everything locally, its scopes as a device, nothing before signing in. */
+  refused(conn: Conn, method: string, params: Record<string, unknown>): string | null {
+    const p = conn.principal
+    if (p.kind === "local") return null
+    if (p.kind === "pending")
+      return method === "auth" ? null : "Sign in first: this connection hasn't answered the host's challenge."
+    const why = refusal(method, p.scopes)
+    if (why) return why
+    // typing into an agent's terminal, or taking its size, is the terminal scope's.
+    const typing =
+      (method === "session.attach" && params.interactive) ||
+      method === "session.claim" ||
+      (method === "session.resize" && params.claim)
+    if (typing && !p.scopes.includes("terminal"))
+      return "This device can't type into terminals: it needs the terminal scope. It can watch them."
+    return null
   }
 
   send(conn: Conn, msg: Message) {
-    if (!conn.socket.destroyed) conn.socket.write(encodeJson(msg))
+    sendMessage(conn, msg)
   }
 
   emit(event: string, data: unknown) {
@@ -302,6 +336,8 @@ export class Daemon {
     const handler = (this.handlers as Record<string, Handler>)[req.method]
     try {
       if (!handler) throw new ArcoError("unknown_method", `Unknown method ${req.method}`)
+      const why = this.refused(conn, req.method, (req.params ?? {}) as Record<string, unknown>)
+      if (why) throw new ArcoError(conn.principal.kind === "pending" ? "unauthorized" : "forbidden", why)
       const out = await handler(conn, req.params ?? {})
       if (out && typeof out === "object" && "__after" in (out as any)) {
         const { result, __after } = out as { result: unknown; __after: () => void }
@@ -323,6 +359,11 @@ export class Daemon {
   onInput(conn: Conn, channelId: number, data: Uint8Array) {
     const ch = conn.channels.get(channelId)
     if (!ch?.interactive) return
+    if (
+      conn.principal.kind !== "local" &&
+      (conn.principal.kind !== "device" || !conn.principal.scopes.includes("terminal"))
+    )
+      return
     const rt = ch.rt
     if (!rt.pty || rt.pty.exited) return
     if (!rt.pty.answersQueries) {
@@ -587,6 +628,7 @@ export class Daemon {
     ...skillsHandlers(this),
     ...agentHandlers(this),
     ...chatHandlers(this),
+    ...remoteHandlers(this),
   } satisfies Record<string, Handler>
 
   /**
@@ -640,6 +682,7 @@ export class Daemon {
     if (this.persistTimer) clearInterval(this.persistTimer)
     if (this.skillsTimer) clearInterval(this.skillsTimer)
     this.server?.close()
+    this.remote?.stop(true)
     rmSync(paths.pidFile, { force: true })
     setTimeout(() => process.exit(0), 300)
   }

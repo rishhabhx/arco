@@ -10,8 +10,9 @@ import type { AccountInfo, AccountProvider, Gateway, ProjectInfo, SessionInfo } 
 import m001 from "../../../../spec/store/001-sessions-accounts-events.sql" with { type: "text" }
 import m002 from "../../../../spec/store/002-projects.sql" with { type: "text" }
 import m003 from "../../../../spec/store/003-account-gateways.sql" with { type: "text" }
+import m004 from "../../../../spec/store/004-devices.sql" with { type: "text" }
 
-export const MIGRATIONS: string[] = [m001, m002, m003]
+export const MIGRATIONS: string[] = [m001, m002, m003, m004]
 
 type SessionRow = {
   id: string
