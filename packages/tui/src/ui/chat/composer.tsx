@@ -11,6 +11,7 @@ import { useKeyboard } from "@opentui/solid"
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js"
 import type { SessionInfo } from "@arco/core"
 import { loadUserConfig } from "@arco/core/platform/config"
+import { keymap } from "@arco/core/platform/keybindings"
 import { C } from "../theme.ts"
 import { click } from "../mouse.ts"
 import { isDetachKey } from "../terminal.ts"
@@ -33,9 +34,28 @@ export interface ComposerApi {
   setText(text: string): void
 }
 
-/** the keys while writing in a chat, in a line (for the screen around it). */
-export const CHAT_WRITING_HINT =
-  "⏎ send (waits while it works)  alt+⏎ steer  shift+⏎ new line  ↑ earlier  @ # mention  ctrl+s put aside  ctrl+f find  ctrl+↑ pick a message  ctrl+t tools  ctrl+c stop  esc done"
+/** the keys while writing in a chat, in a line (for the screen around it), as keybindings.json leaves them. */
+export function chatWritingHint(): string {
+  const k = (id: string, what: string) => {
+    const keys = keymap().keysOf(id)
+    return keys.length ? `${keys[0]!.replace("return", "⏎").replace(/\bup$/, "↑")} ${what}` : ""
+  }
+  return [
+    "⏎ send (waits while it works)",
+    k("chat.steer", "steer"),
+    "shift+⏎ new line",
+    "↑ earlier",
+    "@ # mention",
+    k("chat.stash", "put aside"),
+    k("chat.find", "find"),
+    k("chat.pick", "pick a message"),
+    k("chat.toggleTools", "tools"),
+    "ctrl+c stop",
+    "esc done",
+  ]
+    .filter(Boolean)
+    .join("  ")
+}
 
 export interface ComposerProps {
   chat: Chat
@@ -172,8 +192,11 @@ export function Composer(p: ComposerProps) {
     setStashAt(0)
   }
 
-  useKeyboard((key: KeyEvent) => {
+  useKeyboard((pressed: KeyEvent) => {
     if (!p.active() || !p.typing() || p.blocked()) return
+    // the key as the chat knows it, after keybindings.json; one moved away does nothing here now.
+    const key = keymap().remap("chat", pressed) as KeyEvent | null
+    if (!key) return
     // the list of what was put aside has the keys while it's open.
     const st = stash()
     if (st) {

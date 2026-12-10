@@ -13,6 +13,8 @@
  * (keys.ts) and the view (view.tsx and the modules it draws).
  */
 import { useKeyboard } from "@opentui/solid"
+import { onMount } from "solid-js"
+import { keymap } from "@arco/core/platform/keybindings"
 import type { DashboardProps } from "./dashboard/shared.ts"
 import { createDashboard } from "./dashboard/state.ts"
 import { handleKey } from "./dashboard/keys.ts"
@@ -23,5 +25,11 @@ export type { DashboardProps }
 export function Dashboard(props: DashboardProps) {
   const d = createDashboard(props)
   useKeyboard((key) => handleKey(d, key))
+  // what's wrong in keybindings.json is said once the dashboard is up; arco keys says all of it.
+  onMount(() => {
+    const w = keymap().warnings
+    if (w.length)
+      setTimeout(() => d.flash(`${w[0]}${w.length > 1 ? ` (and ${w.length - 1} more: arco keys)` : ""}`, true), 600)
+  })
   return <DashboardView d={d} />
 }

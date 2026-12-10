@@ -58,6 +58,9 @@ process.env.NO_COLOR = "1"
 // an agent arco did not start, in another repository (as if running in an editor window).
 const blog = path.join(tmp, "blog")
 mkdirSync(blog, { recursive: true })
+// a key moved in keybindings.json: ctrl+p finds a session too.
+mkdirSync(env.ARCO_HOME!, { recursive: true })
+writeFileSync(path.join(env.ARCO_HOME!, "keybindings.json"), JSON.stringify({ "dashboard.findSession": ["ctrl+k", "ctrl+p"] }))
 Bun.spawnSync(["git", "init", "-q", "-b", "main"], { cwd: blog, windowsHide: true })
 const tdir = path.join(tmp, "claude", "projects", "blog")
 mkdirSync(tdir, { recursive: true })
@@ -890,6 +893,10 @@ try {
   )
   await key("\r", 900)
   check("and enter selects the one found", Boolean(find("╭─ bump answer")))
+  // a key moved in keybindings.json does the same.
+  await key("\x10", 700)
+  check("ctrl+p, added in keybindings.json, finds sessions too", screenText().includes("Find a session"))
+  await key("\x1b", 600)
   c = await ArcoClient.connect({ client: "driver", autostart: false })
   await key("\x1b", 1200)
   await key("q", 1500)

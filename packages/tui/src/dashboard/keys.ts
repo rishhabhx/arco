@@ -1,6 +1,7 @@
 /** the dashboard's keys: typing into a terminal, the new-session form, and the keys of the dashboard itself. */
 import path from "node:path"
 import type { KeyEvent } from "@opentui/core"
+import { keymap } from "@arco/core/platform/keybindings"
 import { openInTerminal, resetFromText, sessionHome, type SessionInfo, TASK_TYPES } from "@arco/core"
 import { AGENT_COLOR, clockAt, isSnoozed } from "../ui/theme.ts"
 import { AGENTS, cycle, isDetachKey, limitKnown, live } from "./shared.ts"
@@ -18,7 +19,7 @@ function openExternal(d: DashboardState, s: SessionInfo) {
 }
 
 /** what a key does on the dashboard. */
-export function handleKey(d: DashboardState, key: KeyEvent) {
+export function handleKey(d: DashboardState, pressed: KeyEvent) {
   const {
     accountChoices,
     applyType,
@@ -71,16 +72,18 @@ export function handleKey(d: DashboardState, key: KeyEvent) {
   } = d
 
   if (mode() === "terminal") {
-    if (isDetachKey(key)) {
+    if (isDetachKey(pressed)) {
       leaveTerminal()
-      key.stopPropagation()
+      pressed.stopPropagation()
     }
     return // everything else goes to the agent
   }
 
   if (switching() || prefsFor() || picking()) return // the switch, settings and pick dialogs read the keys
+  // the key as the dashboard knows it, after keybindings.json: null when it does nothing now.
+  const key = keymap().remap("dashboard", pressed) as KeyEvent | null
   // Ctrl+K: any session, in any project, by what it's called, its branch, agent, project or PR.
-  if (key.ctrl && key.name === "k" && !dialog()) {
+  if (key?.ctrl && key.name === "k" && !dialog()) {
     const all = [...state.sessions].sort(
       (x, y) => (y.lastActivityAt ?? y.updatedAt) - (x.lastActivityAt ?? x.updatedAt),
     )
@@ -111,44 +114,46 @@ export function handleKey(d: DashboardState, key: KeyEvent) {
   }
   if (dialog()) {
     const f = FIELDS[form.field]
-    if (key.name === "escape") setDialog(false)
-    else if (key.name === "tab") setForm("field", (form.field + (key.shift ? FIELDS.length - 1 : 1)) % FIELDS.length)
-    else if (key.name === "return") submitDialog()
-    else if (f === "type" && (key.name === "left" || key.name === "right")) {
+    if (pressed.name === "escape") setDialog(false)
+    else if (pressed.name === "tab")
+      setForm("field", (form.field + (pressed.shift ? FIELDS.length - 1 : 1)) % FIELDS.length)
+    else if (pressed.name === "return") submitDialog()
+    else if (f === "type" && (pressed.name === "left" || pressed.name === "right")) {
       applyType(
         cycle(
           TASK_TYPES.map((t) => t.id),
           form.type,
-          key.name === "left" ? -1 : 1,
+          pressed.name === "left" ? -1 : 1,
         ),
       )
-    } else if (f === "agent" && key.name === "space" && form.agent !== "shell") {
+    } else if (f === "agent" && pressed.name === "space" && form.agent !== "shell") {
       setForm("also", (l) => (l.includes(form.agent) ? l.filter((x) => x !== form.agent) : [...l, form.agent]))
-    } else if (f === "agent" && (key.name === "left" || key.name === "right")) {
-      applyType(form.type, cycle(AGENTS, form.agent, key.name === "left" ? -1 : 1))
-    } else if (f === "model" && (key.name === "left" || key.name === "right")) {
-      setForm("model", cycle(modelChoices(), form.model, key.name === "left" ? -1 : 1))
+    } else if (f === "agent" && (pressed.name === "left" || pressed.name === "right")) {
+      applyType(form.type, cycle(AGENTS, form.agent, pressed.name === "left" ? -1 : 1))
+    } else if (f === "model" && (pressed.name === "left" || pressed.name === "right")) {
+      setForm("model", cycle(modelChoices(), form.model, pressed.name === "left" ? -1 : 1))
       // an effort the new model doesn't take goes back to the default.
       if (!effortChoices().includes(form.effort)) setForm("effort", "default")
-    } else if (f === "effort" && effortChoices().length && (key.name === "left" || key.name === "right")) {
-      setForm("effort", cycle(effortChoices(), form.effort, key.name === "left" ? -1 : 1))
-    } else if (f === "repo" && key.name === "space") {
+    } else if (f === "effort" && effortChoices().length && (pressed.name === "left" || pressed.name === "right")) {
+      setForm("effort", cycle(effortChoices(), form.effort, pressed.name === "left" ? -1 : 1))
+    } else if (f === "repo" && pressed.name === "space") {
       toggleAcross()
-    } else if (f === "repo" && (key.name === "left" || key.name === "right")) {
-      setForm("target", (form.target + (key.name === "left" ? targets().length - 1 : 1)) % targets().length)
-    } else if (f === "account" && (key.name === "left" || key.name === "right")) {
-      setForm("account", cycle(accountChoices(), form.account, key.name === "left" ? -1 : 1))
-    } else if (f === "worktree" && (key.name === "space" || key.name === "left" || key.name === "right"))
+    } else if (f === "repo" && (pressed.name === "left" || pressed.name === "right")) {
+      setForm("target", (form.target + (pressed.name === "left" ? targets().length - 1 : 1)) % targets().length)
+    } else if (f === "account" && (pressed.name === "left" || pressed.name === "right")) {
+      setForm("account", cycle(accountChoices(), form.account, pressed.name === "left" ? -1 : 1))
+    } else if (f === "worktree" && (pressed.name === "space" || pressed.name === "left" || pressed.name === "right"))
       setForm("worktree", (w) => !w)
     else return
-    key.stopPropagation()
+    pressed.stopPropagation()
     return
   }
 
   // navigation mode owns the keyboard: no key may also reach a renderable that gains focus
   // during this handler (e.g. the dialog's prompt input opened by "n").
-  key.stopPropagation()
-  key.preventDefault()
+  pressed.stopPropagation()
+  pressed.preventDefault()
+  if (!key) return
   const s = selected()
   if (
     key.name !== "x" &&

@@ -14,6 +14,7 @@ import { useKeyboard } from "@opentui/solid"
 import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show } from "solid-js"
 import { ADAPTERS, type AccountProbe, type ArcoClient, type SessionInfo } from "@arco/core"
 import type { ChatItem } from "@arco/core/chat/types"
+import { keymap } from "@arco/core/platform/keybindings"
 import { AGENT_COLOR, C, SPIN } from "../theme.ts"
 import { click } from "../mouse.ts"
 import type { Renderer } from "../terminal.ts"
@@ -248,8 +249,11 @@ export function ChatView(p: ChatViewProps) {
     }
   }
 
-  useKeyboard((key: KeyEvent) => {
+  useKeyboard((pressed: KeyEvent) => {
     if (!p.active()) return
+    // the key as the chat knows it (picking a message: as picking knows it), after keybindings.json.
+    const key = keymap().remap(cursor() !== null ? "chat.pick" : "chat", pressed) as KeyEvent | null
+    if (!key) return
     if (pending() && cursor() === null && !finding()) {
       if (key.name === "y") return answer(true)
       if (key.name === "a" && pending()!.canAlways) return answer(true, true)

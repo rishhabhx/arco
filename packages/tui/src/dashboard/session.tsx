@@ -2,7 +2,7 @@
 import type { BoxRenderable } from "@opentui/core"
 import { Show } from "solid-js"
 import { ChatView } from "../ui/chat/view.tsx"
-import { CHAT_WRITING_HINT } from "../ui/chat/composer.tsx"
+import { chatWritingHint } from "../ui/chat/composer.tsx"
 import { ADAPTERS } from "@arco/core"
 import { AGENT_COLOR, ago, C, statusLook } from "../ui/theme.ts"
 import { FramedCard, type Seg } from "../ui/card.tsx"
@@ -44,7 +44,7 @@ export function SessionCard(p: { d: DashboardState }) {
     if (view() === "diff")
       return `[ ] file  { } turn${diffTurn() === null ? "" : ` (${diffTurn()} of ${turns().at(-1)?.n ?? "?"})`}  g refresh`
     if (view() === "activity") return "g refresh"
-    if (isChat()) return mode() === "terminal" ? CHAT_WRITING_HINT : "⏎ write  w agent & model"
+    if (isChat()) return mode() === "terminal" ? chatWritingHint() : "⏎ write  w agent & model"
     if (mode() === "terminal") return "Ctrl+] back to the dashboard"
     if (!s) return "n new"
     if (s.kind === "external") return "A adopt into arco"
