@@ -7,7 +7,7 @@ import { startNotifications } from "./lib/notify.ts"
 import { navigate, useRoute } from "./router.ts"
 import { AddHost, PairFromLink } from "./screens/Pair.tsx"
 import { NewThread } from "./screens/NewThread.tsx"
-import { Settings } from "./screens/Settings.tsx"
+import { Settings } from "./screens/settings/Settings.tsx"
 import { ready, useHosts, useThread } from "./state.ts"
 import { cn } from "./ui/cn.ts"
 import { ConfirmHost } from "./ui/dialog.tsx"
@@ -77,7 +77,7 @@ export function App() {
       page = <AddHost onMenu={openMenu} />
       break
     case "settings":
-      page = <Settings onMenu={openMenu} />
+      page = <Settings section={route.section} onMenu={openMenu} />
       break
     case "new":
       page = <NewThread hostId={route.hostId} project={route.project} onMenu={openMenu} />
