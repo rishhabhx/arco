@@ -21,6 +21,8 @@ export interface HostRecord {
   addedAt: number
   /** the host's identity key, learned pairing or signing in directly; what a relay route is checked against. */
   hostKey?: PublicJwk | null
+  /** a relay the host is reached through from anywhere (https://…), as the host told it; null when none. */
+  relay?: string | null
 }
 
 export interface ClientStorage {

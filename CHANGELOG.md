@@ -41,7 +41,8 @@ What changed in each release of arco, newest first. The format follows
   - `arco serve --relay <address>` makes this machine reachable through a relay, with no port to open: it keeps a
     connection to the relay, and devices come to it through there, end to end encrypted with the host's key (which
     each device learns when it pairs), so the relay can't read or alter what they say. `services/relay` is a relay
-    you can run yourself (`bun services/relay/src/bun.ts`); `--no-relay` leaves it.
+    you can run yourself (`bun services/relay/src/bun.ts`); `--no-relay` leaves it. The web app learns a host's
+    relay when it pairs or signs in, and goes through it when the host's own address doesn't answer.
 - Each release comes with a Homebrew formula, a Scoop manifest, WinGet manifests and an AUR package
   (`arcocode-bin`), made from its archives and their checksums, so arco can be installed through those package
   managers once they're published.

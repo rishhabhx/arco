@@ -1,6 +1,7 @@
 /**
- * a device's connection to one host: a WebSocket carrying the daemon's frames, signed in with the device's key, and
- * the one owner of retrying it. the rules:
+ * a device's connection to one host: a pipe carrying the daemon's frames (pipe.ts: straight to the host, or through
+ * its relay when the host's address can't be reached), signed in with the device's key, and the one owner of
+ * retrying it. the rules:
  *
  * - one retry loop: jittered, capped backoff, reset once a connection has stayed up; an unauthorized device waits
  *   for an explicit wake (pairing again) instead of retrying.
@@ -13,9 +14,10 @@
  *   hooks run on every new connection, and attachments are attached again (their screen comes again).
  */
 import { encodeData, encodeJson, FRAME_DATA, FrameDecoder, type EventMsg, type Response } from "@arco/core/protocol"
-import { challengeText, isPublicJwk, type PublicJwk, sign } from "@arco/core/remote/keys"
+import { challengeText, isPublicJwk, sign } from "@arco/core/remote/keys"
 import type { Method, ParamsArg, Result } from "@arco/core/api"
 import { Observable } from "./observable.ts"
+import { directPipe, type Pipe, relayPipe, type Route } from "./pipe.ts"
 import type { DeviceKey, HostRecord } from "./storage.ts"
 
 export type Phase = "connecting" | "live" | "offline" | "unauthorized" | "stopped"
@@ -28,6 +30,8 @@ export interface ConnectionState {
   liveSince: number | null
   /** the host's arco version, once signed in. */
   version: string | null
+  /** the way it's connecting or connected: straight to the host's address, or through its relay. */
+  route: Route | null
 }
 
 export class RequestError extends Error {
@@ -69,13 +73,21 @@ export interface ConnectionOptions {
   WebSocket?: typeof WebSocket
   /** called with what went wrong signing in, for logs. */
   log?: (msg: string) => void
-  /** the host told its identity key, signed in over a direct route, and this record didn't have it yet. */
-  onHostKey?: (hostId: string, key: PublicJwk) => void
+  /** signing in directly, the host told something this record should keep: its identity key (new), its relay. */
+  onHostChange?: (hostId: string, patch: Pick<HostRecord, "hostKey" | "relay">) => void
 }
 
 export class Connection {
-  readonly state = new Observable<ConnectionState>({ phase: "stopped", error: null, liveSince: null, version: null })
-  private ws: WebSocket | null = null
+  readonly state = new Observable<ConnectionState>({
+    phase: "stopped",
+    error: null,
+    liveSince: null,
+    version: null,
+    route: null,
+  })
+  private pipe: Pipe | null = null
+  /** the direct address didn't answer last time: the relay is tried, when the host has one. */
+  private directFailed = false
   private decoder = new FrameDecoder()
   private nextId = 1
   private pending = new Map<number, { resolve: (v: any) => void; reject: (e: any) => void; timer: any }>()
@@ -170,8 +182,8 @@ export class Connection {
     if (this.phase === "live") void this.attachNow(spec)
     return {
       write: (data) => {
-        if (spec.channel === null || !this.ws || this.phase !== "live") return
-        this.ws.send(encodeData(spec.channel, typeof data === "string" ? new TextEncoder().encode(data) : data))
+        if (spec.channel === null || !this.pipe || this.phase !== "live") return
+        this.pipe.send(encodeData(spec.channel, typeof data === "string" ? new TextEncoder().encode(data) : data))
       },
       resize: (cols, rows) => {
         spec.cols = cols
@@ -202,30 +214,45 @@ export class Connection {
     this.retryTimer = this.stableTimer = null
   }
 
+  /** the route to try: direct, unless it just failed and the host has a relay (and the key to check it by). */
+  private pickRoute(): Route {
+    const relayable = Boolean(this.host.relay && this.host.hostKey)
+    return relayable && this.directFailed ? "relay" : "direct"
+  }
+
   private open() {
     const gen = ++this.generation
     this.dropSocket("connecting")
-    this.setState({ phase: "connecting" })
-    const url = `${this.host.url.replace(/^http/, "ws")}/ws`
-    let ws: WebSocket
+    const route = this.pickRoute()
+    this.setState({ phase: "connecting", route })
+    let pipe: Pipe
     try {
-      ws = new this.Ws(url)
+      pipe =
+        route === "relay"
+          ? relayPipe(this.Ws, {
+              relay: this.host.relay!,
+              hostId: this.host.hostId,
+              hostKey: this.host.hostKey!,
+              deviceId: this.host.deviceId,
+              key: this.key,
+            })
+          : directPipe(this.Ws, this.host.url)
     } catch (e) {
       this.retryLater(gen, `Couldn't connect: ${(e as Error).message}`)
       return
     }
-    ws.binaryType = "arraybuffer"
-    this.ws = ws
+    this.pipe = pipe
     this.decoder = new FrameDecoder()
     let challenge: ((c: { nonce: string; hostId: string }) => void) | null = null
     const challenged = new Promise<{ nonce: string; hostId: string }>((r) => (challenge = r))
-    ws.onmessage = (e) => {
-      if (gen !== this.generation || !(e.data instanceof ArrayBuffer)) return
+    pipe.onbytes = (bytes) => {
+      if (gen !== this.generation) return
       let frames: ReturnType<FrameDecoder["push"]>
       try {
-        frames = this.decoder.push(new Uint8Array(e.data))
+        frames = this.decoder.push(bytes)
       } catch {
-        ws.close()
+        pipe.close()
+        this.replace("The host sent a frame that doesn't read.")
         return
       }
       for (const f of frames) {
@@ -244,33 +271,41 @@ export class Connection {
         }
       }
     }
-    ws.onclose = () => {
+    pipe.onclose = (why) => {
       if (gen !== this.generation) return
-      this.failPending("The connection to the host closed.")
-      if (this.phase !== "unauthorized" && this.phase !== "stopped") this.retryLater(gen, "The connection closed.")
-    }
-    ws.onerror = () => {}
-    ws.onopen = async () => {
-      if (gen !== this.generation) return
-      const c = await Promise.race([challenged, sleep(PROBE_MS * 2).then(() => null)])
-      if (gen !== this.generation) return
-      if (!c) return this.replace("The host sent no challenge.")
-      if (c.hostId !== this.host.hostId) {
+      // a route that never opened: the other one is tried next, at once when there is one.
+      const switched = !why.opened && this.host.relay && this.host.hostKey
+      if (!why.opened && route === "direct") this.directFailed = true
+      if (!why.opened && route === "relay") this.directFailed = false
+      if (why.refused) {
         this.generation++
         this.dropSocket("unauthorized")
-        this.setState({ phase: "unauthorized", error: "That address answers as another host than the one paired." })
+        this.setState({ phase: "unauthorized", error: why.reason })
         return
       }
+      this.failPending("The connection to the host closed.")
+      if (this.phase !== "unauthorized" && this.phase !== "stopped")
+        this.retryLater(gen, why.reason || "The connection closed.", Boolean(switched && route === "direct"))
+    }
+    pipe.onopen = async () => {
+      if (gen !== this.generation) return
+      if (route === "direct") this.directFailed = false
       try {
-        const signature = await sign(this.key.privateKey, challengeText(c.hostId, c.nonce, this.host.deviceId))
-        const who = await this.send("auth", { deviceId: this.host.deviceId, signature }, PROBE_MS * 2, true)
-        if (isPublicJwk(who?.hostKey) && who.hostKey.x !== this.host.hostKey?.x) {
-          // a key that changed isn't taken quietly: only one learned for the first time is.
-          if (!this.host.hostKey) {
-            this.host.hostKey = who.hostKey
-            this.opts.onHostKey?.(this.host.hostId, who.hostKey)
-          } else this.opts.log?.(`${this.host.label} answered with another identity key than it paired with`)
+        if (route === "direct") {
+          const c = await Promise.race([challenged, sleep(PROBE_MS * 2).then(() => null)])
+          if (gen !== this.generation) return
+          if (!c) return this.replace("The host sent no challenge.")
+          if (c.hostId !== this.host.hostId) {
+            this.generation++
+            this.dropSocket("unauthorized")
+            this.setState({ phase: "unauthorized", error: "That address answers as another host than the one paired." })
+            return
+          }
+          const signature = await sign(this.key.privateKey, challengeText(c.hostId, c.nonce, this.host.deviceId))
+          const who = await this.send("auth", { deviceId: this.host.deviceId, signature }, PROBE_MS * 2, true)
+          this.learn(who)
         }
+        // through the relay the handshake signed this device in already.
         const hello = await this.send("hello", { client: this.opts.client ?? "web", pid: 0 }, PROBE_MS * 2, true)
         if (gen !== this.generation) return
         this.setState({ phase: "live", error: null, liveSince: Date.now(), version: hello?.version ?? null })
@@ -287,6 +322,21 @@ export class Connection {
         } else this.replace((e as Error).message)
       }
     }
+  }
+
+  /** what the host told signing in directly: its identity key when new (never quietly swapped), its relay. */
+  private learn(who: { hostKey?: unknown; relay?: unknown } | null) {
+    const patch: Pick<HostRecord, "hostKey" | "relay"> = {}
+    const key = who?.hostKey
+    if (isPublicJwk(key) && key.x !== this.host.hostKey?.x) {
+      if (!this.host.hostKey) patch.hostKey = key
+      else this.opts.log?.(`${this.host.label} answered with another identity key than it paired with`)
+    }
+    const relay = typeof who?.relay === "string" ? who.relay : null
+    if (who && relay !== (this.host.relay ?? null)) patch.relay = relay
+    if (Object.keys(patch).length === 0) return
+    Object.assign(this.host, patch)
+    this.opts.onHostChange?.(this.host.hostId, patch)
   }
 
   private async attachNow(spec: AttachSpec) {
@@ -340,17 +390,12 @@ export class Connection {
   }
 
   private dropSocket(_why: string) {
-    const ws = this.ws
-    this.ws = null
+    const pipe = this.pipe
+    this.pipe = null
     this.sinks.clear()
     this.early.clear()
     for (const spec of this.attachments) spec.channel = null
-    if (ws) {
-      ws.onmessage = ws.onclose = ws.onopen = ws.onerror = null
-      try {
-        ws.close()
-      } catch {}
-    }
+    pipe?.close()
     this.failPending("The connection to the host closed.")
   }
 
@@ -363,8 +408,8 @@ export class Connection {
   }
 
   private send(method: string, params: unknown, timeoutMs: number, signingIn = false): Promise<any> {
-    const ws = this.ws
-    if (ws?.readyState !== 1 || (!signingIn && this.phase !== "live"))
+    const pipe = this.pipe
+    if (!pipe?.open || (!signingIn && this.phase !== "live"))
       return Promise.reject(new RequestError("offline", "Not connected to the host."))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
@@ -373,7 +418,7 @@ export class Connection {
         reject(new RequestError("timeout", `${method} got no answer.`))
       }, timeoutMs)
       this.pending.set(id, { resolve, reject, timer })
-      ws.send(encodeJson({ t: "req", id, method, params }))
+      pipe.send(encodeJson({ t: "req", id, method, params }))
     })
   }
 

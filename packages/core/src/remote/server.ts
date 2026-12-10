@@ -19,6 +19,8 @@ import { webAppResponse } from "./webapp.ts"
 export interface RemoteHost {
   devices: Devices
   label(): string
+  /** the relay this host is reached through, when one is set. */
+  relay(): string | null
   /** a new connection from a device, pending until it signs in; its bytes go to `onBytes`, its end to `onClose`. */
   connect(socket: ConnSocket, nonce: string): Conn
   onBytes(conn: Conn, bytes: Uint8Array): void
@@ -40,6 +42,8 @@ export function health(host: RemoteHost) {
     hostId: host.devices.hostId(),
     /** the host's identity key: a device keeps it, to know this host through a relay. */
     hostKey: host.devices.publicKey(),
+    /** where a device reaches it when its address can't be: a relay, end to end with hostKey. */
+    relay: host.relay(),
     label: host.label(),
     version: VERSION,
     protocol: PROTOCOL_VERSION,
@@ -110,6 +114,7 @@ export function startRemote(host: RemoteHost, opts: { hostname: string; port: nu
         return json(200, {
           hostId: host.devices.hostId(),
           hostKey: (await host.devices.identity()).publicJwk,
+          relay: host.relay(),
           deviceId: device.id,
           label: device.label,
           scopes: device.scopes,

@@ -14,6 +14,7 @@ import { encodeJson, FrameDecoder } from "../../core/src/protocol.ts"
 import { CLOSE } from "../../core/src/remote/relay-wire.ts"
 import { startRelay } from "../../../services/relay/src/bun.ts"
 import { cli, isolatedEnv } from "./harness.ts"
+import { Catalog, Connection, memoryStorage } from "../../client/src/index.ts"
 
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-relay-")))
 const env = isolatedEnv(path.join(tmp, "host"), "relay-host", {
@@ -142,6 +143,41 @@ test("a device the host doesn't know, or revoked, is turned away", async () => {
   await until(() => again.closed() !== null)
   expect(again.closed()).toBe(CLOSE.refused)
 })
+
+test("a device's app falls back to the relay when the host's address doesn't answer", async () => {
+  const storage = memoryStorage()
+  const catalog = new Catalog(storage, { label: "browser", platform: "test" })
+  await catalog.open()
+  try {
+    const p = await host.arco("pair", "--label", "browser")
+    const view = await catalog.pair(p.urls[0])
+    // pairing told it the host's relay and key.
+    expect(view.host.relay).toBe(relay.url)
+    expect(view.host.hostKey).toEqual(hostKey)
+    await until(() => view.conn.phase === "live")
+    expect(view.conn.state.get().route).toBe("direct")
+
+    // the same host, its address out of reach (a phone away from home): the relay carries it.
+    const away = new Connection({ ...view.host, url: "http://127.0.0.1:9" }, (await storage.loadKey())!)
+    away.start()
+    try {
+      await until(() => away.phase === "live", 15_000)
+      expect(away.state.get().route).toBe("relay")
+      expect((await away.request("daemon.info")).pid).toBeGreaterThan(0)
+      // a terminal's screen comes through too, as DATA frames.
+      const sh = (await host.arco("new", "--agent", "shell", "--no-worktree", "--title", "through the relay")).session
+      let screen = ""
+      const att = away.attach(sh.id, { cols: 80, rows: 24, onData: (d) => (screen += new TextDecoder().decode(d)) })
+      await until(() => screen.includes("\x1b[2J"))
+      att.detach()
+      await host.arco("rm", sh.id, "--force")
+    } finally {
+      away.stop()
+    }
+  } finally {
+    catalog.close()
+  }
+}, 30_000)
 
 test("--no-relay leaves the relay; the host's room goes with it", async () => {
   const st = await host.arco("serve", "--no-relay")

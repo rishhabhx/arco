@@ -77,11 +77,11 @@ export class Catalog {
     if (!this.key) throw new Error("no device key")
     const conn = new Connection(host, this.key, {
       ...this.opts,
-      onHostKey: (hostId, key) => {
+      onHostChange: (hostId, patch) => {
         void this.storage
           .loadHosts()
-          .then((all) => this.storage.saveHosts(all.map((h) => (h.hostId === hostId ? { ...h, hostKey: key } : h))))
-        this.opts.onHostKey?.(hostId, key)
+          .then((all) => this.storage.saveHosts(all.map((h) => (h.hostId === hostId ? { ...h, ...patch } : h))))
+        this.opts.onHostChange?.(hostId, patch)
       },
     })
     const s = sessionsStore(conn)

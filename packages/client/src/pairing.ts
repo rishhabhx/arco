@@ -109,6 +109,7 @@ export async function pair(
     scopes: b.scopes ?? [],
     addedAt: Date.now(),
     hostKey: isPublicJwk(b.hostKey) ? b.hostKey : null,
+    relay: typeof b.relay === "string" ? b.relay : null,
   }
   const hosts = (await storage.loadHosts()).filter((h) => h.hostId !== host.hostId)
   await storage.saveHosts([...hosts, host])

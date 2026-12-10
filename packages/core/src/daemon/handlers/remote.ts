@@ -33,6 +33,7 @@ export function startListening(d: Daemon) {
       {
         devices: d.devices,
         label: () => os.hostname(),
+        relay: () => d.config().remote.relay || null,
         connect: (socket, nonce) => {
           const conn = d.addConn(socket, { kind: "pending", nonce, failures: 0 })
           d.send(conn, {
@@ -166,6 +167,7 @@ export function remoteHandlers(d: Daemon) {
       return {
         hostId: d.devices.hostId(),
         hostKey: (await d.devices.identity()).publicJwk,
+        relay: d.config().remote.relay || null,
         deviceId: device.id,
         label: device.label,
         scopes: device.scopes,
