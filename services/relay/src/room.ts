@@ -66,8 +66,10 @@ export class Room {
     if ((await thumbprint(key).catch(() => "")) !== this.name) return false
     if (!(await verify(key, registerText(this.name, nonce), msg.sig))) return false
     // the newest connection of the host wins: the old one is likely dead without knowing it.
-    if (this.control && this.control !== socket) this.control.close(CLOSE.replaced, "the host connected again")
+    // the new one is the room's before the old one closes: a close can be handled at once, and must find it replaced.
+    const old = this.control
     this.control = socket
+    if (old && old !== socket) old.close(CLOSE.replaced, "the host connected again")
     socket.send(JSON.stringify({ t: "registered", room: this.name }))
     return true
   }
