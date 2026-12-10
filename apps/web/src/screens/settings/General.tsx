@@ -80,7 +80,7 @@ function HostRow({ h }: { h: HostView }) {
           <ConnDot state={st} />
         </span>
       }
-      detail={`${h.host.url} · ${h.host.scopes.join(", ")}${st.version ? ` · arco ${st.version}` : ""}${st.error && st.phase !== "live" ? ` · ${st.error}` : ""}`}
+      detail={`${st.route === "relay" && st.phase === "live" ? `through its relay (${h.host.relay})` : h.host.url} · ${h.host.scopes.join(", ")}${st.version ? ` · arco ${st.version}` : ""}${st.error && st.phase !== "live" ? ` · ${st.error}` : ""}`}
     >
       <PushToggle h={h} />
       <Button

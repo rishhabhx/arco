@@ -3,7 +3,7 @@
  * scope), rename or cut one off, and whether the host listens and at which addresses.
  */
 import type { HostView } from "@arco/client"
-import { Copy, Laptop, Pencil, Plus, ShieldOff, Smartphone, Wifi } from "lucide-react"
+import { Copy, Laptop, Pencil, Plus, ShieldOff, Smartphone, Waypoints, Wifi } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { encode } from "uqr"
 import { Button } from "../../ui/button.tsx"
@@ -58,6 +58,7 @@ function PairDialog({ host, open, onClose }: { host: HostView; open: boolean; on
   const left = link ? Math.max(0, Math.round((link.expiresAt - now) / 1000)) : 0
   const url = link?.urls[0] ?? ""
   const local = /^https?:\/\/(127\.|localhost|\[::1\])/.test(url)
+  const relayed = url.includes("&relay=")
   return (
     <Dialog
       open={open}
@@ -108,7 +109,12 @@ function PairDialog({ host, open, onClose }: { host: HostView; open: boolean; on
               ? `Works for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} more`
               : "Expired: make another"}
           </p>
-          {local && (
+          {local && relayed && (
+            <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+              A device with the arco web app open anywhere can paste this link: it pairs through the host's relay.
+            </p>
+          )}
+          {local && !relayed && (
             <p className="rounded-md bg-warning/10 px-3 py-2 text-xs">
               This address only works on the host itself. For a phone, give the host an address other devices reach
               (Tailscale: arco serve on --tailscale).
@@ -117,6 +123,76 @@ function PairDialog({ host, open, onClose }: { host: HostView; open: boolean; on
         </div>
       )}
     </Dialog>
+  )
+}
+
+/** the relay devices reach this host through from anywhere, end to end encrypted: set, changed or left. */
+function RelayRow({
+  host,
+  relay,
+  admin,
+  onChange,
+}: {
+  host: HostView
+  relay: { url: string; connected: boolean; error: string | null } | null
+  admin: boolean
+  onChange: () => void
+}) {
+  const set = async (value: string | null) => {
+    try {
+      await host.conn.request("remote.set", { relay: value })
+      toast(value ? "Relay set" : "Relay removed")
+    } catch (e) {
+      toastError(e)
+    }
+    onChange()
+    // its connection to the relay takes a moment.
+    setTimeout(onChange, 1500)
+  }
+  const edit = async () => {
+    const url = await askText({
+      title: relay ? "Change the relay" : "Reach this host through a relay",
+      body: "Devices reach this host through the relay from anywhere, without an open port. It carries their connections end to end encrypted with this host's key, and can't read them.",
+      value: relay?.url ?? "https://",
+      confirm: "Save",
+    })
+    if (url?.trim()) await set(url.trim())
+  }
+  return (
+    <Row
+      icon={<Waypoints />}
+      title={relay ? (relay.connected ? "Relay connected" : "Relay not connected") : "No relay"}
+      detail={
+        relay
+          ? `${relay.url}${relay.error && !relay.connected ? ` · ${relay.error}` : ""}`
+          : "Only devices that reach the addresses above can connect."
+      }
+    >
+      {admin && (
+        <>
+          <Button variant="ghost" size="sm" onClick={edit}>
+            {relay ? "Change" : "Add a relay"}
+          </Button>
+          {relay && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={async () => {
+                const ok = await confirm({
+                  title: "Remove the relay?",
+                  body: "Devices that only reach this host through it lose their connection until it has another way in.",
+                  confirm: "Remove",
+                  danger: true,
+                })
+                if (ok) await set(null)
+              }}
+            >
+              Remove
+            </Button>
+          )}
+        </>
+      )}
+    </Row>
   )
 }
 
@@ -145,6 +221,7 @@ export function Devices({ host }: { host: HostView }) {
             {(st.urls ?? []).map((u: string) => (
               <Row key={u} title={<span className="font-mono text-xs">{u}</span>} />
             ))}
+            <RelayRow host={host} relay={st.relay ?? null} admin={admin} onChange={status.reload} />
           </>
         )}
       </Section>

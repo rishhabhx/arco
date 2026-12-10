@@ -5,6 +5,8 @@ import { Dialog } from "./dialog.tsx"
 
 interface Ask {
   title: string
+  /** a sentence under the title: what the answer is for. */
+  body?: string
   value: string
   confirm: string
   placeholder?: string
@@ -46,7 +48,7 @@ export function PromptHost() {
     emit()
   }
   return (
-    <Dialog open={a != null} onOpenChange={(o) => !o && close(null)} title={a?.title}>
+    <Dialog open={a != null} onOpenChange={(o) => !o && close(null)} title={a?.title} description={a?.body}>
       <form
         onSubmit={(e) => {
           e.preventDefault()

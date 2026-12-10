@@ -46,7 +46,15 @@ export function ConnDot({ state, className }: { state: ConnectionState; classNam
           ? "bg-destructive"
           : "bg-muted-foreground/50"
   return (
-    <Tip content={state.phase === "live" ? "Connected" : (state.error ?? state.phase)}>
+    <Tip
+      content={
+        state.phase === "live"
+          ? state.route === "relay"
+            ? "Connected through its relay"
+            : "Connected"
+          : (state.error ?? state.phase)
+      }
+    >
       <span className={cn("inline-block size-2 shrink-0 rounded-full", tone, className)} />
     </Tip>
   )

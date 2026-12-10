@@ -48,7 +48,9 @@ const serveCommand: Command = async ({ c, rest, flags, json }) => {
       st.relay
         ? st.relay.connected
           ? `Reachable from anywhere through the relay ${st.relay.url} (end to end encrypted).`
-          : `✗ Not connected to the relay ${st.relay.url}: ${st.relay.error ?? "connecting…"}`
+          : st.relay.error
+            ? `✗ Not connected to the relay ${st.relay.url}: ${st.relay.error}`
+            : `Connecting to the relay ${st.relay.url}…`
         : "",
       "Devices sign in with their own keys, whichever way they come. Pair one: arco pair",
     ]
