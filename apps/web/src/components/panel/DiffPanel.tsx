@@ -4,14 +4,16 @@
  */
 import type { HostView } from "@arco/client"
 import type { SessionInfo } from "@arco/core/types"
-import { ChevronDown, ChevronRight, FileDiff, FlaskConical, RefreshCw } from "lucide-react"
+import { ChevronDown, ChevronRight, FileDiff, FlaskConical, MessageSquare, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { type DiffFile, parseDiff } from "../../lib/diff.ts"
-import { useLocal } from "../../lib/local.ts"
+import { readLocal, useLocal, writeLocal } from "../../lib/local.ts"
+import { toast } from "../../ui/toast.tsx"
 import { Button } from "../../ui/button.tsx"
 import { cn } from "../../ui/cn.ts"
 import { Empty, Spinner } from "../../ui/misc.tsx"
 import { Tip } from "../../ui/tooltip.tsx"
+import { CommentEditor, CommentRow, commentsMessage, type LineComment, lineKey } from "./DiffComments.tsx"
 import { DiffStatLabel } from "../StatusIcon.tsx"
 
 interface Turn {
@@ -23,7 +25,28 @@ interface Turn {
   minus: number | null
 }
 
-function FileBlock({ f, open, toggle, anchor }: { f: DiffFile; open: boolean; toggle: () => void; anchor: string }) {
+function FileBlock({
+  f,
+  open,
+  toggle,
+  anchor,
+  comments,
+  editing,
+  setEditing,
+  addComment,
+  removeComment,
+}: {
+  f: DiffFile
+  open: boolean
+  toggle: () => void
+  anchor: string
+  comments: LineComment[]
+  /** the line being commented on, if it's in this file. */
+  editing: string | null
+  setEditing: (key: string | null) => void
+  addComment: (c: Omit<LineComment, "id">) => void
+  removeComment: (id: string) => void
+}) {
   return (
     <section id={anchor} className="border-b">
       <button
@@ -52,33 +75,62 @@ function FileBlock({ f, open, toggle, anchor }: { f: DiffFile; open: boolean; to
               <div className="bg-info/5 px-3 py-0.5 text-[11px] text-muted-foreground">{h.header}</div>
               <table className="w-full border-collapse">
                 <tbody>
-                  {h.lines.map((l, j) => (
-                    <tr
-                      // biome-ignore lint/suspicious/noArrayIndexKey: lines are in order and don't move
-                      key={j}
-                      className={cn(l.kind === "add" && "bg-diff-add", l.kind === "del" && "bg-diff-del")}
-                    >
-                      <td className="w-10 select-none pr-1 text-right align-top text-muted-foreground/60">
-                        {l.old ?? ""}
-                      </td>
-                      <td className="w-10 select-none pr-2 text-right align-top text-muted-foreground/60">
-                        {l.new ?? ""}
-                      </td>
-                      <td
+                  {h.lines.flatMap((l, j) => {
+                    const side = l.new != null ? "new" : "old"
+                    const line = l.new ?? l.old
+                    const key = line != null ? lineKey(f.path, side, line) : null
+                    const here = key ? comments.filter((c) => lineKey(c.path, c.side, c.line) === key) : []
+                    const row = (
+                      <tr
+                        // biome-ignore lint/suspicious/noArrayIndexKey: lines are in order and don't move
+                        key={j}
+                        onClick={() => key && setEditing(key)}
                         className={cn(
-                          "w-4 select-none align-top",
-                          l.kind === "add"
-                            ? "text-success"
-                            : l.kind === "del"
-                              ? "text-destructive"
-                              : "text-transparent",
+                          "group/line",
+                          key &&
+                            "cursor-pointer hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-ring/40",
+                          l.kind === "add" && "bg-diff-add",
+                          l.kind === "del" && "bg-diff-del",
                         )}
                       >
-                        {l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}
-                      </td>
-                      <td className="whitespace-pre pr-4">{l.text || " "}</td>
-                    </tr>
-                  ))}
+                        <td className="w-10 select-none pr-1 text-right align-top text-muted-foreground/60">
+                          {l.old ?? ""}
+                        </td>
+                        <td className="w-10 select-none pr-2 text-right align-top text-muted-foreground/60">
+                          {l.new ?? ""}
+                        </td>
+                        <td
+                          className={cn(
+                            "w-4 select-none align-top",
+                            l.kind === "add"
+                              ? "text-success"
+                              : l.kind === "del"
+                                ? "text-destructive"
+                                : "text-transparent",
+                          )}
+                        >
+                          {l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}
+                        </td>
+                        <td className="whitespace-pre pr-4">{l.text || " "}</td>
+                      </tr>
+                    )
+                    return [
+                      row,
+                      ...here.map((c) => <CommentRow key={c.id} c={c} onRemove={() => removeComment(c.id)} />),
+                      ...(key && editing === key && line != null
+                        ? [
+                            <CommentEditor
+                              key="editor"
+                              onCancel={() => setEditing(null)}
+                              onSave={(text) => {
+                                addComment({ path: f.path, side, line, code: l.text, text: text.trim() })
+                                setEditing(null)
+                              }}
+                            />,
+                          ]
+                        : []),
+                    ]
+                  })}
                 </tbody>
               </table>
             </div>
@@ -99,6 +151,15 @@ export const isTestPath = (p: string) =>
 export function DiffPanel({ host, s, focusAt }: { host: HostView; s: SessionInfo; focusAt?: number | null }) {
   const [turn, setTurn] = useState<number | null>(null)
   const [hideTests, setHideTests] = useLocal("diff.hideTests", false)
+  const [comments, setComments] = useLocal<LineComment[]>(`review.${host.host.hostId}.${s.id}`, [])
+  const [editing, setEditing] = useState<string | null>(null)
+  const toMessage = () => {
+    const key = `draft.${host.host.hostId}.${s.id}`
+    const now = readLocal<string>(key, "")
+    writeLocal(key, `${now ? `${now}\n\n` : ""}${commentsMessage(comments)}`)
+    setComments([])
+    toast("Comments added to your message")
+  }
   const [turns, setTurns] = useState<Turn[]>([])
   const [data, setData] = useState<{ patch: string; truncated: boolean; held?: string[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -208,6 +269,20 @@ export function DiffPanel({ host, s, focusAt }: { host: HostView; s: SessionInfo
             Another program held {data.held.length} file(s); they show as git last had them.
           </p>
         )}
+        {comments.length > 0 && (
+          <div className="sticky top-0 z-[2] flex items-center gap-2 border-b bg-info/10 px-3 py-1.5 text-xs backdrop-blur">
+            <MessageSquare className="size-3.5 text-info" />
+            <span className="flex-1">
+              {comments.length} {comments.length === 1 ? "comment" : "comments"} on these changes
+            </span>
+            <Button variant="ghost" size="xs" onClick={() => setComments([])}>
+              Discard
+            </Button>
+            <Button variant="primary" size="xs" onClick={toMessage}>
+              Add to message
+            </Button>
+          </div>
+        )}
         {hideTests && tests > 0 && (
           <p className="border-b px-3 py-2 text-xs text-muted-foreground">
             {tests} test {tests === 1 ? "file" : "files"} hidden.
@@ -224,6 +299,13 @@ export function DiffPanel({ host, s, focusAt }: { host: HostView; s: SessionInfo
             f={f}
             anchor={`df-${i}`}
             open={!closed.has(f.path)}
+            comments={comments.filter((c) => c.path === f.path)}
+            editing={editing?.startsWith(`${f.path}\u0000`) ? editing : null}
+            setEditing={setEditing}
+            addComment={(c) =>
+              setComments([...comments, { ...c, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` }])
+            }
+            removeComment={(id) => setComments(comments.filter((c) => c.id !== id))}
             toggle={() =>
               setClosed((c) => {
                 const n = new Set(c)
