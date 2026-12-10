@@ -141,7 +141,7 @@ test.skipIf(!canRun)(
     )
     expect(set.notify).toMatchObject({ ntfy: `${base}/my-topic`, webhook: `${base}/hook`, finished: false })
     const r = await arco("settings", "notify", "--test")
-    expect(r.test).toEqual({ desktop: true, ntfy: "sent", webhook: "sent" })
+    expect(r.test).toEqual({ desktop: true, ntfy: "sent", webhook: "sent", push: 0 })
     const topic = received.find((x) => x.path === "/my-topic")!
     expect(topic.title).toBe("arco ? arco can reach you here")
     expect(topic.body).toBe("a test notification")

@@ -118,7 +118,10 @@ Everything arco can do. The CLI and the dashboard stay thin.
   connection's `Conn.principal` is pending until it answers the host's challenge (`daemon/handlers/remote.ts`
   `auth`), then the device's. `daemon/flow.ts` keeps a connection that can't keep up from holding more than about a
   megabyte: its terminals skip output and repaint once it catches up, its sessions' updates wait. `webapp.ts`
-  serves the web app's build (embedded in the executable, or `apps/web/dist/arco-web` from source).
+  serves the web app's build (embedded in the executable, or `apps/web/dist/arco-web` from source). `push.ts` is
+  web push: a paired browser subscribes with the host's VAPID key (made once, in the store) and `daemon/notices.ts`
+  sends it the same notices as the desktop, ntfy and the webhook, encrypted for that browser alone; a revoked
+  device's subscriptions get nothing, and one its push service calls gone is dropped.
 
 ### packages/client and apps/web
 
@@ -127,8 +130,11 @@ no UI framework and no Node, only WebSocket, fetch and WebCrypto. `pairing.ts` r
 `/health` first), `connection.ts` is one host's connection (signs in, the one retry loop with backoff, `wake()`
 probes before replacing, a request is never replayed, attachments and `onLive` hooks follow a new connection),
 `stores.ts` keeps a host's sessions and a chat's items, `catalog.ts` holds every paired host, and a platform gives
-its own `ClientStorage` for the key and hosts. `apps/web` is the React app on top (Vite, Tailwind, xterm.js), its
-key non-extractable in IndexedDB; `scripts/build.ts` builds it and embeds `dist/arco-web`.
+its own `ClientStorage` for the key and hosts. `apps/web` is the React app on top (Vite, Tailwind, Base UI,
+xterm.js), its key non-extractable in IndexedDB; `scripts/build.ts` builds it and embeds `dist/arco-web`. It asks
+hosts only through `ArcoClient`'s methods, checked against `api.ts`, and keeps nothing of a host's but what this
+device chose (drafts, panel widths, the theme). Its service worker caches nothing; it only shows web push, with one
+registration per host (a subscription belongs to one host's key).
 
 ### packages/cli
 

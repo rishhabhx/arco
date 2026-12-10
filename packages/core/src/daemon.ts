@@ -40,6 +40,7 @@ import { agentHandlers } from "./daemon/handlers/agent.ts"
 import { chatHandlers } from "./daemon/handlers/chat.ts"
 import { remoteHandlers, startListening } from "./daemon/handlers/remote.ts"
 import { Devices } from "./remote/devices.ts"
+import { PushSubscriptions, type Vapid } from "./remote/push.ts"
 import { refusal } from "./remote/scopes.ts"
 import { sendMessage } from "./daemon/flow.ts"
 import {
@@ -87,6 +88,10 @@ import { updateAwake } from "./daemon/awake.ts"
 export class Daemon {
   readonly store = new Store()
   readonly devices = new Devices(this.store.db)
+  /** where paired browsers take notifications (web push). */
+  readonly push = new PushSubscriptions(this.store.db)
+  /** this host's VAPID key, read or made the first time it's needed. */
+  vapid: Promise<Vapid> | null = null
   /** the listener for paired devices (arco serve), when it runs. */
   remote: { stop(closeActive?: boolean): void; port: number; hostname: string } | null = null
   remoteError: string | null = null

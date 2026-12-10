@@ -5,7 +5,8 @@ import { saveRemote } from "../../platform/config.ts"
 import { challengeText, verify } from "../../remote/keys.ts"
 import { GRANTS, parseScopes, type Scope } from "../../remote/scopes.ts"
 import { startRemote } from "../../remote/server.ts"
-import { type Handler, log } from "../shared.ts"
+import { type Conn, type Handler, log } from "../shared.ts"
+import { fromB64url, sendPush, validEndpoint, vapidKey } from "../../remote/push.ts"
 import { cleanLabel } from "../../remote/devices.ts"
 import { onDrain } from "../flow.ts"
 import { tailscaleServe, tailscaleUnserve } from "../../remote/tailscale.ts"
@@ -214,5 +215,49 @@ export function remoteHandlers(d: Daemon) {
       if (!d.devices.rename(id, p.label)) throw new ArcoError("not_found", `No device ${id}.`, "arco devices")
       return d.devices.get(id)
     },
+    // web push: a paired browser subscribes with this host's key; what it gets is the daemon's notices.
+    "push.key": async () => ({ publicKey: (await vapidOf(d)).publicKey }),
+    "push.subscribe": (c, p: { endpoint?: string; p256dh?: string; auth?: string }) => {
+      const device = pushDevice(c)
+      const endpoint = String(p.endpoint ?? "")
+      if (!validEndpoint(endpoint)) throw new ArcoError("invalid_arguments", "A push endpoint is an https address.")
+      if (fromB64url(String(p.p256dh ?? "")).length !== 65 || fromB64url(String(p.auth ?? "")).length !== 16)
+        throw new ArcoError("invalid_arguments", "That push subscription's keys aren't P-256 and a 16-byte secret.")
+      d.push.add(device, { endpoint, p256dh: String(p.p256dh), auth: String(p.auth) })
+      return { subscribed: true, count: d.push.list(device).length }
+    },
+    "push.unsubscribe": (c, p: { endpoint?: string }) => {
+      const device = pushDevice(c)
+      return { removed: d.push.remove(String(p.endpoint ?? ""), device) }
+    },
+    // a test notification to this device's browsers, now: says how each went.
+    "push.test": async (c) => {
+      const device = pushDevice(c)
+      const subs = d.push.list(device)
+      if (!subs.length)
+        throw new ArcoError("not_found", "This device hasn't turned on notifications here.", "arco devices")
+      const vapid = await vapidOf(d)
+      const results = []
+      for (const s of subs) {
+        const r = await sendPush(vapid, s, {
+          title: "arco",
+          body: "Notifications from this host reach this device.",
+          url: null,
+          tag: "test",
+        })
+        if (r === "gone") d.push.remove(s.endpoint)
+        results.push({ endpoint: new URL(s.endpoint).host, result: r })
+      }
+      return { results }
+    },
   } satisfies Record<string, Handler>
+}
+
+export const vapidOf = (d: Daemon) => (d.vapid ??= vapidKey(d.store.db))
+
+/** push subscriptions are a paired device's own; this machine's own clients have the desktop's notifications. */
+function pushDevice(c: Conn): string {
+  if (c.principal.kind !== "device")
+    throw new ArcoError("not_a_device", "Push notifications are for paired devices; this machine gets desktop ones.")
+  return c.principal.deviceId
 }

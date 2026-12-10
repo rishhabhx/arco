@@ -14,6 +14,8 @@ import {
   type NotifyKind,
 } from "../platform/notify.ts"
 import { roleOf } from "../coordination/subagents.ts"
+import { sendPush } from "../remote/push.ts"
+import { vapidOf } from "./handlers/remote.ts"
 
 /** something the user waits on happened in a session: tell them shortly, with whatever else happens meanwhile. */
 export function notice(d: Daemon, rt: Runtime, kind: NotifyKind, text?: string) {
@@ -57,12 +59,12 @@ export function notice(d: Daemon, rt: Runtime, kind: NotifyKind, text?: string) 
 export async function sendNotices(
   d: Daemon,
   batch = d.notices,
-): Promise<{ desktop: boolean; ntfy: string | null; webhook: string | null }> {
+): Promise<{ desktop: boolean; ntfy: string | null; webhook: string | null; push: number }> {
   if (batch === d.notices) {
     d.noticeTimer = null
     d.notices = []
   }
-  const sent = { desktop: false, ntfy: null as string | null, webhook: null as string | null }
+  const sent = { desktop: false, ntfy: null as string | null, webhook: null as string | null, push: 0 }
   if (!batch.length) return sent
   // worded now, not when it happened: what came with it (when a limit resets) is known by now.
   batch = batch.map((n) => {
@@ -119,6 +121,27 @@ export async function sendNotices(
         body: JSON.stringify({ title: sum.title, body: sum.body, notices: batch }),
       }),
     )
+  // each paired browser that turned notifications on; one the push service says is gone is dropped.
+  const subs = d.push.list()
+  if (subs.length) {
+    const one = new Set(batch.map((n) => n.id)).size === 1 ? batch[0]!.id : null
+    const msg = {
+      title: sum.title,
+      body: sum.body,
+      url: one ? `/t/${encodeURIComponent(d.devices.hostId())}/${encodeURIComponent(one)}` : null,
+      tag: one,
+    }
+    posts.push(
+      vapidOf(d).then(async (vapid) => {
+        for (const s of subs) {
+          const r = await sendPush(vapid, s, msg, { urgent })
+          if (r === "gone") d.push.remove(s.endpoint)
+          else if (r !== "sent") log(`web push to ${new URL(s.endpoint).host}: ${r}`)
+          else sent.push++
+        }
+      }),
+    )
+  }
   await Promise.all(posts)
   return sent
 }

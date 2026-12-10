@@ -229,7 +229,7 @@ One session's own: arco settings session <id>. Saved in ${paths.config}`,
       else throw new ArcoError("invalid_arguments", `--${k} is a URL (https://…) or off.`)
     }
     const now = Object.keys(patch).length ? saveNotify(patch) : loadUserConfig().notify
-    let test: { desktop: boolean; ntfy: string | null; webhook: string | null } | null = null
+    let test: { desktop: boolean; ntfy: string | null; webhook: string | null; push: number } | null = null
     if (flags.test) {
       const d = await ArcoClient.connect({ client: "cli" })
       try {
@@ -247,7 +247,7 @@ One session's own: arco settings session <id>. Saved in ${paths.config}`,
       ["webhook", now.webhook || "not set"],
     ]
     const testLine = test
-      ? `\nTest sent: desktop ${test.desktop ? "shown" : "off or unavailable"}${now.ntfy ? `, ntfy ${test.ntfy}` : ""}${now.webhook ? `, webhook ${test.webhook}` : ""}.`
+      ? `\nTest sent: desktop ${test.desktop ? "shown" : "off or unavailable"}${now.ntfy ? `, ntfy ${test.ntfy}` : ""}${now.webhook ? `, webhook ${test.webhook}` : ""}${test.push ? `, ${test.push} paired browser${test.push === 1 ? "" : "s"} by web push` : ""}.`
       : ""
     out(
       json,

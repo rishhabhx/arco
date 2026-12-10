@@ -14,9 +14,13 @@ import { encodeJson, FrameDecoder } from "../../core/src/protocol.ts"
 import { challengeText, exportPublic, newKeyPair, sign } from "../../core/src/remote/keys.ts"
 import { METHOD_SCOPES } from "../../core/src/remote/scopes.ts"
 import { cleanInheritedEnv } from "../../core/src/platform/paths.ts"
+import { newReceiver, verifyVapid } from "../../core/test/support/push-receiver.ts"
 
 const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-remote-")))
-const hostEnv = isolatedEnv(path.join(tmp, "host"), "remote-host", { extra: { ARCO_REMOTE_PORT: "0" } })
+// notices are written to a file, never shown on this desktop.
+const hostEnv = isolatedEnv(path.join(tmp, "host"), "remote-host", {
+  extra: { ARCO_REMOTE_PORT: "0", ARCO_NOTIFY_LOG: path.join(tmp, "notices.jsonl") },
+})
 // the other machine: its own home and socket, no daemon of its own.
 const laptopEnv = isolatedEnv(path.join(tmp, "laptop"), "remote-laptop")
 const host = cli(hostEnv, () => tmp)
@@ -236,6 +240,52 @@ test("a full device can do what operate can't; revoking cuts a device off at onc
   await s.request("devices.revoke", { id: paired.deviceId })
   for (let i = 0; i < 40 && !s.isClosed(); i++) await Bun.sleep(50)
   expect(s.isClosed()).toBe(true)
+})
+
+test("a paired browser takes the host's notices by web push, encrypted for it and signed by the host", async () => {
+  const s = await rawDevice("operate", "browser")
+  const got: { auth: string; body: Uint8Array; urgency: string | null }[] = []
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: async (req) => {
+      got.push({
+        auth: req.headers.get("authorization") ?? "",
+        body: new Uint8Array(await req.arrayBuffer()),
+        urgency: req.headers.get("urgency"),
+      })
+      return new Response(null, { status: 201 })
+    },
+  })
+  try {
+    const ua = await newReceiver()
+    const { publicKey } = (await s.request("push.key")).result
+    const endpoint = `http://127.0.0.1:${server.port}/push/1`
+    // only an https endpoint (or this machine's own) is taken.
+    expect((await s.request("push.subscribe", { endpoint: "http://10.1.2.3/x", ...ua })).error.reason).toBe(
+      "invalid_arguments",
+    )
+    expect((await s.request("push.subscribe", { endpoint, ...ua })).result.subscribed).toBe(true)
+    // the daemon's own notices go to it, with where to open them.
+    const sent = (await s.request("notify.test")).result
+    expect(sent.push).toBe(1)
+    expect(got).toHaveLength(1)
+    const { claims, key } = await verifyVapid(got[0]!.auth)
+    expect(key).toBe(publicKey)
+    expect(claims.aud).toBe(`http://127.0.0.1:${server.port}`)
+    expect(got[0]!.urgency).toBe("high")
+    const msg = JSON.parse(await ua.open(got[0]!.body))
+    expect(msg.title).toContain("arco can reach you here")
+    expect(msg.url).toBe(`/t/${hostId}/test`)
+    // revoked: nothing more reaches it.
+    await host.arco("devices", "rm", s.deviceId)
+    const admin = await rawDevice("full", "admin2")
+    expect((await admin.request("notify.test")).result.push).toBe(0)
+    admin.ws.close()
+    await host.arco("devices", "rm", admin.deviceId)
+  } finally {
+    server.stop(true)
+  }
 })
 
 test("a paired machine set in the user's shell never reaches the daemon's agents", () => {
