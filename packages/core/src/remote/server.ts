@@ -1,8 +1,12 @@
 /**
  * arco serve: the daemon's listener for paired devices. one WebSocket is one connection as the local socket's are,
- * each binary message one frame (spec/protocol.md); before anything else the device signs the host's challenge
- * (the auth request). HTTP answers only what a device needs before it is signed in: who this host is (/health) and
- * redeeming a pairing (/pair).
+ * each binary message whole frames (spec/protocol.md); before anything else the device signs the host's challenge
+ * (the auth request). HTTP answers only what a device needs before it is signed in: who this host is (/health),
+ * redeeming a pairing (/pair), and the web app's files.
+ *
+ * any page may call /health and /pair and open a socket (CORS, no Origin check): one device's app talks to all its
+ * hosts, which are on other addresses. nothing here rides on ambient credentials (no cookies, no tokens): a socket
+ * does nothing until a device signs its challenge with a key no page can read but the one that made it.
  */
 import type { Server, ServerWebSocket } from "bun"
 import { VERSION } from "../version.ts"
@@ -10,12 +14,11 @@ import { PROTOCOL_VERSION } from "../protocol.ts"
 import type { Conn, ConnSocket } from "../daemon/shared.ts"
 import type { Devices } from "./devices.ts"
 import { randomId } from "./keys.ts"
+import { webAppResponse } from "./webapp.ts"
 
 export interface RemoteHost {
   devices: Devices
   label(): string
-  /** the address devices reach the listener by from elsewhere (a page served there may open a socket). */
-  publicUrl(): string
   /** a new connection from a device, pending until it signs in; its bytes go to `onBytes`, its end to `onClose`. */
   connect(socket: ConnSocket, nonce: string): Conn
   onBytes(conn: Conn, bytes: Uint8Array): void
@@ -41,20 +44,11 @@ export function health(host: RemoteHost) {
   }
 }
 
-/**
- * a browser's page may only open a socket to the host that served it (its own Host, or the public address a proxy
- * like tailscale serve forwards from); programs send no Origin.
- */
-export function originAllowed(req: Request, publicUrl = ""): boolean {
-  const origin = req.headers.get("origin")
-  if (!origin) return true
-  try {
-    const o = new URL(origin)
-    if (o.host === req.headers.get("host")) return true
-    return publicUrl !== "" && o.origin === new URL(publicUrl).origin
-  } catch {
-    return false
-  }
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST",
+  "access-control-allow-headers": "content-type",
+  "access-control-max-age": "600",
 }
 
 export function startRemote(host: RemoteHost, opts: { hostname: string; port: number }): Server<WsData> {
@@ -62,7 +56,12 @@ export function startRemote(host: RemoteHost, opts: { hostname: string; port: nu
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), {
       status,
-      headers: { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+      headers: {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        ...CORS,
+      },
     })
 
   return Bun.serve<WsData>({
@@ -71,10 +70,11 @@ export function startRemote(host: RemoteHost, opts: { hostname: string; port: nu
     async fetch(req, server) {
       const url = new URL(req.url)
       if (url.pathname === "/ws") {
-        if (!originAllowed(req, host.publicUrl())) return json(403, { reason: "origin_refused" })
         if (server.upgrade(req, { data: { conn: null, nonce: randomId(24) } })) return undefined
         return json(400, { reason: "websocket_expected" })
       }
+      if ((url.pathname === "/health" || url.pathname === "/pair") && req.method === "OPTIONS")
+        return new Response(null, { status: 204, headers: CORS })
       if (url.pathname === "/health" && req.method === "GET") return json(200, health(host))
       if (url.pathname === "/pair" && req.method === "POST") {
         const now = Date.now()
@@ -112,10 +112,14 @@ export function startRemote(host: RemoteHost, opts: { hostname: string; port: nu
           scopes: device.scopes,
         })
       }
-      if (url.pathname === "/" && req.method === "GET")
-        return new Response("arco is running here. Pair a device with: arco pair\n", {
-          headers: { "content-type": "text/plain; charset=utf-8" },
-        })
+      if (req.method === "GET") {
+        const page = webAppResponse(url.pathname)
+        if (page) return page
+        if (url.pathname === "/")
+          return new Response("arco is running here. Pair a device with: arco pair\n", {
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          })
+      }
       return json(404, { reason: "not_found" })
     },
     websocket: {

@@ -28,7 +28,6 @@ export function startListening(d: Daemon) {
       {
         devices: d.devices,
         label: () => os.hostname(),
-        publicUrl: () => d.config().remote.publicUrl,
         connect: (socket, nonce) => {
           const conn = d.addConn(socket, { kind: "pending", nonce, failures: 0 })
           d.send(conn, {

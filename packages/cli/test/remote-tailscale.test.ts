@@ -1,7 +1,7 @@
 /**
  * arco serve on --tailscale: arco has Tailscale's CLI (a stand-in here, fake-tailscale.cjs) serve the listener at
- * https://<machine name> on the tailnet, puts that address first in pairing links, lets a page served there open a
- * socket, and takes it down again with arco serve off. a tailnet without HTTPS certificates is said plainly.
+ * https://<machine name> on the tailnet, puts that address first in pairing links, and takes it down again with
+ * arco serve off. a tailnet without HTTPS certificates is said plainly.
  */
 import { afterAll, expect, test } from "bun:test"
 import path from "node:path"
@@ -60,12 +60,6 @@ test.skipIf(!canRun)(
     const p = await arco("pair")
     expect(p.urls[0]).toStartWith("https://desk.tail1234.ts.net/#pair=")
     expect(p.urls[1]).toStartWith(`http://127.0.0.1:${st.port}/#pair=`)
-
-    // a page served at the tailnet address may open a socket; one from anywhere else may not.
-    const ws = (origin: string) =>
-      fetch(`http://127.0.0.1:${st.port}/ws`, { headers: { origin, upgrade: "websocket", connection: "Upgrade" } })
-    expect((await ws("https://evil.example")).status).toBe(403)
-    expect((await ws("https://desk.tail1234.ts.net")).status).not.toBe(403)
   },
 )
 

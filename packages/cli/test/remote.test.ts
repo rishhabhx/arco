@@ -150,17 +150,18 @@ test("nothing is answered before a device signs in, and a wrong signature closes
   expect(s.isClosed()).toBe(true)
 })
 
-test("a pairing secret that's wrong pairs nothing; a browser page from elsewhere can't open a socket", async () => {
+test("a pairing secret that's wrong pairs nothing; a device's app on another host's address may ask", async () => {
   const key = await newKeyPair(false)
   const res = await fetch(`${base}/pair`, {
     method: "POST",
     body: JSON.stringify({ secret: "x".repeat(43), publicKey: await exportPublic(key.publicKey) }),
   })
   expect(res.status).toBe(401)
-  const ws = await fetch(`${base}/ws`, {
-    headers: { origin: "https://evil.example", upgrade: "websocket", connection: "Upgrade" },
-  })
-  expect(ws.status).toBe(403)
+  // one device's app talks to all its hosts: /health and /pair answer any page (nothing rides on cookies).
+  const pre = await fetch(`${base}/pair`, { method: "OPTIONS", headers: { origin: "https://other.example" } })
+  expect(pre.status).toBe(204)
+  expect(pre.headers.get("access-control-allow-origin")).toBe("*")
+  expect((await fetch(`${base}/health`)).headers.get("access-control-allow-origin")).toBe("*")
 })
 
 /** pair a raw device (a key of its own) with the given scope and sign it in on a fresh socket. */
