@@ -24,6 +24,15 @@ What changed in each release of arco, newest first. The format follows
     session shows its conversation, takes messages and answers permission prompts; any other session shows its
     terminal, which a `full` device can type into and an `operate` one can send a line to or answer the prompt it
     waits on. The browser's key can't be read out, not even by the app. It can be installed as an app.
+  - The web app is a full workspace: a sidebar of every host's projects and threads, a chat that folds an agent's
+    work into one line and renders markdown with highlighted code, a composer with drafts, history, mentions, a
+    queue, steering and a model, account and effort picker, a changes panel per session or turn, a shell beside any
+    thread, a details panel (pull request checks, re-run, update and merge; local merge, sync and review; sub-agents
+    and activity), find in a thread, a command palette (ctrl+K), light and dark themes, and notifications when a
+    thread needs you. Pages for pull requests, pipeline runs and this week's activity, and settings per host:
+    accounts, usage and plan limits, projects with their scripts and schedules, devices (pairing with a QR code),
+    skills and plugins, integrations, and arco doctor's checks.
+  - `arco pair` shows its link as a QR code too, for a phone to scan.
 - Each release comes with a Homebrew formula, a Scoop manifest, WinGet manifests and an AUR package
   (`arcocode-bin`), made from its archives and their checksums, so arco can be installed through those package
   managers once they're published.

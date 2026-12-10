@@ -49,6 +49,7 @@
       "dependencies": {
         "@arco/core": "workspace:*",
         "@arco/tui": "workspace:*",
+        "uqr": "^0.1.3",
       },
       "devDependencies": {
         "@xterm/headless": "^5.5.0",

@@ -2,6 +2,7 @@
 import { ArcoError } from "@arco/core/protocol"
 import type { Command, CommandModule, OfflineCtx } from "./shared.ts"
 import { boxTable, flagText, out } from "./shared.ts"
+import { qrLines } from "../qr.ts"
 
 const ago = (t: number | null) => {
   if (!t) return "never"
@@ -47,6 +48,8 @@ const serveCommand: Command = async ({ c, rest, flags, json }) => {
   return st.error ? 1 : 0
 }
 
+const LOCAL = /^https?:\/\/(127\.|localhost|\[::1\])/
+
 /** arco pair [--scope read|operate|full] [--label phone] [--minutes 5]: a one-time link a device pairs with. */
 const pairCommand: Command = async ({ c, flags, json }) => {
   const minutes = flagText(flags, "minutes")
@@ -61,6 +64,10 @@ const pairCommand: Command = async ({ c, flags, json }) => {
       "",
       ...p.urls.map((u) => `    ${u}`),
       "",
+      // a phone scans the address other devices reach, when there is one.
+      ...(process.stdout.isTTY
+        ? [...qrLines(p.urls.find((u) => !LOCAL.test(u)) ?? p.urls[0] ?? "").map((l) => `    ${l}`), ""]
+        : []),
       "On another machine running arco:  arco hosts add '<link>'",
       "Through a tunnel or tailscale serve, give the address it reaches this one by: arco hosts add '<link>' --url https://…",
       p.scopes.includes("terminal")
