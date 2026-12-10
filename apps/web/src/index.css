@@ -85,29 +85,32 @@
   --radius-control: 0.5rem;
 }
 
-html,
-body,
-#root {
-  height: 100%;
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "cv11", "ss01";
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  * {
+    @apply border-border;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar) transparent;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 30%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent);
+    outline-offset: 1px;
+  }
 }
-body {
-  @apply bg-background text-foreground font-sans antialiased;
-  font-feature-settings: "cv11", "ss01";
-  overscroll-behavior: none;
-  -webkit-tap-highlight-color: transparent;
-}
-* {
-  @apply border-border;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar) transparent;
-}
-::selection {
-  background: color-mix(in oklab, var(--primary) 30%, transparent);
-}
-:focus-visible {
-  outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent);
-  outline-offset: 1px;
-}
+
 .safe-top {
   padding-top: env(safe-area-inset-top);
 }
@@ -190,4 +193,12 @@ body {
   background-clip: text;
   color: transparent;
   animation: shimmer 2.4s linear infinite;
+}
+
+::highlight(find) {
+  background-color: color-mix(in oklab, var(--warning) 35%, transparent);
+}
+::highlight(find-current) {
+  background-color: var(--warning);
+  color: black;
 }

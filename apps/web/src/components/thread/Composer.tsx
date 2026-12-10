@@ -3,11 +3,12 @@
  * Shift+Enter is a new line; while a turn runs, Enter queues and mod+Enter steers. ↑ in an empty composer brings
  * back what was sent before. @ and # open mentions.
  */
-import { ArrowUp, AtSign, FileText, GitPullRequest, MessageSquare, Square } from "lucide-react"
+import { Archive, ArrowUp, AtSign, FileText, GitPullRequest, MessageSquare, Square } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { promptHistory, rememberPrompt, useLocal } from "../../lib/local.ts"
 import { Button } from "../../ui/button.tsx"
 import { cn } from "../../ui/cn.ts"
+import { Menu, MenuItem, MenuLabel } from "../../ui/menu.tsx"
 import { Kbd, MOD } from "../../ui/misc.tsx"
 import { Tip } from "../../ui/tooltip.tsx"
 
@@ -50,6 +51,7 @@ export function Composer({
   const [error, setError] = useState<string | null>(null)
   const area = useRef<HTMLTextAreaElement>(null)
   const histIdx = useRef<number | null>(null)
+  const [stash, setStash] = useLocal<string[]>("stash", [])
   const [menu, setMenu] = useState<{
     sigil: "@" | "#"
     query: string
@@ -149,6 +151,15 @@ export function Composer({
         return
       }
     }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+      // stash: put this draft aside for later, the composer empty for something else.
+      e.preventDefault()
+      if (text.trim()) {
+        setStash([text, ...stash.filter((x) => x !== text)].slice(0, 20))
+        setText("")
+      }
+      return
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       if (touch && !(e.metaKey || e.ctrlKey)) return
       e.preventDefault()
@@ -241,7 +252,38 @@ export function Composer({
         />
         {error && <p className="px-4 pb-1 text-xs text-destructive">{error}</p>}
         <div className="flex items-center gap-1 px-2 pb-2 pt-1">
-          <div className="flex min-w-0 flex-1 items-center gap-0.5">{controls}</div>
+          <div className="flex min-w-0 flex-1 items-center gap-0.5">
+            {controls}
+            {stash.length > 0 && (
+              <Menu
+                side="top"
+                trigger={
+                  <button
+                    type="button"
+                    className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                  >
+                    <Archive className="size-3.5" />
+                    {stash.length}
+                  </button>
+                }
+              >
+                <MenuLabel>Stashed ({MOD}S puts a draft here)</MenuLabel>
+                {stash.map((x) => (
+                  <MenuItem
+                    key={x}
+                    onClick={() => {
+                      if (text.trim()) setStash([text, ...stash.filter((y) => y !== x && y !== text)].slice(0, 20))
+                      else setStash(stash.filter((y) => y !== x))
+                      setText(x)
+                      area.current?.focus()
+                    }}
+                  >
+                    <span className="block max-w-72 truncate">{x.split("\n")[0]}</span>
+                  </MenuItem>
+                ))}
+              </Menu>
+            )}
+          </div>
           {running && (
             <span className="mr-1 hidden items-center gap-1 text-[11px] text-muted-foreground sm:flex">
               <Kbd>{MOD}</Kbd>

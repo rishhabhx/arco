@@ -3,12 +3,13 @@
  * and where each turn ended. it follows the bottom while you're there, and offers a way back when you're not.
  */
 import type { ChatItem } from "@arco/core/chat/types"
-import { ArrowDown, GitFork, Pencil, ShieldAlert } from "lucide-react"
+import { ArrowDown, GitFork, Pencil, Quote, ShieldAlert } from "lucide-react"
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "../../ui/button.tsx"
 import { cn } from "../../ui/cn.ts"
 import { Tip } from "../../ui/tooltip.tsx"
 import { CopyButton } from "./CodeBlock.tsx"
+import { FindBar } from "./FindBar.tsx"
 import { Markdown } from "./Markdown.tsx"
 import { WorkGroup } from "./WorkGroup.tsx"
 
@@ -162,17 +163,38 @@ export function Timeline({
   running,
   act,
   header,
+  zen,
+  seen,
+  finding,
+  onCloseFind,
+  onQuote,
 }: {
   items: ChatItem[]
   running: boolean
   act: TimelineActions
   header?: ReactNode
+  /** hide the agent's work, leaving what was said. */
+  zen?: boolean
+  /** the last item seen on the previous visit: a "New" line goes after it. */
+  seen?: string | null
+  finding?: boolean
+  onCloseFind?: () => void
+  /** a selection in the agent's words, to quote in the composer. */
+  onQuote?: (text: string) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   const atBottom = useRef(true)
   const [away, setAway] = useState(false)
-  const rows = rowsOf(items)
+  const [pick, setPick] = useState<{ text: string; x: number; y: number } | null>(null)
+  const all = rowsOf(items)
+  const rows = zen ? all.filter((r, i) => r.kind !== "work" || (running && i === all.length - 1)) : all
   const lastAssistant = [...rows].reverse().find((r) => r.kind === "item" && r.item.kind === "assistant")
+  // the "New" line: after the row holding the last item seen, when something came after it.
+  const seenAt = seen
+    ? rows.findIndex((r) => (r.kind === "work" ? r.steps.some((x) => x.id === seen) : r.item.id === seen))
+    : -1
+  const newAt = seenAt >= 0 && seenAt < rows.length - 1 ? seenAt + 1 : -1
 
   useLayoutEffect(() => {
     const el = box.current
@@ -189,6 +211,39 @@ export function Timeline({
     el.addEventListener("scroll", onScroll, { passive: true })
     return () => el.removeEventListener("scroll", onScroll)
   }, [])
+  useEffect(() => {
+    if (!onQuote) return
+    const up = () => {
+      const sel = window.getSelection()
+      const text = sel?.toString().trim() ?? ""
+      const el = box.current
+      if (!sel || !text || !el || !content.current?.contains(sel.anchorNode)) return setPick(null)
+      const r = sel.getRangeAt(0).getBoundingClientRect()
+      const b = el.getBoundingClientRect()
+      setPick({ text, x: r.left + r.width / 2 - b.left, y: r.top - b.top + el.scrollTop })
+    }
+    document.addEventListener("mouseup", up)
+    return () => document.removeEventListener("mouseup", up)
+  }, [onQuote])
+
+  const row = (r: Row, i: number) => {
+    if (r.kind === "work") return <WorkGroup key={r.id} steps={r.steps} live={running && i === rows.length - 1} />
+    const it = r.item
+    switch (it.kind) {
+      case "user":
+        return <UserRow key={it.id} it={it} act={act} />
+      case "assistant":
+        return <AssistantRow key={it.id} it={it} act={act} last={r === lastAssistant && !running} />
+      case "approval":
+        return <ApprovalRow key={it.id} it={it} act={act} />
+      case "turn":
+        return <TurnRow key={it.id} it={it} />
+      case "notice":
+        return <NoticeRow key={it.id} it={it} />
+      default:
+        return null
+    }
+  }
 
   const tail = rows[rows.length - 1]
   const quiet =
@@ -197,28 +252,35 @@ export function Timeline({
     !(tail?.kind === "item" && tail.item.kind === "assistant" && tail.item.streaming)
   return (
     <div className="relative min-h-0 flex-1">
-      <div ref={box} className="h-full overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pb-8 pt-6 sm:px-6">
+      {finding && onCloseFind && <FindBar root={content} onClose={onCloseFind} />}
+      <div ref={box} className="relative h-full overflow-y-auto">
+        {pick && onQuote && (
+          <button
+            type="button"
+            style={{ left: pick.x, top: pick.y - 36 }}
+            onMouseDown={(e) => {
+              e.preventDefault()
+              onQuote(pick.text)
+              setPick(null)
+              window.getSelection()?.removeAllRanges()
+            }}
+            className="absolute z-10 flex h-7 -translate-x-1/2 items-center gap-1.5 rounded-md border bg-popover px-2 text-xs shadow-md hover:bg-accent"
+          >
+            <Quote className="size-3.5" /> Quote
+          </button>
+        )}
+        <div ref={content} className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pb-8 pt-6 sm:px-6">
           {header}
-          {rows.map((r, i) => {
-            if (r.kind === "work")
-              return <WorkGroup key={r.id} steps={r.steps} live={running && i === rows.length - 1} />
-            const it = r.item
-            switch (it.kind) {
-              case "user":
-                return <UserRow key={it.id} it={it} act={act} />
-              case "assistant":
-                return <AssistantRow key={it.id} it={it} act={act} last={r === lastAssistant && !running} />
-              case "approval":
-                return <ApprovalRow key={it.id} it={it} act={act} />
-              case "turn":
-                return <TurnRow key={it.id} it={it} />
-              case "notice":
-                return <NoticeRow key={it.id} it={it} />
-              default:
-                return null
-            }
-          })}
+          {rows.flatMap((r, i) => [
+            i === newAt ? (
+              <div key="new-line" className="flex items-center gap-3 text-[11px] font-medium text-primary">
+                <span className="h-px flex-1 bg-primary/40" />
+                New
+                <span className="h-px flex-1 bg-primary/40" />
+              </div>
+            ) : null,
+            row(r, i),
+          ])}
           {quiet && <span className="shimmer text-[13px]">Working</span>}
         </div>
       </div>

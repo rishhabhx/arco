@@ -7,7 +7,7 @@ import type { ChatItem } from "@arco/core/chat/types"
 import type { SessionInfo } from "@arco/core/types"
 import { CornerDownLeft, SquareTerminal, Trash2, X } from "lucide-react"
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useLocal } from "../../lib/local.ts"
+import { readLocal, useLocal, writeLocal } from "../../lib/local.ts"
 import { isChat } from "../../lib/session.ts"
 import { navigate, threadPath } from "../../router.ts"
 import { useObservable } from "../../state.ts"
@@ -16,8 +16,10 @@ import { askText } from "../../ui/prompt.tsx"
 import { Empty, Spinner } from "../../ui/misc.tsx"
 import { toast, toastError } from "../../ui/toast.tsx"
 import { Tip } from "../../ui/tooltip.tsx"
+import { DetailsPanel } from "../panel/DetailsPanel.tsx"
 import { DiffPanel } from "../panel/DiffPanel.tsx"
 import { Composer, type Mention } from "./Composer.tsx"
+import { LimitBanner } from "./LimitBanner.tsx"
 import { TargetPicker } from "./TargetPicker.tsx"
 import { type Panel, ThreadHeader } from "./ThreadHeader.tsx"
 import { Timeline } from "./Timeline.tsx"
@@ -70,7 +72,19 @@ function Queued({ items, host, id }: { items: ChatItem[]; host: HostView; id: st
   )
 }
 
-function ChatThread({ host, s }: { host: HostView; s: SessionInfo }) {
+function ChatThread({
+  host,
+  s,
+  zen,
+  finding,
+  setFinding,
+}: {
+  host: HostView
+  s: SessionInfo
+  zen: boolean
+  finding: boolean
+  setFinding: (v: boolean) => void
+}) {
   const store = useMemo(() => chatStore(host.conn, s.id), [host, s.id])
   useEffect(() => () => store.close(), [store])
   const view = useObservable(store.state)
@@ -78,6 +92,14 @@ function ChatThread({ host, s }: { host: HostView; s: SessionInfo }) {
   const canWrite = host.host.scopes.includes("operate")
   const mentions = useMentions(host, s.id)
   const running = view.running || s.status === "working"
+  const draftKey = `${host.host.hostId}.${s.id}`
+  // where the user left off last time: read once as the thread opens, then kept current while it's in front.
+  const seenKey = `seen.${draftKey}`
+  const [seen] = useState(() => readLocal<string | null>(seenKey, null))
+  useEffect(() => {
+    const last = view.items[view.items.length - 1]
+    if (last && document.visibilityState === "visible") writeLocal(seenKey, last.id)
+  }, [view.items, seenKey])
 
   const act = {
     canWrite,
@@ -108,11 +130,31 @@ function ChatThread({ host, s }: { host: HostView; s: SessionInfo }) {
           <Empty title="A new conversation">Say what you want done.</Empty>
         </div>
       ) : (
-        <Timeline items={view.items} running={running} act={act} />
+        <Timeline
+          items={view.items}
+          running={running}
+          act={act}
+          zen={zen}
+          seen={seen}
+          finding={finding}
+          onCloseFind={() => setFinding(false)}
+          onQuote={
+            canWrite
+              ? (text) => {
+                  const now = readLocal<string>(`draft.${draftKey}`, "")
+                  const quote = text
+                    .split("\n")
+                    .map((l) => `> ${l}`)
+                    .join("\n")
+                  writeLocal(`draft.${draftKey}`, `${now ? `${now}\n\n` : ""}${quote}\n\n`)
+                }
+              : undefined
+          }
+        />
       )}
       {canWrite && (
         <Composer
-          draftKey={`${host.host.hostId}.${s.id}`}
+          draftKey={draftKey}
           running={running}
           disabled={!live}
           placeholder={!live ? "Not connected: your message waits here" : undefined}
@@ -122,7 +164,12 @@ function ChatThread({ host, s }: { host: HostView; s: SessionInfo }) {
           }}
           mentions={mentions}
           autoFocus
-          above={<Queued items={view.items} host={host} id={s.id} />}
+          above={
+            <>
+              <LimitBanner host={host} s={s} />
+              <Queued items={view.items} host={host} id={s.id} />
+            </>
+          }
           controls={
             view.target && <TargetPicker conn={host.conn} sessionId={s.id} target={view.target} disabled={!live} />
           }
@@ -153,8 +200,9 @@ function TerminalThread({ host, s }: { host: HostView; s: SessionInfo }) {
           <TerminalView conn={host.conn} sessionId={s.id} typing={typing} />
         </Suspense>
       </div>
-      {operate && !shell && (!typing || waiting) && (
-        <div className="border-t bg-background pt-2">
+      {operate && !shell && (!typing || waiting || s.meta.blocker === "usage limit") && (
+        <div className="border-t bg-background px-3 pt-2 sm:px-0">
+          <LimitBanner host={host} s={s} />
           {waiting && (
             <div className="mx-auto mb-2 flex w-full max-w-3xl flex-wrap items-center gap-1.5 px-3 sm:px-6">
               <span className="mr-1 text-xs text-muted-foreground">Answer:</span>
@@ -262,15 +310,40 @@ export function ThreadView({ host, s, onMenu }: { host: HostView; s: SessionInfo
     }
   }, [setWidth])
 
+  const [zen, setZen] = useLocal("zen", false)
+  const [finding, setFinding] = useState(false)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && isChat(s)) {
+        e.preventDefault()
+        setFinding(true)
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [s])
   const chat = isChat(s)
   const showShellPanel = panel === "terminal" && (chat || s.agent !== "shell")
   return (
     <div className="flex h-full min-w-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        <ThreadHeader host={host} s={s} panel={panel} setPanel={setPanel} onMenu={onMenu} />
-        {chat ? <ChatThread host={host} s={s} /> : <TerminalThread host={host} s={s} />}
+        <ThreadHeader
+          host={host}
+          s={s}
+          panel={panel}
+          setPanel={setPanel}
+          onMenu={onMenu}
+          zen={chat ? zen : undefined}
+          setZen={setZen}
+          onFind={chat ? () => setFinding(true) : undefined}
+        />
+        {chat ? (
+          <ChatThread host={host} s={s} zen={zen} finding={finding} setFinding={setFinding} />
+        ) : (
+          <TerminalThread host={host} s={s} />
+        )}
       </div>
-      {panel && (panel === "diff" || showShellPanel) && (
+      {panel && (panel !== "terminal" || showShellPanel) && (
         <>
           <div
             role="separator"
@@ -287,12 +360,20 @@ export function ThreadView({ host, s, onMenu }: { host: HostView; s: SessionInfo
             style={{ width: window.innerWidth >= 768 ? width : undefined }}
           >
             <div className="safe-top flex h-10 shrink-0 items-center gap-1 border-b px-2 md:hidden">
-              <span className="flex-1 px-1 text-sm font-medium">{panel === "diff" ? "Changes" : "Terminal"}</span>
+              <span className="flex-1 px-1 text-sm font-medium">
+                {panel === "diff" ? "Changes" : panel === "details" ? "Details" : "Terminal"}
+              </span>
               <Button variant="ghost" size="icon-sm" onClick={() => setPanel(null)}>
                 <X />
               </Button>
             </div>
-            {panel === "diff" ? <DiffPanel host={host} s={s} /> : <ShellPanel host={host} s={s} />}
+            {panel === "diff" ? (
+              <DiffPanel host={host} s={s} />
+            ) : panel === "details" ? (
+              <DetailsPanel host={host} s={s} />
+            ) : (
+              <ShellPanel host={host} s={s} />
+            )}
           </aside>
         </>
       )}

@@ -3,13 +3,17 @@ import type { HostView } from "@arco/client"
 import type { SessionInfo } from "@arco/core/types"
 import {
   Check,
+  Eye,
+  EyeOff,
   FileDiff,
   GitBranch,
   GitMerge,
   GitPullRequest,
+  Info,
   MoreHorizontal,
   PanelLeft,
   Pencil,
+  Search,
   Square,
   SquareTerminal,
   Trash2,
@@ -21,6 +25,7 @@ import { Button } from "../../ui/button.tsx"
 import { cn } from "../../ui/cn.ts"
 import { confirm } from "../../ui/dialog.tsx"
 import { Menu, MenuItem, MenuSeparator } from "../../ui/menu.tsx"
+import { MOD } from "../../ui/misc.tsx"
 import { toast, toastError } from "../../ui/toast.tsx"
 import { Tip } from "../../ui/tooltip.tsx"
 import { ConnDot } from "../sidebar/Sidebar.tsx"
@@ -28,7 +33,7 @@ import { DiffStatLabel, StatusIcon } from "../StatusIcon.tsx"
 import { threadActions } from "./actions.ts"
 import { AGENT_LABEL } from "./TargetPicker.tsx"
 
-export type Panel = "diff" | "terminal" | null
+export type Panel = "diff" | "details" | "terminal" | null
 
 export function ThreadHeader({
   host,
@@ -36,12 +41,19 @@ export function ThreadHeader({
   panel,
   setPanel,
   onMenu,
+  zen,
+  setZen,
+  onFind,
 }: {
   host: HostView
   s: SessionInfo
   panel: Panel
   setPanel: (p: Panel) => void
   onMenu?: () => void
+  /** set on a chat: whether its work is hidden. */
+  zen?: boolean
+  setZen?: (v: boolean) => void
+  onFind?: () => void
 }) {
   const conn = useObservable(host.conn.state)
   const changed = changedOf(s)
@@ -140,6 +152,15 @@ export function ThreadHeader({
             )}
           </Button>
         </Tip>
+        <Tip content="Details: pull request, branch, sub-agents, activity">
+          <Button
+            variant={panel === "details" ? "default" : "ghost"}
+            size="icon-sm"
+            onClick={() => setPanel(panel === "details" ? null : "details")}
+          >
+            <Info />
+          </Button>
+        </Tip>
         <Tip content="Terminal">
           <Button
             variant={panel === "terminal" ? "default" : "ghost"}
@@ -149,43 +170,56 @@ export function ThreadHeader({
             <SquareTerminal />
           </Button>
         </Tip>
-        {operate && (
-          <Menu
-            align="end"
-            trigger={
-              <Button variant="ghost" size="icon-sm">
-                <MoreHorizontal />
-              </Button>
-            }
-          >
-            {s.branch && (
-              <MenuItem icon={<GitMerge />} onClick={merge}>
-                Merge into {s.baseRef ?? "base"}
-              </MenuItem>
-            )}
-            {s.branch && !pr && (
-              <MenuItem icon={<GitPullRequest />} onClick={openPr}>
-                Open pull request
-              </MenuItem>
-            )}
-            {s.branch && <MenuSeparator />}
-            <MenuItem icon={<Pencil />} onClick={act.rename}>
-              Rename
+        <Menu
+          align="end"
+          trigger={
+            <Button variant="ghost" size="icon-sm">
+              <MoreHorizontal />
+            </Button>
+          }
+        >
+          {onFind && (
+            <MenuItem icon={<Search />} onClick={onFind} hint={`${MOD}F`}>
+              Find in thread
             </MenuItem>
-            <MenuItem icon={s.done ? <Undo2 /> : <Check />} onClick={act.toggleDone}>
-              {s.done ? "Mark not done" : "Mark done"}
+          )}
+          {zen !== undefined && setZen && (
+            <MenuItem icon={zen ? <Eye /> : <EyeOff />} onClick={() => setZen(!zen)}>
+              {zen ? "Show the agent's work" : "Hide the agent's work"}
             </MenuItem>
-            {act.canStop && (
-              <MenuItem icon={<Square />} onClick={act.stop}>
-                Stop
+          )}
+          {(onFind || zen !== undefined) && operate && <MenuSeparator />}
+          {operate && s.branch && (
+            <MenuItem icon={<GitMerge />} onClick={merge}>
+              Merge into {s.baseRef ?? "base"}
+            </MenuItem>
+          )}
+          {operate && s.branch && !pr && (
+            <MenuItem icon={<GitPullRequest />} onClick={openPr}>
+              Open pull request
+            </MenuItem>
+          )}
+          {operate && s.branch && <MenuSeparator />}
+          {operate && (
+            <>
+              <MenuItem icon={<Pencil />} onClick={act.rename}>
+                Rename
               </MenuItem>
-            )}
-            <MenuSeparator />
-            <MenuItem icon={<Trash2 />} danger onClick={() => act.remove(Boolean(s.branch))}>
-              Remove thread
-            </MenuItem>
-          </Menu>
-        )}
+              <MenuItem icon={s.done ? <Undo2 /> : <Check />} onClick={act.toggleDone}>
+                {s.done ? "Mark not done" : "Mark done"}
+              </MenuItem>
+              {act.canStop && (
+                <MenuItem icon={<Square />} onClick={act.stop}>
+                  Stop
+                </MenuItem>
+              )}
+              <MenuSeparator />
+              <MenuItem icon={<Trash2 />} danger onClick={() => act.remove(Boolean(s.branch))}>
+                Remove thread
+              </MenuItem>
+            </>
+          )}
+        </Menu>
       </div>
     </header>
   )
