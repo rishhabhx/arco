@@ -122,6 +122,8 @@ const INHERITED_SESSION_VARS = [
   /^CODEX_(THREAD_ID|SANDBOX.*|MANAGED_BY_.*)$/,
   /^OPENCODE(_PID|_SERVER.*|_CALLER|_SESSION_ID|_CLIENT|_PTY_HANDOFF|_TUI_CHANNEL|_ROUTE|_TERMINAL)?$/,
   /^ARCO_SESSION_ID$/,
+  // a paired machine the user's shell points arco at: the daemon's agents and their hooks talk to this one.
+  /^ARCO_HOST$/,
   /^VSCODE_/,
   /^TERM_PROGRAM(_VERSION)?$/,
   // colour switches describe the terminal arco was started from. a session's terminal is always a

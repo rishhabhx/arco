@@ -15,6 +15,25 @@ import type { Method, ParamsArg, Result } from "./api.ts"
 
 type Pending = { resolve: (v: any) => void; reject: (e: any) => void }
 
+/** what a client writes to and hears from: the local socket or pipe, or a WebSocket to a remote host. */
+export interface Wire {
+  write(bytes: Uint8Array): void
+  end(): void
+  listen(onData: (bytes: Uint8Array) => void, onEnd: () => void): void
+}
+
+export function socketWire(socket: net.Socket): Wire {
+  return {
+    write: (b) => void socket.write(b),
+    end: () => void socket.end(),
+    listen: (onData, onEnd) => {
+      socket.on("data", (chunk: Buffer) => onData(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)))
+      socket.on("close", onEnd)
+      socket.on("error", onEnd)
+    },
+  }
+}
+
 export interface Attachment {
   channel: number
   session: SessionInfo
@@ -36,9 +55,10 @@ export class ArcoClient {
   private closed = false
   onClose: (() => void) | null = null
 
-  private constructor(private socket: net.Socket) {
-    socket.on("data", (chunk: Buffer) => {
-      for (const f of this.decoder.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))) {
+  /** a client on a wire already connected (and, for a remote host, signed in). */
+  constructor(private wire: Wire) {
+    const onData = (bytes: Uint8Array) => {
+      for (const f of this.decoder.push(bytes)) {
         if (f.type === FRAME_DATA) {
           const sink = this.channelSinks.get(f.channel)
           if (sink) sink(f.data)
@@ -46,7 +66,7 @@ export class ArcoClient {
         } else if (f.msg.t === "res") this.onResponse(f.msg)
         else if (f.msg.t === "evt") this.onEvent(f.msg)
       }
-    })
+    }
     const onEnd = () => {
       if (this.closed) return
       this.closed = true
@@ -55,11 +75,23 @@ export class ArcoClient {
       this.pending.clear()
       this.onClose?.()
     }
-    socket.on("close", onEnd)
-    socket.on("error", onEnd)
+    wire.listen(onData, onEnd)
   }
 
-  static async connect(opts: { autostart?: boolean; client?: string; timeoutMs?: number } = {}): Promise<ArcoClient> {
+  /**
+   * a connection to the daemon: this machine's (started if it isn't running, unless autostart is false), or the
+   * remote host named by `host` or ARCO_HOST, one added with arco hosts add (never started from here).
+   */
+  static async connect(
+    opts: { autostart?: boolean; client?: string; timeoutMs?: number; host?: string } = {},
+  ): Promise<ArcoClient> {
+    const hostName = opts.host ?? process.env.ARCO_HOST
+    if (hostName) {
+      const { connectRemote } = await import("./remote/connect.ts")
+      const c = await connectRemote(hostName, opts.timeoutMs)
+      await c.request("hello", { client: opts.client ?? "cli", pid: process.pid })
+      return c
+    }
     const sock = socketPath()
     let socket = await tryConnect(sock)
     if (!socket && opts.autostart !== false) {
@@ -79,7 +111,7 @@ export class ArcoClient {
         "arco daemon run",
       )
     }
-    const c = new ArcoClient(socket)
+    const c = new ArcoClient(socketWire(socket))
     await c.request("hello", { client: opts.client ?? "cli", pid: process.pid })
     return c
   }
@@ -103,7 +135,7 @@ export class ArcoClient {
     const id = this.nextId++
     return new Promise<Result<M>>((resolve, reject) => {
       this.pending.set(id, { resolve, reject })
-      this.socket.write(encodeJson({ t: "req", id, method, params }))
+      this.wire.write(encodeJson({ t: "req", id, method, params }))
     })
   }
 
@@ -135,7 +167,7 @@ export class ArcoClient {
       answersQueries: Boolean(res.answersQueries),
       write: (data) => {
         if (!this.closed)
-          this.socket.write(encodeData(channel, typeof data === "string" ? new TextEncoder().encode(data) : data))
+          this.wire.write(encodeData(channel, typeof data === "string" ? new TextEncoder().encode(data) : data))
       },
       resize: (cols, rows, claim) =>
         void this.request("session.resize", { channel, cols, rows, claim }).catch(() => {}),
@@ -149,7 +181,7 @@ export class ArcoClient {
 
   close() {
     this.closed = true
-    this.socket.end()
+    this.wire.end()
   }
 }
 

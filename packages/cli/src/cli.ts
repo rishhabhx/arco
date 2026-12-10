@@ -28,6 +28,7 @@ const skills = () => import("./commands/skills.ts")
 const system = () => import("./commands/system.ts")
 const agent = () => import("./commands/agent.ts")
 const font = () => import("./commands/font.ts")
+const remote = () => import("./commands/remote.ts")
 
 /**
  * the command this arco started as, taken before anything runs: an update renames the running executable aside on
@@ -75,6 +76,7 @@ const areas: [() => Promise<CommandModule>, string[]][] = [
   [system, ["daemon", "update", "doctor", "triage", "keys"]],
   [agent, ["agent"]],
   [font, ["font"]],
+  [remote, ["serve", "pair", "devices", "hosts"]],
 ]
 /** where each command's code is (aliases included). */
 const COMMANDS = new Map(areas.flatMap(([load, names]) => names.map((n) => [n, load] as const)))
@@ -85,6 +87,14 @@ async function main(argv: string[]): Promise<number> {
   const { positionals, flags } = parseArgs(argv, VALUE_FLAGS)
   const json = Boolean(flags.json)
   const [cmd, ...rest] = positionals
+  // --host: every connection this command makes goes to that paired machine instead of this one's daemon.
+  const host = flags.host
+  if (host !== undefined) {
+    if (typeof host !== "string") throw new ArcoError("missing_argument", "--host needs a name.", "arco hosts")
+    if (cmd && LOCAL_ONLY.has(cmd))
+      throw new ArcoError("invalid_arguments", `arco ${cmd} works on this machine; run it on the other one.`)
+    process.env.ARCO_HOST = host
+  }
 
   if (flags.help || flags.h || cmd === "help") {
     process.stdout.write(HELP + "\n")
@@ -119,6 +129,9 @@ async function main(argv: string[]): Promise<number> {
     c.close()
   }
 }
+
+/** commands about this machine itself, which --host can't send elsewhere. */
+const LOCAL_ONLY = new Set(["daemon", "update", "hosts", "keys", "font", "hook", "acp-bridge"])
 
 const USAGE_REASONS = new Set(["missing_argument", "invalid_arguments", "unknown_command", "unknown_option"])
 

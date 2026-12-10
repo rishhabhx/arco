@@ -42,6 +42,11 @@ export const VALUE_FLAGS = [
   "effort",
   "parent",
   "timeout",
+  "scope",
+  "label",
+  "minutes",
+  "url",
+  "host",
   "a",
   "t",
   "m",
@@ -205,6 +210,17 @@ Usage
                                 agent plugins through each agent's own plugin command (Claude Code, Codex,
                                 Antigravity, Grok), for every account; --project records it in arco.toml
                                 for the team, and sync installs a project's plugins here
+  arco serve [on|off]           whether paired devices (phones, browsers, other machines) can reach this
+                                one; it listens on this machine only, reached through tailscale serve,
+                                an SSH tunnel or arco's relay, and every device signs in with its own key
+  arco pair [--scope read|operate|full] [--label phone] [--minutes 5]
+                                a one-time link a device pairs with; operate (the default) can run and
+                                answer agents but not type into terminals; full can do everything
+  arco devices [rm <id> | rename <id> <name>]
+                                the devices paired with this machine; rm revokes one at once
+  arco hosts [add '<link>' [--name n] [--url u] | rm <name>]
+                                the machines this one is paired with; then arco --host <name> runs any
+                                command or the dashboard on that machine
   arco daemon run|start|stop|restart|status
                                 restart: a fresh daemon (after an update); its agents continue where they were
   arco keys                     the keys of the dashboard and the chat, by name; move them in
@@ -226,4 +242,4 @@ Usage
                                 bun, pnpm, yarn, or the install scripts); --check only looks. the
                                 dashboard says when one is out ([updates] check, auto in config.toml)
 
-Global options: --json  --help`
+Global options: --json  --help  --host <name> (a paired machine, also ARCO_HOST)`

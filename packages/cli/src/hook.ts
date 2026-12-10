@@ -47,6 +47,8 @@ export async function runHook(argv: string[]): Promise<number> {
             : undefined
       if (where) (payload as Record<string, unknown>).__where = where
     }
+    // always this machine's daemon: the one that started the agent, never a paired host (ARCO_HOST).
+    delete process.env.ARCO_HOST
     const c = await ArcoClient.connect({ autostart: false, client: "hook", timeoutMs: 1500 })
     try {
       await c.request("hook", { sessionId: sessionId ?? null, agent, event, payload })
