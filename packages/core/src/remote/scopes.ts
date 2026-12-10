@@ -54,6 +54,7 @@ export const METHOD_SCOPES: Record<Method, MethodScope> = {
   "account.overview": "read",
   "account.probes": "read",
   "agents.detect": "read",
+  "agents.models": "read",
   doctor: "read",
   "usage.summary": "read",
   "account.add": "admin",

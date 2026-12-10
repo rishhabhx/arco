@@ -18,7 +18,7 @@ import { loadUserConfig } from "../../platform/config.ts"
 import { summarizeUsage } from "../../accounts/usage.ts"
 import { runDoctor } from "../../platform/doctor.ts"
 import { cleanKey, forgetGatewayKey, GATEWAYS, gatewayStatus, saveGatewayKey } from "../../accounts/gateways.ts"
-import { listModels } from "../../accounts/profiles.ts"
+import { type AgentModels, EFFORT_AGENTS, listModels } from "../../accounts/profiles.ts"
 import type { AccountInfo, AccountProvider, AccountStatus, AgentKind, Gateway } from "../../types.ts"
 import { accountLimits, busyByAccount, signingIn, statusOf, type AccountLimit } from "../accounts.ts"
 import { createSession } from "../processes.ts"
@@ -234,6 +234,13 @@ export function accountsHandlers(d: Daemon) {
       return { session: null, status }
     },
     "agents.detect": () => detectAgents(),
+    /** each installed agent's models (with labels) and effort levels, for a model picker; where each list came from. */
+    "agents.models": async (_c, p: { agent?: AgentKind }): Promise<AgentModels[]> => {
+      const installed = await detectAgents()
+      const agents = (p?.agent ? [p.agent] : EFFORT_AGENTS.concat(["opencode"])).filter((a) => installed[a]?.installed)
+      const lists = await Promise.all(agents.map((a) => within(listModels(a), 8000, null)))
+      return lists.filter((x): x is AgentModels => x !== null)
+    },
     doctor: (_c, p: { cwd?: string }) =>
       runDoctor({
         cwd: path.resolve(String(p?.cwd ?? ".")),
