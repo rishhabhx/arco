@@ -8,12 +8,15 @@ import { Connection, type ConnectionOptions } from "./connection.ts"
 import { Observable } from "./observable.ts"
 import { ensureKey, pair } from "./pairing.ts"
 import type { ClientStorage, DeviceKey, HostRecord } from "./storage.ts"
-import { sessionsStore, type SessionsState } from "./stores.ts"
+import { type ProjectsState, projectsStore, sessionsStore, type SessionsState } from "./stores.ts"
 
 export interface HostView {
   host: HostRecord
   conn: Connection
   sessions: Observable<SessionsState>
+  projects: Observable<ProjectsState>
+  /** ask for the host's projects again (after adding or removing one). */
+  reloadProjects: () => void
 }
 
 export interface CatalogSession {
@@ -74,9 +77,11 @@ export class Catalog {
     if (!this.key) throw new Error("no device key")
     const conn = new Connection(host, this.key, this.opts)
     const s = sessionsStore(conn)
-    const view: HostView = { host, conn, sessions: s.state }
+    const p = projectsStore(conn)
+    const view: HostView = { host, conn, sessions: s.state, projects: p.state, reloadProjects: p.reload }
     this.closers.set(host.hostId, () => {
       s.close()
+      p.close()
       conn.stop()
     })
     this.hosts.update((l) => [...l.filter((x) => x.host.hostId !== host.hostId), view])

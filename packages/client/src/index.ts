@@ -4,4 +4,11 @@ export { Connection, RequestError, type Attachment, type ConnectionState, type P
 export { Observable } from "./observable.ts"
 export { ensureKey, health, pair, PairingError, parsePairingLink } from "./pairing.ts"
 export { memoryStorage, type ClientStorage, type DeviceKey, type HostRecord } from "./storage.ts"
-export { chatStore, sessionsStore, type ChatView, type SessionsState } from "./stores.ts"
+export {
+  chatStore,
+  type ChatView,
+  type ProjectsState,
+  projectsStore,
+  sessionsStore,
+  type SessionsState,
+} from "./stores.ts"

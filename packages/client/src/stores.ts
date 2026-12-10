@@ -3,7 +3,7 @@
  * session, its items. each is asked again whenever the connection is new, and stays readable while it's not live
  * (the client says it isn't live; the data is never passed off as current).
  */
-import type { SessionInfo } from "@arco/core/types"
+import type { ProjectInfo, SessionInfo } from "@arco/core/types"
 import type { ChatItem, ChatTarget } from "@arco/core/chat/types"
 import { Observable } from "./observable.ts"
 import type { Connection } from "./connection.ts"
@@ -87,6 +87,29 @@ export function chatStore(conn: Connection, sessionId: string) {
       if (s.id === sessionId) state.update((v) => ({ ...v, running: s.status === "working" }))
     }),
   ]
+  return {
+    state,
+    reload: load,
+    close: () => {
+      for (const off of offs) off()
+    },
+  }
+}
+
+export interface ProjectsState {
+  projects: ProjectInfo[]
+  synced: boolean
+}
+
+/** a host's projects: asked on each new connection, and again with reload() after a change. */
+export function projectsStore(conn: Connection) {
+  const state = new Observable<ProjectsState>({ projects: [], synced: false })
+  const load = () =>
+    conn
+      .request("project.list")
+      .then((projects) => state.set({ projects, synced: true }))
+      .catch(() => {})
+  const offs = [conn.onLive(load)]
   return {
     state,
     reload: load,
