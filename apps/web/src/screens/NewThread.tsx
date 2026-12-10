@@ -15,6 +15,8 @@ import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../ui/menu.tsx"
 import { Composer } from "../components/thread/Composer.tsx"
 import { AGENT_LABEL, TargetPicker, useChoices } from "../components/thread/TargetPicker.tsx"
 import { Logo } from "../components/sidebar/Sidebar.tsx"
+import { RecentThreads } from "../components/thread/RecentThreads.tsx"
+import { needOf } from "../lib/session.ts"
 
 // agents arco drives behind its own chat; the rest run in their terminal.
 const CHAT_AGENTS = new Set(["claude", "codex"])
@@ -28,7 +30,8 @@ export function NewThread({
   project: string | null
   onMenu?: () => void
 }) {
-  const { hosts, groups } = useWorkspace()
+  const { hosts, groups, threads } = useWorkspace()
+  const waiting = threads.filter((t) => needOf(t.session) === "you").length
   const [lastHost, setLastHost] = useLocal<string | null>("new.host", null)
   const [lastProject, setLastProject] = useLocal<string | null>("new.project", null)
   const [worktree, setWorktree] = useLocal<boolean>("new.worktree", true)
@@ -82,15 +85,23 @@ export function NewThread({
   if (!host) return null
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
-      <div className="safe-top flex h-12 shrink-0 items-center px-3 md:hidden">
+      <div className="safe-top flex h-12 shrink-0 items-center gap-2 border-b px-3 md:hidden">
         {onMenu && (
-          <Button variant="ghost" size="icon-sm" onClick={onMenu}>
-            <PanelLeft />
+          <Button variant="outline" size="sm" onClick={onMenu}>
+            <PanelLeft /> Threads
+            {waiting > 0 && (
+              <span className="ml-0.5 rounded-full bg-warning px-1.5 text-[11px] font-medium text-black">
+                {waiting}
+              </span>
+            )}
           </Button>
         )}
+        <span className="ml-auto flex items-center gap-1.5 text-sm font-medium">
+          <Logo className="size-5" /> arco
+        </span>
       </div>
-      <div className="flex flex-1 flex-col items-center justify-center px-4 pb-[12vh]">
-        <Logo className="mb-5 size-9 opacity-90" />
+      <div className="flex flex-1 flex-col items-center justify-start overflow-y-auto px-4 pt-8 pb-6 md:justify-center md:pt-0 md:pb-[12vh]">
+        <Logo className="mb-5 hidden size-9 opacity-90 md:block" />
         <h1 className="mb-1 text-center text-2xl font-semibold tracking-tight">What should we build?</h1>
         <div className="mb-6 flex flex-wrap items-center justify-center gap-1 text-sm text-muted-foreground">
           {hosts.length > 1 && (
@@ -180,6 +191,8 @@ export function NewThread({
             }
           />
         </div>
+        {/* on a phone the sidebar is folded away: the latest threads are here instead. */}
+        <RecentThreads threads={threads} className="mt-8 max-w-3xl md:hidden" />
       </div>
     </div>
   )
