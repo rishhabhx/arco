@@ -80,13 +80,15 @@ export function startRelay(opts: { port?: number; hostname?: string } = {}) {
         }
         d.registered = true
       },
-      close(ws) {
+      close(ws, code, reason) {
         const d = ws.data
         const r = rooms.get(d.room)
         if (!r) return
         if (d.kind === "host") r.controlClosed(ws)
         // only a socket that is a stream's side ends it: one refused (a second join) leaves it be.
-        else if (d.kind === "device" ? d.stream : d.joined) r.end(d.stream!)
+        // the other side hears why, when it was arco's own reason (a refused device, a handshake gone wrong).
+        else if (d.kind === "device" ? d.stream : d.joined)
+          code >= 4000 && code < 5000 ? r.end(d.stream!, code, reason) : r.end(d.stream!)
         tidy(d.room)
       },
     },

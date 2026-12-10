@@ -38,6 +38,10 @@ What changed in each release of arco, newest first. The format follows
   - `arco pair` shows its link as a QR code too, for a phone to scan.
   - Web push: in the web app's settings, a host's notices (a thread needs you, failed, finished) reach that browser
     even while arco isn't open, encrypted for it alone. `arco settings notify --test` reaches them too.
+  - `arco serve --relay <address>` makes this machine reachable through a relay, with no port to open: it keeps a
+    connection to the relay, and devices come to it through there, end to end encrypted with the host's key (which
+    each device learns when it pairs), so the relay can't read or alter what they say. `services/relay` is a relay
+    you can run yourself (`bun services/relay/src/bun.ts`); `--no-relay` leaves it.
 - Each release comes with a Homebrew formula, a Scoop manifest, WinGet manifests and an AUR package
   (`arcocode-bin`), made from its archives and their checksums, so arco can be installed through those package
   managers once they're published.

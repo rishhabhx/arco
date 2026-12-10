@@ -24,12 +24,15 @@ const serveCommand: Command = async ({ c, rest, flags, json }) => {
   const url = flagText(flags, "url")
   const tailscale = flags.tailscale === true ? true : flags.tailscale === false ? false : undefined
   if (url !== undefined && tailscale) throw new ArcoError("invalid_arguments", "Give --tailscale or --url, not both.")
+  // --relay <address> names one, --no-relay leaves it.
+  const relay = flags.relay === false ? null : flagText(flags, "relay")
   const st =
-    want === "on" || want === "off" || url !== undefined || tailscale !== undefined
+    want === "on" || want === "off" || url !== undefined || tailscale !== undefined || relay !== undefined
       ? await c.request("remote.set", {
           enabled: want === undefined ? undefined : want === "on",
           tailscale,
           publicUrl: url,
+          relay,
         })
       : await c.request("remote.status")
   out(json, st, () => {
@@ -42,8 +45,15 @@ const serveCommand: Command = async ({ c, rest, flags, json }) => {
       st.publicUrl
         ? `Devices elsewhere reach it at ${st.publicUrl}${st.tailscale ? " (tailscale serve, on your tailnet)" : ""}.`
         : "It listens on this machine only: arco serve on --tailscale gives it an HTTPS address on your tailnet, or --url names a tunnel of your own.",
+      st.relay
+        ? st.relay.connected
+          ? `Reachable from anywhere through the relay ${st.relay.url} (end to end encrypted).`
+          : `✗ Not connected to the relay ${st.relay.url}: ${st.relay.error ?? "connecting…"}`
+        : "",
       "Devices sign in with their own keys, whichever way they come. Pair one: arco pair",
-    ].join("\n")
+    ]
+      .filter(Boolean)
+      .join("\n")
   })
   return st.error ? 1 : 0
 }

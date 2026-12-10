@@ -4,6 +4,8 @@ import { ArcoError } from "../../protocol.ts"
 import { saveRemote } from "../../platform/config.ts"
 import { challengeText, verify } from "../../remote/keys.ts"
 import { GRANTS, parseScopes, type Scope } from "../../remote/scopes.ts"
+import { RelayLink } from "../../remote/relay.ts"
+import { relayBase } from "../../remote/relay-wire.ts"
 import { startRemote } from "../../remote/server.ts"
 import { type Conn, type Handler, log } from "../shared.ts"
 import { fromB64url, sendPush, validEndpoint, vapidKey } from "../../remote/push.ts"
@@ -58,9 +60,42 @@ export function startListening(d: Daemon) {
     d.remoteError = (e as Error).message
     log("remote: could not listen", d.remoteError)
   }
+  syncRelay(d)
+}
+
+/** connect to the relay the config names (again, when it changed); none named, the link stops. */
+export function syncRelay(d: Daemon) {
+  const url = d.config().remote.enabled ? d.config().remote.relay : ""
+  if (d.relay?.url === url) return
+  d.relay?.stop()
+  d.relay = null
+  if (!url) return
+  d.relay = new RelayLink(url, {
+    hostId: () => d.devices.hostId(),
+    identity: () => d.devices.identity(),
+    deviceKey: (id) => d.devices.active(id)?.publicKey ?? null,
+    connect: (socket, deviceId) => {
+      const device = d.devices.active(deviceId)!
+      const conn = d.addConn(socket, {
+        kind: "device",
+        deviceId: device.id,
+        label: device.label,
+        scopes: device.scopes,
+      })
+      d.devices.seen(device.id)
+      log("remote", `signed in ${device.id} (${device.label}) through the relay`)
+      return conn
+    },
+    onBytes: (conn, bytes) => d.onBytes(conn, bytes),
+    onClose: (conn) => d.closeConn(conn),
+    log,
+  })
+  d.relay.start()
 }
 
 export function stopListening(d: Daemon) {
+  d.relay?.stop()
+  d.relay = null
   if (!d.remote) return
   d.remote.stop(true)
   d.remote = null
@@ -89,6 +124,8 @@ function status(d: Daemon) {
     error: d.remoteError,
     hostId: d.devices.hostId(),
     connected: [...d.conns].flatMap((c) => (c.principal.kind === "device" ? [c.principal.deviceId] : [])),
+    /** the relay devices reach this host through: whether it's connected there, and why not. */
+    relay: d.relay?.state() ?? null,
   }
 }
 
@@ -139,9 +176,20 @@ export function remoteHandlers(d: Daemon) {
      * turn the listener on or off (kept in config.toml), and say where devices reach it from elsewhere: tailscale
      * (arco sets up tailscale serve, and takes it down when it's turned off) or an address of your own.
      */
-    "remote.set": async (_c, p: { enabled?: boolean; tailscale?: boolean; publicUrl?: string | null }) => {
-      if (p.enabled === undefined && p.tailscale === undefined && p.publicUrl === undefined)
-        throw new ArcoError("invalid_arguments", "Say enabled, tailscale or publicUrl.")
+    "remote.set": async (
+      _c,
+      p: { enabled?: boolean; tailscale?: boolean; publicUrl?: string | null; relay?: string | null },
+    ) => {
+      if (p.enabled === undefined && p.tailscale === undefined && p.publicUrl === undefined && p.relay === undefined)
+        throw new ArcoError("invalid_arguments", "Say enabled, tailscale, publicUrl or relay.")
+      if (p.relay) {
+        try {
+          relayBase(p.relay)
+        } catch {
+          throw new ArcoError("invalid_arguments", `${p.relay} isn't a relay's address (https://…).`)
+        }
+        saveRemote({ relay: p.relay.replace(/\/+$/, "") })
+      } else if (p.relay !== undefined) saveRemote({ relay: "" })
       if (p.publicUrl) {
         let u: URL
         try {
@@ -153,7 +201,7 @@ export function remoteHandlers(d: Daemon) {
           throw new ArcoError("invalid_arguments", "The address is http(s)://…")
       }
       const was = d.config().remote
-      const enabled = p.enabled ?? (p.tailscale || p.publicUrl ? true : was.enabled)
+      const enabled = p.enabled ?? (p.tailscale || p.publicUrl || p.relay ? true : was.enabled)
       if (enabled) {
         saveRemote({ enabled: true })
         d.cfg.at = 0
@@ -175,6 +223,7 @@ export function remoteHandlers(d: Daemon) {
         stopListening(d)
       }
       d.cfg.at = 0
+      syncRelay(d)
       return status(d)
     },
     "devices.list": () => {

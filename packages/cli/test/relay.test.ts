@@ -1,0 +1,151 @@
+/**
+ * a host reached through a relay: the daemon keeps a connection to the relay in its room, a paired device comes
+ * through the relay and signs in by the end-to-end handshake, and everything after is sealed. a device that isn't
+ * paired, or is revoked, gets nothing; the relay never sees a frame in the clear.
+ */
+import { afterAll, beforeAll, expect, test } from "bun:test"
+import { mkdtempSync, realpathSync } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { removeWhenFree } from "../../core/test/support/cleanup.ts"
+import { deviceHandshake } from "../../core/src/remote/e2e.ts"
+import { exportPublic, newKeyPair, thumbprint, type PublicJwk } from "../../core/src/remote/keys.ts"
+import { encodeJson, FrameDecoder } from "../../core/src/protocol.ts"
+import { CLOSE } from "../../core/src/remote/relay-wire.ts"
+import { startRelay } from "../../../services/relay/src/bun.ts"
+import { cli, isolatedEnv } from "./harness.ts"
+
+const tmp = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "arco-relay-")))
+const env = isolatedEnv(path.join(tmp, "host"), "relay-host", {
+  extra: { ARCO_REMOTE_PORT: "0", ARCO_NOTIFY_LOG: path.join(tmp, "notices.jsonl") },
+})
+const host = cli(env, () => tmp)
+const relay = startRelay({ port: 0 })
+// everything the relay forwards, to show none of it is readable.
+const seen: Uint8Array[] = []
+let base = ""
+let hostId = ""
+let hostKey: PublicJwk
+
+async function until<T>(fn: () => Promise<T | null | undefined | false> | T | null | undefined | false, ms = 8000) {
+  for (const end = Date.now() + ms; Date.now() < end; ) {
+    const v = await fn()
+    if (v) return v
+    await Bun.sleep(100)
+  }
+  throw new Error("timed out")
+}
+
+/** a device that reaches the host only through the relay: the handshake, then sealed frames. */
+async function viaRelay(deviceId: string, key: CryptoKey) {
+  const room = await thumbprint(hostKey)
+  const ws = new WebSocket(`${relay.url.replace("http", "ws")}/connect?room=${room}`)
+  ws.binaryType = "arraybuffer"
+  const inbox: (string | Uint8Array)[] = []
+  let closed: number | null = null
+  ws.onmessage = (e) => {
+    const d = typeof e.data === "string" ? e.data : new Uint8Array(e.data)
+    if (typeof d !== "string") seen.push(d)
+    inbox.push(d)
+  }
+  ws.onclose = (e) => (closed = e.code)
+  await new Promise((r) => (ws.onopen = r))
+  const hs = await deviceHandshake({ hostId, deviceId })
+  ws.send(JSON.stringify(hs.hello))
+  const reply = await until(() => inbox.shift() ?? (closed !== null && "closed"), 5000)
+  if (reply === "closed") return { closed: () => closed, request: async () => null }
+  const { auth, channel } = await hs.finish(JSON.parse(reply as string), hostKey, key)
+  ws.send(JSON.stringify(auth))
+  const dec = new FrameDecoder()
+  const msgs: any[] = []
+  let id = 0
+  const pump = async () => {
+    while (inbox.length) {
+      const sealed = inbox.shift() as Uint8Array
+      for (const f of dec.push(await channel.open(sealed))) if (f.type === 1) msgs.push(f.msg)
+    }
+  }
+  const request = async (method: string, params: unknown = {}) => {
+    const rid = ++id
+    ws.send(await channel.seal(encodeJson({ t: "req", id: rid, method, params })))
+    return until(async () => {
+      await pump()
+      const i = msgs.findIndex((m) => m.t === "res" && m.id === rid)
+      return i >= 0 ? msgs.splice(i, 1)[0] : closed !== null ? { closed } : null
+    })
+  }
+  return { closed: () => closed, request }
+}
+
+async function pairDevice(label: string) {
+  const p = await host.arco("pair", "--scope", "operate", "--label", label)
+  base = p.urls[0].split("/#")[0]
+  const key = await newKeyPair(false)
+  const paired = await (
+    await fetch(`${base}/pair`, {
+      method: "POST",
+      body: JSON.stringify({ secret: p.secret, publicKey: await exportPublic(key.publicKey), label }),
+    })
+  ).json()
+  return { key, deviceId: paired.deviceId as string }
+}
+
+beforeAll(async () => {
+  const st = await host.arco("serve", "on", "--relay", relay.url)
+  hostId = st.hostId
+  expect(st.relay.url).toBe(relay.url)
+  // connected once the relay knows the host by its key.
+  const on = await until(async () => {
+    const s = await host.arco("serve")
+    return s.relay?.connected && s
+  })
+  expect(on.relay.error).toBeNull()
+  const health = await (await fetch(`${on.urls[0]}/health`)).json()
+  hostKey = health.hostKey
+})
+
+afterAll(async () => {
+  await host.run("daemon", "stop")
+  relay.stop()
+  await Bun.sleep(400)
+  await removeWhenFree(tmp)
+})
+
+test("a paired device reaches its host through the relay, signed in by the handshake, every frame sealed", async () => {
+  const d = await pairDevice("phone")
+  const s = await viaRelay(d.deviceId, d.key.privateKey)
+  const hello = await s.request("hello", { client: "test", pid: 0 })
+  expect(hello.ok).toBe(true)
+  const ls = await s.request("session.list")
+  expect(ls.ok).toBe(true)
+  // the device shows as connected, and what it can do is its scopes: operate isn't admin.
+  expect((await host.arco("serve")).connected).toContain(d.deviceId)
+  expect((await s.request("devices.list")).error.reason).toBe("forbidden")
+  // nothing the relay carried reads as a frame.
+  const text = new TextDecoder().decode(Buffer.concat(seen))
+  expect(text).not.toContain('"t":"res"')
+  expect(seen.length).toBeGreaterThan(0)
+})
+
+test("a device the host doesn't know, or revoked, is turned away", async () => {
+  const stranger = await newKeyPair(false)
+  const s = await viaRelay("d_nobody", stranger.privateKey)
+  await until(() => s.closed() !== null)
+  expect(s.closed()).toBe(CLOSE.refused)
+
+  const d = await pairDevice("tablet")
+  const live = await viaRelay(d.deviceId, d.key.privateKey)
+  expect((await live.request("hello", { client: "test", pid: 0 })).ok).toBe(true)
+  await host.arco("devices", "rm", d.deviceId)
+  await until(() => live.closed() !== null)
+  const again = await viaRelay(d.deviceId, d.key.privateKey)
+  await until(() => again.closed() !== null)
+  expect(again.closed()).toBe(CLOSE.refused)
+})
+
+test("--no-relay leaves the relay; the host's room goes with it", async () => {
+  const st = await host.arco("serve", "--no-relay")
+  expect(st.relay).toBeNull()
+  const room = await thumbprint(hostKey)
+  await until(() => !relay.rooms.get(room)?.online)
+})

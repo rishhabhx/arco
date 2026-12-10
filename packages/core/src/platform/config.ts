@@ -200,6 +200,11 @@ export interface UserConfig {
     publicUrl: string
     /** publicUrl is tailscale serve's, set up by arco (and taken down by arco serve off). */
     tailscale: boolean
+    /**
+     * a relay devices reach this host through from anywhere, without an open port: https://… "" when none. it
+     * carries their connections end to end encrypted, and can't read them.
+     */
+    relay: string
   }
 }
 
@@ -232,7 +237,7 @@ const USER_DEFAULTS: UserConfig = {
   display: { icons: "plain" },
   updates: { check: true, auto: false },
   skills: { refresh: true, catalogs: [], hide: [], scout: "off" },
-  remote: { enabled: false, port: 7178, bind: "127.0.0.1", publicUrl: "", tailscale: false },
+  remote: { enabled: false, port: 7178, bind: "127.0.0.1", publicUrl: "", tailscale: false, relay: "" },
 }
 
 function readToml(file: string): Record<string, any> {

@@ -12,15 +12,14 @@
  * the room knows sockets only by what it needs of them, so the same code runs on Bun and in a Durable Object.
  */
 import { type PublicJwk, thumbprint, verify } from "@arco/core/remote/keys"
+import { CLOSE, registerText } from "@arco/core/remote/relay-wire"
+
+export { CLOSE, RELAY_VERSION, registerText } from "@arco/core/remote/relay-wire"
 
 export interface RelaySocket {
   send(data: string | Uint8Array): void
   close(code?: number, reason?: string): void
 }
-
-export const RELAY_VERSION = "arco-relay/1"
-/** what a host signs to take its room: bound to this relay connection's nonce. */
-export const registerText = (room: string, nonce: string) => `${RELAY_VERSION}\nhost\n${room}\n${nonce}`
 
 export const LIMITS = {
   /** streams one host has open at once. */
@@ -33,16 +32,6 @@ export const LIMITS = {
   message: 1024 * 1024,
 }
 
-/** close codes: why a relay connection ended, for the side that reads them. */
-export const CLOSE = {
-  hostOffline: 4404,
-  replaced: 4409,
-  refused: 4403,
-  tooMany: 4429,
-  timeout: 4408,
-  tooBig: 4413,
-  peerGone: 4410,
-} as const
 
 interface Stream {
   device: RelaySocket

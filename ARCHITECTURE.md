@@ -121,7 +121,11 @@ Everything arco can do. The CLI and the dashboard stay thin.
   serves the web app's build (embedded in the executable, or `apps/web/dist/arco-web` from source). `push.ts` is
   web push: a paired browser subscribes with the host's VAPID key (made once, in the store) and `daemon/notices.ts`
   sends it the same notices as the desktop, ntfy and the webhook, encrypted for that browser alone; a revoked
-  device's subscriptions get nothing, and one its push service calls gone is dropped.
+  device's subscriptions get nothing, and one its push service calls gone is dropped. `relay.ts` is the host's side
+  of a relay (`arco serve --relay`, `services/relay`): a control connection in the room named by the host's
+  identity key (`devices.ts` `identity()`, which devices learn when they pair), and a connection per device that
+  comes through it. `e2e.ts` makes those end to end: the device signs in by the handshake itself, so its `Conn`
+  starts as the device's, and the relay forwards sealed bytes it can't read (`relay-wire.ts` is what both agree on).
 
 ### packages/client and apps/web
 
@@ -227,7 +231,8 @@ Rules the code keeps everywhere. Change one only on purpose, and update this fil
 - **Every request says what a remote device needs to make it** (`remote/scopes.ts`, checked against
   `spec/methods.json`). The local socket is the OS user and may do everything; a device may do what its scopes
   allow, and nothing before it has signed in. No reusable secret (a token, a password) is ever sent: a device signs
-  each connection's challenge with its key.
+  each connection's challenge with its key. A route through something in between (the relay) is end to end
+  encrypted, and the device checks it reached the host's identity key before it says anything.
 - **Tests are isolated.** No test uses the real `~/.arco`, the default socket, or an agent's real home.
 
 ## Cross-cutting concerns

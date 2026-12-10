@@ -40,6 +40,7 @@ import { agentHandlers } from "./daemon/handlers/agent.ts"
 import { chatHandlers } from "./daemon/handlers/chat.ts"
 import { remoteHandlers, startListening } from "./daemon/handlers/remote.ts"
 import { Devices } from "./remote/devices.ts"
+import type { RelayLink } from "./remote/relay.ts"
 import { PushSubscriptions, type Vapid } from "./remote/push.ts"
 import { refusal } from "./remote/scopes.ts"
 import { sendMessage } from "./daemon/flow.ts"
@@ -95,6 +96,8 @@ export class Daemon {
   /** the listener for paired devices (arco serve), when it runs. */
   remote: { stop(closeActive?: boolean): void; port: number; hostname: string } | null = null
   remoteError: string | null = null
+  /** the relay this host is reached through, when one is set (remote.relay). */
+  relay: RelayLink | null = null
   pipelines: PipelineEngine = new PipelineEngine({
     startTask: (run, step, agent, prompt) =>
       createSession(this, {
@@ -700,6 +703,7 @@ export class Daemon {
     if (this.skillsTimer) clearInterval(this.skillsTimer)
     this.server?.close()
     this.remote?.stop(true)
+    this.relay?.stop()
     rmSync(paths.pidFile, { force: true })
     setTimeout(() => process.exit(0), 300)
   }
