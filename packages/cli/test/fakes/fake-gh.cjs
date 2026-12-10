@@ -10,6 +10,8 @@
 //                                MERGED (OPEN with auto-merge on, with --auto)
 // gh pr update-branch <n> [--rebase]   moves that PR's headRefOid to "<old>-updated"
 // gh repo view --json …          state.repo, else squash allowed
+// gh issue list --json … --state <s> [--search <q>]   state.issues (matching state; title containing the search)
+// gh issue view <n> --json …     that issue from state.issues, or "Could not resolve" (exit 1)
 // every call is appended to FAKE_GH_STATE + ".calls".
 const fs = require("node:fs")
 const path = require("node:path")
@@ -73,6 +75,24 @@ if (args[0] === "pr" && args[1] === "merge") {
 if (args[0] === "pr" && args[1] === "update-branch") {
   for (const p of byNumber(args[2])) p.headRefOid = `${p.headRefOid}-updated`
   save()
+  process.exit(0)
+}
+if (args[0] === "issue" && args[1] === "list") {
+  const want = args.includes("--state") ? args[args.indexOf("--state") + 1] : "open"
+  const q = args.includes("--search") ? args[args.indexOf("--search") + 1].toLowerCase() : ""
+  const list = (state.issues ?? []).filter(
+    (i) => (want === "all" || i.state.toLowerCase() === want) && (!q || i.title.toLowerCase().includes(q)),
+  )
+  process.stdout.write(JSON.stringify(list) + "\n")
+  process.exit(0)
+}
+if (args[0] === "issue" && args[1] === "view") {
+  const issue = (state.issues ?? []).find((i) => String(i.number) === args[2])
+  if (!issue) {
+    process.stderr.write(`GraphQL: Could not resolve to an issue or pull request with the number of ${args[2]}.\n`)
+    process.exit(1)
+  }
+  process.stdout.write(JSON.stringify(issue) + "\n")
   process.exit(0)
 }
 process.stderr.write(`fake gh: unsupported ${args.join(" ")}\n`)

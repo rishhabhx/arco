@@ -14,9 +14,19 @@ import { runSchedules, scheduleState, schedulesIn } from "../schedules.ts"
 import { repoInfo } from "../watching.ts"
 import { createSession } from "../processes.ts"
 import { findProject, projectView } from "../projects.ts"
+import { getIssue, type IssueRow, issuePrompt, listIssues } from "../issues.ts"
 
 export function projectsHandlers(d: Daemon) {
   return {
+    // a project's GitHub issues, through gh in its folder; one in full, with what an agent would be asked.
+    "issues.list": (
+      _c,
+      p: { cwd: string; state?: "open" | "closed" | "all"; search?: string; limit?: number },
+    ): Promise<IssueRow[]> => listIssues(String(p.cwd ?? "."), p),
+    "issue.get": async (_c, p: { cwd: string; number: number }) => {
+      const issue = await getIssue(String(p.cwd ?? "."), Number(p.number))
+      return { ...issue, prompt: issuePrompt(issue) }
+    },
     // schedules in the saved projects' repositories (or the folder's), with when each is next due.
     "schedule.list": async (_c, p: { cwd?: string }) => {
       const repo = p?.cwd ? await G.mainRepoRoot(path.resolve(String(p.cwd))) : null

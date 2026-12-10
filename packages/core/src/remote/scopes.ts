@@ -110,6 +110,8 @@ export const METHOD_SCOPES: Record<Method, MethodScope> = {
 
   // projects.
   "project.list": "read",
+  "issues.list": "read",
+  "issue.get": "read",
   "repo.info": "read",
   "schedule.list": "read",
   "script.list": "read",
