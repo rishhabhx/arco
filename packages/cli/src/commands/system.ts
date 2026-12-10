@@ -7,7 +7,7 @@ import { CHANNELS, checkUpdate, updateArco } from "@arco/core/platform/update"
 import { progressText, type DownloadProgress } from "@arco/core/platform/download"
 import { loadUserConfig } from "@arco/core/platform/config"
 import { attach } from "../attach.ts"
-import { flagText, out, triagePrompt, agentTable, restartText } from "./shared.ts"
+import { flagText, out, triagePrompt, agentTable, restartText, boxTable } from "./shared.ts"
 import type { Ctx, OfflineCtx, CommandModule } from "./shared.ts"
 
 /** arco daemon */
@@ -202,5 +202,28 @@ async function doctorCommand({ c, json }: Ctx): Promise<number> {
   return failed ? 1 : 0
 }
 
+/** arco keys: the keys of arco's screens, as keybindings.json leaves them, and what's wrong in it. */
+async function keysCommand({ json }: OfflineCtx): Promise<number> {
+  const { KEY_COMMANDS, keybindingsFile, loadKeymap } = await import("@arco/core/platform/keybindings")
+  const file = keybindingsFile()
+  const km = loadKeymap(file)
+  const where = { dashboard: "dashboard", chat: "writing in a chat", "chat.pick": "picking a message" }
+  const rows = KEY_COMMANDS.map((k) => {
+    const keys = km.keysOf(k.id)
+    return { id: k.id, context: k.context, keys, moved: keys.join() !== k.keys.join(), default: k.keys, what: k.what }
+  })
+  out(json, { file, keys: rows, warnings: km.warnings }, () =>
+    [
+      boxTable(
+        rows.map((r) => [where[r.context], r.id, `${r.keys.join(", ") || "(none)"}${r.moved ? " *" : ""}`, r.what]),
+        ["where", "name", "keys", "what it does"],
+      ),
+      `${rows.some((r) => r.moved) ? "* moved in " : "Move any of them in "}${file}, e.g. { "session.merge": "M", "chat.find": "ctrl+g" } (null takes a key away).`,
+      ...km.warnings.map((w) => `! ${w}`),
+    ].join("\n"),
+  )
+  return km.warnings.length ? 1 : 0
+}
+
 export const commands: CommandModule["commands"] = { triage: triageCommand, doctor: doctorCommand }
-export const offline: CommandModule["offline"] = { daemon: daemonCommand, update: selfUpdateCommand }
+export const offline: CommandModule["offline"] = { daemon: daemonCommand, update: selfUpdateCommand, keys: keysCommand }

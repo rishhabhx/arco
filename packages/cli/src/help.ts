@@ -207,6 +207,8 @@ Usage
                                 for the team, and sync installs a project's plugins here
   arco daemon run|start|stop|restart|status
                                 restart: a fresh daemon (after an update); its agents continue where they were
+  arco keys                     the keys of the dashboard and the chat, by name; move them in
+                                ~/.arco/keybindings.json ({ "session.merge": "M" }, null takes one away)
   arco doctor                   check agents, git, terminal, and daemon
   arco font [install [--force] | use | restore]
                                 arco's font, OpenMono Nerd (SIL OFL, openmono.com): whether it's installed;

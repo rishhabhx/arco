@@ -72,7 +72,7 @@ const areas: [() => Promise<CommandModule>, string[]][] = [
   [projects, ["project", "projects", "init", "schedules", "scripts", "script", "pipelines", "run", "runs"]],
   [accounts, ["account", "accounts", "usage", "agents", "settings"]],
   [skills, ["skills", "plugins", "hooks"]],
-  [system, ["daemon", "update", "doctor", "triage"]],
+  [system, ["daemon", "update", "doctor", "triage", "keys"]],
   [agent, ["agent"]],
   [font, ["font"]],
 ]
