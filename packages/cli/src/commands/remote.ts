@@ -153,7 +153,12 @@ async function hostsCommand({ rest, flags, json }: OfflineCtx): Promise<number> 
   out(json, hosts, () =>
     hosts.length
       ? boxTable(
-          hosts.map((h) => [h.name, h.label, h.url, h.scopes.join(",")]),
+          hosts.map((h) => [
+            h.name,
+            h.label,
+            h.relay && h.relay !== h.url ? `${h.url} (or its relay)` : h.relay ? `${h.url} (relay)` : h.url,
+            h.scopes.join(","),
+          ]),
           ["NAME", "MACHINE", "ADDRESS", "CAN"],
         )
       : "No hosts yet. On the other machine run arco pair, then here: arco hosts add '<link>'",

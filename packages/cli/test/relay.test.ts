@@ -4,7 +4,7 @@
  * paired, or is revoked, gets nothing; the relay never sees a frame in the clear.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
@@ -21,6 +21,8 @@ const env = isolatedEnv(path.join(tmp, "host"), "relay-host", {
   extra: { ARCO_REMOTE_PORT: "0", ARCO_NOTIFY_LOG: path.join(tmp, "notices.jsonl") },
 })
 const host = cli(env, () => tmp)
+// another machine running arco, paired with the host as a device.
+const laptop = cli(isolatedEnv(path.join(tmp, "laptop"), "relay-laptop"), () => tmp)
 // the relay serves a stand-in of the web app: a pairing link opens on it.
 const web = path.join(tmp, "web")
 mkdirSync(web, { recursive: true })
@@ -246,6 +248,29 @@ test("a relay that serves the web app comes first in pairing links, and a device
     catalog.close()
   }
 }, 30_000)
+
+test("arco on another machine pairs and runs commands through the relay", async () => {
+  // a link that opens on the relay's page: the host's address isn't in it at all.
+  const p = await host.arco("pair", "--label", "laptop")
+  expect(p.urls[0].startsWith(relay.url)).toBe(true)
+  const added = await laptop.arco("hosts", "add", p.urls[0], "--name", "far")
+  expect(added).toMatchObject({ name: "far", url: relay.url, relay: relay.url, hostKey, scopes: ["read", "operate"] })
+  const ls = await laptop.arco("--host", "far", "ls")
+  expect(Array.isArray(ls.sessions)).toBe(true)
+  const devices = await host.arco("devices")
+  expect(devices.find((x: any) => x.id === added.deviceId)).toMatchObject({ pairedVia: "relay" })
+
+  // one paired at the host's address goes through the relay when that address stops answering.
+  const q = await host.arco("pair", "--label", "laptop 2")
+  const other = cli(isolatedEnv(path.join(tmp, "laptop2"), "relay-laptop2"), () => tmp)
+  const near = await other.arco("hosts", "add", direct(q), "--name", "near")
+  expect(near.relay).toBe(relay.url)
+  const hostsFile = path.join(tmp, "laptop2", "home", "hosts.json")
+  const saved = JSON.parse(readFileSync(hostsFile, "utf8"))
+  saved[0].url = "http://127.0.0.1:9"
+  writeFileSync(hostsFile, JSON.stringify(saved))
+  expect(Array.isArray((await other.arco("--host", "near", "ls")).sessions)).toBe(true)
+}, 60_000)
 
 test("--no-relay leaves the relay; the host's room goes with it", async () => {
   const st = await host.arco("serve", "--no-relay")
