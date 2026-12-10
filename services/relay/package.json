@@ -1,0 +1,12 @@
+{
+  "name": "@arco/relay",
+  "private": true,
+  "type": "module",
+  "description": "arco connect: a rendezvous that joins a device's connection to its host's and forwards bytes it can't read",
+  "scripts": {
+    "start": "bun src/bun.ts"
+  },
+  "dependencies": {
+    "@arco/core": "workspace:*"
+  }
+}

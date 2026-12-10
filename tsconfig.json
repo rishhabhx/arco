@@ -15,5 +15,11 @@
     "jsx": "preserve",
     "jsxImportSource": "@opentui/solid"
   },
-  "include": ["packages/*/src/**/*", "packages/*/test/**/*", "scripts/**/*"]
+  "include": [
+    "packages/*/src/**/*",
+    "packages/*/test/**/*",
+    "services/*/src/**/*",
+    "services/*/test/**/*",
+    "scripts/**/*"
+  ]
 }

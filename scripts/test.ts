@@ -17,6 +17,9 @@ const run = (args: string[], cwd: string) =>
     stdio: ["inherit", "inherit", "inherit"],
     env: process.env,
   }).exitCode
-const cli = run([`--parallel=${workers}`, "--timeout=30000", "packages/core/test", "packages/cli/test"], root)
+const cli = run(
+  [`--parallel=${workers}`, "--timeout=30000", "packages/core/test", "packages/cli/test", "services/relay/test"],
+  root,
+)
 const tui = run([], path.join(root, "packages/tui"))
 process.exit(cli || tui ? 1 : 0)

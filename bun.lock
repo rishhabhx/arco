@@ -81,6 +81,12 @@
         "solid-js": "^1.9.16",
       },
     },
+    "services/relay": {
+      "name": "@arco/relay",
+      "dependencies": {
+        "@arco/core": "workspace:*",
+      },
+    },
   },
   "packages": {
     "@arco/cli": ["@arco/cli@workspace:packages/cli"],
@@ -88,6 +94,8 @@
     "@arco/client": ["@arco/client@workspace:packages/client"],
 
     "@arco/core": ["@arco/core@workspace:packages/core"],
+
+    "@arco/relay": ["@arco/relay@workspace:services/relay"],
 
     "@arco/tui": ["@arco/tui@workspace:packages/tui"],
 
