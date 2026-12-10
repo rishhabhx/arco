@@ -1,26 +1,39 @@
-/** the app's few routes, in the path (the fragment carries pairing links): / , /add, /s/<host>/<session>. */
+/** the app's routes, in the path (the fragment carries pairing links). */
 import { useSyncExternalStore } from "react"
 
-export type Route = { name: "home" } | { name: "add" } | { name: "session"; hostId: string; sessionId: string }
+export type Route =
+  | { name: "home" }
+  | { name: "new"; hostId: string | null; project: string | null }
+  | { name: "add" }
+  | { name: "settings"; section: string }
+  | { name: "thread"; hostId: string; sessionId: string }
 
-function parse(pathname: string): Route {
-  const m = pathname.match(/^\/s\/([^/]+)\/([^/]+)\/?$/)
-  if (m) return { name: "session", hostId: decodeURIComponent(m[1]!), sessionId: decodeURIComponent(m[2]!) }
-  if (pathname === "/add") return { name: "add" }
+function parse(): Route {
+  const p = location.pathname
+  const m = p.match(/^\/t\/([^/]+)\/([^/]+)\/?$/)
+  if (m) return { name: "thread", hostId: decodeURIComponent(m[1]!), sessionId: decodeURIComponent(m[2]!) }
+  if (p === "/new") {
+    const q = new URLSearchParams(location.search)
+    return { name: "new", hostId: q.get("host"), project: q.get("project") }
+  }
+  if (p === "/add") return { name: "add" }
+  const s = p.match(/^\/settings(?:\/([a-z-]+))?\/?$/)
+  if (s) return { name: "settings", section: s[1] ?? "general" }
   return { name: "home" }
 }
 
 const listeners = new Set<() => void>()
-let current = parse(location.pathname)
+let current = parse()
 window.addEventListener("popstate", () => {
-  current = parse(location.pathname)
+  current = parse()
   for (const fn of listeners) fn()
 })
 
 export function navigate(path: string, replace = false) {
+  if (path === location.pathname + location.search) return
   if (replace) history.replaceState(null, "", path)
   else history.pushState(null, "", path)
-  current = parse(location.pathname)
+  current = parse()
   for (const fn of listeners) fn()
 }
 
@@ -34,5 +47,13 @@ export function useRoute(): Route {
   )
 }
 
-export const sessionPath = (hostId: string, sessionId: string) =>
-  `/s/${encodeURIComponent(hostId)}/${encodeURIComponent(sessionId)}`
+export const threadPath = (hostId: string, sessionId: string) =>
+  `/t/${encodeURIComponent(hostId)}/${encodeURIComponent(sessionId)}`
+
+export const newPath = (hostId?: string | null, project?: string | null) => {
+  const q = new URLSearchParams()
+  if (hostId) q.set("host", hostId)
+  if (project) q.set("project", project)
+  const s = q.toString()
+  return s ? `/new?${s}` : "/new"
+}

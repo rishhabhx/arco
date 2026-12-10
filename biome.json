@@ -48,8 +48,21 @@
   "overrides": [
     {
       "includes": ["scripts/npm/**"],
-      "linter": { "rules": { "suspicious": { "noRedundantUseStrict": "off" } } }
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noRedundantUseStrict": "off"
+          }
+        }
+      }
     }
   ],
-  "assist": { "enabled": false }
+  "assist": {
+    "enabled": false
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  }
 }
