@@ -132,7 +132,11 @@ function methods() {
   const out: Record<string, string[]> = {}
   for (const [area, file] of tables) {
     const text = readFileSync(file, "utf8")
-    const start = area === "daemon" ? text.indexOf("  handlers = {") : text.indexOf("  return {")
+    // a handlers module's table is what its exported xHandlers(d) returns (helpers before it return objects too).
+    const start =
+      area === "daemon"
+        ? text.indexOf("  handlers = {")
+        : text.indexOf("  return {", text.search(/export function \w+Handlers\(/))
     const end = text.indexOf("} satisfies Record<string, Handler>", start)
     const names = [...text.slice(start, end).matchAll(/^ {4}(?:"([\w.]+)"|(\w+)):/gm)].map((m) => m[1] ?? m[2]!)
     out[area] = names.sort()
