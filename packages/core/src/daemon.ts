@@ -714,6 +714,10 @@ const MAX_ANSWER_KEYS = 8
 
 export async function runDaemon() {
   const d = new Daemon()
+  // one stray failure outside a request (a callback, a promise nobody awaited) is logged with its stack, not the end
+  // of every session this daemon runs.
+  process.on("uncaughtException", (e) => log("uncaught", (e as Error)?.stack ?? String(e)))
+  process.on("unhandledRejection", (e) => log("unhandled rejection", (e as Error)?.stack ?? String(e)))
   await d.start()
   process.on("SIGINT", () => d.shutdown())
   process.on("SIGTERM", () => d.shutdown())

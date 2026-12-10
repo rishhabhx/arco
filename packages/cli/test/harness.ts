@@ -4,7 +4,7 @@
  * and stand-in agents put on its PATH.
  */
 import path from "node:path"
-import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { envWithBin } from "./env.ts"
 
 /** the CLI, run from source. */
@@ -77,6 +77,13 @@ export interface CliResult {
 
 /** the CLI with --json, in env, from the folder cwd() says. */
 export function cli(env: Record<string, string>, cwd: () => string) {
+  // the daemon went away under a command: the end of its log says why (CI shows nothing else of it).
+  const daemonTail = (err: any) => {
+    if (err?.reason !== "daemon_gone") return ""
+    const file = path.join(env.ARCO_HOME ?? "", "logs", "daemon.log")
+    if (!existsSync(file)) return "\n(no daemon log)"
+    return `\n--- daemon log, last lines ---\n${readFileSync(file, "utf8").trim().split("\n").slice(-40).join("\n")}`
+  }
   const run = async (...args: string[]): Promise<CliResult> => {
     const p = Bun.spawn([process.execPath, MAIN, ...args, "--json"], {
       env,
@@ -91,7 +98,8 @@ export function cli(env: Record<string, string>, cwd: () => string) {
   /** the JSON a command printed; throws if it didn't succeed. */
   const arco = async (...args: string[]) => {
     const r = await run(...args)
-    if (r.code !== 0) throw new Error(`arco ${args.join(" ")} exited ${r.code}: ${JSON.stringify(r.err)}`)
+    if (r.code !== 0)
+      throw new Error(`arco ${args.join(" ")} exited ${r.code}: ${JSON.stringify(r.err)}${daemonTail(r.err)}`)
     return r.out
   }
   return { run, arco }

@@ -1,6 +1,6 @@
 import { existsSync, rmSync } from "node:fs"
 import type { Daemon } from "../daemon.ts"
-import { type Runtime, dirSize, prsState } from "./shared.ts"
+import { type Runtime, dirSize, log, prsState } from "./shared.ts"
 import { paths } from "../platform/paths.ts"
 import * as G from "../git/git.ts"
 import { samePath } from "../coordination/projects.ts"
@@ -41,10 +41,19 @@ export async function removeSession(d: Daemon, rt: Runtime, opts: { worktree: bo
   d.forgotten.forget(rt.info.agentSessionId)
   d.runtimes.delete(rt.info.id)
   d.store.deleteSession(rt.info.id)
-  rmSync(paths.sessionDir(rt.info.id), { recursive: true, force: true })
+  // on Windows a file can stay held a moment after its process ended (the agent, its hook): tried again, and what
+  // still can't go is left, not a failed removal.
+  const gone = (p: string, recursive = false) => {
+    try {
+      rmSync(p, { recursive, force: true, maxRetries: 5, retryDelay: 100 })
+    } catch (e) {
+      log("remove", `${p}: ${(e as Error).message}`)
+    }
+  }
+  gone(paths.sessionDir(rt.info.id), true)
   // a chat's conversation goes with it.
-  rmSync(chatFile(rt.info.id), { force: true })
-  rmSync(chatFile(rt.info.id).replace(/\.jsonl$/, "-instructions.md"), { force: true })
+  gone(chatFile(rt.info.id))
+  gone(chatFile(rt.info.id).replace(/\.jsonl$/, "-instructions.md"))
   d.emit("session.removed", { id: rt.info.id })
 }
 
