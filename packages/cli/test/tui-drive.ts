@@ -60,7 +60,10 @@ const blog = path.join(tmp, "blog")
 mkdirSync(blog, { recursive: true })
 // a key moved in keybindings.json: ctrl+p finds a session too.
 mkdirSync(env.ARCO_HOME!, { recursive: true })
-writeFileSync(path.join(env.ARCO_HOME!, "keybindings.json"), JSON.stringify({ "dashboard.findSession": ["ctrl+k", "ctrl+p"] }))
+writeFileSync(
+  path.join(env.ARCO_HOME!, "keybindings.json"),
+  JSON.stringify({ "dashboard.findSession": ["ctrl+k", "ctrl+p"] }),
+)
 Bun.spawnSync(["git", "init", "-q", "-b", "main"], { cwd: blog, windowsHide: true })
 const tdir = path.join(tmp, "claude", "projects", "blog")
 mkdirSync(tdir, { recursive: true })
