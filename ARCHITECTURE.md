@@ -105,7 +105,9 @@ Everything arco can do. The CLI and the dashboard stay thin.
   newer arco is out, asked of the registry at most every six hours), and arco's font (`font.ts`, with `zip.ts` to
   unpack its download). Both downloads go through `download.ts`: into arco's home as they arrive, the rest asked
   for (an HTTP range) when a connection drops or stalls, and what came kept for the next try; the caller checks
-  the checksum.
+  the checksum. `keybindings.ts` names the screens' keys and reads `~/.arco/keybindings.json`: a screen passes each
+  key through `remap`, which turns a moved key into the default its code knows and drops a default moved away, so
+  the dashboard's and the chat's handlers keep reading the defaults.
 
 ### packages/cli
 

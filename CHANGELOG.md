@@ -7,6 +7,10 @@ What changed in each release of arco, newest first. The format follows
 
 ### Added
 
+- Your own keys: `~/.arco/keybindings.json` moves any of the dashboard's and the chat's keys by name, e.g.
+  `{ "session.merge": "M", "chat.find": "ctrl+g", "dashboard.findSession": ["ctrl+k", "ctrl+p"] }` (null takes a key
+  away). `arco keys` lists every name with its keys and what it does, and says what's wrong in the file; the
+  dashboard says so too when it opens. A key that can't be used leaves its name as it was.
 - arco's chat (the arco agent's, and any chat session) does more with what you write:
   - A message written while the agent works waits for its turn to end, shown as queued: ctrl+e writes the last one
     again, and picking one (ctrl+↑) sends it now or takes it back. alt+⏎ steers instead: the turn ends and your
