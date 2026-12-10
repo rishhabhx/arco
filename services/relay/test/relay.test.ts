@@ -5,7 +5,7 @@
 import { afterAll, expect, test } from "bun:test"
 import { exportPublic, newKeyPair, sign, thumbprint } from "../../../packages/core/src/remote/keys.ts"
 import { startRelay } from "../src/bun.ts"
-import { CLOSE, LIMITS, registerText } from "../src/room.ts"
+import { CLOSE, LIMITS, PING, PONG, registerText } from "../src/room.ts"
 
 const relay = startRelay({ port: 0 })
 afterAll(() => relay.stop())
@@ -114,6 +114,13 @@ test("a host connecting again replaces its old connection; a host gone ends its 
   expect(device.closed()).toBeNull()
   control2.s.close()
   expect((await device.ended()).code).toBe(CLOSE.hostOffline)
+})
+
+test("a host's ping is answered", async () => {
+  const h = await host()
+  h.control.s.send(PING)
+  expect(await h.control.next()).toBe(PONG)
+  h.control.s.close()
 })
 
 test("a stream the host doesn't join, or floods before it does, is closed", async () => {

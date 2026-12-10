@@ -12,6 +12,12 @@
 export const RELAY_VERSION = "arco-relay/1"
 
 /** what a host signs to take its room: bound to this relay connection's nonce. */
+/** what a host sends on its control connection to keep it open, and the relay's answer. */
+export const PING = "ping"
+export const PONG = "pong"
+/** how often a host pings; two unanswered and it connects again. */
+export const PING_MS = 30_000
+
 export const registerText = (room: string, nonce: string) => `${RELAY_VERSION}\nhost\n${room}\n${nonce}`
 
 /** close codes: why a relay connection ended, for the side that reads them. */

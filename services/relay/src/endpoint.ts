@@ -2,7 +2,7 @@
  * what the relay does with each connection, the same on Bun (bun.ts) and on Cloudflare (worker.ts): which side it
  * is from its path, and what its opening, messages and closing do to its room.
  */
-import { CLOSE, RELAY_VERSION, type RelaySocket, type Room } from "./room.ts"
+import { CLOSE, PING, PONG, RELAY_VERSION, type RelaySocket, type Room } from "./room.ts"
 
 export type Side =
   | { kind: "host"; nonce: string; registered: boolean }
@@ -44,7 +44,8 @@ export async function received(room: Room, side: Side, socket: RelaySocket, data
     if (side.joined) room.fromHost(side.stream, data)
     return
   }
-  // a host's control connection says one thing: who it is.
+  // a host's control connection says who it is, then only "ping" (to keep it open through whatever is between).
+  if (data === PING) return socket.send(PONG)
   if (side.registered || typeof data !== "string") return
   let m: any = null
   try {

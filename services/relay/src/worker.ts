@@ -6,20 +6,23 @@
  * deploy (on your own Cloudflare account): `bunx wrangler deploy` in services/relay. local: `bunx wrangler dev`.
  */
 import { closed, health, opened, received, type Side, sideOf } from "./endpoint.ts"
-import { type RelaySocket, Room } from "./room.ts"
+import { CLOSE, PING, PONG, type RelaySocket, Room } from "./room.ts"
 import { WEB_HEADERS } from "@arco/core/remote/web-headers"
 
 // the few Workers types this needs, so the workspace doesn't carry Cloudflare's.
 interface CfSocket {
-  binaryType?: string
-  accept(): void
-  send(data: string | ArrayBuffer | Uint8Array): void
+  send(data: string | ArrayBuffer): void
   close(code?: number, reason?: string): void
-  addEventListener(type: "message", fn: (e: { data: string | ArrayBuffer | Blob }) => void): void
-  addEventListener(type: "close", fn: (e: { code: number; reason: string }) => void): void
-  addEventListener(type: "error", fn: () => void): void
+  serializeAttachment(v: unknown): void
+  deserializeAttachment(): unknown
 }
 declare const WebSocketPair: { new (): { 0: CfSocket; 1: CfSocket } }
+declare const WebSocketRequestResponsePair: { new (request: string, response: string): unknown }
+interface DurableObjectState {
+  acceptWebSocket(ws: CfSocket, tags?: string[]): void
+  getWebSockets(tag?: string): CfSocket[]
+  setWebSocketAutoResponse(pair: unknown): void
+}
 interface DurableObjectId {}
 interface DurableObjectNamespace {
   idFromName(name: string): DurableObjectId
@@ -50,40 +53,89 @@ export default {
   },
 }
 
-/** one host's room. its sockets are accepted here (not hibernated: a room holds its streams in memory). */
+/** what each socket of a room carries through the room's sleep: which room, and which side it is. */
+interface Attachment {
+  room: string
+  side: Side
+}
+
+/**
+ * one host's room. its sockets are accepted through the hibernation API: a room with only its host connected, and
+ * nothing said, sleeps and costs nothing, its sockets kept open. the host's ping is answered without waking it. woken,
+ * the room is put back together from what each socket carries.
+ */
 export class RoomObject {
   private room: Room | null = null
+  private socks = new WeakMap<CfSocket, RelaySocket>()
+
+  constructor(private state: DurableObjectState) {
+    state.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG))
+  }
+
+  /** what the room sends goes as an ArrayBuffer of exactly its bytes: workerd sends a view's buffer, not the view. */
+  private sock(ws: CfSocket): RelaySocket {
+    let s = this.socks.get(ws)
+    if (!s) {
+      s = {
+        send: (d) =>
+          ws.send(typeof d === "string" ? d : (d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) as ArrayBuffer)),
+        close: (code, reason) => ws.close(code, reason),
+      }
+      this.socks.set(ws, s)
+    }
+    return s
+  }
+
+  private roomFor(name: string): Room {
+    if (this.room) return this.room
+    const room = new Room(name)
+    this.room = room
+    // woken from sleep: the host's connection and the streams as they were.
+    const sides = this.state.getWebSockets().map((ws) => ({ ws, a: ws.deserializeAttachment() as Attachment | null }))
+    for (const { ws, a } of sides) if (a?.side.kind === "host" && a.side.registered) room.adoptControl(this.sock(ws))
+    for (const { ws, a } of sides) {
+      if (a?.side.kind !== "device" || !a.side.stream) continue
+      const id = a.side.stream
+      const host = sides.find((x) => x.a?.side.kind === "stream" && x.a.side.joined && x.a.side.stream === id)
+      if (host) room.adoptStream(id, this.sock(ws), this.sock(host.ws))
+      else ws.close(CLOSE.peerGone, "the stream was lost")
+    }
+    return room
+  }
+
+  private attachment(ws: CfSocket): Attachment | null {
+    return ws.deserializeAttachment() as Attachment | null
+  }
 
   async fetch(req: Request): Promise<Response> {
     const at = sideOf(new URL(req.url))
     if (!at) return new Response("not found\n", { status: 404 })
-    this.room ??= new Room(at.room)
-    const room = this.room
+    const room = this.roomFor(at.room)
     const pair = new WebSocketPair()
     const ws = pair[1]
-    ws.accept()
-    // binary messages as ArrayBuffers (newer compatibility dates default to Blobs).
-    ws.binaryType = "arraybuffer"
-    const side: Side = at.side
-    // what the room sends goes as an ArrayBuffer of exactly its bytes: workerd sends a view's buffer, not the view.
-    const sock: RelaySocket = {
-      send: (d) =>
-        ws.send(typeof d === "string" ? d : (d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) as ArrayBuffer)),
-      close: (code, reason) => ws.close(code, reason),
-    }
-    // messages from one socket are handled in order: registering is async.
-    let queue = Promise.resolve()
-    ws.addEventListener("message", (e) => {
-      // copied now: the event's buffer isn't the relay's to keep once this returns, and the queue reads it later.
-      const raw = e.data
-      const data = typeof raw === "string" || raw instanceof Blob ? raw : new Uint8Array(raw).slice()
-      queue = queue
-        .then(async () => received(room, side, sock, data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data))
-        .catch(() => ws.close(1011, "relay error"))
-    })
-    ws.addEventListener("close", (e) => closed(room, side, sock, e.code, e.reason))
-    ws.addEventListener("error", () => closed(room, side, sock, 1006, ""))
-    opened(room, side, sock)
+    this.state.acceptWebSocket(ws)
+    opened(room, at.side, this.sock(ws))
+    ws.serializeAttachment({ room: at.room, side: at.side } satisfies Attachment)
     return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit)
+  }
+
+  async webSocketMessage(ws: CfSocket, msg: string | ArrayBuffer) {
+    const a = this.attachment(ws)
+    if (!a) return ws.close(1011, "relay error")
+    const room = this.roomFor(a.room)
+    const data = typeof msg === "string" ? msg : new Uint8Array(msg)
+    const before = JSON.stringify(a.side)
+    await received(room, a.side, this.sock(ws), data)
+    // a host that signed in is kept as signed in, for when the room wakes.
+    if (JSON.stringify(a.side) !== before) ws.serializeAttachment(a)
+  }
+
+  async webSocketClose(ws: CfSocket, code: number, reason: string) {
+    const a = this.attachment(ws)
+    if (a) closed(this.roomFor(a.room), a.side, this.sock(ws), code, reason)
+  }
+
+  async webSocketError(ws: CfSocket) {
+    await this.webSocketClose(ws, 1006, "")
   }
 }

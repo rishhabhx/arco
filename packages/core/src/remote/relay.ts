@@ -9,7 +9,7 @@
 import type { Conn, ConnSocket } from "../daemon/shared.ts"
 import { type E2eChannel, type E2eHello, hostHandshake } from "./e2e.ts"
 import { type PublicJwk, sign, thumbprint } from "./keys.ts"
-import { CLOSE, registerText, relayBase } from "./relay-wire.ts"
+import { CLOSE, PING, PING_MS, PONG, registerText, relayBase } from "./relay-wire.ts"
 
 export interface RelayHost {
   hostId(): string
@@ -54,6 +54,7 @@ export class RelayLink {
   private stopped = false
   private attempt = 0
   private timer: ReturnType<typeof setTimeout> | null = null
+  private pinger: ReturnType<typeof setInterval> | null = null
   private streams = new Set<WebSocket>()
   private connected = false
   private error: string | null = null
@@ -64,6 +65,7 @@ export class RelayLink {
     readonly url: string,
     private host: RelayHost,
     private WS: typeof WebSocket = WebSocket,
+    private pingMs = PING_MS,
   ) {}
 
   state(): RelayState {
@@ -79,6 +81,7 @@ export class RelayLink {
     this.stopped = true
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+    this.stopPinging()
     this.connected = false
     try {
       this.control?.close()
@@ -106,6 +109,7 @@ export class RelayLink {
     this.control = ws
     ws.onmessage = async (e) => {
       if (typeof e.data !== "string") return
+      if (e.data === PONG) return void (this.unanswered = 0)
       let m: any
       try {
         m = JSON.parse(e.data)
@@ -120,6 +124,7 @@ export class RelayLink {
         this.error = null
         this.attempt = 0
         this.host.log("relay", `connected to ${this.url}`)
+        this.startPinging(ws)
         void fetch(`${this.url}/health`, { signal: AbortSignal.timeout(10_000) })
           .then((r) => r.json())
           .then((h: { web?: unknown }) => (this.web = h?.web === true))
@@ -127,21 +132,56 @@ export class RelayLink {
       } else if (m.t === "open" && typeof m.stream === "string") this.stream(base, room, m.stream)
     }
     ws.onerror = () => {}
-    ws.onclose = (e) => {
-      if (this.control !== ws) return
-      this.control = null
-      this.connected = false
-      if (this.stopped) return
-      this.error =
-        e.code === CLOSE.refused
-          ? "the relay refused this host's key"
-          : e.code === CLOSE.replaced
-            ? "another connection of this host took its place on the relay"
-            : `not connected to the relay${e.reason ? `: ${e.reason}` : ""}`
-      const wait = BACKOFF_MS[Math.min(this.attempt++, BACKOFF_MS.length - 1)]!
-      this.timer = setTimeout(() => void this.open(), wait)
-      this.timer.unref?.()
-    }
+    ws.onclose = (e) => this.dropped(ws, e.code, e.reason)
+  }
+
+  /** the control connection is gone (or given up on): connect again, waiting longer each time. */
+  private dropped(ws: WebSocket, code: number, reason: string) {
+    if (this.control !== ws) return
+    this.stopPinging()
+    this.control = null
+    this.connected = false
+    if (this.stopped) return
+    this.error =
+      code === CLOSE.refused
+        ? "the relay refused this host's key"
+        : code === CLOSE.replaced
+          ? "another connection of this host took its place on the relay"
+          : `not connected to the relay${reason ? `: ${reason}` : ""}`
+    const wait = BACKOFF_MS[Math.min(this.attempt++, BACKOFF_MS.length - 1)]!
+    this.timer = setTimeout(() => void this.open(), wait)
+    this.timer.unref?.()
+  }
+
+  private unanswered = 0
+
+  /**
+   * a connection can go without either side hearing (a router forgets it, the machine slept): pinged, and two pings
+   * unanswered, it's closed and made again. the relay answers without waking (Cloudflare's rooms sleep).
+   */
+  private startPinging(ws: WebSocket) {
+    this.stopPinging()
+    this.unanswered = 0
+    this.pinger = setInterval(() => {
+      if (this.unanswered >= 2) {
+        this.host.log("relay", "no answer from the relay; connecting again")
+        // a dead connection may never say it closed: given up on here.
+        try {
+          ws.close(4000, "no answer")
+        } catch {}
+        return this.dropped(ws, 4000, "no answer")
+      }
+      this.unanswered++
+      try {
+        ws.send(PING)
+      } catch {}
+    }, this.pingMs)
+    this.pinger.unref?.()
+  }
+
+  private stopPinging() {
+    if (this.pinger) clearInterval(this.pinger)
+    this.pinger = null
   }
 
   /** a device came for this host: join its stream, check who it is, then it's a connection like any other. */

@@ -49,6 +49,9 @@ What changed in each release of arco, newest first. The format follows
     assets), and then pairing links open on it: a phone anywhere scans the code and pairs.
     `arco hosts add` pairs through the relay too, and `arco --host` goes through it when the host's address doesn't
     answer.
+    A host pings its relay and connects again when the relay stops answering, so a connection that died without
+    notice (a router, a sleeping laptop) doesn't leave it unreachable. On Cloudflare, a host's room sleeps while
+    nothing is said, so an idle host costs nothing (`services/relay/README.md` has the setup).
 - Each release comes with a Homebrew formula, a Scoop manifest, WinGet manifests and an AUR package
   (`arcocode-bin`), made from its archives and their checksums, so arco can be installed through those package
   managers once they're published.

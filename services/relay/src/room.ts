@@ -14,7 +14,7 @@
 import { type PublicJwk, thumbprint, verify } from "@arco/core/remote/keys"
 import { CLOSE, registerText } from "@arco/core/remote/relay-wire"
 
-export { CLOSE, RELAY_VERSION, registerText } from "@arco/core/remote/relay-wire"
+export { CLOSE, PING, PONG, RELAY_VERSION, registerText } from "@arco/core/remote/relay-wire"
 
 export interface RelaySocket {
   send(data: string | Uint8Array): void
@@ -38,7 +38,8 @@ interface Stream {
   host: RelaySocket | null
   pending: (string | Uint8Array)[]
   pendingBytes: number
-  timer: ReturnType<typeof setTimeout>
+  /** the host has this long to join; null once it has (or for a stream put back after the room slept). */
+  timer: ReturnType<typeof setTimeout> | null
 }
 
 const size = (d: string | Uint8Array) => (typeof d === "string" ? d.length * 2 : d.byteLength)
@@ -74,7 +75,19 @@ export class Room {
     return true
   }
 
-  controlClosed(socket: RelaySocket) {
+  /**
+   * a room put back together after it slept (a Durable Object that hibernated): its host's connection, signed in
+   * before, and its streams as they were. a stream still waiting for its host isn't kept: its device tries again.
+   */
+  adoptControl(socket: RelaySocket) {
+    this.control = socket
+  }
+
+  adoptStream(id: string, device: RelaySocket, host: RelaySocket) {
+    this.streams.set(id, { device, host, pending: [], pendingBytes: 0, timer: null })
+  }
+
+    controlClosed(socket: RelaySocket) {
     if (this.control !== socket) return
     this.control = null
     for (const id of [...this.streams.keys()]) this.end(id, CLOSE.hostOffline, "the host went away")
@@ -101,7 +114,7 @@ export class Room {
   joinStream(id: string, host: RelaySocket): boolean {
     const s = this.streams.get(id)
     if (!s || s.host) return false
-    clearTimeout(s.timer)
+    if (s.timer) clearTimeout(s.timer)
     s.host = host
     for (const m of s.pending) host.send(m)
     s.pending = []
@@ -133,7 +146,7 @@ export class Room {
     const s = this.streams.get(id)
     if (!s) return
     this.streams.delete(id)
-    clearTimeout(s.timer)
+    if (s.timer) clearTimeout(s.timer)
     try {
       s.device.close(code, reason)
     } catch {}
