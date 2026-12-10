@@ -12,7 +12,8 @@ export type Side =
 /** a room's name: the thumbprint of its host's key (RFC 7638, base64url SHA-256). */
 export const ROOM = /^[A-Za-z0-9_-]{43}$/
 
-export const health = () => ({ app: "arco-relay", version: RELAY_VERSION })
+/** who this relay is; web: it serves arco's web app too, so a pairing link can open on it. */
+export const health = (web = false) => ({ app: "arco-relay", version: RELAY_VERSION, web })
 
 /** the side a request's path asks to be, and the room it's for; null when it isn't one. */
 export function sideOf(url: URL): { room: string; side: Side } | null {

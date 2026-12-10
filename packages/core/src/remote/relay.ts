@@ -38,6 +38,8 @@ export interface RelayState {
   connected: boolean
   error: string | null
   streams: number
+  /** the relay serves the web app: pairing links can open on it. */
+  web: boolean
 }
 
 /** a message on the relay stays under its limit (1 MiB); frames are a stream, so a write can go in pieces. */
@@ -55,6 +57,7 @@ export class RelayLink {
   private streams = new Set<WebSocket>()
   private connected = false
   private error: string | null = null
+  private web = false
   private pairFailures: number[] = []
 
   constructor(
@@ -64,7 +67,7 @@ export class RelayLink {
   ) {}
 
   state(): RelayState {
-    return { url: this.url, connected: this.connected, error: this.error, streams: this.streams.size }
+    return { url: this.url, connected: this.connected, error: this.error, streams: this.streams.size, web: this.web }
   }
 
   start() {
@@ -117,6 +120,10 @@ export class RelayLink {
         this.error = null
         this.attempt = 0
         this.host.log("relay", `connected to ${this.url}`)
+        void fetch(`${this.url}/health`, { signal: AbortSignal.timeout(10_000) })
+          .then((r) => r.json())
+          .then((h: { web?: unknown }) => (this.web = h?.web === true))
+          .catch(() => {})
       } else if (m.t === "open" && typeof m.stream === "string") this.stream(base, room, m.stream)
     }
     ws.onerror = () => {}

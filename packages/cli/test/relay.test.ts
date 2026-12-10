@@ -4,7 +4,7 @@
  * paired, or is revoked, gets nothing; the relay never sees a frame in the clear.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { mkdtempSync, realpathSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
@@ -21,7 +21,11 @@ const env = isolatedEnv(path.join(tmp, "host"), "relay-host", {
   extra: { ARCO_REMOTE_PORT: "0", ARCO_NOTIFY_LOG: path.join(tmp, "notices.jsonl") },
 })
 const host = cli(env, () => tmp)
-const relay = startRelay({ port: 0 })
+// the relay serves a stand-in of the web app: a pairing link opens on it.
+const web = path.join(tmp, "web")
+mkdirSync(web, { recursive: true })
+writeFileSync(path.join(web, "index.html"), "<!doctype html><title>arco</title>")
+const relay = startRelay({ port: 0, web })
 // everything the relay forwards, to show none of it is readable.
 const seen: Uint8Array[] = []
 let base = ""
@@ -78,9 +82,12 @@ async function viaRelay(deviceId: string, key: CryptoKey) {
   return { closed: () => closed, request }
 }
 
+/** the pairing link at the host's own address (the relay's comes first). */
+const direct = (p: { urls: string[] }) => p.urls.find((u) => !u.startsWith(relay.url))!
+
 async function pairDevice(label: string) {
   const p = await host.arco("pair", "--scope", "operate", "--label", label)
-  base = p.urls[0].split("/#")[0]
+  base = direct(p).split("/#")[0]!
   const key = await newKeyPair(false)
   const paired = await (
     await fetch(`${base}/pair`, {
@@ -150,7 +157,7 @@ test("a device's app falls back to the relay when the host's address doesn't ans
   await catalog.open()
   try {
     const p = await host.arco("pair", "--label", "browser")
-    const view = await catalog.pair(p.urls[0])
+    const view = await catalog.pair(direct(p))
     // pairing told it the host's relay and key.
     expect(view.host.relay).toBe(relay.url)
     expect(view.host.hostKey).toEqual(hostKey)
@@ -181,7 +188,7 @@ test("a device's app falls back to the relay when the host's address doesn't ans
 
 test("a device that can't reach the host pairs through its relay, the host's key checked before the secret goes", async () => {
   const p = await host.arco("pair", "--label", "far phone")
-  const link = new URL(p.urls[0])
+  const link = new URL(direct(p))
   const frag = new URLSearchParams(link.hash.slice(1))
   expect(frag.get("relay")).toBe(relay.url)
   expect(frag.get("key")).toBe(await thumbprint(hostKey))
@@ -207,6 +214,34 @@ test("a device that can't reach the host pairs through its relay, the host's key
     await expect(new Catalog(memoryStorage()).pair(away)).rejects.toThrow(/unknown, used or expired/)
     await until(() => view.conn.phase === "live", 15_000)
     expect(view.conn.state.get().route).toBe("relay")
+  } finally {
+    catalog.close()
+  }
+}, 30_000)
+
+test("a relay that serves the web app comes first in pairing links, and a device paired there uses the relay", async () => {
+  expect(await (await fetch(`${relay.url}/health`)).json()).toMatchObject({ app: "arco-relay", web: true })
+  // any route of the app is its page, with the app's headers.
+  const page = await fetch(`${relay.url}/t/some/thread`)
+  expect(await page.text()).toContain("<title>arco</title>")
+  expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'")
+
+  const p = await until(async () => {
+    const p = await host.arco("pair", "--label", "relay page")
+    return p.urls[0].startsWith(`${relay.url}/#pair=`) && p
+  })
+  const storage = memoryStorage()
+  const catalog = new Catalog(storage, { label: "relay page", platform: "test" })
+  await catalog.open()
+  try {
+    const routes: (string | null)[] = []
+    const view = await catalog.pair(p.urls[0])
+    expect(view.host.url).toBe(relay.url)
+    view.conn.state.subscribe((st) => routes.push(st.route))
+    await until(() => view.conn.phase === "live", 15_000)
+    // straight to the relay: its address is the relay's, so there's no direct try first.
+    expect(view.conn.state.get().route).toBe("relay")
+    expect(routes).not.toContain("direct")
   } finally {
     catalog.close()
   }

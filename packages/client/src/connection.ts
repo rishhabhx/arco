@@ -217,7 +217,9 @@ export class Connection {
   /** the route to try: direct, unless it just failed and the host has a relay (and the key to check it by). */
   private pickRoute(): Route {
     const relayable = Boolean(this.host.relay && this.host.hostKey)
-    return relayable && this.directFailed ? "relay" : "direct"
+    // paired on the relay's own page: its address is the relay's, and there's no direct way.
+    const onRelay = relayable && origin(this.host.url) === origin(this.host.relay!)
+    return relayable && (this.directFailed || onRelay) ? "relay" : "direct"
   }
 
   private open() {
@@ -433,6 +435,14 @@ export class Connection {
 
   private onEvent(msg: EventMsg) {
     for (const fn of this.listeners.get(msg.event) ?? []) fn(msg.data)
+  }
+}
+
+const origin = (u: string) => {
+  try {
+    return new URL(u).origin
+  } catch {
+    return u
   }
 }
 

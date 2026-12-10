@@ -7,6 +7,7 @@
  */
 import { closed, health, opened, received, type Side, sideOf } from "./endpoint.ts"
 import { type RelaySocket, Room } from "./room.ts"
+import { WEB_HEADERS } from "@arco/core/remote/web-headers"
 
 // the few Workers types this needs, so the workspace doesn't carry Cloudflare's.
 interface CfSocket {
@@ -26,14 +27,23 @@ interface DurableObjectNamespace {
 }
 interface Env {
   ROOMS: DurableObjectNamespace
+  /** the web app's build (wrangler.toml [assets]), when this relay serves it. */
+  ASSETS?: { fetch(req: Request): Promise<Response> }
 }
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url)
-    if (url.pathname === "/health") return Response.json(health())
+    if (url.pathname === "/health") return Response.json(health(Boolean(env.ASSETS)))
     const at = sideOf(url)
-    if (!at) return new Response("not found\n", { status: 404 })
+    if (!at) {
+      if (!env.ASSETS || req.method !== "GET") return new Response("not found\n", { status: 404 })
+      // the web app, with the headers it's always served with.
+      const page = await env.ASSETS.fetch(req)
+      const res = new Response(page.body, page)
+      for (const [k, v] of Object.entries(WEB_HEADERS)) res.headers.set(k, v)
+      return res
+    }
     if (req.headers.get("upgrade")?.toLowerCase() !== "websocket")
       return new Response("a WebSocket is expected here\n", { status: 426 })
     return env.ROOMS.get(env.ROOMS.idFromName(at.room)).fetch(req)

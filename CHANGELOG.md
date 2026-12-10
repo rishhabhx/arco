@@ -45,7 +45,8 @@ What changed in each release of arco, newest first. The format follows
     `services/relay`); `--no-relay` leaves it. The web app learns a host's
     relay when it pairs or signs in, and goes through it when the host's own address doesn't answer. Pairing links
     name the relay and the host's key too, so a device that can't reach the host pairs through the relay; the
-    secret goes only to the key the link names.
+    secret goes only to the key the link names. A relay can serve the web app too (`--web <dir>`, or the Worker's
+    assets), and then pairing links open on it: a phone anywhere scans the code and pairs.
 - Each release comes with a Homebrew formula, a Scoop manifest, WinGet manifests and an AUR package
   (`arcocode-bin`), made from its archives and their checksums, so arco can be installed through those package
   managers once they're published.

@@ -122,6 +122,15 @@ function urlsOf(d: Daemon): string[] {
   return pub ? [pub, here] : [here]
 }
 
+/** where pairing links point: an address of your own, then a relay that serves the web app, then this machine. */
+function linkBases(d: Daemon): string[] {
+  const urls = urlsOf(d)
+  const relay = d.relay?.state()
+  if (!relay?.web) return urls
+  const own = d.config().remote.publicUrl ? 1 : 0
+  return [...urls.slice(0, own), relay.url, ...urls.slice(own)]
+}
+
 function status(d: Daemon) {
   return {
     enabled: d.config().remote.enabled,
@@ -271,7 +280,8 @@ export function remoteHandlers(d: Daemon) {
         expiresAt,
         hostId,
         scopes,
-        urls: urlsOf(d).map((u) => `${u}/#pair=${secret}&host=${hostId}${via}`),
+        // a relay serving the web app comes first after an address of your own: a phone anywhere opens it.
+        urls: linkBases(d).map((u) => `${u}/#pair=${secret}&host=${hostId}${via}`),
       }
     },
     // a revoked device can't sign in again, and its connections close now.
