@@ -127,6 +127,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: arco-*
           merge-multiple: true
 
       # every platform is required here; pack restores the executables' mode, which artifacts lose.
@@ -148,9 +149,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: arco-*
           merge-multiple: true
 
       - name: archives and checksums
@@ -168,6 +174,20 @@ jobs:
           done
           (cd release && sha256sum * > SHA256SUMS)
           ls -la release
+
+      # the other package managers' files, from those checksums: attached to the release, and kept for the next job.
+      - name: package manager manifests
+        shell: bash
+        run: |
+          bun scripts/packages.ts "${{ needs.version.outputs.version }}" --sums release/SHA256SUMS --out packages
+          cp packages/homebrew/arcocode.rb packages/scoop/arcocode.json release/
+          (cd packages && zip -qr "../release/arcocode-packages-${{ needs.version.outputs.version }}.zip" .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: packages
+          if-no-files-found: error
 
       - name: create the release
         shell: bash
@@ -195,3 +215,38 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "arco ${{ needs.version.outputs.version }}" --notes-file notes.md --generate-notes $prerelease
           fi
+
+  # a release (not a prerelease) updates the Homebrew tap and the Scoop bucket, once they're set up: a PACKAGES_TOKEN
+  # secret that can push to rishhabhx/homebrew-tap and rishhabhx/scoop-bucket. without it, the manifests stay on the
+  # release for the maintainer. WinGet (a pull request to microsoft/winget-pkgs) and the AUR are pushed by hand.
+  packages:
+    needs: [version, github-release]
+    if: github.event_name == 'push' && needs.version.outputs.tag == 'latest'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: packages
+
+      - name: the tap and the bucket
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::no PACKAGES_TOKEN secret: the Homebrew and Scoop manifests are on the release, not pushed"
+            exit 0
+          fi
+          git config --global user.name "arco release"
+          git config --global user.email "release@localhost"
+          push() {
+            repo=$1 from=$2 to=$3
+            git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/rishhabhx/${repo}.git" "$repo"
+            mkdir -p "$repo/$(dirname "$to")"
+            cp "$from" "$repo/$to"
+            (cd "$repo" && git add "$to" && { git diff --cached --quiet || git commit -qm "arcocode $VERSION"; } && git push -q)
+          }
+          push homebrew-tap packages/homebrew/arcocode.rb Formula/arcocode.rb
+          push scoop-bucket packages/scoop/arcocode.json bucket/arcocode.json
