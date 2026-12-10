@@ -5,13 +5,14 @@
   "type": "module",
   "packageManager": "bun@1.4.5",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "scripts": {
     "arco": "bun packages/cli/src/main.ts",
     "dev": "bun packages/cli/src/main.ts",
     "test": "bun scripts/test.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
     "lint": "biome check",
     "format": "biome check --write",
     "drive-tui": "bun packages/cli/test/tui-drive.ts",
@@ -22,7 +23,9 @@
     "bench": "bun scripts/bench.ts",
     "load": "bun scripts/load.ts",
     "spec": "bun scripts/spec-vectors.ts",
-    "install:local": "bun scripts/install.ts"
+    "install:local": "bun scripts/install.ts",
+    "build:web": "bun --cwd apps/web run build",
+    "dev:web": "bun --cwd apps/web run dev"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

@@ -183,6 +183,18 @@ if (t.platform === "win32") {
   }
   assets.push(dir)
 }
+// the web app arco serve serves (apps/web), built and embedded as arco-web/...
+const web = Bun.spawnSync([process.execPath, "run", "build"], {
+  cwd: path.join(root, "apps/web"),
+  stdio: ["ignore", "ignore", "inherit"],
+  windowsHide: true,
+})
+const webDir = path.join("apps", "web", "dist", "arco-web")
+if (web.exitCode !== 0 || !existsSync(path.join(root, webDir, "index.html"))) {
+  console.error("the web app didn't build: bun run build:web")
+  process.exit(1)
+}
+assets.push(webDir)
 // the JSX transform plugin belongs to the dashboard package; resolve it from there.
 const solidPlugin = (await import(Bun.resolveSync("@opentui/solid/bun-plugin", path.join(root, "packages/tui"))))
   .default

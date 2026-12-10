@@ -19,6 +19,11 @@ What changed in each release of arco, newest first. The format follows
     address on your tailnet (it sets up `tailscale serve`, and `arco serve off` takes it down); `--url` names a
     tunnel or domain of your own. Pairing links use that address first.
   - A device on a slow connection never slows the others: its terminals catch up with a fresh screen.
+  - A web app comes with arco and is served at the listener's address: open a pairing link in a browser (phone or
+    computer) and it pairs, then lists every paired host's sessions live, the ones waiting on you first. A chat
+    session shows its conversation, takes messages and answers permission prompts; any other session shows its
+    terminal, which a `full` device can type into and an `operate` one can send a line to or answer the prompt it
+    waits on. The browser's key can't be read out, not even by the app. It can be installed as an app.
 - Each release comes with a Homebrew formula, a Scoop manifest, WinGet manifests and an AUR package
   (`arcocode-bin`), made from its archives and their checksums, so arco can be installed through those package
   managers once they're published.
