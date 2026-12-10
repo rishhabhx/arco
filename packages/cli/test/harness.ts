@@ -104,7 +104,12 @@ export function cli(env: Record<string, string>, cwd: () => string) {
 export function installFake(bin: string, command: string, script: string) {
   mkdirSync(bin, { recursive: true })
   copyFileSync(path.join(import.meta.dir, "fakes", script), path.join(bin, script))
-  if (win) writeFileSync(path.join(bin, `${command}.cmd`), `@ECHO off\r\nnode "%dp0%\\${script}" %*\r\n`)
+  // shaped like npm's shims (SET dp0), which arco reads to run node directly; cmd runs it too.
+  if (win)
+    writeFileSync(
+      path.join(bin, `${command}.cmd`),
+      `@ECHO off\r\nSETLOCAL\r\nSET dp0=%~dp0\r\nnode "%dp0%\\${script}" %*\r\n`,
+    )
   else {
     writeFileSync(path.join(bin, command), `#!/bin/sh\nexec node "${path.join(bin, script)}" "$@"\n`)
     chmodSync(path.join(bin, command), 0o755)

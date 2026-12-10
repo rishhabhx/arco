@@ -27,8 +27,9 @@ async function inChild(code: string): Promise<any> {
     ],
     {
       env: {
-        ...process.env,
-        PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+        // Windows spells it Path: one key, or the child may read the other.
+        ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH")),
+        PATH: `${bin}${path.delimiter}${process.env.PATH ?? process.env.Path ?? ""}`,
         FAKE_GH_STATE: state,
         ARCO_FRESH_PATH: "0",
       },
@@ -69,6 +70,7 @@ test.skipIf(!canRun)("issues are listed by state and search, and one is read wit
     }),
   )
   const open = await inChild("return I.listIssues(cwd)")
+  if (!Array.isArray(open)) throw new Error(`listIssues answered ${JSON.stringify(open)}`)
   expect(open.map((i: any) => i.number)).toEqual([1, 2])
   expect(open[0]).toMatchObject({ state: "open", labels: ["bug"], author: "ana", comments: 1 })
   expect(open[0].updatedAt).toBe(Date.parse("2026-12-01T10:00:00Z"))
