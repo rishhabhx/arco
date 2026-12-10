@@ -3,7 +3,7 @@
  * answers there before anything is sent, make this device's key if it has none (never exportable where the
  * platform allows), redeem the secret with the key's public half, and keep the host.
  */
-import { exportPublic, newKeyPair } from "@arco/core/remote/keys"
+import { exportPublic, isPublicJwk, newKeyPair } from "@arco/core/remote/keys"
 import type { ClientStorage, DeviceKey, HostRecord } from "./storage.ts"
 
 export class PairingError extends Error {
@@ -108,6 +108,7 @@ export async function pair(
     deviceId: String(b.deviceId),
     scopes: b.scopes ?? [],
     addedAt: Date.now(),
+    hostKey: isPublicJwk(b.hostKey) ? b.hostKey : null,
   }
   const hosts = (await storage.loadHosts()).filter((h) => h.hostId !== host.hostId)
   await storage.saveHosts([...hosts, host])

@@ -7,7 +7,7 @@ import os from "node:os"
 import path from "node:path"
 import { ArcoError } from "../protocol.ts"
 import { ensureDir, paths } from "../platform/paths.ts"
-import { exportPublic, newKeyPair, type PublicJwk } from "./keys.ts"
+import { exportPublic, isPublicJwk, newKeyPair, type PublicJwk } from "./keys.ts"
 import type { Scope } from "./scopes.ts"
 
 export interface HostEntry {
@@ -21,6 +21,8 @@ export interface HostEntry {
   label: string
   scopes: Scope[]
   addedAt: number
+  /** the host's identity key, from pairing: what a relay route is checked against. */
+  hostKey?: PublicJwk | null
 }
 
 const keyFile = () => path.join(paths.home, "device-key.json")
@@ -126,6 +128,7 @@ export async function addHost(link: string, opts: { name?: string; url?: string 
     label: health.label,
     scopes: body.scopes ?? [],
     addedAt: Date.now(),
+    hostKey: isPublicJwk(body.hostKey) ? body.hostKey : null,
   }
   saveHosts([...hosts, entry])
   return entry

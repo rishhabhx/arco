@@ -23,6 +23,8 @@ function portOf(d: Daemon): number {
 /** start the listener if it isn't running; its error is kept (a port taken) rather than stopping the daemon. */
 export function startListening(d: Daemon) {
   if (d.remote) return
+  // the identity key exists before anyone asks /health for it.
+  void d.devices.identity().catch((e) => log(`remote: host key: ${(e as Error).message}`))
   const { bind } = d.config().remote
   try {
     const server = startRemote(
@@ -124,7 +126,13 @@ export function remoteHandlers(d: Daemon) {
       conn.principal = { kind: "device", deviceId: device.id, label: device.label, scopes: device.scopes }
       d.devices.seen(device.id)
       log("remote", `signed in ${device.id} (${device.label})`)
-      return { hostId: d.devices.hostId(), deviceId: device.id, label: device.label, scopes: device.scopes }
+      return {
+        hostId: d.devices.hostId(),
+        hostKey: (await d.devices.identity()).publicJwk,
+        deviceId: device.id,
+        label: device.label,
+        scopes: device.scopes,
+      }
     },
     "remote.status": () => status(d),
     /**

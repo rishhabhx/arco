@@ -19,6 +19,8 @@ export interface HostRecord {
   deviceId: string
   scopes: Scope[]
   addedAt: number
+  /** the host's identity key, learned pairing or signing in directly; what a relay route is checked against. */
+  hostKey?: PublicJwk | null
 }
 
 export interface ClientStorage {

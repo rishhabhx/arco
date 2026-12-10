@@ -46,6 +46,10 @@ test("a device pairs from the link with a key it can't export, and sees the host
   const p = await arco("pair", "--label", "phone")
   view = await catalog.pair(p.urls[0])
   expect(view.host.scopes).toEqual(["read", "operate"])
+  // the host's identity key is kept with it, as /health tells it.
+  const health = await (await fetch(`${p.urls[0].split("/#")[0]}/health`)).json()
+  expect(view.host.hostKey).toEqual(health.hostKey)
+  expect((await storage.loadHosts())[0]?.hostKey).toEqual(health.hostKey)
   const key = await storage.loadKey()
   expect(key?.privateKey.extractable).toBe(false)
 

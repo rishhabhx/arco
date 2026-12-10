@@ -38,6 +38,8 @@ export function health(host: RemoteHost) {
   return {
     app: "arco",
     hostId: host.devices.hostId(),
+    /** the host's identity key: a device keeps it, to know this host through a relay. */
+    hostKey: host.devices.publicKey(),
     label: host.label(),
     version: VERSION,
     protocol: PROTOCOL_VERSION,
@@ -107,6 +109,7 @@ export function startRemote(host: RemoteHost, opts: { hostname: string; port: nu
         host.log("remote", `paired ${device.id} (${device.label}) with ${device.scopes.join(",")}`)
         return json(200, {
           hostId: host.devices.hostId(),
+          hostKey: (await host.devices.identity()).publicJwk,
           deviceId: device.id,
           label: device.label,
           scopes: device.scopes,

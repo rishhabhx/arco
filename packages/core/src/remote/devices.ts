@@ -3,7 +3,7 @@
  * (spec/store/004-devices.sql). a pairing's secret is never kept, only its hash; it works once, before it expires.
  */
 import type { Database } from "bun:sqlite"
-import { isPublicJwk, type PublicJwk, randomId, sha256, thumbprint } from "./keys.ts"
+import { isPublicJwk, newKeyPair, type PublicJwk, randomId, sha256, thumbprint } from "./keys.ts"
 import { parseScopes, type Scope } from "./scopes.ts"
 
 export interface DeviceInfo {
@@ -59,6 +59,33 @@ export class Devices {
     const id = `h_${randomId(12)}`
     this.db.query("INSERT OR IGNORE INTO host (key, value) VALUES ('id', ?)").run(id)
     return (this.db.query("SELECT value FROM host WHERE key = 'id'").get() as { value: string }).value
+  }
+
+  /**
+   * this host's identity key: made once, kept in the store. devices learn its public half when they pair (or sign in
+   * over a direct route), and a route through something in between (the relay) is end to end with it (e2e.ts).
+   */
+  async identity(): Promise<{ privateKey: CryptoKey; publicJwk: PublicJwk }> {
+    let row = this.db.query("SELECT value FROM host WHERE key = 'key'").get() as { value: string } | null
+    if (!row) {
+      const pair = await newKeyPair(true)
+      const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey)
+      this.db.query("INSERT OR IGNORE INTO host (key, value) VALUES ('key', ?)").run(JSON.stringify(jwk))
+      row = this.db.query("SELECT value FROM host WHERE key = 'key'").get() as { value: string }
+    }
+    const jwk = JSON.parse(row.value) as JsonWebKey
+    const publicJwk: PublicJwk = { kty: "EC", crv: "P-256", x: jwk.x!, y: jwk.y! }
+    this.db.query("INSERT OR IGNORE INTO host (key, value) VALUES ('key.public', ?)").run(JSON.stringify(publicJwk))
+    const privateKey = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, [
+      "sign",
+    ])
+    return { privateKey, publicJwk }
+  }
+
+  /** the identity key's public half, once identity() has made it; null before. */
+  publicKey(): PublicJwk | null {
+    const row = this.db.query("SELECT value FROM host WHERE key = 'key.public'").get() as { value: string } | null
+    return row ? JSON.parse(row.value) : null
   }
 
   list(): DeviceInfo[] {

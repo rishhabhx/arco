@@ -13,7 +13,7 @@
  *   hooks run on every new connection, and attachments are attached again (their screen comes again).
  */
 import { encodeData, encodeJson, FRAME_DATA, FrameDecoder, type EventMsg, type Response } from "@arco/core/protocol"
-import { challengeText, sign } from "@arco/core/remote/keys"
+import { challengeText, isPublicJwk, type PublicJwk, sign } from "@arco/core/remote/keys"
 import type { Method, ParamsArg, Result } from "@arco/core/api"
 import { Observable } from "./observable.ts"
 import type { DeviceKey, HostRecord } from "./storage.ts"
@@ -69,6 +69,8 @@ export interface ConnectionOptions {
   WebSocket?: typeof WebSocket
   /** called with what went wrong signing in, for logs. */
   log?: (msg: string) => void
+  /** the host told its identity key, signed in over a direct route, and this record didn't have it yet. */
+  onHostKey?: (hostId: string, key: PublicJwk) => void
 }
 
 export class Connection {
@@ -261,7 +263,14 @@ export class Connection {
       }
       try {
         const signature = await sign(this.key.privateKey, challengeText(c.hostId, c.nonce, this.host.deviceId))
-        await this.send("auth", { deviceId: this.host.deviceId, signature }, PROBE_MS * 2, true)
+        const who = await this.send("auth", { deviceId: this.host.deviceId, signature }, PROBE_MS * 2, true)
+        if (isPublicJwk(who?.hostKey) && who.hostKey.x !== this.host.hostKey?.x) {
+          // a key that changed isn't taken quietly: only one learned for the first time is.
+          if (!this.host.hostKey) {
+            this.host.hostKey = who.hostKey
+            this.opts.onHostKey?.(this.host.hostId, who.hostKey)
+          } else this.opts.log?.(`${this.host.label} answered with another identity key than it paired with`)
+        }
         const hello = await this.send("hello", { client: this.opts.client ?? "web", pid: 0 }, PROBE_MS * 2, true)
         if (gen !== this.generation) return
         this.setState({ phase: "live", error: null, liveSince: Date.now(), version: hello?.version ?? null })

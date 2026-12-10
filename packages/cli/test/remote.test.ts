@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs"
 import { removeWhenFree } from "../../core/test/support/cleanup.ts"
 import { cli, isolatedEnv } from "./harness.ts"
 import { encodeJson, FrameDecoder } from "../../core/src/protocol.ts"
-import { challengeText, exportPublic, newKeyPair, sign } from "../../core/src/remote/keys.ts"
+import { challengeText, exportPublic, isPublicJwk, newKeyPair, sign } from "../../core/src/remote/keys.ts"
 import { METHOD_SCOPES } from "../../core/src/remote/scopes.ts"
 import { cleanInheritedEnv } from "../../core/src/platform/paths.ts"
 import { newReceiver, verifyVapid } from "../../core/test/support/push-receiver.ts"
@@ -100,9 +100,11 @@ test("a device pairs with a one-time link and runs commands on the host", async 
   // who's there, before any secret goes.
   const health = await (await fetch(`${base}/health`)).json()
   expect(health).toMatchObject({ app: "arco", hostId })
+  // the host's identity key, which a relay route is checked against: public, and the same on every answer.
+  expect(isPublicJwk(health.hostKey)).toBe(true)
 
   const added = await laptop.arco("hosts", "add", p.urls[0], "--name", "desk")
-  expect(added).toMatchObject({ name: "desk", hostId, scopes: ["read", "operate"] })
+  expect(added).toMatchObject({ name: "desk", hostId, scopes: ["read", "operate"], hostKey: health.hostKey })
   // the laptop's key stays on the laptop; only its public half went.
   expect(existsSync(path.join(laptopEnv.ARCO_HOME, "device-key.json"))).toBe(true)
 
@@ -184,6 +186,9 @@ async function rawDevice(scope: string, label: string) {
     signature: await sign(key.privateKey, challengeText(hostId, s.challenge.nonce, paired.deviceId)),
   })
   expect(ok.ok).toBe(true)
+  // pairing and signing in both tell the host's identity key.
+  expect(paired.hostKey).toEqual(ok.result.hostKey)
+  expect(isPublicJwk(ok.result.hostKey)).toBe(true)
   return { ...s, deviceId: paired.deviceId as string }
 }
 

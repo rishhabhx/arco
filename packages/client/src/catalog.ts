@@ -75,7 +75,15 @@ export class Catalog {
 
   private add(host: HostRecord): HostView {
     if (!this.key) throw new Error("no device key")
-    const conn = new Connection(host, this.key, this.opts)
+    const conn = new Connection(host, this.key, {
+      ...this.opts,
+      onHostKey: (hostId, key) => {
+        void this.storage
+          .loadHosts()
+          .then((all) => this.storage.saveHosts(all.map((h) => (h.hostId === hostId ? { ...h, hostKey: key } : h))))
+        this.opts.onHostKey?.(hostId, key)
+      },
+    })
     const s = sessionsStore(conn)
     const p = projectsStore(conn)
     const view: HostView = { host, conn, sessions: s.state, projects: p.state, reloadProjects: p.reload }
