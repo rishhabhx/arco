@@ -12,6 +12,9 @@ import {
   PanelLeftClose,
   Plus,
   Search,
+  GitPullRequest,
+  Workflow,
+  History,
   Settings,
   SquarePen,
 } from "lucide-react"
@@ -155,6 +158,26 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
           <span className="flex-1 text-left">Search</span>
           <Kbd>{MOD}K</Kbd>
         </button>
+        {(
+          [
+            ["pulls", "Pull requests", GitPullRequest],
+            ["runs", "Runs", Workflow],
+            ["activity", "Activity", History],
+          ] as const
+        ).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => navigate(`/${id}`)}
+            className={cn(
+              "flex h-8 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+              route.name === id && "bg-accent text-foreground",
+            )}
+          >
+            <Icon className="size-4" />
+            {label}
+          </button>
+        ))}
       </div>
       <nav className="mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {groups.map((g) => {

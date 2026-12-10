@@ -6,6 +6,9 @@ export type Route =
   | { name: "new"; hostId: string | null; project: string | null }
   | { name: "add" }
   | { name: "settings"; section: string }
+  | { name: "pulls" }
+  | { name: "runs" }
+  | { name: "activity" }
   | { name: "thread"; hostId: string; sessionId: string }
 
 function parse(): Route {
@@ -17,6 +20,9 @@ function parse(): Route {
     return { name: "new", hostId: q.get("host"), project: q.get("project") }
   }
   if (p === "/add") return { name: "add" }
+  if (p === "/pulls") return { name: "pulls" }
+  if (p === "/runs") return { name: "runs" }
+  if (p === "/activity") return { name: "activity" }
   const s = p.match(/^\/settings(?:\/([a-z-]+))?\/?$/)
   if (s) return { name: "settings", section: s[1] ?? "general" }
   return { name: "home" }

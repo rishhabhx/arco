@@ -7,6 +7,9 @@ import { startNotifications } from "./lib/notify.ts"
 import { navigate, useRoute } from "./router.ts"
 import { AddHost, PairFromLink } from "./screens/Pair.tsx"
 import { NewThread } from "./screens/NewThread.tsx"
+import { Activity } from "./screens/Activity.tsx"
+import { Pulls } from "./screens/Pulls.tsx"
+import { Runs } from "./screens/Runs.tsx"
 import { Settings } from "./screens/settings/Settings.tsx"
 import { ready, useHosts, useThread } from "./state.ts"
 import { cn } from "./ui/cn.ts"
@@ -78,6 +81,15 @@ export function App() {
       break
     case "settings":
       page = <Settings section={route.section} onMenu={openMenu} />
+      break
+    case "pulls":
+      page = <Pulls onMenu={openMenu} />
+      break
+    case "runs":
+      page = <Runs onMenu={openMenu} />
+      break
+    case "activity":
+      page = <Activity onMenu={openMenu} />
       break
     case "new":
       page = <NewThread hostId={route.hostId} project={route.project} onMenu={openMenu} />

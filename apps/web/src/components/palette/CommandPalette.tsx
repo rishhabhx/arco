@@ -1,6 +1,21 @@
 /** the command palette (mod+K): jump to any thread or project, start one, change settings. */
 import { Dialog as D } from "@base-ui/react/dialog"
-import { FolderGit2, Monitor, Moon, Plus, Search, Settings, SquarePen, Sun } from "lucide-react"
+import {
+  ChartColumn,
+  FolderGit2,
+  GitPullRequest,
+  History,
+  Monitor,
+  Moon,
+  Plus,
+  Search,
+  Settings,
+  Smartphone,
+  SquarePen,
+  Sun,
+  UserRound,
+  Workflow,
+} from "lucide-react"
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { titleOf } from "../../lib/session.ts"
 import { setTheme } from "../../lib/theme.ts"
@@ -90,6 +105,54 @@ export function CommandPalette() {
         icon: <Settings />,
         run: go(() => navigate("/settings")),
         words: "settings preferences",
+      },
+      {
+        id: "pulls",
+        group: "Go to",
+        label: "Pull requests",
+        icon: <GitPullRequest />,
+        run: go(() => navigate("/pulls")),
+        words: "pull requests pr inbox checks",
+      },
+      {
+        id: "runs",
+        group: "Go to",
+        label: "Runs",
+        icon: <Workflow />,
+        run: go(() => navigate("/runs")),
+        words: "runs pipelines review compare",
+      },
+      {
+        id: "activity",
+        group: "Go to",
+        label: "Activity",
+        icon: <History />,
+        run: go(() => navigate("/activity")),
+        words: "activity feed reviews merges",
+      },
+      {
+        id: "usage",
+        group: "Go to",
+        label: "Usage and limits",
+        icon: <ChartColumn />,
+        run: go(() => navigate("/settings/usage")),
+        words: "usage limits tokens cost plan",
+      },
+      {
+        id: "accounts",
+        group: "Go to",
+        label: "Accounts",
+        icon: <UserRound />,
+        run: go(() => navigate("/settings/accounts")),
+        words: "accounts sign in login",
+      },
+      {
+        id: "devices",
+        group: "Go to",
+        label: "Devices",
+        icon: <Smartphone />,
+        run: go(() => navigate("/settings/devices")),
+        words: "devices pair phone qr remote",
       },
       {
         id: "add",
