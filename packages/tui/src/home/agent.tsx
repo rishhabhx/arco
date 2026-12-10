@@ -16,6 +16,7 @@ import { FramedCard } from "../ui/card.tsx"
 import { fitHints } from "../ui/meters.ts"
 import type { Renderer } from "../ui/terminal.ts"
 import { ChatView } from "../ui/chat/view.tsx"
+import { CHAT_WRITING_HINT } from "../ui/chat/composer.tsx"
 import { ModelPicker } from "../ui/chat/picker.tsx"
 import { HomeHeader, TAB_KEYS, tabKey, type HomeTab } from "./tabs.tsx"
 
@@ -124,7 +125,7 @@ export function AgentTab(props: {
   }
   const hints = () =>
     typing()
-      ? "⏎ send  shift+⏎ new line  ctrl+c stop the turn  esc done writing"
+      ? CHAT_WRITING_HINT
       : `⏎ write  w agent & model  o open its last session  n new conversation  s stop  ${TAB_KEYS}  esc back  q quit`
 
   return (

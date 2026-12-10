@@ -1,25 +1,30 @@
 /**
  * a chat drawn by arco (daemon/chat.ts), for the arco agent in the Agent tab and in a project's dashboard: what it
  * runs on (the agent, model, effort, account and whom that's signed in as, and how much of its limits is used), the
- * conversation (the user's messages, the replies as they're written, thinking, tool calls, what it asked and was
- * told, where it moved to another agent or model, and the sessions it started, each with how it's doing), and a box
- * to write in. ⏎ sends, shift+⏎ (or ctrl+j) starts a new line, esc (or ctrl+]) leaves the box. when the agent asks whether
+ * conversation (ui/chat/items.tsx), and the box to write in (ui/chat/composer.tsx). when the agent asks whether
  * something may run, y allows it, a allows it from now on, n says no.
+ *
+ * while writing: ctrl+f finds in the chat (⏎ older, shift+⏎ newer, esc done). ctrl+t hides tool calls and thinking,
+ * or shows them again. ctrl+↑ picks a message: ↑↓ move; on one of yours e edits it (the chat goes on from there), on a
+ * queued one ⏎ sends it now and x takes it back; on a reply f forks a new chat from it; ⏎ opens or folds tool calls;
+ * c copies; esc is done.
  */
-import { type KeyEvent, RGBA, SyntaxStyle, type TextareaRenderable } from "@opentui/core"
+import { type KeyEvent, RGBA, SyntaxStyle } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
-import { createEffect, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show } from "solid-js"
 import { ADAPTERS, type AccountProbe, type ArcoClient, type SessionInfo } from "@arco/core"
 import type { ChatItem } from "@arco/core/chat/types"
-import { AGENT_COLOR, C, SPIN, statusLook } from "../theme.ts"
+import { AGENT_COLOR, C, SPIN } from "../theme.ts"
 import { click } from "../mouse.ts"
-import { isDetachKey, type Renderer } from "../terminal.ts"
+import type { Renderer } from "../terminal.ts"
+import { copyText } from "../clipboard.ts"
+import { loadUiState, saveUiState } from "../uistate.ts"
 import { createChat } from "./state.ts"
+import { ChatRow, type Mark } from "./items.tsx"
+import { Composer, type ComposerApi } from "./composer.tsx"
+import { findMatches, hidden, type Row, rowsOf, searchText } from "./logic.ts"
 
 type Of<K extends ChatItem["kind"]> = Extract<ChatItem, { kind: K }>
-
-const seconds = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.round(ms / 60_000)}m`)
-const count = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(n))
 
 export interface ChatViewProps {
   client: ArcoClient
@@ -30,7 +35,7 @@ export interface ChatViewProps {
   /** the box to write in has the keys. */
   typing: () => boolean
   setTyping: (on: boolean) => void
-  /** open a session the chat started (its terminal). */
+  /** open a session the chat started (its terminal), or a chat forked from this one. */
   onOpen: (id: string) => void
   flash: (text: string, error?: boolean) => void
   /** said in the box before anything's written. */
@@ -39,6 +44,11 @@ export interface ChatViewProps {
   empty?: () => string[]
   /** given a way to ask for the session the chat started last (o opens it). */
   onStartedChange?: (last: () => string | null) => void
+}
+
+const stop = (key: KeyEvent) => {
+  key.preventDefault()
+  key.stopPropagation()
 }
 
 export function ChatView(p: ChatViewProps) {
@@ -78,22 +88,75 @@ export function ChatView(p: ChatViewProps) {
     p.renderer.nativeScene,
   )
 
-  let box: TextareaRenderable | undefined
   const pending = () => chat.pending()
   const working = () => p.session()?.status === "working"
-  // the box has the keys while writing, unless the agent is asking something: then y, a and n answer it.
-  createEffect(() => {
-    if (!box) return
-    if (p.typing() && p.active() && !pending()) box.focus()
-    else box.blur()
-  })
 
-  const submit = () => {
-    const text = box?.plainText.trim() ?? ""
-    if (!text) return
-    box!.clear()
-    void chat.send(text).catch((e: any) => p.flash(`send: ${e?.message ?? e}`, true))
+  // tool calls and thinking hidden (zen), remembered between runs; groups of tool calls opened.
+  const [zen, setZen] = createSignal(Boolean(loadUiState().chatZen))
+  const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set())
+  const toggle = (id: string) =>
+    setOpen((s) => {
+      const n = new Set(s)
+      if (n.has(id)) n.delete(id)
+      else n.add(id)
+      return n
+    })
+  const rows = createMemo(() => rowsOf(chat.items(), { zen: zen(), open: open() }))
+
+  // find: what's looked for, the items that mention it, and which one it's on.
+  const [finding, setFinding] = createSignal(false)
+  const [query, setQuery] = createSignal("")
+  const matches = createMemo(() => findMatches(chat.items(), query()))
+  const [found, setFound] = createSignal(-1)
+  // the message cursor (ctrl+↑): which row it's on.
+  const [cursor, setCursor] = createSignal<number | null>(null)
+
+  let composer: ComposerApi | undefined
+  let scroll: any
+
+  /** the row an item is drawn in (a group, for a tool call folded into one). */
+  const rowOf = (index: number): number =>
+    rows().findIndex((r) => (r.type === "item" ? r.index === index : r.indexes.includes(index)))
+  const rowId = (r: Row) => (r.type === "group" ? r.id : chat.items()[r.index]!.id)
+  const into = (row: number) => {
+    const r = rows()[row]
+    if (r) scroll?.scrollChildIntoView?.(`chat-row-${rowId(r)}`, { align: "nearest", inset: 1 })
   }
+  /** find lands on the i-th match: a tool call in a fold opens it. */
+  const land = (i: number) => {
+    const m = matches()
+    if (!m.length) return setFound(-1)
+    const k = ((i % m.length) + m.length) % m.length
+    setFound(k)
+    const it = chat.items()[m[k]!]!
+    if (it.kind === "tool" || it.kind === "thinking") {
+      if (zen()) setZen(false)
+      const r = rows()[rowOf(m[k]!)]
+      if (r?.type === "group") toggle(r.id)
+    }
+    setTimeout(() => into(rowOf(m[k]!)), 0)
+  }
+  createEffect(on(query, () => land(matches().length - 1)))
+
+  const markOf = (row: number): Mark => {
+    if (cursor() === row) return "cursor"
+    const f = found()
+    if (finding() && f >= 0 && rowOf(matches()[f] ?? -1) === row) return "found"
+    return null
+  }
+
+  /** a reply says who wrote it when the one before wasn't the same agent's and model's reply. */
+  const headed = (i: number) => {
+    const items = chat.items()
+    const it = items[i] as Of<"assistant">
+    for (let j = i - 1; j >= 0; j--) {
+      const prev = items[j]!
+      if (hidden(prev) || prev.kind === "tool" || prev.kind === "thinking" || prev.kind === "approval") continue
+      return !(prev.kind === "assistant" && prev.agent === it.agent && prev.model === it.model)
+    }
+    return true
+  }
+
   const answer = (allow: boolean, always = false) => {
     const a = pending()
     if (!a) return
@@ -101,25 +164,141 @@ export function ChatView(p: ChatViewProps) {
   }
   p.onStartedChange?.(() => chat.sessions().at(-1) ?? null)
 
+  /** the item under the message cursor, when it's one item (not a fold). */
+  const cursorItem = (): ChatItem | null => {
+    const c = cursor()
+    const r = c === null ? null : rows()[c]
+    return r?.type === "item" ? chat.items()[r.index]! : null
+  }
+  const moveCursor = (to: number) => {
+    const n = rows().length
+    if (!n) return
+    const c = Math.max(0, Math.min(n - 1, to))
+    setCursor(c)
+    into(c)
+  }
+  const userNumber = (it: ChatItem) => chat.items().indexOf(it) + 1
+  /** the fold a tool call (shown on its own) belongs to: its first item's id. */
+  const foldOf = (index: number): string | null => {
+    const items = chat.items()
+    let start = index
+    for (let j = index - 1; j >= 0; j--) {
+      const x = items[j]!
+      if (hidden(x)) continue
+      if (x.kind !== "tool" && x.kind !== "thinking") break
+      start = j
+    }
+    return items[start]!.id
+  }
+
+  const onCursorKey = (key: KeyEvent) => {
+    const c = cursor()!
+    const r = rows()[c]
+    const it = cursorItem()
+    if (key.name === "escape") return setCursor(null)
+    if (key.name === "up" || key.name === "k") return moveCursor(c - 1)
+    if (key.name === "down" || key.name === "j") return moveCursor(c + 1)
+    if (key.name === "home" || key.name === "g") return moveCursor(0)
+    if (key.name === "end") return moveCursor(rows().length - 1)
+    if (key.name === "return") {
+      if (r?.type === "group") return toggle(r.id)
+      if (it?.kind === "user" && it.queued)
+        return void chat.sendNow(it.id).then(
+          () => setCursor(null),
+          (e: any) => p.flash(`send now: ${e?.message ?? e}`, true),
+        )
+      if (it && (it.kind === "tool" || it.kind === "thinking") && r?.type === "item") {
+        const f = foldOf(r.index)
+        if (f && open().has(f)) toggle(f)
+      }
+      if (it?.kind === "notice" && it.session) return p.onOpen(it.session)
+      return
+    }
+    if (key.name === "x" && it?.kind === "user" && it.queued)
+      return void chat.withdraw(it.id).then(
+        () => p.flash("Taken back: ↑ in the box brings it back"),
+        (e: any) => p.flash(`take back: ${e?.message ?? e}`, true),
+      )
+    if (key.name === "e" && it?.kind === "user") {
+      if (it.queued)
+        return void chat.withdraw(it.id).then(
+          (t) => {
+            setCursor(null)
+            composer?.setText(t)
+          },
+          (e: any) => p.flash(`edit: ${e?.message ?? e}`, true),
+        )
+      if (working()) return p.flash("The agent is working: wait for its turn to end, or stop it (ctrl+c), then edit.")
+      setCursor(null)
+      return composer?.edit(it.id, userNumber(it), it.text)
+    }
+    if (key.name === "f" && it?.kind === "assistant")
+      return void chat.fork(it.id).then(
+        (s: SessionInfo) => {
+          setCursor(null)
+          p.flash(`Forked: a new chat goes on from that reply`)
+          p.onOpen(s.id)
+        },
+        (e: any) => p.flash(`fork: ${e?.message ?? e}`, true),
+      )
+    if (key.name === "c") {
+      const text =
+        r?.type === "group" ? r.indexes.map((i) => searchText(chat.items()[i]!)).join("\n") : it ? searchText(it) : ""
+      if (text) void copyText(p.renderer, text).then((ok) => p.flash(ok ? "Copied" : "Couldn't copy", !ok))
+    }
+  }
+
   useKeyboard((key: KeyEvent) => {
     if (!p.active()) return
-    if (pending()) {
+    if (pending() && cursor() === null && !finding()) {
       if (key.name === "y") return answer(true)
       if (key.name === "a" && pending()!.canAlways) return answer(true, true)
       if (key.name === "n") return answer(false)
     }
-    if (!p.typing()) return
-    // esc, or ctrl+] as from an agent's terminal.
-    if (key.name === "escape" || isDetachKey(key)) {
-      key.stopPropagation()
-      return p.setTyping(false)
+    if (cursor() !== null) {
+      stop(key)
+      return onCursorKey(key)
     }
-    // ctrl+c stops the turn under way (with nothing written, as an agent's terminal would).
-    if (key.ctrl && key.name === "c" && working() && !box?.plainText) {
-      key.stopPropagation()
-      void chat.interrupt()
+    if (finding()) {
+      const newer = (key.name === "return" && key.shift) || key.name === "down"
+      if (key.name === "escape" || key.name === "up" || newer) stop(key)
+      if (key.name === "escape") {
+        setFinding(false)
+        return setFound(-1)
+      }
+      if (newer) return land(found() + 1)
+      if (key.name === "up") return land(found() - 1)
+      return
+    }
+    if (key.ctrl && key.name === "f") {
+      stop(key)
+      p.setTyping(true)
+      setFinding(true)
+      return
+    }
+    if (key.ctrl && key.name === "t") {
+      stop(key)
+      const next = !zen()
+      setZen(next)
+      saveUiState({ chatZen: next })
+      return p.flash(next ? "Tool calls and thinking hidden (ctrl+t shows them)" : "Tool calls and thinking shown")
+    }
+    if (key.ctrl && key.name === "up") {
+      stop(key)
+      p.setTyping(true)
+      return moveCursor(rows().length - 1)
     }
   })
+
+  // leaving the chat (esc from the box) puts away find and the cursor too.
+  createEffect(
+    on(p.typing, (t) => {
+      if (!t) {
+        setFinding(false)
+        setCursor(null)
+      }
+    }),
+  )
 
   /** what the chat runs on, in a line: agent, model, effort, account, whom, limits. */
   const target = () => {
@@ -140,78 +319,27 @@ export function ChatView(p: ChatViewProps) {
     ]
   }
 
-  const Assistant = (q: { it: Of<"assistant">; head: boolean }) => (
-    <box flexDirection="column" flexShrink={0}>
-      <Show when={q.head}>
-        <text wrapMode="none">
-          <span style={{ fg: AGENT_COLOR[q.it.agent] ?? C.text }}>{`◆ ${ADAPTERS[q.it.agent].label}`}</span>
-          <span style={{ fg: C.faint }}>{q.it.model ? ` · ${q.it.model}` : ""}</span>
-        </text>
-      </Show>
-      <box paddingLeft={2} flexShrink={0}>
-        <markdown content={q.it.text} syntaxStyle={syntax} streaming={q.it.streaming} conceal />
-      </box>
-    </box>
-  )
-
-  const Tool = (q: { it: Of<"tool"> }) => {
-    const glyph = () => (q.it.status === "running" ? SPIN[tick() % SPIN.length]! : q.it.status === "done" ? "✓" : "✗")
-    const color = () => (q.it.status === "running" ? C.cyan : q.it.status === "done" ? C.green : C.red)
-    return (
-      <box flexDirection="column" paddingLeft={2} flexShrink={0}>
-        <text wrapMode="none">
-          <span style={{ fg: color() }}>{`${glyph()} `}</span>
-          <span style={{ fg: C.dim }}>{q.it.name.replace(/^mcp__(\w+?)__/, "$1 · ")}</span>
-          <span style={{ fg: C.faint }}>{q.it.title ? `  ${q.it.title}` : ""}</span>
-        </text>
-        <Show when={q.it.status === "failed" && q.it.output}>
-          <text fg={C.faint} wrapMode="word" paddingLeft={2}>
-            {q.it.output!.split("\n").slice(-3).join("\n")}
-          </text>
-        </Show>
-      </box>
-    )
-  }
-
-  const Started = (q: { it: Of<"notice"> }) => {
-    const s = () => (q.it.session ? chat.started(q.it.session) : undefined)
-    const look = () => (s() ? statusLook(s()!, tick()) : null)
-    return (
-      <box
-        flexDirection="row"
-        flexShrink={0}
-        paddingLeft={2}
-        backgroundColor={C.panel}
-        {...click(() => q.it.session && p.onOpen(q.it.session))}
-      >
-        <text wrapMode="none">
-          <span style={{ fg: C.accent }}>{"▣ "}</span>
-          <span style={{ fg: C.text }}>{q.it.text}</span>
-          <span style={{ fg: look()?.color ?? C.faint }}>{look() ? `   ${look()!.glyph} ${look()!.label}` : ""}</span>
-          <span style={{ fg: C.faint }}>{"   open ›"}</span>
-        </text>
-      </box>
-    )
-  }
-
-  /** a reply says who wrote it when the one before wasn't the same agent's and model's reply. */
-  const headed = (i: number) => {
-    const it = chat.items()[i] as Of<"assistant">
-    for (let j = i - 1; j >= 0; j--) {
-      const prev = chat.items()[j]!
-      if (prev.kind === "tool" || prev.kind === "thinking" || prev.kind === "approval") continue
-      return !(prev.kind === "assistant" && prev.agent === it.agent && prev.model === it.model)
-    }
-    return true
-  }
-
-  let scroll: any
   // a chat opened, or switched to: its end.
   createEffect(
     on(chat.loaded, (l) => {
       if (l) setTimeout(() => scroll?.scrollTo?.({ x: 0, y: 1e9 }), 30)
     }),
   )
+
+  /** what the message cursor can do where it is. */
+  const cursorHint = () => {
+    const r = cursor() === null ? null : rows()[cursor()!]
+    const it = cursorItem()
+    const can = [
+      r?.type === "group" ? "⏎ open" : "",
+      it?.kind === "user" && it.queued ? "⏎ send now  x take back  e write again" : "",
+      it?.kind === "user" && !it.queued ? "e edit from here" : "",
+      it?.kind === "assistant" ? "f fork a new chat from here" : "",
+      it?.kind === "notice" && it.session ? "⏎ open" : "",
+      "c copy",
+    ].filter(Boolean)
+    return `↑↓ pick a message  ${can.join("  ")}  esc done`
+  }
 
   return (
     <box flexDirection="column" flexGrow={1} flexShrink={1} minHeight={0} overflow="hidden">
@@ -220,7 +348,7 @@ export function ChatView(p: ChatViewProps) {
           <For each={target()}>{(seg) => <span style={{ fg: seg.fg }}>{seg.text}</span>}</For>
         </text>
         <text fg={C.faint} wrapMode="none">
-          {"w switch "}
+          {`${zen() ? "tools hidden · " : ""}w switch `}
         </text>
       </box>
       <scrollbox
@@ -244,93 +372,21 @@ export function ChatView(p: ChatViewProps) {
             </For>
           </box>
         </Show>
-        <For each={chat.items()}>
-          {(it, i) => (
-            <Switch>
-              <Match when={it.kind === "user"}>
-                <box flexDirection="row" flexShrink={0} marginTop={1} backgroundColor={C.panelAlt} paddingLeft={1}>
-                  <text fg={C.accent}>{"› "}</text>
-                  <text fg={C.text} wrapMode="word" flexShrink={1}>
-                    {(it as Of<"user">).text}
-                  </text>
-                </box>
-              </Match>
-              <Match when={it.kind === "assistant"}>
-                <Assistant it={it as Of<"assistant">} head={headed(i())} />
-              </Match>
-              <Match when={it.kind === "thinking"}>
-                <text fg={C.faint} wrapMode="word" paddingLeft={2} flexShrink={0}>
-                  {`∴ ${(it as Of<"thinking">).streaming ? ((it as Of<"thinking">).text.split("\n").filter(Boolean).at(-1) ?? "thinking…") : ((it as Of<"thinking">).text.split("\n").find(Boolean) ?? "thought")}`.slice(
-                    0,
-                    300,
-                  )}
-                </text>
-              </Match>
-              <Match when={it.kind === "tool"}>
-                <Tool it={it as Of<"tool">} />
-              </Match>
-              <Match when={it.kind === "approval"}>
-                {(() => {
-                  const a = it as Of<"approval">
-                  const word = () =>
-                    a.status === "pending" ? "asks to run" : a.status === "allowed" ? "allowed:" : "refused:"
-                  return (
-                    <text wrapMode="word" paddingLeft={2} flexShrink={0}>
-                      <span
-                        style={{ fg: a.status === "pending" ? C.yellow : a.status === "allowed" ? C.green : C.red }}
-                      >
-                        {a.status === "pending" ? "? " : a.status === "allowed" ? "✓ " : "✗ "}
-                      </span>
-                      <span style={{ fg: C.dim }}>{`${word()} ${a.tool}`}</span>
-                      <span style={{ fg: C.faint }}>{`  ${a.detail}`}</span>
-                    </text>
-                  )
-                })()}
-              </Match>
-              <Match when={it.kind === "notice" && (it as Of<"notice">).tone === "session"}>
-                <Started it={it as Of<"notice">} />
-              </Match>
-              <Match when={it.kind === "notice" && (it as Of<"notice">).tone === "switch"}>
-                <text fg={C.accent} wrapMode="none" marginTop={1} flexShrink={0}>
-                  {`── ${(it as Of<"notice">).text} ──`}
-                </text>
-              </Match>
-              <Match when={it.kind === "notice"}>
-                <text
-                  fg={(it as Of<"notice">).tone === "error" ? C.red : C.dim}
-                  wrapMode="word"
-                  marginTop={(it as Of<"notice">).tone === "info" ? 1 : 0}
-                  flexShrink={0}
-                >
-                  {`${(it as Of<"notice">).tone === "error" ? "✗" : "◇ arco:"} ${(it as Of<"notice">).text}`}
-                </text>
-              </Match>
-              <Match when={it.kind === "turn"}>
-                {(() => {
-                  const t = it as Of<"turn">
-                  const parts = [
-                    t.end === "completed" ? null : t.end,
-                    seconds(t.durationMs),
-                    t.tokens
-                      ? `${count(t.tokens.input)} in${t.tokens.cached ? ` (${count(t.tokens.cached)} cached)` : ""} · ${count(t.tokens.output)} out`
-                      : null,
-                    t.costUSD ? `$${t.costUSD.toFixed(2)}` : null,
-                  ].filter(Boolean)
-                  return (
-                    <text
-                      fg={t.end === "completed" ? C.faint : C.yellow}
-                      wrapMode="none"
-                      paddingLeft={2}
-                      flexShrink={0}
-                    >
-                      {`· ${parts.join(" · ")}`}
-                    </text>
-                  )
-                })()}
-              </Match>
-            </Switch>
+        <Index each={rows()}>
+          {(row, i) => (
+            <ChatRow
+              row={row}
+              items={chat.items}
+              tick={tick}
+              syntax={syntax}
+              mark={() => markOf(i)}
+              headed={headed}
+              started={chat.started}
+              onOpen={p.onOpen}
+              onToggle={toggle}
+            />
           )}
-        </For>
+        </Index>
         <Show when={working() && !pending()}>
           <text fg={C.cyan} paddingLeft={2} flexShrink={0}>{`${SPIN[tick() % SPIN.length]} working…`}</text>
         </Show>
@@ -358,34 +414,42 @@ export function ChatView(p: ChatViewProps) {
           </box>
         )}
       </Show>
-      <box
-        flexDirection="row"
-        flexShrink={0}
-        border={["top"]}
-        borderColor={p.typing() ? C.accent : C.border}
-        {...click(() => p.setTyping(true))}
-      >
-        <text fg={p.typing() ? C.accent : C.faint}>{"› "}</text>
-        <textarea
-          ref={(r: TextareaRenderable) => (box = r)}
-          flexGrow={1}
-          minHeight={1}
-          maxHeight={6}
-          placeholder={p.placeholder ?? "write to the agent"}
-          placeholderColor={C.faint}
-          textColor={C.text}
-          focusedTextColor={C.text}
-          backgroundColor={C.bg}
-          focusedBackgroundColor={C.bg}
-          wrapMode="word"
-          keyBindings={[
-            { name: "return", action: "submit" },
-            { name: "return", shift: true, action: "newline" },
-            { name: "j", ctrl: true, action: "newline" },
-          ]}
-          onSubmit={submit}
-        />
-      </box>
+      <Show when={finding()}>
+        <box flexDirection="row" height={1} flexShrink={0} backgroundColor={C.panel} paddingLeft={1}>
+          <text fg={C.accent} wrapMode="none">
+            {"find "}
+          </text>
+          <input
+            flexGrow={1}
+            focused={finding() && p.active()}
+            value={query()}
+            placeholder="in this chat"
+            onInput={(v: string) => setQuery(v)}
+            onSubmit={() => land(found() - 1)}
+            backgroundColor={C.panel}
+            textColor={C.text}
+          />
+          <text fg={C.faint} wrapMode="none">
+            {`  ${matches().length ? `${found() + 1}/${matches().length}` : query() ? "none" : ""}  ⏎ older  shift+⏎ newer  esc done `}
+          </text>
+        </box>
+      </Show>
+      <Show when={cursor() !== null}>
+        <text fg={C.faint} wrapMode="none" paddingLeft={1} flexShrink={0}>
+          {cursorHint()}
+        </text>
+      </Show>
+      <Composer
+        chat={chat}
+        session={p.session}
+        active={() => p.active() && !pending()}
+        typing={p.typing}
+        setTyping={p.setTyping}
+        blocked={() => finding() || cursor() !== null}
+        placeholder={p.placeholder}
+        flash={p.flash}
+        api={(a) => (composer = a)}
+      />
     </box>
   )
 }

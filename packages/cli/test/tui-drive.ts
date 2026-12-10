@@ -538,6 +538,70 @@ try {
     const told = Date.now()
     while (!screenText().includes("Bash was allowed") && Date.now() - told < 20000) await Bun.sleep(150)
     check("y allows it, and the agent goes on", screenText().includes("Bash was allowed"))
+
+    // the box: ↑ brings back earlier messages, ↓ goes forward again.
+    const count = (t: string) => screenText().split(t).length - 1
+    const asks = count("ask Bash")
+    await key("\x1b[A", 400)
+    check("↑ in the empty box brings back the last message", count("ask Bash") === asks + 1)
+    await key("\x1b[B", 400)
+    check("↓ goes forward again, to the empty box", count("ask Bash") === asks)
+    // ctrl+s puts what's written aside, and brings it back.
+    await key("later thing", 300)
+    await key("\x13", 400)
+    check("ctrl+s puts it aside", screenText().includes("Put aside") && !screenText().includes("later thing"))
+    await key("\x13", 400)
+    await show("what was put aside")
+    check("ctrl+s with nothing written lists what was put aside", screenText().includes("put aside (1)"))
+    await key("\r", 400)
+    check("⏎ writes it again", screenText().includes("later thing") && !screenText().includes("put aside (1)"))
+    await key("\x7f".repeat(12), 300)
+    // @ offers the files of the chat's folder: tab puts one in.
+    await key("@NOTE", 900)
+    await show("an @ mention")
+    check(
+      "@ offers files as they're written",
+      screenText().includes("@NOTES.md") && screenText().includes("tab or ⏎ put it in"),
+    )
+    await key("\t", 400)
+    check("tab puts it in", screenText().includes("@NOTES.md") && !screenText().includes("tab or ⏎ put it in"))
+    await key("\x7f".repeat(12), 300)
+    // ctrl+t hides tool calls and thinking.
+    await key("\x14", 500)
+    check("ctrl+t hides tool calls", screenText().includes("tools hidden") && !screenText().includes("✓ Bash"))
+    await key("\x14", 500)
+    check("ctrl+t shows them again", !screenText().includes("tools hidden"))
+    // ctrl+f finds in the chat.
+    await key("\x06", 400)
+    await key("hello", 500)
+    await show("find in the chat")
+    check("ctrl+f finds what the chat says", /find .*\d\/2/.test(screenText()))
+    await key("\x1b", 400)
+    check("esc puts find away", !/⏎ older/.test(screenText()))
+    // ctrl+↑ picks a message: a reply can be forked, a message of yours edited.
+    await key("\x1b[1;5A", 400)
+    let tries = 0
+    while (!screenText().includes("f fork") && tries++ < 8) await key("\x1b[A", 250)
+    check(
+      "ctrl+↑ picks a message; on a reply, f forks a chat from it",
+      screenText().includes("f fork a new chat from here"),
+    )
+    tries = 0
+    while (!screenText().includes("e edit from here") && tries++ < 8) await key("\x1b[A", 250)
+    check("on a message of yours, e edits from it", screenText().includes("e edit from here"))
+    await key("e", 400)
+    await show("editing a message")
+    check("e puts it in the box to edit", screenText().includes("editing #"))
+    await key("\x7f".repeat(20) + "edited words", 300)
+    await key("\r", 0)
+    const edited = Date.now()
+    while (!screenText().includes("goes on from there") && Date.now() - edited < 20000) await Bun.sleep(150)
+    await Bun.sleep(600)
+    await show("after an edit")
+    check(
+      "⏎ goes on from there; what came after is set aside",
+      screenText().includes("goes on from there; what came after is set aside"),
+    )
     await key("\x1d", 500)
     check(
       "Ctrl+] (or esc) stops writing",

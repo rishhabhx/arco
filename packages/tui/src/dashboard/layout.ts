@@ -3,10 +3,11 @@
  * sidebar is resized by dragging its edge or with < and >; it always leaves the pane PANE_MIN
  * columns, and the width is remembered. one column between them is the drag handle.
  */
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync } from "node:fs"
 import { createMemo, createSignal } from "solid-js"
 import { paths } from "@arco/core"
-import { loadUiState, PANE_MIN, SIDEBAR_DEFAULT, SIDEBAR_MIN, uiStateFile } from "./shared.ts"
+import { PANE_MIN, SIDEBAR_DEFAULT, SIDEBAR_MIN } from "./shared.ts"
+import { loadUiState, saveUiState } from "../ui/uistate.ts"
 import type { Screen } from "./screen.ts"
 
 export function createLayout(screen: Screen) {
@@ -22,7 +23,7 @@ export function createLayout(screen: Screen) {
     saveTimer = setTimeout(() => {
       try {
         mkdirSync(paths.home, { recursive: true })
-        writeFileSync(uiStateFile(), JSON.stringify({ ...loadUiState(), sidebarWidth: sidebarWant() }, null, 2) + "\n")
+        saveUiState({ sidebarWidth: sidebarWant() })
       } catch {}
     }, 400)
   }

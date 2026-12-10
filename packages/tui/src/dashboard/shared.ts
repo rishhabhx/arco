@@ -1,8 +1,6 @@
 /** what the dashboard's parts share: what it's given, its layout sizes, views and helpers. */
-import path from "node:path"
-import { readFileSync } from "node:fs"
 import type { Renderer } from "../ui/terminal.ts"
-import { type AgentKind, type ArcoClient, type ProjectView, type SessionInfo, paths } from "@arco/core"
+import type { AgentKind, ArcoClient, ProjectView, SessionInfo } from "@arco/core"
 import type { IconName } from "../ui/icons.ts"
 
 /** what the dashboard is given: the daemon client, the project, the renderer, and where back and quit go. */
@@ -43,16 +41,7 @@ export const FORM_H = 20
 /** the new-session form's width less its border and padding. */
 export const FORM_INNER_W = FORM_W - 4
 
-/** dashboard layout remembered between runs (not settings: those live in config.toml). */
-export const uiStateFile = () => path.join(paths.home, "ui.json")
-
-export function loadUiState(): { sidebarWidth?: number } {
-  try {
-    return JSON.parse(readFileSync(uiStateFile(), "utf8"))
-  } catch {
-    return {}
-  }
-}
+export { loadUiState, uiStateFile } from "../ui/uistate.ts"
 
 export const AGENTS: AgentKind[] = ["claude", "codex", "opencode", "antigravity", "grok", "fx", "shell"]
 

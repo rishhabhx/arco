@@ -1,11 +1,15 @@
 /**
  * a chat as a screen follows it: its items, read once and then kept up with the daemon's chat.item and chat.delta
- * events, and the sessions it started, kept up with session.updated, to show how each is doing.
+ * events, and the sessions it started, kept up with session.updated, to show how each is doing. a reply's pieces are
+ * put in together at most every frame or so, not one by one as they come, so a fast stream draws smoothly.
  */
 import { batch, createEffect, createSignal, on, onCleanup } from "solid-js"
 import { createStore, produce, reconcile } from "solid-js/store"
 import type { ArcoClient, SessionInfo } from "@arco/core"
 import type { ChatItem } from "@arco/core/chat/types"
+
+/** how long a reply's pieces are held before they're drawn: about two frames. */
+const FRAME_MS = 32
 
 export function createChat(client: ArcoClient, id: () => string | null) {
   const [chat, setChat] = createStore<{ items: ChatItem[] }>({ items: [] })
@@ -21,6 +25,8 @@ export function createChat(client: ArcoClient, id: () => string | null) {
     })
   }
   const upsert = (item: ChatItem) => {
+    // the item as it ended up replaces its pieces: any still held are part of it.
+    held.delete(item.id)
     const i = at.get(item.id)
     if (i === undefined) {
       at.set(item.id, chat.items.length)
@@ -32,6 +38,29 @@ export function createChat(client: ArcoClient, id: () => string | null) {
     if (started[sid]) return
     const s = (await client.request("session.get", { id: sid }).catch(() => null)) as SessionInfo | null
     if (s) setStarted(sid, s)
+  }
+
+  /** pieces of replies not drawn yet, by item; put in together on the next flush. */
+  const held = new Map<string, string>()
+  let flushSoon: ReturnType<typeof setTimeout> | null = null
+  const flush = () => {
+    flushSoon = null
+    if (!held.size) return
+    const take = [...held]
+    held.clear()
+    batch(() => {
+      for (const [item, text] of take) {
+        const i = at.get(item)
+        if (i === undefined) continue
+        setChat(
+          "items",
+          i,
+          produce((it: ChatItem) => {
+            if (it.kind === "assistant" || it.kind === "thinking") it.text += text
+          }),
+        )
+      }
+    })
   }
 
   let seq = 0
@@ -50,6 +79,7 @@ export function createChat(client: ArcoClient, id: () => string | null) {
     on(id, (sid) => {
       seq++
       at.clear()
+      held.clear()
       setChat("items", [])
       setLoaded(false)
       if (sid)
@@ -66,15 +96,8 @@ export function createChat(client: ArcoClient, id: () => string | null) {
     }),
     client.on("chat.delta", (e: { id: string; delta: { item: string; text: string } }) => {
       if (e.id !== id()) return
-      const i = at.get(e.delta.item)
-      if (i === undefined) return
-      setChat(
-        "items",
-        i,
-        produce((it: ChatItem) => {
-          if (it.kind === "assistant" || it.kind === "thinking") it.text += e.delta.text
-        }),
-      )
+      held.set(e.delta.item, (held.get(e.delta.item) ?? "") + e.delta.text)
+      flushSoon ??= setTimeout(flush, FRAME_MS)
     }),
     client.on("session.updated", (s: SessionInfo) => {
       if (started[s.id]) setStarted(s.id, reconcile(s))
@@ -82,6 +105,7 @@ export function createChat(client: ArcoClient, id: () => string | null) {
   ]
   onCleanup(() => {
     for (const off of offs) off()
+    if (flushSoon) clearTimeout(flushSoon)
   })
 
   const pending = () => {
@@ -103,7 +127,18 @@ export function createChat(client: ArcoClient, id: () => string | null) {
     started: (sid: string) => started[sid] as SessionInfo | undefined,
     sessions,
     pending,
-    send: (text: string) => client.request("chat.send", { id: id()!, text }),
+    send: (text: string, steer = false) => client.request("chat.send", { id: id()!, text, steer }),
+    /** a queued message taken back: its text, to write again. */
+    withdraw: (item: string) => client.request("chat.withdraw", { id: id()!, item }).then((r) => r.text),
+    sendNow: (item: string) => client.request("chat.sendNow", { id: id()!, item }),
+    rewind: (item: string, text: string) => client.request("chat.rewind", { id: id()!, item, text }),
+    fork: (item: string) => client.request("chat.fork", { id: id()!, item }),
+    mentions: (sigil: "@" | "#", query: string) => client.request("chat.mentions", { id: id()!, sigil, query }),
+    /** the messages waiting for the turn under way to end, oldest first. */
+    queued: () =>
+      chat.items.filter(
+        (i): i is Extract<ChatItem, { kind: "user" }> => i.kind === "user" && Boolean(i.queued) && !i.withdrawn,
+      ),
     answer: (item: string, allow: boolean, always = false) =>
       client.request("chat.answer", { id: id()!, item, allow, always }),
     interrupt: () => client.request("chat.interrupt", { id: id()! }),
