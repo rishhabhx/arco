@@ -178,6 +178,15 @@ agent is mid-turn, and quits asking the CLI to run the dashboard again after an 
 A screen with parts follows the daemon's pattern: `x.tsx` is its entry and `x/` holds its parts, each given the
 screen's state and doing one thing. The home tabs and the dashboard share code only through `ui/`.
 
+### services/relay
+
+The relay hosts reach devices through when the devices can't reach them (`arco serve --relay`). A host keeps a
+connection in the room named by its identity key's thumbprint, proving it holds that key; each device that comes
+for it gets a stream the host joins, and the relay forwards their messages as they are. They're end to end
+encrypted (`core/src/remote/e2e.ts`), so the relay sees who connects and how much, never what. Nothing is stored.
+`room.ts` is one room and `endpoint.ts` what each connection does to it; `bun.ts` runs them in one process (tests,
+self-hosting), `worker.ts` on Cloudflare, a Durable Object per room (`wrangler.toml`).
+
 ### crates
 
 `arco-hook`, the native program agents' hooks run, and `arco-protocol`, the wire format it speaks, ship from here.
